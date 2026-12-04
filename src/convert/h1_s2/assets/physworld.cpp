@@ -39,6 +39,50 @@ namespace zonetool::h1::converter::s2::physworld
 			return static_cast<int>(flags ? flags : 0xFFFFu);
 		}
 
+		std::vector<std::size_t> unique_triangle_indices(const dmMeshData& mesh, const std::vector<zonetool::s2::dmFloat4>& vertices)
+		{
+			std::vector<std::size_t> indices;
+			indices.reserve(mesh.m_triangleCount);
+			for (auto i = 0; i < mesh.m_triangleCount; i++)
+			{
+				indices.push_back(i);
+			}
+
+			for (const auto index : indices)
+			{
+				const auto& triangle = mesh.m_aTriangles[index];
+				if (triangle.w1 != -1 || triangle.w2 != -1 || triangle.w3 != -1)
+				{
+					return indices;
+				}
+			}
+
+			std::map<std::array<std::uint32_t, 4>, int> vertex_lookup;
+			std::vector<int> vertex_ids(mesh.m_vertexCount);
+			for (auto i = 0; i < mesh.m_vertexCount; i++)
+			{
+				const auto& vertex = vertices[i];
+				const std::array key{std::bit_cast<std::uint32_t>(vertex.x), std::bit_cast<std::uint32_t>(vertex.y),
+					std::bit_cast<std::uint32_t>(vertex.z), std::bit_cast<std::uint32_t>(vertex.w)};
+				vertex_ids[i] = vertex_lookup.try_emplace(key, i).first->second;
+			}
+
+			std::set<std::array<int, 5>> triangles;
+			std::erase_if(indices, [&](const auto index)
+			{
+				const auto& triangle = mesh.m_aTriangles[index];
+				const auto a = vertex_ids[triangle.i1];
+				const auto b = vertex_ids[triangle.i2];
+				const auto c = vertex_ids[triangle.i3];
+				const auto key = std::min({
+					std::array{a, b, c, triangle.materialIndex, triangle.collisionFlags},
+					std::array{b, c, a, triangle.materialIndex, triangle.collisionFlags},
+					std::array{c, a, b, triangle.materialIndex, triangle.collisionFlags}});
+				return !triangles.insert(key).second;
+			});
+			return indices;
+		}
+
 		struct mesh_builder
 		{
 			const dmMeshData& source;
@@ -61,10 +105,9 @@ namespace zonetool::h1::converter::s2::physworld
 
 				const auto count = static_cast<std::size_t>(mesh.m_triangleCount);
 				this->centers.resize(count);
-				this->order.resize(count);
+				this->order = unique_triangle_indices(mesh, this->vertices);
 				for (auto i = 0u; i < count; i++)
 				{
-					this->order[i] = i;
 					const auto& tri = mesh.m_aTriangles[i];
 					for (auto axis = 0; axis < 3; axis++)
 					{
@@ -72,9 +115,9 @@ namespace zonetool::h1::converter::s2::physworld
 					}
 				}
 
-				if (count)
+				if (!this->order.empty())
 				{
-					this->build(0, count, 1);
+					this->build(0, this->order.size(), 1);
 				}
 			}
 
@@ -205,8 +248,8 @@ namespace zonetool::h1::converter::s2::physworld
 			result.treeHeight = builder.height;
 			result.surfaceArea = builder.area();
 
-			ZONETOOL_INFO("PhysWorld mesh: %d vertices, %d triangles, %d nodes, height %d", mesh.m_vertexCount,
-				result.triangleCount, result.nodeCount, builder.height);
+			ZONETOOL_INFO("PhysWorld mesh: %d vertices, %d -> %d triangles, %d nodes, height %d", mesh.m_vertexCount,
+				mesh.m_triangleCount, result.triangleCount, result.nodeCount, builder.height);
 			return result;
 		}
 
