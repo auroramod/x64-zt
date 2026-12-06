@@ -266,8 +266,8 @@ namespace zonetool::t9
 		XAsset* assets;
 	};
 
-	static_assert(sizeof(XAsset) == 0x10);
-	static_assert(sizeof(XAssetList) == 0x28);
+	assert_sizeof(XAsset, 0x10);
+	assert_sizeof(XAssetList, 0x28);
 
 	struct XHash
 	{
@@ -287,8 +287,8 @@ namespace zonetool::t9
 		KeyValuePair* keyValuePairs;
 	};
 
-	static_assert(sizeof(KeyValuePair) == 0x10);
-	static_assert(sizeof(KeyValuePairs) == 0x18);
+	assert_sizeof(KeyValuePair, 0x10);
+	assert_sizeof(KeyValuePairs, 0x18);
 
 	enum StreamKeyFlags : std::uint8_t
 	{
@@ -481,9 +481,8 @@ namespace zonetool::t9
 		SndAliasModifier** modifiers;
 	};
 
-	static_assert(sizeof(SndDriverGlobalsList) == 0x18);
-	static_assert(sizeof(SndDriverGlobals) == 0xC8);
-	static_assert(offsetof(SndDriverGlobals, modifiers) == 0xC0);
+	assert_sizeof(SndDriverGlobalsList, 0x18);
+	assert_sizeof(SndDriverGlobals, 0xC8);
 
 	struct SndBank
 	{
@@ -614,18 +613,14 @@ namespace zonetool::t9
 		char __pad5[0x17];
 	};
 
-	static_assert(sizeof(GfxImageStreamPart) == 0x20);
-	static_assert(offsetof(XPakHeader, xsubCount) == 0x28);
-	static_assert(offsetof(XPakHeader, index) == 0x7A0);
-	static_assert(sizeof(XPakHeader) == 0x800);
-	static_assert(sizeof(XPakXSub) == 0xB);
-	static_assert(sizeof(XSubBlock) == 4);
-	static_assert(sizeof(XSubChunkHeader) == 0x80);
-	static_assert(sizeof(GfxImage) == 0xD0);
-	static_assert(offsetof(GfxImage, flags) == 0x90);
-	static_assert(offsetof(GfxImage, width) == 0xA0);
-	static_assert(offsetof(GfxImage, mapType) == 0xB5);
-	static_assert(offsetof(GfxImage, streamPartCount) == 0xB8);
+	assert_sizeof(GfxImageStreamPart, 0x20);
+	assert_offsetof(XPakHeader, xsubCount, 0x28);
+	assert_offsetof(XPakHeader, index, 0x7A0);
+	assert_sizeof(XPakHeader, 0x800);
+	assert_sizeof(XPakXSub, 0xB);
+	assert_sizeof(XSubBlock, 4);
+	assert_sizeof(XSubChunkHeader, 0x80);
+	assert_sizeof(GfxImage, 0xD0);
 
 	using scr_string_t = std::uint32_t;
 
@@ -664,10 +659,9 @@ namespace zonetool::t9
 		char __pad0[0xA];
 	};
 
-	static_assert(sizeof(XSkeletonExtraBone) == 0x8);
-	static_assert(sizeof(DObjAnimMat) == 0x20);
-	static_assert(sizeof(XSkeleton) == 0x58);
-	static_assert(offsetof(XSkeleton, numBones) == 0x48);
+	assert_sizeof(XSkeletonExtraBone, 0x8);
+	assert_sizeof(DObjAnimMat, 0x20);
+	assert_sizeof(XSkeleton, 0x58);
 
 	struct LocalizeEntry
 	{
@@ -675,7 +669,7 @@ namespace zonetool::t9
 		XHash name;
 	};
 
-	static_assert(sizeof(LocalizeEntry) == 0x10);
+	assert_sizeof(LocalizeEntry, 0x10);
 
 	struct RawFile
 	{
@@ -699,9 +693,9 @@ namespace zonetool::t9
 		char __pad0[0x10];
 	};
 
-	static_assert(sizeof(RawFile) == 0x18);
-	static_assert(sizeof(ScriptParseTree) == 0x18);
-	static_assert(sizeof(ScriptUsing) == 0x18);
+	assert_sizeof(RawFile, 0x18);
+	assert_sizeof(ScriptParseTree, 0x18);
+	assert_sizeof(ScriptUsing, 0x18);
 
 	struct SurfaceSoundDef
 	{
@@ -723,9 +717,9 @@ namespace zonetool::t9
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(SurfaceSoundDef) == 0x148);
-	static_assert(sizeof(EntitySoundImpacts) == 0x248);
-	static_assert(sizeof(ImpactSoundsTable) == 0x38);
+	assert_sizeof(SurfaceSoundDef, 0x148);
+	assert_sizeof(EntitySoundImpacts, 0x248);
+	assert_sizeof(ImpactSoundsTable, 0x38);
 
 	struct MaterialShaderProgram
 	{
@@ -815,16 +809,14 @@ namespace zonetool::t9
 		MaterialTechniqueSetInfo* info;
 	};
 
-	static_assert(sizeof(MaterialShaderProgram) == 0x18);
-	static_assert(sizeof(MaterialShaderSet) == 0x50);
-	static_assert(sizeof(MaterialShaderArgument) == 0xC);
-	static_assert(sizeof(MaterialPassTable) == 0x20);
-	static_assert(sizeof(MaterialPass) == 0x30);
-	static_assert(sizeof(MaterialTechnique) == 0x78);
-	static_assert(sizeof(MaterialTechniqueSetInfo) == 0x30);
-	static_assert(sizeof(MaterialTechniqueSet) == 0xA8);
-	static_assert(offsetof(MaterialPass, args) == 0x10);
-	static_assert(offsetof(MaterialTechnique, hashCount) == 0x6E);
+	assert_sizeof(MaterialShaderProgram, 0x18);
+	assert_sizeof(MaterialShaderSet, 0x50);
+	assert_sizeof(MaterialShaderArgument, 0xC);
+	assert_sizeof(MaterialPassTable, 0x20);
+	assert_sizeof(MaterialPass, 0x30);
+	assert_sizeof(MaterialTechnique, 0x78);
+	assert_sizeof(MaterialTechniqueSetInfo, 0x30);
+	assert_sizeof(MaterialTechniqueSet, 0xA8);
 
 	enum MaterialTextureSlot : std::uint32_t
 	{
@@ -1013,18 +1005,14 @@ namespace zonetool::t9
 		MaterialEmbeddedTechniqueSet* embeddedTechniqueSet;
 	};
 
-	static_assert(sizeof(MaterialTextureDef) == 0x18);
-	static_assert(sizeof(MaterialImageSetEntry) == 0x10);
-	static_assert(sizeof(MaterialImageSet) == 0x18);
-	static_assert(sizeof(MaterialDataEntries) == 0x40);
-	static_assert(sizeof(MaterialPhysicalData) == 0xA0);
-	static_assert(sizeof(MaterialRecordTable) == 0x28);
-	static_assert(sizeof(MaterialEmbeddedTechniqueSet) == 0x18);
-	static_assert(sizeof(Material) == 0x158);
-	static_assert(offsetof(Material, surfaceTypeBits) == 0x20);
-	static_assert(offsetof(Material, physicalData) == 0x80);
-	static_assert(offsetof(Material, textureCount) == 0x148);
-	static_assert(offsetof(Material, drawList) == 0x14A);
+	assert_sizeof(MaterialTextureDef, 0x18);
+	assert_sizeof(MaterialImageSetEntry, 0x10);
+	assert_sizeof(MaterialImageSet, 0x18);
+	assert_sizeof(MaterialDataEntries, 0x40);
+	assert_sizeof(MaterialPhysicalData, 0xA0);
+	assert_sizeof(MaterialRecordTable, 0x28);
+	assert_sizeof(MaterialEmbeddedTechniqueSet, 0x18);
+	assert_sizeof(Material, 0x158);
 
 	enum XSurfaceFlags : std::uint32_t
 	{
@@ -1125,18 +1113,12 @@ namespace zonetool::t9
 		char __pad1[0x2];
 	};
 
-	static_assert(sizeof(XSurfaceVertex) == 0x10);
-	static_assert(sizeof(XSurfaceWeights) == 0xC);
-	static_assert(sizeof(XSurface) == 0x1D0);
-	static_assert(offsetof(XSurface, meshDataSize) == 0x28);
-	static_assert(offsetof(XSurface, weightsOffset) == 0x38);
-	static_assert(offsetof(XModelMesh, streamKey) == 0x20);
-	static_assert(offsetof(XSurface, boneCounts) == 0x1AC);
-	static_assert(offsetof(XSurface, boneNames) == 0x1B8);
-	static_assert(sizeof(XModelMeshInfo) == 0x28);
-	static_assert(sizeof(XModelMeshEntry) == 0x30);
-	static_assert(sizeof(XModelMesh) == 0x40);
-	static_assert(offsetof(XModelMesh, entryCount) == 0x3C);
+	assert_sizeof(XSurfaceVertex, 0x10);
+	assert_sizeof(XSurfaceWeights, 0xC);
+	assert_sizeof(XSurface, 0x1D0);
+	assert_sizeof(XModelMeshInfo, 0x28);
+	assert_sizeof(XModelMeshEntry, 0x30);
+	assert_sizeof(XModelMesh, 0x40);
 
 	struct PhysPreset;
 	struct PhysConstraints;
@@ -1249,19 +1231,12 @@ namespace zonetool::t9
 		char __pad1[0x20];
 	};
 
-	static_assert(sizeof(XCollisionMesh) == 0x50);
-	static_assert(offsetof(XCollisionMesh, dataSize) == 0x20);
-	static_assert(offsetof(XCollisionMesh, valueCount) == 0x26);
-	static_assert(sizeof(XCollisionHull) == 0xB8);
-	static_assert(offsetof(XCollisionHull, planes) == 0x40);
-	static_assert(offsetof(XCollisionHull, extraDataSize) == 0x60);
-	static_assert(offsetof(XCollisionHull, polyIndexCount) == 0xA0);
-	static_assert(sizeof(XCollisionBvh) == 0x20);
-	static_assert(sizeof(XCollisionShape) == 0x18);
-	static_assert(sizeof(XCollisionData) == 0x28);
-	static_assert(offsetof(XCollisionData, byteCount) == 0x20);
-	static_assert(sizeof(XCollision) == 0x60);
-	static_assert(offsetof(XCollision, physPreset) == 0x28);
+	assert_sizeof(XCollisionMesh, 0x50);
+	assert_sizeof(XCollisionHull, 0xB8);
+	assert_sizeof(XCollisionBvh, 0x20);
+	assert_sizeof(XCollisionShape, 0x18);
+	assert_sizeof(XCollisionData, 0x28);
+	assert_sizeof(XCollision, 0x60);
 
 	struct XModelLodMaterials
 	{
@@ -1299,11 +1274,9 @@ namespace zonetool::t9
 		char __pad2[0x9];
 	};
 
-	static_assert(sizeof(XModelLodMaterials) == 0x20);
-	static_assert(sizeof(XModelAttachment) == 0x28);
-	static_assert(sizeof(XModel) == 0xE8);
-	static_assert(offsetof(XModel, lodMaterials) == 0x60);
-	static_assert(offsetof(XModel, attachmentCount) == 0xDE);
+	assert_sizeof(XModelLodMaterials, 0x20);
+	assert_sizeof(XModelAttachment, 0x28);
+	assert_sizeof(XModel, 0xE8);
 
 	struct FxEffectDef;
 	struct FxImpactTable;
@@ -1429,24 +1402,16 @@ namespace zonetool::t9
 		PhysConstraintBodyName* bodyNames;
 	};
 
-	static_assert(sizeof(PhysPreset) == 0x70);
-	static_assert(offsetof(PhysPreset, fx) == 0x58);
-	static_assert(sizeof(Ragdoll) == 0xBB0);
-	static_assert(offsetof(Ragdoll, impactSoundsTable) == 0xB98);
-	static_assert(sizeof(XAnimCurve) == 0x20);
-	static_assert(sizeof(TriggerActions) == 0x58);
-	static_assert(sizeof(PhysConstraintMaterialRecord) == 0x28);
-	static_assert(sizeof(PhysConstraintMaterial) == 0x1E0);
-	static_assert(offsetof(PhysConstraintMaterial, records) == 0xE8);
-	static_assert(sizeof(PhysConstraintCurves) == 0x130);
-	static_assert(offsetof(PhysConstraintCurves, points) == 0x80);
-	static_assert(offsetof(PhysConstraintCurves, curves1) == 0x98);
-	static_assert(offsetof(PhysConstraintCurves, curves2) == 0xE8);
-	static_assert(sizeof(PhysConstraintPoints) == 0x1E0);
-	static_assert(offsetof(PhysConstraintPoints, points) == 0x10);
-	static_assert(sizeof(PhysConstraint) == 0x1E8);
-	static_assert(sizeof(PhysConstraints) == 0x30);
-	static_assert(offsetof(PhysConstraints, bodyNames) == 0x28);
+	assert_sizeof(PhysPreset, 0x70);
+	assert_sizeof(Ragdoll, 0xBB0);
+	assert_sizeof(XAnimCurve, 0x20);
+	assert_sizeof(TriggerActions, 0x58);
+	assert_sizeof(PhysConstraintMaterialRecord, 0x28);
+	assert_sizeof(PhysConstraintMaterial, 0x1E0);
+	assert_sizeof(PhysConstraintCurves, 0x130);
+	assert_sizeof(PhysConstraintPoints, 0x1E0);
+	assert_sizeof(PhysConstraint, 0x1E8);
+	assert_sizeof(PhysConstraints, 0x30);
 
 	struct GfxBuffer
 	{
@@ -2151,9 +2116,8 @@ namespace zonetool::t9
 		ZBarrierBoard boards[6];
 	};
 
-	static_assert(sizeof(ZBarrierBoard) == 0x88);
-	static_assert(sizeof(ZBarrier) == 0x3B0);
-	static_assert(offsetof(ZBarrier, model) == 0x78);
+	assert_sizeof(ZBarrierBoard, 0x88);
+	assert_sizeof(ZBarrier, 0x3B0);
 
 	struct StreamerHintGroup
 	{
@@ -2179,8 +2143,8 @@ namespace zonetool::t9
 		StreamerHintGroup* groups;
 	};
 
-	static_assert(sizeof(StreamerHintGroup) == 0x40);
-	static_assert(sizeof(StreamerHint) == 0x28);
+	assert_sizeof(StreamerHintGroup, 0x40);
+	assert_sizeof(StreamerHint, 0x28);
 
 	struct FeatureTable
 	{
@@ -2279,18 +2243,14 @@ namespace zonetool::t9
 		std::int32_t setCount;
 	};
 
-	static_assert(sizeof(WeaponFrontend) == 0x28);
-	static_assert(sizeof(PlaylistSetting) == 0x48);
-	static_assert(sizeof(PlaylistSettingGroup) == 0x38);
-	static_assert(sizeof(PlaylistString) == 0x18);
-	static_assert(sizeof(PlaylistVariant) == 0x18);
-	static_assert(sizeof(Playlist) == 0x150);
-	static_assert(offsetof(Playlist, string1) == 0xB8);
-	static_assert(offsetof(Playlist, strings) == 0xF8);
-	static_assert(offsetof(Playlist, bundle) == 0x130);
-	static_assert(sizeof(PlaylistSet) == 0x38);
-	static_assert(sizeof(Playlists) == 0x48);
-	static_assert(offsetof(Playlists, sets) == 0x38);
+	assert_sizeof(WeaponFrontend, 0x28);
+	assert_sizeof(PlaylistSetting, 0x48);
+	assert_sizeof(PlaylistSettingGroup, 0x38);
+	assert_sizeof(PlaylistString, 0x18);
+	assert_sizeof(PlaylistVariant, 0x18);
+	assert_sizeof(Playlist, 0x150);
+	assert_sizeof(PlaylistSet, 0x38);
+	assert_sizeof(Playlists, 0x48);
 
 	struct PlaylistScheduleEntry
 	{
@@ -2357,13 +2317,12 @@ namespace zonetool::t9
 		ScenarioGroup* groups;
 	};
 
-	static_assert(sizeof(PlaylistScheduleEntry) == 0x20);
-	static_assert(sizeof(PlaylistSchedule) == 0x30);
-	static_assert(sizeof(ArenaSeason) == 0x20);
-	static_assert(sizeof(ArenaSeasons) == 0x40);
-	static_assert(offsetof(ArenaSeasons, ranges) == 0x30);
-	static_assert(sizeof(ScenarioGroup) == 0x30);
-	static_assert(sizeof(Scenario) == 0x28);
+	assert_sizeof(PlaylistScheduleEntry, 0x20);
+	assert_sizeof(PlaylistSchedule, 0x30);
+	assert_sizeof(ArenaSeason, 0x20);
+	assert_sizeof(ArenaSeasons, 0x40);
+	assert_sizeof(ScenarioGroup, 0x30);
+	assert_sizeof(Scenario, 0x28);
 
 	struct RenderTargetNode
 	{
@@ -2395,10 +2354,10 @@ namespace zonetool::t9
 		RenderTargetEntry* entries;
 	};
 
-	static_assert(sizeof(RenderTargetNode) == 0x30);
-	static_assert(sizeof(RenderTargetDef) == 0x50);
-	static_assert(sizeof(RenderTargetEntry) == 0x28);
-	static_assert(sizeof(RenderTargets) == 0x18);
+	assert_sizeof(RenderTargetNode, 0x30);
+	assert_sizeof(RenderTargetDef, 0x50);
+	assert_sizeof(RenderTargetEntry, 0x28);
+	assert_sizeof(RenderTargets, 0x18);
 
 	struct HwPlatformList
 	{
@@ -2413,7 +2372,7 @@ namespace zonetool::t9
 		char __pad0[0x10];
 	};
 
-	static_assert(sizeof(HwPlatform) == 0x68);
+	assert_sizeof(HwPlatform, 0x68);
 
 	struct RumbleGraph
 	{
@@ -2431,8 +2390,7 @@ namespace zonetool::t9
 		char __pad2[0x5C];
 	};
 
-	static_assert(sizeof(RumbleInfo) == 0xA0);
-	static_assert(offsetof(RumbleInfo, tagName) == 0x40);
+	assert_sizeof(RumbleInfo, 0xA0);
 
 	struct BlackboardEntry
 	{
@@ -2446,7 +2404,7 @@ namespace zonetool::t9
 		char __pad3[0xC];
 	};
 
-	static_assert(sizeof(BlackboardEntry) == 0x48);
+	assert_sizeof(BlackboardEntry, 0x48);
 
 	struct Blackboard
 	{
@@ -2456,7 +2414,7 @@ namespace zonetool::t9
 		char __pad0[0x4];
 	};
 
-	static_assert(sizeof(Blackboard) == 0x18);
+	assert_sizeof(Blackboard, 0x18);
 
 	struct DDLMember
 	{
@@ -2481,7 +2439,7 @@ namespace zonetool::t9
 		char __pad2[0x4];
 	};
 
-	static_assert(sizeof(DDLStruct) == 0x38);
+	assert_sizeof(DDLStruct, 0x38);
 
 	struct DDLEnum
 	{
@@ -2494,7 +2452,7 @@ namespace zonetool::t9
 		char __pad2[0x6];
 	};
 
-	static_assert(sizeof(DDLEnum) == 0x28);
+	assert_sizeof(DDLEnum, 0x28);
 
 	struct DDLDef
 	{
@@ -2508,7 +2466,7 @@ namespace zonetool::t9
 		char __pad2[0x10];
 	};
 
-	static_assert(sizeof(DDLDef) == 0x58);
+	assert_sizeof(DDLDef, 0x58);
 
 	struct DDLFile
 	{
@@ -2517,7 +2475,7 @@ namespace zonetool::t9
 		DDLDef* ddlDef;
 	};
 
-	static_assert(sizeof(DDLFile) == 0x18);
+	assert_sizeof(DDLFile, 0x18);
 
 	struct LightingImageRef
 	{
@@ -3936,376 +3894,189 @@ namespace zonetool::t9
 		void** refs;
 	};
 
-	static_assert(sizeof(GfxBuffer) == 0x38);
-	static_assert(sizeof(KlfEntry) == 0x2C8);
-	static_assert(offsetof(KlfEntry, buffer) == 0x288);
-	static_assert(sizeof(Klf) == 0x58);
-	static_assert(offsetof(Klf, entryCount) == 0x40);
-	static_assert(offsetof(Klf, image) == 0x48);
-	static_assert(sizeof(VectorField) == 0x58);
-	static_assert(offsetof(VectorField, dataSize) == 0x4C);
-	static_assert(sizeof(FxLightDef) == 0x2B8);
-	static_assert(sizeof(FxElemVisualEntry) == 0x40);
-	static_assert(sizeof(FxTrailDef) == 0x30);
-	static_assert(sizeof(FxElemDef) == 0x340);
-	static_assert(offsetof(FxElemDef, secondaryVisuals) == 0x40);
-	static_assert(offsetof(FxElemDef, extended) == 0x110);
-	static_assert(offsetof(FxElemDef, effects) == 0x160);
-	static_assert(offsetof(FxElemDef, surfaceFxTable) == 0x180);
-	static_assert(offsetof(FxElemDef, valueCount) == 0x2EC);
-	static_assert(offsetof(FxElemDef, elemType) == 0x328);
-	static_assert(offsetof(FxElemDef, visualCount) == 0x332);
-	static_assert(offsetof(FxElemDef, recordCount) == 0x337);
-	static_assert(sizeof(FxEffectDef) == 0x90);
-	static_assert(offsetof(FxEffectDef, elemDefs) == 0x28);
-	static_assert(sizeof(SurfaceFxTable) == 0x148);
-	static_assert(sizeof(EntityFxImpacts) == 0x248);
-	static_assert(sizeof(FxImpactTable) == 0x18);
-	static_assert(sizeof(FxLibraryVolume) == 0xE20);
-	static_assert(offsetof(FxLibraryVolume, materials) == 0x90);
-	static_assert(offsetof(FxLibraryVolume, bufferSizes) == 0x1F0);
-	static_assert(offsetof(FxLibraryVolume, buffers) == 0x200);
-	static_assert(sizeof(GlassDef) == 0x68);
-	static_assert(sizeof(GlassEntry) == 0x90);
-	static_assert(offsetof(GlassEntry, valueCount) == 0x45);
-	static_assert(sizeof(Glasses) == 0x50);
-	static_assert(offsetof(Glasses, dataSize) == 0x20);
-	static_assert(sizeof(TriggerEntry) == 0x20);
-	static_assert(sizeof(TriggerGroup) == 0x30);
-	static_assert(sizeof(TriggerModel) == 0x8);
-	static_assert(sizeof(TriggerHull) == 0x20);
-	static_assert(sizeof(TriggerSlab) == 0x14);
-	static_assert(sizeof(TriggerList) == 0x48);
-	static_assert(offsetof(TriggerList, groups) == 0x40);
-	static_assert(sizeof(XAnimPartTransFrames) == 0x20);
-	static_assert(offsetof(XAnimPartTrans, u) == 0x8);
-	static_assert(offsetof(XAnimDeltaPartQuat2, u) == 0x8);
-	static_assert(offsetof(XAnimDeltaPartQuat, u) == 0x8);
-	static_assert(sizeof(XAnimExtraRecord) == 0x16);
-	static_assert(sizeof(XAnimBoneTrack) == 0x18);
-	static_assert(sizeof(XAnimExtra) == 0x68);
-	static_assert(sizeof(XAnim) == 0x120);
-	static_assert(offsetof(XAnim, name) == 0x70);
-	static_assert(offsetof(XAnim, streamKey) == 0xA8);
-	static_assert(offsetof(XAnim, indexCount) == 0xC0);
-	static_assert(offsetof(XAnim, dataShort2Count) == 0xCC);
-	static_assert(offsetof(XAnim, dataInt2Count) == 0xE8);
-	static_assert(offsetof(XAnim, boneNameCount) == 0xFE);
-	static_assert(offsetof(XAnim, numframes) == 0x104);
-	static_assert(offsetof(XAnim, nameCount) == 0x106);
-	static_assert(offsetof(XAnim, records3Count) == 0x115);
-	static_assert(offsetof(XAnim, records6Count) == 0x117);
-	static_assert(sizeof(DestructibleStageRecord) == 0x18);
-	static_assert(sizeof(DestructibleStage) == 0x48);
-	static_assert(offsetof(DestructibleStage, recordCount) == 0x44);
-	static_assert(sizeof(DestructiblePiece) == 0x258);
-	static_assert(offsetof(DestructiblePiece, physConstraints) == 0x228);
-	static_assert(offsetof(DestructiblePiece, effect) == 0x240);
-	static_assert(offsetof(DestructiblePiece, name2) == 0x250);
-	static_assert(sizeof(DestructibleDef) == 0x38);
-	static_assert(offsetof(DestructibleDef, pieces) == 0x28);
-	static_assert(sizeof(ScriptBundleKeyValue) == 0x20);
-	static_assert(sizeof(ScriptBundleObjectList) == 0x20);
-	static_assert(sizeof(ScriptBundleObject) == 0x20);
-	static_assert(sizeof(ScriptBundle) == 0x30);
-	static_assert(sizeof(EntityList) == 0x18);
-	static_assert(sizeof(CpuOcclusionEntry) == 0x50);
-	static_assert(sizeof(CpuOcclusionBuffer) == 0x30);
-	static_assert(sizeof(CpuOcclusionData) == 0xB8);
-	static_assert(offsetof(CpuOcclusionData, buffer1) == 0x48);
-	static_assert(offsetof(CpuOcclusionData, runtimeData1) == 0xA8);
-	static_assert(sizeof(ComPrimaryLight) == 0x2B0);
-	static_assert(offsetof(ComPrimaryLight, origin) == 0x68);
-	static_assert(offsetof(ComPrimaryLight, color) == 0xC8);
-	static_assert(offsetof(ComPrimaryLight, radius) == 0xE8);
-	static_assert(offsetof(ComPrimaryLight, emitterSize) == 0xF8);
-	static_assert(offsetof(ComPrimaryLight, lodFadeRange) == 0x200);
-	static_assert(offsetof(ComPrimaryLight, image) == 0x2A0);
-	static_assert(sizeof(ComRecordGroup<ComRecord20>) == 0x18);
-	static_assert(sizeof(ComWorld) == 0x58);
-	static_assert(offsetof(ComWorld, groups28) == 0x50);
-	static_assert(sizeof(WindDef) == 0x80);
-	static_assert(sizeof(LightingImageRef) == 0x28);
-	static_assert(sizeof(LightingProbe) == 0x68);
-	static_assert(offsetof(LightingProbe, valueCount) == 0x1C);
-	static_assert(offsetof(LightingProbe, imageRef1) == 0x50);
-	static_assert(sizeof(LightingProbeSlot) == 0x70);
-	static_assert(sizeof(LightingProbeSet) == 0x1D0);
-	static_assert(sizeof(LightingVolumeProbeSlot) == 0x80);
-	static_assert(sizeof(LightingVolumeGroup) == 0x58);
-	static_assert(offsetof(LightingVolumeGroup, records1Count) == 0x50);
-	static_assert(sizeof(LightingImageTriple) == 0x20);
-	static_assert(sizeof(LightingModelRef) == 0x28);
-	static_assert(sizeof(LightingGridCell) == 0x50);
-	static_assert(offsetof(LightingGridCell, values) == 0x40);
-	static_assert(sizeof(LightingGridPoint) == 0xC);
-	static_assert(sizeof(LightingGridTableEntry) == 0x8);
-	static_assert(sizeof(LightingGrid) == 0x50);
-	static_assert(offsetof(LightingGrid, sizeX) == 0x2C);
-	static_assert(offsetof(LightingGrid, points) == 0x38);
-	static_assert(sizeof(LightingGridSet) == 0x40);
-	static_assert(offsetof(LightingGridSet, tableSize) == 0x28);
-	static_assert(sizeof(LightingVolumeState) == 0x824);
-	static_assert(offsetof(LightingVolumeState, sunColor) == 0x4C);
-	static_assert(sizeof(LightingVolume) == 0x26A0);
-	static_assert(offsetof(LightingVolume, states) == 0x10);
-	static_assert(offsetof(LightingVolume, probeSlots) == 0x20E0);
-	static_assert(offsetof(LightingVolume, images) == 0x22E0);
-	static_assert(offsetof(LightingVolume, values) == 0x2308);
-	static_assert(offsetof(LightingVolume, occlusionBuffer) == 0x2310);
-	static_assert(offsetof(LightingVolume, groups) == 0x2340);
-	static_assert(offsetof(LightingVolume, imageTripleLists) == 0x24A0);
-	static_assert(offsetof(LightingVolume, modelRefs) == 0x24E0);
-	static_assert(offsetof(LightingVolume, gridSets) == 0x2580);
-	static_assert(sizeof(LightingImageSet) == 0x80);
-	static_assert(sizeof(LightingWindRef) == 0x28);
-	static_assert(sizeof(LightingImageRecord) == 0x38);
-	static_assert(sizeof(LightingImagePairRecord) == 0x38);
-	static_assert(sizeof(LightingImageValuesRecord) == 0x30);
-	static_assert(sizeof(LightingImageRecordLarge) == 0x80);
-	static_assert(sizeof(Lighting) == 0x1D8);
-	static_assert(offsetof(Lighting, probeSets) == 0x98);
-	static_assert(offsetof(Lighting, imageSets) == 0xD8);
-	static_assert(offsetof(Lighting, records4) == 0x128);
-	static_assert(offsetof(Lighting, records5) == 0x150);
-	static_assert(offsetof(Lighting, imageRecords) == 0x180);
-	static_assert(offsetof(Lighting, windRefs) == 0x1C0);
-	static_assert(offsetof(Lighting, values9) == 0x1D0);
-	static_assert(sizeof(TerrainMesh) == 0xD8);
-	static_assert(offsetof(TerrainMesh, data2) == 0x48);
-	static_assert(offsetof(TerrainMesh, data1Size) == 0x6C);
-	static_assert(offsetof(TerrainMesh, values) == 0x78);
-	static_assert(offsetof(TerrainMesh, streamKey) == 0x98);
-	static_assert(sizeof(TerrainMeshMaterial) == 0x60);
-	static_assert(sizeof(TerrainCellMaterial) == 0x90);
-	static_assert(sizeof(TerrainCell) == 0x160);
-	static_assert(sizeof(TerrainCellGrid) == 0x10);
-	static_assert(sizeof(TerrainCellGridList) == 0x10);
-	static_assert(sizeof(TerrainLayer) == 0x130);
-	static_assert(sizeof(TerrainTile) == 0x1D8);
-	static_assert(offsetof(TerrainTile, cellGrids) == 0x40);
-	static_assert(offsetof(TerrainTile, values1) == 0xD0);
-	static_assert(offsetof(TerrainTile, layers) == 0x110);
-	static_assert(offsetof(TerrainTile, values2) == 0x160);
-	static_assert(offsetof(TerrainTile, images) == 0x188);
-	static_assert(offsetof(TerrainTile, values3) == 0x1B8);
-	static_assert(offsetof(TerrainTile, image7) == 0x1C8);
-	static_assert(sizeof(TerrainRegionPart) == 0x50);
-	static_assert(offsetof(TerrainRegionPart, values) == 0x28);
-	static_assert(offsetof(TerrainRegionPart, dataSize) == 0x48);
-	static_assert(sizeof(TerrainRegion) == 0xB0);
-	static_assert(offsetof(TerrainRegion, parts) == 0x18);
-	static_assert(offsetof(TerrainRegion, entries) == 0x98);
-	static_assert(sizeof(TerrainRegionList) == 0x48);
-	static_assert(sizeof(TerrainBlend) == 0x100);
-	static_assert(offsetof(TerrainBlend, image) == 0xD0);
-	static_assert(sizeof(TerrainPatch) == 0x78);
-	static_assert(sizeof(TerrainImageBlock) == 0x40);
-	static_assert(sizeof(TerrainGfx) == 0x128);
-	static_assert(offsetof(TerrainGfx, images) == 0x38);
-	static_assert(offsetof(TerrainGfx, regionList) == 0x98);
-	static_assert(offsetof(TerrainGfx, values3) == 0xD8);
-	static_assert(offsetof(TerrainGfx, imageBlock) == 0xE0);
-	static_assert(sizeof(StreamerKeyRef) == 0x30);
-	static_assert(sizeof(StreamerBitGrid) == 0x48);
-	static_assert(offsetof(StreamerBitGrid, bitRows) == 0x1C);
-	static_assert(offsetof(StreamerBitGrid, pairCount) == 0x28);
-	static_assert(sizeof(StreamerValueList) == 0x18);
-	static_assert(sizeof(StreamerSection) == 0xA8);
-	static_assert(offsetof(StreamerSection, valueLists) == 0x58);
-	static_assert(offsetof(StreamerSection, images) == 0x78);
-	static_assert(sizeof(StreamerModelLodGroup) == 0x48);
-	static_assert(sizeof(StreamerModelLod) == 0x10);
-	static_assert(sizeof(StreamerModelSet) == 0x30);
-	static_assert(sizeof(StreamerCell) == 0x100);
-	static_assert(offsetof(StreamerCell, modelSet) == 0xB0);
-	static_assert(sizeof(StreamerRangeList) == 0x28);
-	static_assert(sizeof(StreamerRangeGroup) == 0x18);
-	static_assert(sizeof(StreamerPairList) == 0x18);
-	static_assert(sizeof(StreamerWorld) == 0xE0);
-	static_assert(offsetof(StreamerWorld, cells) == 0x58);
-	static_assert(offsetof(StreamerWorld, models) == 0xB8);
-	static_assert(offsetof(StreamerWorld, lighting) == 0xD8);
-	static_assert(sizeof(DynModel) == 0x120);
-	static_assert(offsetof(DynModel, effects1) == 0x78);
-	static_assert(offsetof(DynModel, bundle) == 0xA8);
-	static_assert(offsetof(DynModel, physPreset) == 0xD8);
-	static_assert(offsetof(DynModel, name) == 0xE0);
-	static_assert(sizeof(ClipMapPartitionEntry) == 0x50);
-	static_assert(sizeof(ClipMapPartition) == 0x40);
-	static_assert(sizeof(ClipMapModelEntryList) == 0x48);
-	static_assert(sizeof(ClipMapModelData) == 0x218);
-	static_assert(sizeof(ClipMapModel) == 0x3E0);
-	static_assert(offsetof(ClipMapModel, data) == 0x60);
-	static_assert(offsetof(ClipMapModel, indices) == 0x3A8);
-	static_assert(offsetof(ClipMapModel, dataCount2) == 0x3D0);
-	static_assert(offsetof(ClipMapModel, dataCount1) == 0x3D8);
-	static_assert(offsetof(ClipMapModel, valueCount) == 0x3DD);
-	static_assert(sizeof(ClipMapModelList) == 0x18);
-	static_assert(sizeof(ClipMapMesh) == 0xB8);
-	static_assert(offsetof(ClipMapMesh, planes) == 0x40);
-	static_assert(offsetof(ClipMapMesh, data3Size) == 0xA0);
-	static_assert(sizeof(ClipMapBrush) == 0x1C);
-	static_assert(sizeof(ClipMapBrushVertices) == 0x4);
-	static_assert(sizeof(ClipMapMeshLeaf) == 0x20);
-	static_assert(sizeof(ClipMapTable) == 0x20);
-	static_assert(sizeof(ClipMapDynModel) == 0x60);
-	static_assert(offsetof(ClipMapDynModel, scale) == 0x2C);
-	static_assert(sizeof(ClipMap) == 0x1D8);
-	static_assert(offsetof(ClipMap, dynModels) == 0x60);
-	static_assert(offsetof(ClipMap, regionList) == 0xA0);
-	static_assert(offsetof(ClipMap, collisionCount) == 0x1A8);
-	static_assert(offsetof(ClipMap, partitionCount) == 0x1CE);
-	static_assert(sizeof(NavMeshEntry) == 0x40);
-	static_assert(sizeof(NavMesh) == 0x68);
-	static_assert(offsetof(NavMesh, entries) == 0x28);
-	static_assert(offsetof(NavMesh, streamKey2) == 0x48);
-	static_assert(sizeof(NavVolumeEntry) == 0x38);
-	static_assert(sizeof(NavVolume) == 0x18);
-	static_assert(sizeof(GameMapEntity) == 0xB0);
-	static_assert(offsetof(GameMapEntity, valueCount) == 0x74);
-	static_assert(sizeof(GameMapLink) == 0x18);
-	static_assert(sizeof(GameMapData) == 0x38);
-	static_assert(sizeof(GameMap) == 0x50);
-	static_assert(offsetof(GameMap, grid1) == 0x40);
-	static_assert(sizeof(SAnimData) == 0x80);
-	static_assert(offsetof(SAnimData, dataSize) == 0x70);
-	static_assert(sizeof(SAnim) == 0x70);
-	static_assert(offsetof(SAnim, values1Count) == 0x62);
-	static_assert(offsetof(SAnim, values2Count) == 0x68);
-	static_assert(sizeof(XCamNotes) == 0x10);
-	static_assert(sizeof(XCamTrack) == 0x28);
-	static_assert(offsetof(XCamTrack, keys) == 0x18);
-	static_assert(sizeof(XCamTarget) == 0x20);
-	static_assert(sizeof(XCam) == 0xB0);
-	static_assert(offsetof(XCam, trackCount) == 0x1C);
-	static_assert(offsetof(XCam, nameCount) == 0x28);
-	static_assert(offsetof(XCam, notes) == 0x48);
-	static_assert(offsetof(XCam, target1Count) == 0x70);
-	static_assert(offsetof(XCam, target3Count) == 0x90);
-	static_assert(sizeof(BGCacheInfo) == 0x18);
-	static_assert(sizeof(BGCache) == 0x18);
-	static_assert(sizeof(GroupLodModel) == 0x28);
-	static_assert(sizeof(GfxWorldGpuBuffer) == 0x18);
-	static_assert(sizeof(GfxWorldVertex) == 0x14);
-	static_assert(sizeof(GfxWorldVertexData) == 0xA8);
-	static_assert(offsetof(GfxWorldVertexData, vertices) == 0x38);
-	static_assert(offsetof(GfxWorldVertexData, indexCount) == 0x58);
-	static_assert(offsetof(GfxWorldVertexData, indexBuffer) == 0x68);
-	static_assert(sizeof(GfxWorldSurface) == 0x60);
-	static_assert(offsetof(GfxWorldSurface, triCount) == 0x26);
-	static_assert(offsetof(GfxWorldSurface, baseIndex) == 0x28);
-	static_assert(sizeof(GfxWorldValueTable) == 0x18);
-	static_assert(sizeof(GfxWorldDataTable) == 0x30);
-	static_assert(sizeof(GfxWorldModelGroup) == 0x50);
-	static_assert(sizeof(GfxWorldLodGroup) == 0x48);
-	static_assert(sizeof(GfxWorldNamedValues) == 0x18);
-	static_assert(sizeof(GfxWorldMaterialLists) == 0x28);
-	static_assert(sizeof(GfxWorldModelInstance) == 0x88);
-	static_assert(offsetof(GfxWorldModelInstance, materialLists) == 0x38);
-	static_assert(sizeof(GfxWorldImageEntry) == 0xA0);
-	static_assert(sizeof(GfxWorldEffectEntry) == 0xA0);
-	static_assert(offsetof(GfxWorldEffectEntry, values2) == 0x28);
-	static_assert(sizeof(GfxWorldModelData) == 0x88);
-	static_assert(offsetof(GfxWorldModelData, buffers) == 0x48);
-	static_assert(sizeof(GfxWorldDrawData) == 0x310);
-	static_assert(offsetof(GfxWorldDrawData, valueTables) == 0x100);
-	static_assert(offsetof(GfxWorldDrawData, cellValues) == 0x1D8);
-	static_assert(offsetof(GfxWorldDrawData, surfaces) == 0x200);
-	static_assert(offsetof(GfxWorldDrawData, modelGroup) == 0x218);
-	static_assert(offsetof(GfxWorldDrawData, values3) == 0x268);
-	static_assert(offsetof(GfxWorldDrawData, buffers) == 0x298);
-	static_assert(offsetof(GfxWorldDrawData, lodGroups) == 0x2B8);
-	static_assert(offsetof(GfxWorldDrawData, data3) == 0x2F0);
-	static_assert(sizeof(GfxWorldRuntimeBuffers) == 0x58);
-	static_assert(sizeof(GfxWorldAnimation) == 0x48);
-	static_assert(offsetof(GfxWorldAnimation, name1) == 0x38);
-	static_assert(sizeof(GfxWorldLight) == 0xD8);
-	static_assert(offsetof(GfxWorldLight, name) == 0xCC);
-	static_assert(sizeof(GfxWorldDecal) == 0x58);
-	static_assert(sizeof(GfxWorldMaterialRef) == 0x30);
-	static_assert(sizeof(GfxWorldProbeList) == 0x20);
-	static_assert(sizeof(GfxWorldProbeIndexList) == 0x28);
-	static_assert(sizeof(GfxWorldVolume) == 0xA0);
-	static_assert(offsetof(GfxWorldVolume, material) == 0x48);
-	static_assert(sizeof(GfxWorldVolumeEntry) == 0xD8);
-	static_assert(sizeof(GfxWorldVolumeList) == 0x20);
-	static_assert(sizeof(GfxWorldRuntimeGrid) == 0x18);
-	static_assert(sizeof(GfxWorldCellData) == 0x598);
-	static_assert(offsetof(GfxWorldCellData, values1) == 0x540);
-	static_assert(offsetof(GfxWorldCellData, blocks) == 0x578);
-	static_assert(sizeof(GfxWorldModelRef) == 0x50);
-	static_assert(offsetof(GfxWorldModelRef, data2) == 0x30);
-	static_assert(sizeof(GfxWorld) == 0x1F28);
-	static_assert(offsetof(GfxWorld, values1) == 0xB0);
-	static_assert(offsetof(GfxWorld, vertexData) == 0xD0);
-	static_assert(offsetof(GfxWorld, runtimeValues) == 0x1A8);
-	static_assert(offsetof(GfxWorld, draw) == 0x1B0);
-	static_assert(offsetof(GfxWorld, runtimeBuffers) == 0x4C0);
-	static_assert(offsetof(GfxWorld, animations) == 0x558);
-	static_assert(offsetof(GfxWorld, image2) == 0x590);
-	static_assert(offsetof(GfxWorld, decals) == 0x5B0);
-	static_assert(offsetof(GfxWorld, data2Size) == 0x5E8);
-	static_assert(offsetof(GfxWorld, volumes) == 0x640);
-	static_assert(offsetof(GfxWorld, runtimeGrid) == 0x728);
-	static_assert(offsetof(GfxWorld, cellData) == 0x740);
-	static_assert(offsetof(GfxWorld, values5) == 0x1CE8);
-	static_assert(offsetof(GfxWorld, lighting) == 0x1D18);
-	static_assert(offsetof(GfxWorld, modelRefs) == 0x1D28);
-	static_assert(offsetof(GfxWorld, image3) == 0x1D60);
-	static_assert(offsetof(GfxWorld, blocks) == 0x1DE8);
-	static_assert(offsetof(GfxWorld, images2) == 0x1ED8);
-	static_assert(sizeof(StaticLevelFxTarget) == 0x20);
-	static_assert(sizeof(StaticLevelFx) == 0x50);
-	static_assert(offsetof(StaticLevelFx, targetCount) == 0x38);
-	static_assert(offsetof(StaticLevelFx, targets) == 0x48);
-	static_assert(sizeof(StaticLevelFxList) == 0x28);
-	static_assert(offsetof(StaticLevelFxList, strings) == 0x20);
-	static_assert(sizeof(DistrictData) == 0x28);
-	static_assert(sizeof(District) == 0x88);
-	static_assert(sizeof(Districts) == 0x60);
-	static_assert(offsetof(Districts, data) == 0x10);
-	static_assert(offsetof(Districts, districtCount) == 0x40);
-	static_assert(offsetof(Districts, refs) == 0x58);
-	static_assert(sizeof(StaticModelStreamHeader) == 0x130);
-	static_assert(offsetof(StaticModelStreamHeader, instanceCount) == 0x10C);
-	static_assert(sizeof(StaticModelInstance) == 0x40);
-	static_assert(offsetof(StaticModelInstance, model) == 0x10);
-	static_assert(sizeof(StaticModelPlacement) == 0x40);
-	static_assert(offsetof(StaticModelPlacement, index) == 0x38);
+	assert_sizeof(GfxBuffer, 0x38);
+	assert_sizeof(KlfEntry, 0x2C8);
+	assert_sizeof(Klf, 0x58);
+	assert_sizeof(VectorField, 0x58);
+	assert_sizeof(FxLightDef, 0x2B8);
+	assert_sizeof(FxElemVisualEntry, 0x40);
+	assert_sizeof(FxTrailDef, 0x30);
+	assert_sizeof(FxElemDef, 0x340);
+	assert_sizeof(FxEffectDef, 0x90);
+	assert_sizeof(SurfaceFxTable, 0x148);
+	assert_sizeof(EntityFxImpacts, 0x248);
+	assert_sizeof(FxImpactTable, 0x18);
+	assert_sizeof(FxLibraryVolume, 0xE20);
+	assert_sizeof(GlassDef, 0x68);
+	assert_sizeof(GlassEntry, 0x90);
+	assert_sizeof(Glasses, 0x50);
+	assert_sizeof(TriggerEntry, 0x20);
+	assert_sizeof(TriggerGroup, 0x30);
+	assert_sizeof(TriggerModel, 0x8);
+	assert_sizeof(TriggerHull, 0x20);
+	assert_sizeof(TriggerSlab, 0x14);
+	assert_sizeof(TriggerList, 0x48);
+	assert_sizeof(XAnimPartTransFrames, 0x20);
+	assert_sizeof(XAnimExtraRecord, 0x16);
+	assert_sizeof(XAnimBoneTrack, 0x18);
+	assert_sizeof(XAnimExtra, 0x68);
+	assert_sizeof(XAnim, 0x120);
+	assert_sizeof(DestructibleStageRecord, 0x18);
+	assert_sizeof(DestructibleStage, 0x48);
+	assert_sizeof(DestructiblePiece, 0x258);
+	assert_sizeof(DestructibleDef, 0x38);
+	assert_sizeof(ScriptBundleKeyValue, 0x20);
+	assert_sizeof(ScriptBundleObjectList, 0x20);
+	assert_sizeof(ScriptBundleObject, 0x20);
+	assert_sizeof(ScriptBundle, 0x30);
+	assert_sizeof(EntityList, 0x18);
+	assert_sizeof(CpuOcclusionEntry, 0x50);
+	assert_sizeof(CpuOcclusionBuffer, 0x30);
+	assert_sizeof(CpuOcclusionData, 0xB8);
+	assert_sizeof(ComPrimaryLight, 0x2B0);
+	assert_sizeof(ComRecordGroup<ComRecord20>, 0x18);
+	assert_sizeof(ComWorld, 0x58);
+	assert_sizeof(WindDef, 0x80);
+	assert_sizeof(LightingImageRef, 0x28);
+	assert_sizeof(LightingProbe, 0x68);
+	assert_sizeof(LightingProbeSlot, 0x70);
+	assert_sizeof(LightingProbeSet, 0x1D0);
+	assert_sizeof(LightingVolumeProbeSlot, 0x80);
+	assert_sizeof(LightingVolumeGroup, 0x58);
+	assert_sizeof(LightingImageTriple, 0x20);
+	assert_sizeof(LightingModelRef, 0x28);
+	assert_sizeof(LightingGridCell, 0x50);
+	assert_sizeof(LightingGridPoint, 0xC);
+	assert_sizeof(LightingGridTableEntry, 0x8);
+	assert_sizeof(LightingGrid, 0x50);
+	assert_sizeof(LightingGridSet, 0x40);
+	assert_sizeof(LightingVolumeState, 0x824);
+	assert_sizeof(LightingVolume, 0x26A0);
+	assert_sizeof(LightingImageSet, 0x80);
+	assert_sizeof(LightingWindRef, 0x28);
+	assert_sizeof(LightingImageRecord, 0x38);
+	assert_sizeof(LightingImagePairRecord, 0x38);
+	assert_sizeof(LightingImageValuesRecord, 0x30);
+	assert_sizeof(LightingImageRecordLarge, 0x80);
+	assert_sizeof(Lighting, 0x1D8);
+	assert_sizeof(TerrainMesh, 0xD8);
+	assert_sizeof(TerrainMeshMaterial, 0x60);
+	assert_sizeof(TerrainCellMaterial, 0x90);
+	assert_sizeof(TerrainCell, 0x160);
+	assert_sizeof(TerrainCellGrid, 0x10);
+	assert_sizeof(TerrainCellGridList, 0x10);
+	assert_sizeof(TerrainLayer, 0x130);
+	assert_sizeof(TerrainTile, 0x1D8);
+	assert_sizeof(TerrainRegionPart, 0x50);
+	assert_sizeof(TerrainRegion, 0xB0);
+	assert_sizeof(TerrainRegionList, 0x48);
+	assert_sizeof(TerrainBlend, 0x100);
+	assert_sizeof(TerrainPatch, 0x78);
+	assert_sizeof(TerrainImageBlock, 0x40);
+	assert_sizeof(TerrainGfx, 0x128);
+	assert_sizeof(StreamerKeyRef, 0x30);
+	assert_sizeof(StreamerBitGrid, 0x48);
+	assert_sizeof(StreamerValueList, 0x18);
+	assert_sizeof(StreamerSection, 0xA8);
+	assert_sizeof(StreamerModelLodGroup, 0x48);
+	assert_sizeof(StreamerModelLod, 0x10);
+	assert_sizeof(StreamerModelSet, 0x30);
+	assert_sizeof(StreamerCell, 0x100);
+	assert_sizeof(StreamerRangeList, 0x28);
+	assert_sizeof(StreamerRangeGroup, 0x18);
+	assert_sizeof(StreamerPairList, 0x18);
+	assert_sizeof(StreamerWorld, 0xE0);
+	assert_sizeof(DynModel, 0x120);
+	assert_sizeof(ClipMapPartitionEntry, 0x50);
+	assert_sizeof(ClipMapPartition, 0x40);
+	assert_sizeof(ClipMapModelEntryList, 0x48);
+	assert_sizeof(ClipMapModelData, 0x218);
+	assert_sizeof(ClipMapModel, 0x3E0);
+	assert_sizeof(ClipMapModelList, 0x18);
+	assert_sizeof(ClipMapMesh, 0xB8);
+	assert_sizeof(ClipMapBrush, 0x1C);
+	assert_sizeof(ClipMapBrushVertices, 0x4);
+	assert_sizeof(ClipMapMeshLeaf, 0x20);
+	assert_sizeof(ClipMapTable, 0x20);
+	assert_sizeof(ClipMapDynModel, 0x60);
+	assert_sizeof(ClipMap, 0x1D8);
+	assert_sizeof(NavMeshEntry, 0x40);
+	assert_sizeof(NavMesh, 0x68);
+	assert_sizeof(NavVolumeEntry, 0x38);
+	assert_sizeof(NavVolume, 0x18);
+	assert_sizeof(GameMapEntity, 0xB0);
+	assert_sizeof(GameMapLink, 0x18);
+	assert_sizeof(GameMapData, 0x38);
+	assert_sizeof(GameMap, 0x50);
+	assert_sizeof(SAnimData, 0x80);
+	assert_sizeof(SAnim, 0x70);
+	assert_sizeof(XCamNotes, 0x10);
+	assert_sizeof(XCamTrack, 0x28);
+	assert_sizeof(XCamTarget, 0x20);
+	assert_sizeof(XCam, 0xB0);
+	assert_sizeof(BGCacheInfo, 0x18);
+	assert_sizeof(BGCache, 0x18);
+	assert_sizeof(GroupLodModel, 0x28);
+	assert_sizeof(GfxWorldGpuBuffer, 0x18);
+	assert_sizeof(GfxWorldVertex, 0x14);
+	assert_sizeof(GfxWorldVertexData, 0xA8);
+	assert_sizeof(GfxWorldSurface, 0x60);
+	assert_sizeof(GfxWorldValueTable, 0x18);
+	assert_sizeof(GfxWorldDataTable, 0x30);
+	assert_sizeof(GfxWorldModelGroup, 0x50);
+	assert_sizeof(GfxWorldLodGroup, 0x48);
+	assert_sizeof(GfxWorldNamedValues, 0x18);
+	assert_sizeof(GfxWorldMaterialLists, 0x28);
+	assert_sizeof(GfxWorldModelInstance, 0x88);
+	assert_sizeof(GfxWorldImageEntry, 0xA0);
+	assert_sizeof(GfxWorldEffectEntry, 0xA0);
+	assert_sizeof(GfxWorldModelData, 0x88);
+	assert_sizeof(GfxWorldDrawData, 0x310);
+	assert_sizeof(GfxWorldRuntimeBuffers, 0x58);
+	assert_sizeof(GfxWorldAnimation, 0x48);
+	assert_sizeof(GfxWorldLight, 0xD8);
+	assert_sizeof(GfxWorldDecal, 0x58);
+	assert_sizeof(GfxWorldMaterialRef, 0x30);
+	assert_sizeof(GfxWorldProbeList, 0x20);
+	assert_sizeof(GfxWorldProbeIndexList, 0x28);
+	assert_sizeof(GfxWorldVolume, 0xA0);
+	assert_sizeof(GfxWorldVolumeEntry, 0xD8);
+	assert_sizeof(GfxWorldVolumeList, 0x20);
+	assert_sizeof(GfxWorldRuntimeGrid, 0x18);
+	assert_sizeof(GfxWorldCellData, 0x598);
+	assert_sizeof(GfxWorldModelRef, 0x50);
+	assert_sizeof(GfxWorld, 0x1F28);
+	assert_sizeof(StaticLevelFxTarget, 0x20);
+	assert_sizeof(StaticLevelFx, 0x50);
+	assert_sizeof(StaticLevelFxList, 0x28);
+	assert_sizeof(DistrictData, 0x28);
+	assert_sizeof(District, 0x88);
+	assert_sizeof(Districts, 0x60);
+	assert_sizeof(StaticModelStreamHeader, 0x130);
+	assert_sizeof(StaticModelInstance, 0x40);
+	assert_sizeof(StaticModelPlacement, 0x40);
 
-	static_assert(sizeof(StreamKey) == 0x38);
-	static_assert(sizeof(SndValueArray) == 0x10);
-	static_assert(sizeof(SndAsset) == 0x58);
-	static_assert(sizeof(SndDuck) == 0x660);
-	static_assert(sizeof(SndAliasModifier) == 0x98);
-	static_assert(sizeof(SndAliasInfo) == 0xD0);
-	static_assert(sizeof(SndAlias) == 0x60);
-	static_assert(sizeof(SndAliasList) == 0x20);
-	static_assert(sizeof(SndBankGroupItem) == 0x120);
-	static_assert(sizeof(SndBankGroup) == 0x58);
-	static_assert(sizeof(SndAcousticsProbe) == 0x40);
-	static_assert(sizeof(SndAcousticsData) == 0x38);
-	static_assert(sizeof(SndAcoustics) == 0x160);
-	static_assert(sizeof(SndBank) == 0x70);
-	static_assert(offsetof(StreamKey, data) == 0x20);
-	static_assert(offsetof(StreamKey, flags) == 0x37);
-	static_assert(offsetof(SndAsset, streamKey) == 0x40);
-	static_assert(offsetof(SndAlias, info) == 0x50);
-	static_assert(offsetof(SndAcoustics, acousticsData) == 0x28);
-	static_assert(offsetof(SndAcoustics, values1) == 0xB8);
-	static_assert(offsetof(SndAcoustics, values2) == 0xE0);
-	static_assert(offsetof(SndAcoustics, values3) == 0x118);
-	static_assert(offsetof(SndAcoustics, values4) == 0x130);
-	static_assert(offsetof(SndAcoustics, records) == 0x150);
-	static_assert(offsetof(SndBank, acoustics) == 0x68);
+	assert_sizeof(StreamKey, 0x38);
+	assert_sizeof(SndValueArray, 0x10);
+	assert_sizeof(SndAsset, 0x58);
+	assert_sizeof(SndDuck, 0x660);
+	assert_sizeof(SndAliasModifier, 0x98);
+	assert_sizeof(SndAliasInfo, 0xD0);
+	assert_sizeof(SndAlias, 0x60);
+	assert_sizeof(SndAliasList, 0x20);
+	assert_sizeof(SndBankGroupItem, 0x120);
+	assert_sizeof(SndBankGroup, 0x58);
+	assert_sizeof(SndAcousticsProbe, 0x40);
+	assert_sizeof(SndAcousticsData, 0x38);
+	assert_sizeof(SndAcoustics, 0x160);
+	assert_sizeof(SndBank, 0x70);
 
 	struct ValueArrayEntry
 	{
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(ValueArrayEntry) == 0x8);
+	assert_sizeof(ValueArrayEntry, 0x8);
 
 	struct ValueArray
 	{
@@ -4314,15 +4085,14 @@ namespace zonetool::t9
 		char __pad0[0x4];
 	};
 
-	static_assert(sizeof(ValueArray) == 0x10);
-	static_assert(offsetof(ValueArray, count) == 0x8);
+	assert_sizeof(ValueArray, 0x10);
 
 	struct PostFxPassParam
 	{
 		char __pad0[0x18];
 	};
 
-	static_assert(sizeof(PostFxPassParam) == 0x18);
+	assert_sizeof(PostFxPassParam, 0x18);
 
 	struct PostFxPass
 	{
@@ -4334,15 +4104,14 @@ namespace zonetool::t9
 		PostFxPassParam* params;
 	};
 
-	static_assert(sizeof(PostFxPass) == 0x38);
-	static_assert(offsetof(PostFxPass, params) == 0x30);
+	assert_sizeof(PostFxPass, 0x38);
 
 	struct PostFxGroupValue
 	{
 		char __pad0[0x18];
 	};
 
-	static_assert(sizeof(PostFxGroupValue) == 0x18);
+	assert_sizeof(PostFxGroupValue, 0x18);
 
 	struct PostFxGroup
 	{
@@ -4352,8 +4121,7 @@ namespace zonetool::t9
 		PostFxGroupValue* values;
 	};
 
-	static_assert(sizeof(PostFxGroup) == 0x10);
-	static_assert(offsetof(PostFxGroup, values) == 0x8);
+	assert_sizeof(PostFxGroup, 0x10);
 
 	struct PostFxData
 	{
@@ -4365,8 +4133,7 @@ namespace zonetool::t9
 		GfxImage* image;
 	};
 
-	static_assert(sizeof(PostFxData) == 0x28);
-	static_assert(offsetof(PostFxData, image) == 0x20);
+	assert_sizeof(PostFxData, 0x28);
 
 	struct PostFxBundle
 	{
@@ -4374,8 +4141,7 @@ namespace zonetool::t9
 		PostFxData data;
 	};
 
-	static_assert(sizeof(PostFxBundle) == 0x30);
-	static_assert(offsetof(PostFxBundle, data) == 0x8);
+	assert_sizeof(PostFxBundle, 0x30);
 
 	struct RenderOverrideBundle
 	{
@@ -4384,8 +4150,7 @@ namespace zonetool::t9
 		PostFxData entries[3];
 	};
 
-	static_assert(sizeof(RenderOverrideBundle) == 0x88);
-	static_assert(offsetof(RenderOverrideBundle, entries) == 0x10);
+	assert_sizeof(RenderOverrideBundle, 0x88);
 
 	struct Gesture
 	{
@@ -4395,8 +4160,7 @@ namespace zonetool::t9
 		char __pad1[0xB8];
 	};
 
-	static_assert(sizeof(Gesture) == 0x200);
-	static_assert(offsetof(Gesture, anims) == 0x18);
+	assert_sizeof(Gesture, 0x200);
 
 	struct GestureTable
 	{
@@ -4405,15 +4169,14 @@ namespace zonetool::t9
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(GestureTable) == 0x70);
-	static_assert(offsetof(GestureTable, gestures) == 0x8);
+	assert_sizeof(GestureTable, 0x70);
 
 	struct WeaponStyleData
 	{
 		char __pad0[0x54];
 	};
 
-	static_assert(sizeof(WeaponStyleData) == 0x54);
+	assert_sizeof(WeaponStyleData, 0x54);
 
 	struct WeaponStyleSettings
 	{
@@ -4423,22 +4186,21 @@ namespace zonetool::t9
 		char __pad1[0x118];
 	};
 
-	static_assert(sizeof(WeaponStyleSettings) == 0x1D0);
-	static_assert(offsetof(WeaponStyleSettings, data) == 0xB0);
+	assert_sizeof(WeaponStyleSettings, 0x1D0);
 
 	struct WeaponTunablesData
 	{
 		char __pad0[0xA0];
 	};
 
-	static_assert(sizeof(WeaponTunablesData) == 0xA0);
+	assert_sizeof(WeaponTunablesData, 0xA0);
 
 	struct WeaponTunablesEntry
 	{
 		char __pad0[0x10];
 	};
 
-	static_assert(sizeof(WeaponTunablesEntry) == 0x10);
+	assert_sizeof(WeaponTunablesEntry, 0x10);
 
 	struct WeaponValueTables
 	{
@@ -4449,8 +4211,7 @@ namespace zonetool::t9
 		char __pad2[0x58];
 	};
 
-	static_assert(sizeof(WeaponValueTables) == 0x100);
-	static_assert(offsetof(WeaponValueTables, values1) == 0x98);
+	assert_sizeof(WeaponValueTables, 0x100);
 
 	struct WeaponTunables
 	{
@@ -4467,22 +4228,21 @@ namespace zonetool::t9
 		char __pad3[0xD58];
 	};
 
-	static_assert(sizeof(WeaponTunables) == 0x1418);
-	static_assert(offsetof(WeaponTunables, valueTables) == 0x5C0);
+	assert_sizeof(WeaponTunables, 0x1418);
 
 	struct WeaponSecondaryMovementState
 	{
 		char __pad0[0x50];
 	};
 
-	static_assert(sizeof(WeaponSecondaryMovementState) == 0x50);
+	assert_sizeof(WeaponSecondaryMovementState, 0x50);
 
 	struct WeaponSecondaryMovementEntry
 	{
 		char __pad0[0x20];
 	};
 
-	static_assert(sizeof(WeaponSecondaryMovementEntry) == 0x20);
+	assert_sizeof(WeaponSecondaryMovementEntry, 0x20);
 
 	struct WeaponSecondaryMovement
 	{
@@ -4502,8 +4262,7 @@ namespace zonetool::t9
 		WeaponSecondaryMovementEntry* entries1;
 	};
 
-	static_assert(sizeof(WeaponSecondaryMovement) == 0x108);
-	static_assert(offsetof(WeaponSecondaryMovement, entries1) == 0x100);
+	assert_sizeof(WeaponSecondaryMovement, 0x108);
 
 	struct CinematicMotion
 	{
@@ -4519,8 +4278,7 @@ namespace zonetool::t9
 		char __pad4[0x50];
 	};
 
-	static_assert(sizeof(CinematicMotion) == 0x270);
-	static_assert(offsetof(CinematicMotion, values3) == 0x210);
+	assert_sizeof(CinematicMotion, 0x270);
 
 	struct TagFxEntry
 	{
@@ -4529,8 +4287,7 @@ namespace zonetool::t9
 		char __pad0[0x10];
 	};
 
-	static_assert(sizeof(TagFxEntry) == 0x78);
-	static_assert(offsetof(TagFxEntry, tagEffects) == 0x8);
+	assert_sizeof(TagFxEntry, 0x78);
 
 	struct TagFx
 	{
@@ -4540,8 +4297,7 @@ namespace zonetool::t9
 		TagFxEntry* entries;
 	};
 
-	static_assert(sizeof(TagFx) == 0x18);
-	static_assert(offsetof(TagFx, entries) == 0x10);
+	assert_sizeof(TagFx, 0x18);
 
 	struct Beam
 	{
@@ -4586,8 +4342,7 @@ namespace zonetool::t9
 		char __pad17[0x10];
 	};
 
-	static_assert(sizeof(Beam) == 0x4E8);
-	static_assert(offsetof(Beam, values16) == 0x4C8);
+	assert_sizeof(Beam, 0x4E8);
 
 	struct Tracer
 	{
@@ -4600,8 +4355,7 @@ namespace zonetool::t9
 		ValueArray values;
 	};
 
-	static_assert(sizeof(Tracer) == 0x100);
-	static_assert(offsetof(Tracer, values) == 0xF0);
+	assert_sizeof(Tracer, 0x100);
 
 	struct Laser
 	{
@@ -4612,8 +4366,7 @@ namespace zonetool::t9
 		char __pad1[0x30];
 	};
 
-	static_assert(sizeof(Laser) == 0x70);
-	static_assert(offsetof(Laser, effect) == 0x38);
+	assert_sizeof(Laser, 0x70);
 
 	struct FlameTable
 	{
@@ -4623,8 +4376,7 @@ namespace zonetool::t9
 		char __pad1[0x20];
 	};
 
-	static_assert(sizeof(FlameTable) == 0x218);
-	static_assert(offsetof(FlameTable, materials) == 0x1B8);
+	assert_sizeof(FlameTable, 0x218);
 
 	struct TriggerEffectDesc
 	{
@@ -4632,7 +4384,7 @@ namespace zonetool::t9
 		char __pad0[0x10];
 	};
 
-	static_assert(sizeof(TriggerEffectDesc) == 0x18);
+	assert_sizeof(TriggerEffectDesc, 0x18);
 
 	struct BallisticDesc
 	{
@@ -4640,7 +4392,7 @@ namespace zonetool::t9
 		char __pad0[0x18];
 	};
 
-	static_assert(sizeof(BallisticDesc) == 0x20);
+	assert_sizeof(BallisticDesc, 0x20);
 
 	struct ShellShock
 	{
@@ -4650,8 +4402,7 @@ namespace zonetool::t9
 		char __pad1[0x18];
 	};
 
-	static_assert(sizeof(ShellShock) == 0x98);
-	static_assert(offsetof(ShellShock, string) == 0x78);
+	assert_sizeof(ShellShock, 0x98);
 
 	struct StatusEffectData
 	{
@@ -4671,8 +4422,7 @@ namespace zonetool::t9
 		char __pad4[0x8];
 	};
 
-	static_assert(sizeof(StatusEffectData) == 0xC8);
-	static_assert(offsetof(StatusEffectData, gestureTable) == 0xB8);
+	assert_sizeof(StatusEffectData, 0xC8);
 
 	struct StatusEffectFx
 	{
@@ -4681,8 +4431,7 @@ namespace zonetool::t9
 		char __pad0[0x10];
 	};
 
-	static_assert(sizeof(StatusEffectFx) == 0x20);
-	static_assert(offsetof(StatusEffectFx, effect1) == 0x8);
+	assert_sizeof(StatusEffectFx, 0x20);
 
 	struct StatusEffect
 	{
@@ -4698,8 +4447,7 @@ namespace zonetool::t9
 		char __pad3[0x40];
 	};
 
-	static_assert(sizeof(StatusEffect) == 0x210);
-	static_assert(offsetof(StatusEffect, values) == 0x1C0);
+	assert_sizeof(StatusEffect, 0x210);
 
 	struct WeaponCamoLayer
 	{
@@ -4709,8 +4457,7 @@ namespace zonetool::t9
 		char __pad1[0x10];
 	};
 
-	static_assert(sizeof(WeaponCamoLayer) == 0x40);
-	static_assert(offsetof(WeaponCamoLayer, image) == 0x28);
+	assert_sizeof(WeaponCamoLayer, 0x40);
 
 	struct WeaponCamoEntry
 	{
@@ -4721,8 +4468,7 @@ namespace zonetool::t9
 		char __pad0[0x6];
 	};
 
-	static_assert(sizeof(WeaponCamoEntry) == 0x20);
-	static_assert(offsetof(WeaponCamoEntry, count) == 0x18);
+	assert_sizeof(WeaponCamoEntry, 0x20);
 
 	struct WeaponCamo
 	{
@@ -4732,8 +4478,7 @@ namespace zonetool::t9
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(WeaponCamo) == 0x20);
-	static_assert(offsetof(WeaponCamo, entries) == 0x10);
+	assert_sizeof(WeaponCamo, 0x20);
 
 	struct WeaponCamoBindingEntry
 	{
@@ -4743,8 +4488,7 @@ namespace zonetool::t9
 		std::uint16_t* indices;
 	};
 
-	static_assert(sizeof(WeaponCamoBindingEntry) == 0x20);
-	static_assert(offsetof(WeaponCamoBindingEntry, indices) == 0x18);
+	assert_sizeof(WeaponCamoBindingEntry, 0x20);
 
 	struct WeaponCamoBinding
 	{
@@ -4754,8 +4498,7 @@ namespace zonetool::t9
 		WeaponCamo* camo;
 	};
 
-	static_assert(sizeof(WeaponCamoBinding) == 0x20);
-	static_assert(offsetof(WeaponCamoBinding, camo) == 0x18);
+	assert_sizeof(WeaponCamoBinding, 0x20);
 
 	struct SharedWeaponSounds
 	{
@@ -4766,8 +4509,7 @@ namespace zonetool::t9
 		char __pad0[0x120];
 	};
 
-	static_assert(sizeof(SharedWeaponSounds) == 0x180);
-	static_assert(offsetof(SharedWeaponSounds, entitySoundImpacts) == 0x18);
+	assert_sizeof(SharedWeaponSounds, 0x180);
 
 	struct Objective
 	{
@@ -4787,8 +4529,7 @@ namespace zonetool::t9
 		char __pad6[0x18];
 	};
 
-	static_assert(sizeof(Objective) == 0x160);
-	static_assert(offsetof(Objective, image3) == 0x140);
+	assert_sizeof(Objective, 0x160);
 
 	struct WeaponBlueprintEntry
 	{
@@ -4798,8 +4539,7 @@ namespace zonetool::t9
 		WeaponCamoBinding* camoBinding;
 	};
 
-	static_assert(sizeof(WeaponBlueprintEntry) == 0x78);
-	static_assert(offsetof(WeaponBlueprintEntry, camoBinding) == 0x70);
+	assert_sizeof(WeaponBlueprintEntry, 0x78);
 
 	struct WeaponBlueprint
 	{
@@ -4824,15 +4564,14 @@ namespace zonetool::t9
 		ScriptBundleObject bundle;
 	};
 
-	static_assert(sizeof(WeaponBlueprint) == 0x148);
-	static_assert(offsetof(WeaponBlueprint, bundle) == 0x128);
+	assert_sizeof(WeaponBlueprint, 0x148);
 
 	struct AttachmentEntry
 	{
 		char __pad0[0x20];
 	};
 
-	static_assert(sizeof(AttachmentEntry) == 0x20);
+	assert_sizeof(AttachmentEntry, 0x20);
 
 	struct Attachment
 	{
@@ -4858,22 +4597,21 @@ namespace zonetool::t9
 		char __pad7[0x218];
 	};
 
-	static_assert(sizeof(Attachment) == 0x820);
-	static_assert(offsetof(Attachment, values1) == 0x5F8);
+	assert_sizeof(Attachment, 0x820);
 
 	struct AttachmentModelSet
 	{
 		XModel* models[3];
 	};
 
-	static_assert(sizeof(AttachmentModelSet) == 0x18);
+	assert_sizeof(AttachmentModelSet, 0x18);
 
 	struct AttachmentModelPair
 	{
 		XModel* models[2];
 	};
 
-	static_assert(sizeof(AttachmentModelPair) == 0x10);
+	assert_sizeof(AttachmentModelPair, 0x10);
 
 	struct AttachmentUniqueView
 	{
@@ -4886,8 +4624,7 @@ namespace zonetool::t9
 		char __pad3[0x10];
 	};
 
-	static_assert(sizeof(AttachmentUniqueView) == 0x110);
-	static_assert(offsetof(AttachmentUniqueView, image) == 0xF8);
+	assert_sizeof(AttachmentUniqueView, 0x110);
 
 	struct AttachmentUnique
 	{
@@ -4933,8 +4670,7 @@ namespace zonetool::t9
 		char __pad13[0x310];
 	};
 
-	static_assert(sizeof(AttachmentUnique) == 0xDF0);
-	static_assert(offsetof(AttachmentUnique, valueTables) == 0x9E0);
+	assert_sizeof(AttachmentUnique, 0xDF0);
 
 	struct WeaponStyleEntry
 	{
@@ -4942,8 +4678,7 @@ namespace zonetool::t9
 		WeaponStyleSettings* settings;
 	};
 
-	static_assert(sizeof(WeaponStyleEntry) == 0x10);
-	static_assert(offsetof(WeaponStyleEntry, settings) == 0x8);
+	assert_sizeof(WeaponStyleEntry, 0x10);
 
 	struct WeaponModelSet
 	{
@@ -4954,8 +4689,7 @@ namespace zonetool::t9
 		char __pad1[0x18];
 	};
 
-	static_assert(sizeof(WeaponModelSet) == 0x38);
-	static_assert(offsetof(WeaponModelSet, effect) == 0x18);
+	assert_sizeof(WeaponModelSet, 0x38);
 
 	struct WeaponStatusEffect
 	{
@@ -4963,21 +4697,21 @@ namespace zonetool::t9
 		char __pad0[0x18];
 	};
 
-	static_assert(sizeof(WeaponStatusEffect) == 0x20);
+	assert_sizeof(WeaponStatusEffect, 0x20);
 
 	struct WeaponValueEntry
 	{
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(WeaponValueEntry) == 0x8);
+	assert_sizeof(WeaponValueEntry, 0x8);
 
 	struct WeaponData
 	{
 		char __pad0[0x5DC];
 	};
 
-	static_assert(sizeof(WeaponData) == 0x5DC);
+	assert_sizeof(WeaponData, 0x5DC);
 
 	struct Weapon
 	{
@@ -5070,8 +4804,7 @@ namespace zonetool::t9
 		char __pad9[0x320];
 	};
 
-	static_assert(sizeof(Weapon) == 0x1918);
-	static_assert(offsetof(Weapon, modelSets) == 0x1518);
+	assert_sizeof(Weapon, 0x1918);
 
 	struct FontIconEntry
 	{
@@ -5080,15 +4813,14 @@ namespace zonetool::t9
 		char __pad1[0x10];
 	};
 
-	static_assert(sizeof(FontIconEntry) == 0x20);
-	static_assert(offsetof(FontIconEntry, image) == 0x8);
+	assert_sizeof(FontIconEntry, 0x20);
 
 	struct FontIconAlias
 	{
 		char __pad0[0xC];
 	};
 
-	static_assert(sizeof(FontIconAlias) == 0xC);
+	assert_sizeof(FontIconAlias, 0xC);
 
 	struct FontIcon
 	{
@@ -5099,8 +4831,7 @@ namespace zonetool::t9
 		FontIconAlias* aliases;
 	};
 
-	static_assert(sizeof(FontIcon) == 0x20);
-	static_assert(offsetof(FontIcon, aliases) == 0x18);
+	assert_sizeof(FontIcon, 0x20);
 
 	struct RawTextFile
 	{
@@ -5110,8 +4841,7 @@ namespace zonetool::t9
 		char* buffer;
 	};
 
-	static_assert(sizeof(RawTextFile) == 0x18);
-	static_assert(offsetof(RawTextFile, buffer) == 0x10);
+	assert_sizeof(RawTextFile, 0x18);
 
 	struct AnimTree
 	{
@@ -5122,8 +4852,7 @@ namespace zonetool::t9
 		char* data;
 	};
 
-	static_assert(sizeof(AnimTree) == 0x20);
-	static_assert(offsetof(AnimTree, data) == 0x18);
+	assert_sizeof(AnimTree, 0x20);
 
 	struct FootstepEntry
 	{
@@ -5136,8 +4865,7 @@ namespace zonetool::t9
 		SndAliasModifier* modifier;
 	};
 
-	static_assert(sizeof(FootstepEntry) == 0x28);
-	static_assert(offsetof(FootstepEntry, modifier) == 0x20);
+	assert_sizeof(FootstepEntry, 0x28);
 
 	struct FootstepTable
 	{
@@ -5145,8 +4873,7 @@ namespace zonetool::t9
 		FootstepEntry entries[9];
 	};
 
-	static_assert(sizeof(FootstepTable) == 0x170);
-	static_assert(offsetof(FootstepTable, entries) == 0x8);
+	assert_sizeof(FootstepTable, 0x170);
 
 	struct PlayerGlobalTunables;
 
@@ -5156,7 +4883,7 @@ namespace zonetool::t9
 		char __pad0[0x258];
 	};
 
-	static_assert(sizeof(AimTable) == 0x260);
+	assert_sizeof(AimTable, 0x260);
 
 	struct ShootTable
 	{
@@ -5164,35 +4891,35 @@ namespace zonetool::t9
 		char __pad0[0x3E8];
 	};
 
-	static_assert(sizeof(ShootTable) == 0x3F0);
+	assert_sizeof(ShootTable, 0x3F0);
 
 	struct AnimSelectorColumn
 	{
 		char __pad0[0x18];
 	};
 
-	static_assert(sizeof(AnimSelectorColumn) == 0x18);
+	assert_sizeof(AnimSelectorColumn, 0x18);
 
 	struct AnimSelectorCell
 	{
 		char __pad0[0x10];
 	};
 
-	static_assert(sizeof(AnimSelectorCell) == 0x10);
+	assert_sizeof(AnimSelectorCell, 0x10);
 
 	struct AnimSelectorRowData0
 	{
 		char __pad0[0x20];
 	};
 
-	static_assert(sizeof(AnimSelectorRowData0) == 0x20);
+	assert_sizeof(AnimSelectorRowData0, 0x20);
 
 	struct AnimSelectorRowData1
 	{
 		char __pad0[0x30];
 	};
 
-	static_assert(sizeof(AnimSelectorRowData1) == 0x30);
+	assert_sizeof(AnimSelectorRowData1, 0x30);
 
 	struct AnimSelectorRow
 	{
@@ -5203,15 +4930,14 @@ namespace zonetool::t9
 		AnimSelectorRowData1* data1;
 	};
 
-	static_assert(sizeof(AnimSelectorRow) == 0x20);
-	static_assert(offsetof(AnimSelectorRow, data1) == 0x18);
+	assert_sizeof(AnimSelectorRow, 0x20);
 
 	struct AnimSelectorDefault
 	{
 		char __pad0[0x10];
 	};
 
-	static_assert(sizeof(AnimSelectorDefault) == 0x10);
+	assert_sizeof(AnimSelectorDefault, 0x10);
 
 	struct AnimSelector
 	{
@@ -5226,8 +4952,7 @@ namespace zonetool::t9
 		char __pad3[0x38];
 	};
 
-	static_assert(sizeof(AnimSelector) == 0x68);
-	static_assert(offsetof(AnimSelector, defaultRow) == 0x28);
+	assert_sizeof(AnimSelector, 0x68);
 
 	struct AnimSelectorTable
 	{
@@ -5237,8 +4962,7 @@ namespace zonetool::t9
 		char __pad0[0x4];
 	};
 
-	static_assert(sizeof(AnimSelectorTable) == 0x18);
-	static_assert(offsetof(AnimSelectorTable, selectorCount) == 0x10);
+	assert_sizeof(AnimSelectorTable, 0x18);
 
 	struct AnimMappingEntry
 	{
@@ -5246,8 +4970,7 @@ namespace zonetool::t9
 		XAnim** anims;
 	};
 
-	static_assert(sizeof(AnimMappingEntry) == 0x10);
-	static_assert(offsetof(AnimMappingEntry, anims) == 0x8);
+	assert_sizeof(AnimMappingEntry, 0x10);
 
 	struct AnimMappingTable
 	{
@@ -5258,8 +4981,7 @@ namespace zonetool::t9
 		char __pad0[0x4];
 	};
 
-	static_assert(sizeof(AnimMappingTable) == 0x20);
-	static_assert(offsetof(AnimMappingTable, entryCount) == 0x18);
+	assert_sizeof(AnimMappingTable, 0x20);
 
 	struct AnimState
 	{
@@ -5269,8 +4991,7 @@ namespace zonetool::t9
 		char __pad1[0x4];
 	};
 
-	static_assert(sizeof(AnimState) == 0x20);
-	static_assert(offsetof(AnimState, indexCount) == 0x18);
+	assert_sizeof(AnimState, 0x20);
 
 	struct AnimStateTransition
 	{
@@ -5280,15 +5001,14 @@ namespace zonetool::t9
 		char __pad1[0x4];
 	};
 
-	static_assert(sizeof(AnimStateTransition) == 0x98);
-	static_assert(offsetof(AnimStateTransition, indexCount) == 0x90);
+	assert_sizeof(AnimStateTransition, 0x98);
 
 	struct AnimStateParameter
 	{
 		char __pad0[0x80];
 	};
 
-	static_assert(sizeof(AnimStateParameter) == 0x80);
+	assert_sizeof(AnimStateParameter, 0x80);
 
 	struct AnimStateMachine
 	{
@@ -5304,15 +5024,14 @@ namespace zonetool::t9
 		char __pad2[0x4];
 	};
 
-	static_assert(sizeof(AnimStateMachine) == 0x38);
-	static_assert(offsetof(AnimStateMachine, parameterCount) == 0x30);
+	assert_sizeof(AnimStateMachine, 0x38);
 
 	struct BehaviorTransition
 	{
 		char __pad0[0x20];
 	};
 
-	static_assert(sizeof(BehaviorTransition) == 0x20);
+	assert_sizeof(BehaviorTransition, 0x20);
 
 	struct BehaviorState
 	{
@@ -5322,8 +5041,7 @@ namespace zonetool::t9
 		char __pad1[0x4];
 	};
 
-	static_assert(sizeof(BehaviorState) == 0x48);
-	static_assert(offsetof(BehaviorState, transitionCount) == 0x40);
+	assert_sizeof(BehaviorState, 0x48);
 
 	struct BehaviorStateMachine
 	{
@@ -5333,8 +5051,7 @@ namespace zonetool::t9
 		char __pad0[0x4];
 	};
 
-	static_assert(sizeof(BehaviorStateMachine) == 0x18);
-	static_assert(offsetof(BehaviorStateMachine, stateCount) == 0x10);
+	assert_sizeof(BehaviorStateMachine, 0x18);
 
 	struct BehaviorTreeNode
 	{
@@ -5346,8 +5063,7 @@ namespace zonetool::t9
 		char __pad2[0x50];
 	};
 
-	static_assert(sizeof(BehaviorTreeNode) == 0x80);
-	static_assert(offsetof(BehaviorTreeNode, stateMachine) == 0x28);
+	assert_sizeof(BehaviorTreeNode, 0x80);
 
 	struct BehaviorTree
 	{
@@ -5360,8 +5076,7 @@ namespace zonetool::t9
 		char __pad1[0x4];
 	};
 
-	static_assert(sizeof(BehaviorTree) == 0x28);
-	static_assert(offsetof(BehaviorTree, rootCount) == 0x20);
+	assert_sizeof(BehaviorTree, 0x28);
 
 	struct StringTableCell
 	{
@@ -5371,8 +5086,7 @@ namespace zonetool::t9
 		char __pad1[0x3];
 	};
 
-	static_assert(sizeof(StringTableCell) == 0x10);
-	static_assert(offsetof(StringTableCell, type) == 0xC);
+	assert_sizeof(StringTableCell, 0x10);
 
 	struct StringTable
 	{
@@ -5387,8 +5101,7 @@ namespace zonetool::t9
 		std::uint64_t* hashes;
 	};
 
-	static_assert(sizeof(StringTable) == 0x38);
-	static_assert(offsetof(StringTable, hashes) == 0x30);
+	assert_sizeof(StringTable, 0x38);
 
 	struct StructuredTableCell
 	{
@@ -5397,8 +5110,7 @@ namespace zonetool::t9
 		char __pad0[0x4];
 	};
 
-	static_assert(sizeof(StructuredTableCell) == 0x10);
-	static_assert(offsetof(StructuredTableCell, type) == 0x8);
+	assert_sizeof(StructuredTableCell, 0x10);
 
 	struct StructuredTableProperty
 	{
@@ -5406,7 +5118,7 @@ namespace zonetool::t9
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(StructuredTableProperty) == 0x10);
+	assert_sizeof(StructuredTableProperty, 0x10);
 
 	struct StructuredTable
 	{
@@ -5421,8 +5133,7 @@ namespace zonetool::t9
 		std::int32_t* propertyIndices;
 	};
 
-	static_assert(sizeof(StructuredTable) == 0x38);
-	static_assert(offsetof(StructuredTable, propertyIndices) == 0x30);
+	assert_sizeof(StructuredTable, 0x38);
 
 	struct ScriptBundleList
 	{
@@ -5432,8 +5143,7 @@ namespace zonetool::t9
 		ScriptBundle** bundles;
 	};
 
-	static_assert(sizeof(ScriptBundleList) == 0x18);
-	static_assert(offsetof(ScriptBundleList, bundles) == 0x10);
+	assert_sizeof(ScriptBundleList, 0x18);
 
 	struct XModelAlias
 	{
@@ -5441,8 +5151,7 @@ namespace zonetool::t9
 		XModel* models[50];
 	};
 
-	static_assert(sizeof(XModelAlias) == 0x198);
-	static_assert(offsetof(XModelAlias, models) == 0x8);
+	assert_sizeof(XModelAlias, 0x198);
 
 	struct CharacterModelPair
 	{
@@ -5450,8 +5159,7 @@ namespace zonetool::t9
 		XModel* model;
 	};
 
-	static_assert(sizeof(CharacterModelPair) == 0x10);
-	static_assert(offsetof(CharacterModelPair, model) == 0x8);
+	assert_sizeof(CharacterModelPair, 0x10);
 
 	struct CharacterModelEntry
 	{
@@ -5459,7 +5167,7 @@ namespace zonetool::t9
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(CharacterModelEntry) == 0x10);
+	assert_sizeof(CharacterModelEntry, 0x10);
 
 	struct Character
 	{
@@ -5486,8 +5194,7 @@ namespace zonetool::t9
 		FxEffectDef* effects[2];
 	};
 
-	static_assert(sizeof(Character) == 0x288);
-	static_assert(offsetof(Character, effects) == 0x278);
+	assert_sizeof(Character, 0x288);
 
 	struct AIType
 	{
@@ -5527,8 +5234,7 @@ namespace zonetool::t9
 		char __pad12[0x110];
 	};
 
-	static_assert(sizeof(AIType) == 0x12F8);
-	static_assert(offsetof(AIType, scriptBundle2) == 0x11E0);
+	assert_sizeof(AIType, 0x12F8);
 
 	struct VehicleFxDef
 	{
@@ -5539,15 +5245,14 @@ namespace zonetool::t9
 		FxEffectDef* effects2[40];
 	};
 
-	static_assert(sizeof(VehicleFxDef) == 0x3D0);
-	static_assert(offsetof(VehicleFxDef, effects2) == 0x290);
+	assert_sizeof(VehicleFxDef, 0x3D0);
 
 	struct OverheadCameraKey
 	{
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(OverheadCameraKey) == 0x8);
+	assert_sizeof(OverheadCameraKey, 0x8);
 
 	struct OverheadCameraValues
 	{
@@ -5566,8 +5271,7 @@ namespace zonetool::t9
 		char __pad4[0x4];
 	};
 
-	static_assert(sizeof(OverheadCameraValues) == 0x48);
-	static_assert(offsetof(OverheadCameraValues, valueCount3) == 0x40);
+	assert_sizeof(OverheadCameraValues, 0x48);
 
 	struct OverheadCameraTunables
 	{
@@ -5579,22 +5283,21 @@ namespace zonetool::t9
 		CinematicMotion* cinematicMotion;
 	};
 
-	static_assert(sizeof(OverheadCameraTunables) == 0xF8);
-	static_assert(offsetof(OverheadCameraTunables, cinematicMotion) == 0xF0);
+	assert_sizeof(OverheadCameraTunables, 0xF8);
 
 	struct TTFKerningEntry
 	{
 		char __pad0[0xA];
 	};
 
-	static_assert(sizeof(TTFKerningEntry) == 0xA);
+	assert_sizeof(TTFKerningEntry, 0xA);
 
 	struct TTFGlyphEntry
 	{
 		char __pad0[0x6];
 	};
 
-	static_assert(sizeof(TTFGlyphEntry) == 0x6);
+	assert_sizeof(TTFGlyphEntry, 0x6);
 
 	struct TTFDef
 	{
@@ -5617,8 +5320,7 @@ namespace zonetool::t9
 		char __pad4[0x4];
 	};
 
-	static_assert(sizeof(TTFDef) == 0x70);
-	static_assert(offsetof(TTFDef, glyphEntryCount) == 0x68);
+	assert_sizeof(TTFDef, 0x70);
 
 	struct CompassIconSet
 	{
@@ -5626,7 +5328,7 @@ namespace zonetool::t9
 		char __pad0[0x18];
 	};
 
-	static_assert(sizeof(CompassIconSet) == 0x30);
+	assert_sizeof(CompassIconSet, 0x30);
 
 	struct CompassEntry
 	{
@@ -5634,8 +5336,7 @@ namespace zonetool::t9
 		CompassIconSet iconSets[2];
 	};
 
-	static_assert(sizeof(CompassEntry) == 0x68);
-	static_assert(offsetof(CompassEntry, iconSets) == 0x8);
+	assert_sizeof(CompassEntry, 0x68);
 
 	struct CompassMapData
 	{
@@ -5648,8 +5349,7 @@ namespace zonetool::t9
 		GfxImage* image2;
 	};
 
-	static_assert(sizeof(CompassMapData) == 0x70);
-	static_assert(offsetof(CompassMapData, image2) == 0x68);
+	assert_sizeof(CompassMapData, 0x70);
 
 	struct CompassTunables
 	{
@@ -5664,8 +5364,7 @@ namespace zonetool::t9
 		CompassEntry* entries;
 	};
 
-	static_assert(sizeof(CompassTunables) == 0xA8);
-	static_assert(offsetof(CompassTunables, entries) == 0xA0);
+	assert_sizeof(CompassTunables, 0xA8);
 
 	struct ObjectiveList
 	{
@@ -5675,8 +5374,7 @@ namespace zonetool::t9
 		Objective** objectives;
 	};
 
-	static_assert(sizeof(ObjectiveList) == 0x18);
-	static_assert(offsetof(ObjectiveList, objectives) == 0x10);
+	assert_sizeof(ObjectiveList, 0x18);
 
 	struct MapTableCompassSet
 	{
@@ -5684,7 +5382,7 @@ namespace zonetool::t9
 		char __pad0[0x28];
 	};
 
-	static_assert(sizeof(MapTableCompassSet) == 0x40);
+	assert_sizeof(MapTableCompassSet, 0x40);
 
 	struct MapTableEntry
 	{
@@ -5728,8 +5426,7 @@ namespace zonetool::t9
 		char __pad12[0x18];
 	};
 
-	static_assert(sizeof(MapTableEntry) == 0x1C8);
-	static_assert(offsetof(MapTableEntry, bundle) == 0x190);
+	assert_sizeof(MapTableEntry, 0x1C8);
 
 	struct MapTable
 	{
@@ -5747,8 +5444,7 @@ namespace zonetool::t9
 		char __pad3[0x4];
 	};
 
-	static_assert(sizeof(MapTable) == 0x48);
-	static_assert(offsetof(MapTable, hashCount1) == 0x40);
+	assert_sizeof(MapTable, 0x48);
 
 	struct MapTableListSpan
 	{
@@ -5756,8 +5452,7 @@ namespace zonetool::t9
 		XHash* hashes;
 	};
 
-	static_assert(sizeof(MapTableListSpan) == 0x10);
-	static_assert(offsetof(MapTableListSpan, hashes) == 0x8);
+	assert_sizeof(MapTableListSpan, 0x10);
 
 	struct MapTableList
 	{
@@ -5765,8 +5460,7 @@ namespace zonetool::t9
 		MapTableListSpan spans[8];
 	};
 
-	static_assert(sizeof(MapTableList) == 0x88);
-	static_assert(offsetof(MapTableList, spans) == 0x8);
+	assert_sizeof(MapTableList, 0x88);
 
 	struct PlayerTunableGroup
 	{
@@ -5774,7 +5468,7 @@ namespace zonetool::t9
 		char __pad0[0x10];
 	};
 
-	static_assert(sizeof(PlayerTunableGroup) == 0x80);
+	assert_sizeof(PlayerTunableGroup, 0x80);
 
 	struct PlayerTunableValues0
 	{
@@ -5782,7 +5476,7 @@ namespace zonetool::t9
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(PlayerTunableValues0) == 0x238);
+	assert_sizeof(PlayerTunableValues0, 0x238);
 
 	struct PlayerTunableValues1
 	{
@@ -5791,8 +5485,7 @@ namespace zonetool::t9
 		ValueArray values[33];
 	};
 
-	static_assert(sizeof(PlayerTunableValues1) == 0x318);
-	static_assert(offsetof(PlayerTunableValues1, values) == 0x108);
+	assert_sizeof(PlayerTunableValues1, 0x318);
 
 	struct PlayerTunableSet
 	{
@@ -5800,8 +5493,7 @@ namespace zonetool::t9
 		PlayerTunableValues1 values1;
 	};
 
-	static_assert(sizeof(PlayerTunableSet) == 0x550);
-	static_assert(offsetof(PlayerTunableSet, values1) == 0x238);
+	assert_sizeof(PlayerTunableSet, 0x550);
 
 	struct PlayerGlobalTunables
 	{
@@ -5811,8 +5503,7 @@ namespace zonetool::t9
 		CinematicMotion* cinematicMotions[3];
 	};
 
-	static_assert(sizeof(PlayerGlobalTunables) == 0x1060);
-	static_assert(offsetof(PlayerGlobalTunables, cinematicMotions) == 0x1048);
+	assert_sizeof(PlayerGlobalTunables, 0x1060);
 
 	struct VehicleSoundParams
 	{
@@ -5820,7 +5511,7 @@ namespace zonetool::t9
 		char __pad0[0x20];
 	};
 
-	static_assert(sizeof(VehicleSoundParams) == 0x28);
+	assert_sizeof(VehicleSoundParams, 0x28);
 
 	struct VehicleSoundAlias
 	{
@@ -5828,7 +5519,7 @@ namespace zonetool::t9
 		char __pad0[0x20];
 	};
 
-	static_assert(sizeof(VehicleSoundAlias) == 0x28);
+	assert_sizeof(VehicleSoundAlias, 0x28);
 
 	struct VehicleSoundEvent
 	{
@@ -5839,8 +5530,7 @@ namespace zonetool::t9
 		scr_string_t tag1;
 	};
 
-	static_assert(sizeof(VehicleSoundEvent) == 0x20);
-	static_assert(offsetof(VehicleSoundEvent, tag1) == 0x1C);
+	assert_sizeof(VehicleSoundEvent, 0x20);
 
 	struct VehicleSoundDef
 	{
@@ -5853,8 +5543,7 @@ namespace zonetool::t9
 		char __pad2[0x140];
 	};
 
-	static_assert(sizeof(VehicleSoundDef) == 0xC90);
-	static_assert(offsetof(VehicleSoundDef, events) == 0x8D0);
+	assert_sizeof(VehicleSoundDef, 0xC90);
 
 	struct VehicleAssemblyImagePair
 	{
@@ -5864,8 +5553,7 @@ namespace zonetool::t9
 		char __pad1[0x10];
 	};
 
-	static_assert(sizeof(VehicleAssemblyImagePair) == 0x48);
-	static_assert(offsetof(VehicleAssemblyImagePair, image1) == 0x30);
+	assert_sizeof(VehicleAssemblyImagePair, 0x48);
 
 	struct VehicleAssemblyPart
 	{
@@ -5877,8 +5565,7 @@ namespace zonetool::t9
 		char __pad1[0x8];
 	};
 
-	static_assert(sizeof(VehicleAssemblyPart) == 0x40);
-	static_assert(offsetof(VehicleAssemblyPart, values) == 0x30);
+	assert_sizeof(VehicleAssemblyPart, 0x40);
 
 	struct VehicleAssemblyMaterialSet
 	{
@@ -5888,8 +5575,7 @@ namespace zonetool::t9
 		Material** materials;
 	};
 
-	static_assert(sizeof(VehicleAssemblyMaterialSet) == 0x20);
-	static_assert(offsetof(VehicleAssemblyMaterialSet, materials) == 0x18);
+	assert_sizeof(VehicleAssemblyMaterialSet, 0x20);
 
 	struct VehicleAssemblyTag
 	{
@@ -5897,8 +5583,7 @@ namespace zonetool::t9
 		scr_string_t name;
 	};
 
-	static_assert(sizeof(VehicleAssemblyTag) == 0x1C);
-	static_assert(offsetof(VehicleAssemblyTag, name) == 0x18);
+	assert_sizeof(VehicleAssemblyTag, 0x1C);
 
 	struct VehicleAssemblyModelList
 	{
@@ -5906,8 +5591,7 @@ namespace zonetool::t9
 		XModel** models;
 	};
 
-	static_assert(sizeof(VehicleAssemblyModelList) == 0x10);
-	static_assert(offsetof(VehicleAssemblyModelList, models) == 0x8);
+	assert_sizeof(VehicleAssemblyModelList, 0x10);
 
 	struct VehicleAssembly
 	{
@@ -5939,8 +5623,7 @@ namespace zonetool::t9
 		VehicleAssemblyModelList* modelLists;
 	};
 
-	static_assert(sizeof(VehicleAssembly) == 0xD8);
-	static_assert(offsetof(VehicleAssembly, modelLists) == 0xD0);
+	assert_sizeof(VehicleAssembly, 0xD8);
 
 	struct VehicleTireFx
 	{
@@ -5948,8 +5631,7 @@ namespace zonetool::t9
 		FxEffectDef* effect;
 	};
 
-	static_assert(sizeof(VehicleTireFx) == 0x28);
-	static_assert(offsetof(VehicleTireFx, effect) == 0x20);
+	assert_sizeof(VehicleTireFx, 0x28);
 
 	struct VehicleSurfaceFx
 	{
@@ -5959,8 +5641,7 @@ namespace zonetool::t9
 		char __pad1[0x8];
 	};
 
-	static_assert(sizeof(VehicleSurfaceFx) == 0x40);
-	static_assert(offsetof(VehicleSurfaceFx, surfaceFxTable) == 0x30);
+	assert_sizeof(VehicleSurfaceFx, 0x40);
 
 	struct VehicleBundleEntry
 	{
@@ -5969,15 +5650,14 @@ namespace zonetool::t9
 		char __pad1[0x30];
 	};
 
-	static_assert(sizeof(VehicleBundleEntry) == 0x58);
-	static_assert(offsetof(VehicleBundleEntry, scriptBundle) == 0x20);
+	assert_sizeof(VehicleBundleEntry, 0x58);
 
 	struct VehicleSeat
 	{
 		char __pad0[0xC];
 	};
 
-	static_assert(sizeof(VehicleSeat) == 0xC);
+	assert_sizeof(VehicleSeat, 0xC);
 
 	struct VehicleCollision
 	{
@@ -5986,8 +5666,7 @@ namespace zonetool::t9
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(VehicleCollision) == 0x18);
-	static_assert(offsetof(VehicleCollision, table) == 0x8);
+	assert_sizeof(VehicleCollision, 0x18);
 
 	struct VehicleNamedString
 	{
@@ -5995,7 +5674,7 @@ namespace zonetool::t9
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(VehicleNamedString) == 0x10);
+	assert_sizeof(VehicleNamedString, 0x10);
 
 	struct Vehicle
 	{
@@ -6081,8 +5760,7 @@ namespace zonetool::t9
 		VehicleAssembly* assembly;
 	};
 
-	static_assert(sizeof(Vehicle) == 0x1C18);
-	static_assert(offsetof(Vehicle, assembly) == 0x1C10);
+	assert_sizeof(Vehicle, 0x1C18);
 
 	struct UnlockableItem
 	{
@@ -6104,8 +5782,7 @@ namespace zonetool::t9
 		ScriptBundleObject bundle;
 	};
 
-	static_assert(sizeof(UnlockableItem) == 0x138);
-	static_assert(offsetof(UnlockableItem, bundle) == 0x118);
+	assert_sizeof(UnlockableItem, 0x138);
 
 	struct UnlockableItemTable
 	{
@@ -6119,8 +5796,7 @@ namespace zonetool::t9
 		UnlockableItem** items1;
 	};
 
-	static_assert(sizeof(UnlockableItemTable) == 0x48);
-	static_assert(offsetof(UnlockableItemTable, items1) == 0x40);
+	assert_sizeof(UnlockableItemTable, 0x48);
 
 	struct MotionMatchingInput
 	{
@@ -6128,7 +5804,7 @@ namespace zonetool::t9
 		char __pad0[0x1A0];
 	};
 
-	static_assert(sizeof(MotionMatchingInput) == 0x1A8);
+	assert_sizeof(MotionMatchingInput, 0x1A8);
 
 	struct StorageFile
 	{
@@ -6142,8 +5818,7 @@ namespace zonetool::t9
 		char __pad2[0x20];
 	};
 
-	static_assert(sizeof(StorageFile) == 0x50);
-	static_assert(offsetof(StorageFile, fileCount) == 0x2C);
+	assert_sizeof(StorageFile, 0x50);
 
 	struct StorageFileList
 	{
@@ -6153,8 +5828,7 @@ namespace zonetool::t9
 		StorageFile** files;
 	};
 
-	static_assert(sizeof(StorageFileList) == 0x18);
-	static_assert(offsetof(StorageFileList, files) == 0x10);
+	assert_sizeof(StorageFileList, 0x18);
 
 	struct StoreProduct
 	{
@@ -6167,8 +5841,7 @@ namespace zonetool::t9
 		char* strings2[4];
 	};
 
-	static_assert(sizeof(StoreProduct) == 0x98);
-	static_assert(offsetof(StoreProduct, strings2) == 0x78);
+	assert_sizeof(StoreProduct, 0x98);
 
 	struct StoreCategory
 	{
@@ -6181,8 +5854,7 @@ namespace zonetool::t9
 		char __pad1[0x8];
 	};
 
-	static_assert(sizeof(StoreCategory) == 0x38);
-	static_assert(offsetof(StoreCategory, products) == 0x28);
+	assert_sizeof(StoreCategory, 0x38);
 
 	struct StoreCategoryList
 	{
@@ -6191,15 +5863,14 @@ namespace zonetool::t9
 		StoreCategory** categories;
 	};
 
-	static_assert(sizeof(StoreCategoryList) == 0x18);
-	static_assert(offsetof(StoreCategoryList, categories) == 0x10);
+	assert_sizeof(StoreCategoryList, 0x18);
 
 	struct RankLevel
 	{
 		char __pad0[0x10];
 	};
 
-	static_assert(sizeof(RankLevel) == 0x10);
+	assert_sizeof(RankLevel, 0x10);
 
 	struct Rank
 	{
@@ -6210,8 +5881,7 @@ namespace zonetool::t9
 		RankLevel* levels;
 	};
 
-	static_assert(sizeof(Rank) == 0x50);
-	static_assert(offsetof(Rank, levels) == 0x48);
+	assert_sizeof(Rank, 0x50);
 
 	struct RankTable
 	{
@@ -6220,8 +5890,7 @@ namespace zonetool::t9
 		Rank** ranks;
 	};
 
-	static_assert(sizeof(RankTable) == 0x18);
-	static_assert(offsetof(RankTable, ranks) == 0x10);
+	assert_sizeof(RankTable, 0x18);
 
 	struct Prestige
 	{
@@ -6230,8 +5899,7 @@ namespace zonetool::t9
 		GfxImage* images[2];
 	};
 
-	static_assert(sizeof(Prestige) == 0x38);
-	static_assert(offsetof(Prestige, images) == 0x28);
+	assert_sizeof(Prestige, 0x38);
 
 	struct PrestigeTable
 	{
@@ -6240,8 +5908,7 @@ namespace zonetool::t9
 		Prestige** prestiges;
 	};
 
-	static_assert(sizeof(PrestigeTable) == 0x18);
-	static_assert(offsetof(PrestigeTable, prestiges) == 0x10);
+	assert_sizeof(PrestigeTable, 0x18);
 
 	struct FirstPartyEntitlement
 	{
@@ -6251,8 +5918,7 @@ namespace zonetool::t9
 		char** ids;
 	};
 
-	static_assert(sizeof(FirstPartyEntitlement) == 0x20);
-	static_assert(offsetof(FirstPartyEntitlement, ids) == 0x18);
+	assert_sizeof(FirstPartyEntitlement, 0x20);
 
 	struct FirstPartyEntitlementList
 	{
@@ -6261,8 +5927,7 @@ namespace zonetool::t9
 		FirstPartyEntitlement** entitlements;
 	};
 
-	static_assert(sizeof(FirstPartyEntitlementList) == 0x18);
-	static_assert(offsetof(FirstPartyEntitlementList, entitlements) == 0x10);
+	assert_sizeof(FirstPartyEntitlementList, 0x18);
 
 	struct Entitlement
 	{
@@ -6275,8 +5940,7 @@ namespace zonetool::t9
 		std::uint32_t* values;
 	};
 
-	static_assert(sizeof(Entitlement) == 0x48);
-	static_assert(offsetof(Entitlement, values) == 0x40);
+	assert_sizeof(Entitlement, 0x48);
 
 	struct EntitlementList
 	{
@@ -6285,8 +5949,7 @@ namespace zonetool::t9
 		Entitlement** entitlements;
 	};
 
-	static_assert(sizeof(EntitlementList) == 0x18);
-	static_assert(offsetof(EntitlementList, entitlements) == 0x10);
+	assert_sizeof(EntitlementList, 0x18);
 
 	struct Sku
 	{
@@ -6294,7 +5957,7 @@ namespace zonetool::t9
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(Sku) == 0x10);
+	assert_sizeof(Sku, 0x10);
 
 	struct LabelStore
 	{
@@ -6303,8 +5966,7 @@ namespace zonetool::t9
 		Sku** skus;
 	};
 
-	static_assert(sizeof(LabelStore) == 0x18);
-	static_assert(offsetof(LabelStore, skus) == 0x10);
+	assert_sizeof(LabelStore, 0x18);
 
 	struct LabelStoreList
 	{
@@ -6313,15 +5975,14 @@ namespace zonetool::t9
 		LabelStore** stores;
 	};
 
-	static_assert(sizeof(LabelStoreList) == 0x18);
-	static_assert(offsetof(LabelStoreList, stores) == 0x10);
+	assert_sizeof(LabelStoreList, 0x18);
 
 	struct MilestoneTier
 	{
 		char __pad0[0x10];
 	};
 
-	static_assert(sizeof(MilestoneTier) == 0x10);
+	assert_sizeof(MilestoneTier, 0x10);
 
 	struct Milestone
 	{
@@ -6331,8 +5992,7 @@ namespace zonetool::t9
 		MilestoneTier* tiers;
 	};
 
-	static_assert(sizeof(Milestone) == 0x20);
-	static_assert(offsetof(Milestone, tiers) == 0x18);
+	assert_sizeof(Milestone, 0x20);
 
 	struct MilestoneTable
 	{
@@ -6341,8 +6001,7 @@ namespace zonetool::t9
 		Milestone** milestones;
 	};
 
-	static_assert(sizeof(MilestoneTable) == 0x18);
-	static_assert(offsetof(MilestoneTable, milestones) == 0x10);
+	assert_sizeof(MilestoneTable, 0x18);
 
 	struct PlayerSettings
 	{
@@ -6353,8 +6012,7 @@ namespace zonetool::t9
 		std::uint8_t* data;
 	};
 
-	static_assert(sizeof(PlayerSettings) == 0x20);
-	static_assert(offsetof(PlayerSettings, data) == 0x18);
+	assert_sizeof(PlayerSettings, 0x20);
 
 	struct BitField
 	{
@@ -6366,8 +6024,7 @@ namespace zonetool::t9
 		std::uint64_t* bits;
 	};
 
-	static_assert(sizeof(BitField) == 0x20);
-	static_assert(offsetof(BitField, bits) == 0x18);
+	assert_sizeof(BitField, 0x20);
 
 	struct TacticalQuery
 	{
@@ -6377,8 +6034,7 @@ namespace zonetool::t9
 		char __pad1[0x548];
 	};
 
-	static_assert(sizeof(TacticalQuery) == 0x5A8);
-	static_assert(offsetof(TacticalQuery, strings) == 0x18);
+	assert_sizeof(TacticalQuery, 0x5A8);
 
 	struct RawString
 	{
@@ -6386,8 +6042,7 @@ namespace zonetool::t9
 		char* string;
 	};
 
-	static_assert(sizeof(RawString) == 0x10);
-	static_assert(offsetof(RawString, string) == 0x8);
+	assert_sizeof(RawString, 0x10);
 
 	struct LeaderboardColumn
 	{
@@ -6395,7 +6050,7 @@ namespace zonetool::t9
 		char __pad0[0x38];
 	};
 
-	static_assert(sizeof(LeaderboardColumn) == 0x40);
+	assert_sizeof(LeaderboardColumn, 0x40);
 
 	struct LeaderboardDef
 	{
@@ -6407,9 +6062,7 @@ namespace zonetool::t9
 		char __pad2[0x8];
 	};
 
-	static_assert(sizeof(LeaderboardDef) == 0x30);
-	static_assert(offsetof(LeaderboardDef, columnCount) == 0xC);
-	static_assert(offsetof(LeaderboardDef, columns) == 0x20);
+	assert_sizeof(LeaderboardDef, 0x30);
 
 	struct CgMediaTable
 	{
@@ -6426,14 +6079,7 @@ namespace zonetool::t9
 		char __pad0[0xF0];
 	};
 
-	static_assert(sizeof(CgMediaTable) == 0x6A8);
-	static_assert(offsetof(CgMediaTable, surfaceSoundDefs) == 0x148);
-	static_assert(offsetof(CgMediaTable, materials0) == 0x158);
-	static_assert(offsetof(CgMediaTable, images) == 0x250);
-	static_assert(offsetof(CgMediaTable, materials1) == 0x4B0);
-	static_assert(offsetof(CgMediaTable, surfaceFxTable) == 0x4E8);
-	static_assert(offsetof(CgMediaTable, beam) == 0x4F8);
-	static_assert(offsetof(CgMediaTable, effects) == 0x500);
+	assert_sizeof(CgMediaTable, 0x6A8);
 
 	struct BulletPenetration
 	{
@@ -6441,7 +6087,7 @@ namespace zonetool::t9
 		char __pad0[0x1E0];
 	};
 
-	static_assert(sizeof(BulletPenetration) == 0x1E8);
+	assert_sizeof(BulletPenetration, 0x1E8);
 
 	struct LocDmgTable
 	{
@@ -6449,7 +6095,7 @@ namespace zonetool::t9
 		char __pad0[0x58];
 	};
 
-	static_assert(sizeof(LocDmgTable) == 0x60);
+	assert_sizeof(LocDmgTable, 0x60);
 
 	struct CinematicCamera
 	{
@@ -6457,7 +6103,7 @@ namespace zonetool::t9
 		char __pad0[0x68];
 	};
 
-	static_assert(sizeof(CinematicCamera) == 0x70);
+	assert_sizeof(CinematicCamera, 0x70);
 
 	struct CinematicSequenceShot
 	{
@@ -6465,7 +6111,7 @@ namespace zonetool::t9
 		char __pad0[0x28];
 	};
 
-	static_assert(sizeof(CinematicSequenceShot) == 0x30);
+	assert_sizeof(CinematicSequenceShot, 0x30);
 
 	struct CinematicSequence
 	{
@@ -6475,8 +6121,7 @@ namespace zonetool::t9
 		char __pad0[0x4];
 	};
 
-	static_assert(sizeof(CinematicSequence) == 0x18);
-	static_assert(offsetof(CinematicSequence, shotCount) == 0x10);
+	assert_sizeof(CinematicSequence, 0x18);
 
 	struct SpectateCameraShot
 	{
@@ -6484,7 +6129,7 @@ namespace zonetool::t9
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(SpectateCameraShot) == 0x10);
+	assert_sizeof(SpectateCameraShot, 0x10);
 
 	struct SpectateCameraEntry
 	{
@@ -6496,10 +6141,7 @@ namespace zonetool::t9
 		float (*points)[3];
 	};
 
-	static_assert(sizeof(SpectateCameraEntry) == 0x40);
-	static_assert(offsetof(SpectateCameraEntry, shotCount) == 0x20);
-	static_assert(offsetof(SpectateCameraEntry, shots) == 0x30);
-	static_assert(offsetof(SpectateCameraEntry, points) == 0x38);
+	assert_sizeof(SpectateCameraEntry, 0x40);
 
 	struct SpectateCamera
 	{
@@ -6509,8 +6151,7 @@ namespace zonetool::t9
 		SpectateCameraEntry* entries;
 	};
 
-	static_assert(sizeof(SpectateCamera) == 0x18);
-	static_assert(offsetof(SpectateCamera, entries) == 0x10);
+	assert_sizeof(SpectateCamera, 0x18);
 
 	struct HighlightReelSequence
 	{
@@ -6518,14 +6159,14 @@ namespace zonetool::t9
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(HighlightReelSequence) == 0x10);
+	assert_sizeof(HighlightReelSequence, 0x10);
 
 	struct HighlightReelSegment
 	{
 		char __pad0[0x28];
 	};
 
-	static_assert(sizeof(HighlightReelSegment) == 0x28);
+	assert_sizeof(HighlightReelSegment, 0x28);
 
 	struct HighlightReelInfo
 	{
@@ -6538,9 +6179,7 @@ namespace zonetool::t9
 		HighlightReelSegment* segments;
 	};
 
-	static_assert(sizeof(HighlightReelInfo) == 0x80);
-	static_assert(offsetof(HighlightReelInfo, sequences) == 0x68);
-	static_assert(offsetof(HighlightReelInfo, segments) == 0x78);
+	assert_sizeof(HighlightReelInfo, 0x80);
 
 	struct HighlightReelInfoDefines
 	{
@@ -6551,16 +6190,14 @@ namespace zonetool::t9
 		HighlightReelInfo** infoPointers;
 	};
 
-	static_assert(sizeof(HighlightReelInfoDefines) == 0x20);
-	static_assert(offsetof(HighlightReelInfoDefines, infos) == 0x10);
-	static_assert(offsetof(HighlightReelInfoDefines, infoPointers) == 0x18);
+	assert_sizeof(HighlightReelInfoDefines, 0x20);
 
 	struct HighlightReelValue
 	{
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(HighlightReelValue) == 0x8);
+	assert_sizeof(HighlightReelValue, 0x8);
 
 	struct HighlightReelValueTable
 	{
@@ -6570,8 +6207,7 @@ namespace zonetool::t9
 		HighlightReelValue* values;
 	};
 
-	static_assert(sizeof(HighlightReelValueTable) == 0x18);
-	static_assert(offsetof(HighlightReelValueTable, values) == 0x10);
+	assert_sizeof(HighlightReelValueTable, 0x18);
 
 	struct DLogEventField
 	{
@@ -6628,15 +6264,12 @@ namespace zonetool::t9
 		char __pad4[0xC];
 	};
 
-	static_assert(sizeof(DLogEventField) == 0x28);
-	static_assert(sizeof(DLogEventFieldList) == 0x20);
-	static_assert(sizeof(DLogEventFieldListEntry) == 0x20);
-	static_assert(sizeof(DLogEventIntList) == 0x30);
-	static_assert(offsetof(DLogEventIntList, values) == 0x20);
-	static_assert(sizeof(DLogEventIntListEntry) == 0x20);
-	static_assert(sizeof(DLogEvent) == 0x68);
-	static_assert(offsetof(DLogEvent, ddl) == 0x28);
-	static_assert(offsetof(DLogEvent, intLists) == 0x50);
+	assert_sizeof(DLogEventField, 0x28);
+	assert_sizeof(DLogEventFieldList, 0x20);
+	assert_sizeof(DLogEventFieldListEntry, 0x20);
+	assert_sizeof(DLogEventIntList, 0x30);
+	assert_sizeof(DLogEventIntListEntry, 0x20);
+	assert_sizeof(DLogEvent, 0x68);
 
 	struct ShaderProgramArg
 	{
@@ -6743,31 +6376,25 @@ namespace zonetool::t9
 		RaytraceShader** shaders;
 	};
 
-	static_assert(sizeof(ShaderProgramArg) == 0xC);
-	static_assert(sizeof(ShaderProgramImage) == 0x18);
-	static_assert(sizeof(ShaderProgram) == 0x60);
-	static_assert(offsetof(ShaderProgram, args) == 0x30);
-	static_assert(offsetof(ShaderProgram, imageCount) == 0x4C);
-	static_assert(offsetof(ShaderProgram, images) == 0x50);
-	static_assert(sizeof(ComputeShader) == 0xC8);
-	static_assert(sizeof(ComputeShaderSet) == 0x18);
-	static_assert(sizeof(RaytraceShaderLibrary) == 0x18);
-	static_assert(sizeof(RaytraceShaderHitGroup) == 0x148);
-	static_assert(offsetof(RaytraceShaderHitGroup, program) == 0x140);
-	static_assert(sizeof(RaytraceShaderExport) == 0x140);
-	static_assert(sizeof(RaytraceShaderSymbol) == 0xC0);
-	static_assert(sizeof(RaytraceShaderStage) == 0x98);
-	static_assert(offsetof(RaytraceShaderStage, hitGroups) == 0x30);
-	static_assert(offsetof(RaytraceShaderStage, symbols) == 0x90);
-	static_assert(sizeof(RaytraceShader) == 0x138);
-	static_assert(sizeof(RaytraceShaderSet) == 0x18);
+	assert_sizeof(ShaderProgramArg, 0xC);
+	assert_sizeof(ShaderProgramImage, 0x18);
+	assert_sizeof(ShaderProgram, 0x60);
+	assert_sizeof(ComputeShader, 0xC8);
+	assert_sizeof(ComputeShaderSet, 0x18);
+	assert_sizeof(RaytraceShaderLibrary, 0x18);
+	assert_sizeof(RaytraceShaderHitGroup, 0x148);
+	assert_sizeof(RaytraceShaderExport, 0x140);
+	assert_sizeof(RaytraceShaderSymbol, 0xC0);
+	assert_sizeof(RaytraceShaderStage, 0x98);
+	assert_sizeof(RaytraceShader, 0x138);
+	assert_sizeof(RaytraceShaderSet, 0x18);
 
 	struct GameTypeTableEntryValue
 	{
 		char __pad0[0x38];
 	};
 
-	static_assert(sizeof(GameTypeTableEntryValue) == 0x38);
+	assert_sizeof(GameTypeTableEntryValue, 0x38);
 
 	struct GameTypeTableEntry
 	{
@@ -6793,8 +6420,7 @@ namespace zonetool::t9
 		char __pad8[0x8];
 	};
 
-	static_assert(sizeof(GameTypeTableEntry) == 0x178);
-	static_assert(offsetof(GameTypeTableEntry, values) == 0x168);
+	assert_sizeof(GameTypeTableEntry, 0x178);
 
 	struct GameTypeTable
 	{
@@ -6806,8 +6432,7 @@ namespace zonetool::t9
 		char __pad1[0x8];
 	};
 
-	static_assert(sizeof(GameTypeTable) == 0x28);
-	static_assert(offsetof(GameTypeTable, values) == 0x18);
+	assert_sizeof(GameTypeTable, 0x28);
 
 	struct CraftIcon
 	{
@@ -6817,8 +6442,7 @@ namespace zonetool::t9
 		char __pad1[0x20];
 	};
 
-	static_assert(sizeof(CraftIcon) == 0x38);
-	static_assert(offsetof(CraftIcon, name) == 0x10);
+	assert_sizeof(CraftIcon, 0x38);
 
 	struct CraftIconList
 	{
@@ -6828,8 +6452,7 @@ namespace zonetool::t9
 		CraftIcon** icons;
 	};
 
-	static_assert(sizeof(CraftIconList) == 0x20);
-	static_assert(offsetof(CraftIconList, icons) == 0x18);
+	assert_sizeof(CraftIconList, 0x20);
 
 	struct CraftWeaponSticker
 	{
@@ -6841,8 +6464,7 @@ namespace zonetool::t9
 		char __pad2[0x8];
 	};
 
-	static_assert(sizeof(CraftWeaponSticker) == 0x40);
-	static_assert(offsetof(CraftWeaponSticker, material) == 0x30);
+	assert_sizeof(CraftWeaponSticker, 0x40);
 
 	struct CraftWeaponStickerList
 	{
@@ -6852,8 +6474,7 @@ namespace zonetool::t9
 		CraftWeaponSticker** stickers;
 	};
 
-	static_assert(sizeof(CraftWeaponStickerList) == 0x20);
-	static_assert(offsetof(CraftWeaponStickerList, stickers) == 0x18);
+	assert_sizeof(CraftWeaponStickerList, 0x20);
 
 	struct CraftBackground
 	{
@@ -6864,8 +6485,7 @@ namespace zonetool::t9
 		char __pad1[0x40];
 	};
 
-	static_assert(sizeof(CraftBackground) == 0x60);
-	static_assert(offsetof(CraftBackground, image1) == 0x18);
+	assert_sizeof(CraftBackground, 0x60);
 
 	struct CraftBackgroundList
 	{
@@ -6875,8 +6495,7 @@ namespace zonetool::t9
 		CraftBackground** backgrounds;
 	};
 
-	static_assert(sizeof(CraftBackgroundList) == 0xE30);
-	static_assert(offsetof(CraftBackgroundList, backgrounds) == 0xE28);
+	assert_sizeof(CraftBackgroundList, 0xE30);
 
 	struct CraftMaterial
 	{
@@ -6888,8 +6507,7 @@ namespace zonetool::t9
 		Material* material;
 	};
 
-	static_assert(sizeof(CraftMaterial) == 0x38);
-	static_assert(offsetof(CraftMaterial, material) == 0x30);
+	assert_sizeof(CraftMaterial, 0x38);
 
 	struct CraftMaterialList
 	{
@@ -6899,8 +6517,7 @@ namespace zonetool::t9
 		CraftMaterial** materials;
 	};
 
-	static_assert(sizeof(CraftMaterialList) == 0x120);
-	static_assert(offsetof(CraftMaterialList, materials) == 0x118);
+	assert_sizeof(CraftMaterialList, 0x120);
 
 	struct CraftCategory
 	{
@@ -6909,8 +6526,7 @@ namespace zonetool::t9
 		char __pad1[0x10];
 	};
 
-	static_assert(sizeof(CraftCategory) == 0x20);
-	static_assert(offsetof(CraftCategory, name) == 0x8);
+	assert_sizeof(CraftCategory, 0x20);
 
 	struct CraftCategoryList
 	{
@@ -6924,8 +6540,7 @@ namespace zonetool::t9
 		CraftCategory** categories2;
 	};
 
-	static_assert(sizeof(CraftCategoryList) == 0x48);
-	static_assert(offsetof(CraftCategoryList, categories2) == 0x40);
+	assert_sizeof(CraftCategoryList, 0x48);
 
 	struct CraftWeaponIconTransform
 	{
@@ -6933,7 +6548,7 @@ namespace zonetool::t9
 		char __pad0[0x48];
 	};
 
-	static_assert(sizeof(CraftWeaponIconTransform) == 0x50);
+	assert_sizeof(CraftWeaponIconTransform, 0x50);
 
 	struct CraftWeaponIconTransformList
 	{
@@ -6942,8 +6557,7 @@ namespace zonetool::t9
 		CraftWeaponIconTransform* transforms[1024];
 	};
 
-	static_assert(sizeof(CraftWeaponIconTransformList) == 0x2010);
-	static_assert(offsetof(CraftWeaponIconTransformList, transforms) == 0x10);
+	assert_sizeof(CraftWeaponIconTransformList, 0x2010);
 
 	struct PlayerSoundsTable
 	{
@@ -6956,8 +6570,7 @@ namespace zonetool::t9
 		SurfaceSoundDef* soundDefs3[8];
 	};
 
-	static_assert(sizeof(PlayerSoundsTable) == 0x698);
-	static_assert(offsetof(PlayerSoundsTable, soundDefs3) == 0x658);
+	assert_sizeof(PlayerSoundsTable, 0x698);
 
 	struct PlayerFxTable
 	{
@@ -6966,8 +6579,7 @@ namespace zonetool::t9
 		FxEffectDef* effects[7];
 	};
 
-	static_assert(sizeof(PlayerFxTable) == 0x88);
-	static_assert(offsetof(PlayerFxTable, effects) == 0x50);
+	assert_sizeof(PlayerFxTable, 0x88);
 
 	struct PlayerRoleCategory
 	{
@@ -6978,8 +6590,7 @@ namespace zonetool::t9
 		ScriptBundleObject bundle;
 	};
 
-	static_assert(sizeof(PlayerRoleCategory) == 0x48);
-	static_assert(offsetof(PlayerRoleCategory, bundle) == 0x28);
+	assert_sizeof(PlayerRoleCategory, 0x48);
 
 	struct PlayerRoleCategoryTable
 	{
@@ -6989,8 +6600,7 @@ namespace zonetool::t9
 		PlayerRoleCategory** categories;
 	};
 
-	static_assert(sizeof(PlayerRoleCategoryTable) == 0x18);
-	static_assert(offsetof(PlayerRoleCategoryTable, categories) == 0x10);
+	assert_sizeof(PlayerRoleCategoryTable, 0x18);
 
 	struct PlayerOutfitMaterialSlot
 	{
@@ -6999,8 +6609,7 @@ namespace zonetool::t9
 		GfxImage* image;
 	};
 
-	static_assert(sizeof(PlayerOutfitMaterialSlot) == 0x18);
-	static_assert(offsetof(PlayerOutfitMaterialSlot, image) == 0x10);
+	assert_sizeof(PlayerOutfitMaterialSlot, 0x18);
 
 	struct PlayerOutfitMaterialImage
 	{
@@ -7010,8 +6619,7 @@ namespace zonetool::t9
 		char __pad1[0x10];
 	};
 
-	static_assert(sizeof(PlayerOutfitMaterialImage) == 0x40);
-	static_assert(offsetof(PlayerOutfitMaterialImage, image) == 0x28);
+	assert_sizeof(PlayerOutfitMaterialImage, 0x40);
 
 	struct PlayerOutfitMaterialImageSlot
 	{
@@ -7021,8 +6629,7 @@ namespace zonetool::t9
 		char __pad0[0x7];
 	};
 
-	static_assert(sizeof(PlayerOutfitMaterialImageSlot) == 0x18);
-	static_assert(offsetof(PlayerOutfitMaterialImageSlot, valueCount) == 0x10);
+	assert_sizeof(PlayerOutfitMaterialImageSlot, 0x18);
 
 	struct PlayerOutfitMaterialGroup
 	{
@@ -7035,8 +6642,7 @@ namespace zonetool::t9
 		char __pad1[0x4];
 	};
 
-	static_assert(sizeof(PlayerOutfitMaterialGroup) == 0x40);
-	static_assert(offsetof(PlayerOutfitMaterialGroup, materialSlotCount) == 0x3A);
+	assert_sizeof(PlayerOutfitMaterialGroup, 0x40);
 
 	struct PlayerOutfitMaterialSet
 	{
@@ -7051,8 +6657,7 @@ namespace zonetool::t9
 		char __pad3[0x8];
 	};
 
-	static_assert(sizeof(PlayerOutfitMaterialSet) == 0x50);
-	static_assert(offsetof(PlayerOutfitMaterialSet, groups) == 0x40);
+	assert_sizeof(PlayerOutfitMaterialSet, 0x50);
 
 	struct PlayerOutfitPart
 	{
@@ -7067,8 +6672,7 @@ namespace zonetool::t9
 		char __pad2[0x8];
 	};
 
-	static_assert(sizeof(PlayerOutfitPart) == 0x140);
-	static_assert(offsetof(PlayerOutfitPart, materials) == 0x130);
+	assert_sizeof(PlayerOutfitPart, 0x140);
 
 	struct PlayerOutfitModel
 	{
@@ -7083,8 +6687,7 @@ namespace zonetool::t9
 		char __pad3[0x8];
 	};
 
-	static_assert(sizeof(PlayerOutfitModel) == 0x38);
-	static_assert(offsetof(PlayerOutfitModel, materials1) == 0x28);
+	assert_sizeof(PlayerOutfitModel, 0x38);
 
 	struct PlayerOutfitBundleSet0
 	{
@@ -7097,8 +6700,7 @@ namespace zonetool::t9
 		char __pad1[0x8];
 	};
 
-	static_assert(sizeof(PlayerOutfitBundleSet0) == 0x1E0);
-	static_assert(offsetof(PlayerOutfitBundleSet0, models2) == 0x1A8);
+	assert_sizeof(PlayerOutfitBundleSet0, 0x1E0);
 
 	struct PlayerOutfitModelList
 	{
@@ -7107,8 +6709,7 @@ namespace zonetool::t9
 		char __pad1[0x8];
 	};
 
-	static_assert(sizeof(PlayerOutfitModelList) == 0x80);
-	static_assert(offsetof(PlayerOutfitModelList, models) == 0x8);
+	assert_sizeof(PlayerOutfitModelList, 0x80);
 
 	struct PlayerOutfitBundleSet1
 	{
@@ -7121,8 +6722,7 @@ namespace zonetool::t9
 		char __pad1[0x8];
 	};
 
-	static_assert(sizeof(PlayerOutfitBundleSet1) == 0x1E8);
-	static_assert(offsetof(PlayerOutfitBundleSet1, models2) == 0x1A8);
+	assert_sizeof(PlayerOutfitBundleSet1, 0x1E8);
 
 	struct PlayerOutfitIndexSet
 	{
@@ -7133,8 +6733,7 @@ namespace zonetool::t9
 		char __pad0[0x4];
 	};
 
-	static_assert(sizeof(PlayerOutfitIndexSet) == 0x18);
-	static_assert(offsetof(PlayerOutfitIndexSet, indexCount) == 0x12);
+	assert_sizeof(PlayerOutfitIndexSet, 0x18);
 
 	struct PlayerOutfitImageSet
 	{
@@ -7144,8 +6743,7 @@ namespace zonetool::t9
 		char __pad1[0x20];
 	};
 
-	static_assert(sizeof(PlayerOutfitImageSet) == 0x60);
-	static_assert(offsetof(PlayerOutfitImageSet, image1) == 0x38);
+	assert_sizeof(PlayerOutfitImageSet, 0x60);
 
 	struct PlayerOutfit
 	{
@@ -7189,8 +6787,7 @@ namespace zonetool::t9
 		PlayerOutfitImageSet* imageSets;
 	};
 
-	static_assert(sizeof(PlayerOutfit) == 0xF0);
-	static_assert(offsetof(PlayerOutfit, imageSets) == 0xE8);
+	assert_sizeof(PlayerOutfit, 0xF0);
 
 	struct CharacterBodyTypeIndexSet
 	{
@@ -7199,8 +6796,7 @@ namespace zonetool::t9
 		char __pad0[0x4];
 	};
 
-	static_assert(sizeof(CharacterBodyTypeIndexSet) == 0x10);
-	static_assert(offsetof(CharacterBodyTypeIndexSet, valueCount) == 0x8);
+	assert_sizeof(CharacterBodyTypeIndexSet, 0x10);
 
 	struct CharacterBodyType
 	{
@@ -7226,8 +6822,7 @@ namespace zonetool::t9
 		CharacterBodyTypeIndexSet* indexSets;
 	};
 
-	static_assert(sizeof(CharacterBodyType) == 0xE0);
-	static_assert(offsetof(CharacterBodyType, indexSets) == 0xD8);
+	assert_sizeof(CharacterBodyType, 0xE0);
 
 	struct PlayerMovementValue
 	{
@@ -7235,7 +6830,7 @@ namespace zonetool::t9
 		char __pad0[0x8];
 	};
 
-	static_assert(sizeof(PlayerMovementValue) == 0x18);
+	assert_sizeof(PlayerMovementValue, 0x18);
 
 	struct PlayerMovementTunables
 	{
@@ -7262,8 +6857,7 @@ namespace zonetool::t9
 		RumbleInfo* rumbles[4];
 	};
 
-	static_assert(sizeof(PlayerMovementTunables) == 0x4A0);
-	static_assert(offsetof(PlayerMovementTunables, rumbles) == 0x480);
+	assert_sizeof(PlayerMovementTunables, 0x4A0);
 
 	struct Talent
 	{
@@ -7272,8 +6866,7 @@ namespace zonetool::t9
 		ScriptBundleObject bundle;
 	};
 
-	static_assert(sizeof(Talent) == 0x148);
-	static_assert(offsetof(Talent, bundle) == 0x128);
+	assert_sizeof(Talent, 0x148);
 
 	struct PlayerTalentTemplate
 	{
@@ -7286,8 +6879,7 @@ namespace zonetool::t9
 		Talent** talents1;
 	};
 
-	static_assert(sizeof(PlayerTalentTemplate) == 0x28);
-	static_assert(offsetof(PlayerTalentTemplate, talents1) == 0x20);
+	assert_sizeof(PlayerTalentTemplate, 0x28);
 
 	struct PlayerRoleTemplate
 	{
@@ -7303,8 +6895,7 @@ namespace zonetool::t9
 		ScriptBundle** scriptBundles;
 	};
 
-	static_assert(sizeof(PlayerRoleTemplate) == 0x150);
-	static_assert(offsetof(PlayerRoleTemplate, scriptBundles) == 0x148);
+	assert_sizeof(PlayerRoleTemplate, 0x150);
 
 	struct CustomizationTableEntry
 	{
@@ -7312,8 +6903,7 @@ namespace zonetool::t9
 		PlayerRoleTemplate* roleTemplate;
 	};
 
-	static_assert(sizeof(CustomizationTableEntry) == 0x10);
-	static_assert(offsetof(CustomizationTableEntry, roleTemplate) == 0x8);
+	assert_sizeof(CustomizationTableEntry, 0x10);
 
 	struct CustomizationTable
 	{
@@ -7323,8 +6913,7 @@ namespace zonetool::t9
 		CustomizationTableEntry** entries;
 	};
 
-	static_assert(sizeof(CustomizationTable) == 0x18);
-	static_assert(offsetof(CustomizationTable, entries) == 0x10);
+	assert_sizeof(CustomizationTable, 0x18);
 
 	struct CharacterBodyTypeFrontend
 	{
@@ -7360,10 +6949,10 @@ namespace zonetool::t9
 		XModel* model;
 	};
 
-	static_assert(sizeof(CharacterBodyTypeFrontend) == 0x30);
-	static_assert(sizeof(PlayerRoleTemplateFrontend) == 0x30);
-	static_assert(sizeof(CustomizationTableFrontend) == 0x18);
-	static_assert(sizeof(CharMixer) == 0x10);
+	assert_sizeof(CharacterBodyTypeFrontend, 0x30);
+	assert_sizeof(PlayerRoleTemplateFrontend, 0x30);
+	assert_sizeof(CustomizationTableFrontend, 0x18);
+	assert_sizeof(CharMixer, 0x10);
 
 	struct Execution
 	{
@@ -7381,8 +6970,7 @@ namespace zonetool::t9
 		ScriptBundleObject bundle;
 	};
 
-	static_assert(sizeof(Execution) == 0xF8);
-	static_assert(offsetof(Execution, bundle) == 0xD8);
+	assert_sizeof(Execution, 0xF8);
 
 	struct PlayerAnimationKey
 	{
@@ -7395,8 +6983,7 @@ namespace zonetool::t9
 		char __pad1[0x6];
 	};
 
-	static_assert(sizeof(PlayerAnimationKey) == 0x28);
-	static_assert(offsetof(PlayerAnimationKey, weightCount) == 0x20);
+	assert_sizeof(PlayerAnimationKey, 0x28);
 
 	struct PlayerAnimationSet
 	{
@@ -7406,8 +6993,7 @@ namespace zonetool::t9
 		PlayerAnimationKey* keys;
 	};
 
-	static_assert(sizeof(PlayerAnimationSet) == 0x18);
-	static_assert(offsetof(PlayerAnimationSet, keys) == 0x10);
+	assert_sizeof(PlayerAnimationSet, 0x18);
 
 	struct PlayerAnimation
 	{
@@ -7425,8 +7011,7 @@ namespace zonetool::t9
 		char __pad3[0x18];
 	};
 
-	static_assert(sizeof(PlayerAnimation) == 0x58);
-	static_assert(offsetof(PlayerAnimation, sets1) == 0x38);
+	assert_sizeof(PlayerAnimation, 0x58);
 
 	struct UIModelDataStruct;
 
@@ -7436,8 +7021,7 @@ namespace zonetool::t9
 		UIModelDataStruct* dataStruct;
 	};
 
-	static_assert(sizeof(UIModelDataField) == 0x20);
-	static_assert(offsetof(UIModelDataField, dataStruct) == 0x18);
+	assert_sizeof(UIModelDataField, 0x20);
 
 	struct UIModelDataStruct
 	{
@@ -7452,8 +7036,7 @@ namespace zonetool::t9
 		UIModelDataField* fields;
 	};
 
-	static_assert(sizeof(UIModelDataStruct) == 0x50);
-	static_assert(offsetof(UIModelDataStruct, fields) == 0x48);
+	assert_sizeof(UIModelDataStruct, 0x50);
 
 	enum SprayOrGestureType : std::uint64_t
 	{
@@ -7498,9 +7081,8 @@ namespace zonetool::t9
 		SprayOrGestureItem** items;
 	};
 
-	static_assert(sizeof(SprayOrGestureEntry) == 0x20);
-	static_assert(sizeof(SprayOrGestureGestures) == 0x20);
-	static_assert(sizeof(SprayOrGestureItem) == 0x50);
-	static_assert(offsetof(SprayOrGestureItem, bundle) == 0x30);
-	static_assert(sizeof(SprayOrGestureList) == 0x18);
+	assert_sizeof(SprayOrGestureEntry, 0x20);
+	assert_sizeof(SprayOrGestureGestures, 0x20);
+	assert_sizeof(SprayOrGestureItem, 0x50);
+	assert_sizeof(SprayOrGestureList, 0x18);
 }

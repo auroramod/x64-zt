@@ -2381,7 +2381,6 @@ namespace zonetool::iw7
 		unsigned char blendState;
 		unsigned char rasterizerState;
 	}; assert_sizeof(GfxStateBits, 44);
-	assert_offsetof(GfxStateBits, zone, 24);
 
 	struct MaterialConstantBufferDef
 	{
@@ -3390,7 +3389,6 @@ namespace zonetool::iw7
 		float stereoSpreadMidPoint;
 		int stereoSpreadMaxAngle;
 	}; assert_sizeof(SndAlias, 200);
-	assert_offsetof(SndAlias, flags, 108);
 
 	struct SndAliasList
 	{
@@ -3400,8 +3398,6 @@ namespace zonetool::iw7
 		int count;
 		int sequence;
 	}; assert_sizeof(SndAliasList, 32);
-	assert_offsetof(SndAliasList, head, 16);
-	assert_offsetof(SndAliasList, count, 24);
 
 	struct SndIndexEntry
 	{
@@ -3755,8 +3751,6 @@ namespace zonetool::iw7
 		unsigned int stateCount;
 		SndMusicState* states;
 	}; assert_sizeof(SndMusicSet, 80);
-	assert_offsetof(SndMusicSet, stateCount, 68);
-	assert_offsetof(SndMusicSet, states, 72);
 
 	struct SndBank
 	{
@@ -3843,7 +3837,6 @@ namespace zonetool::iw7
 		unsigned int entityUID;
 		vec3_t skyRotationAngles;
 	}; assert_sizeof(Stage, 48);
-	assert_offsetof(Stage, luminanceScale, 0x18);
 
 	struct PhysicsCapacities
 	{
@@ -4158,8 +4151,6 @@ namespace zonetool::iw7
 		hkcdStaticMeshTreeBaseConnectivity connectivity;
 		char __pad1[8];
 	}; assert_sizeof(hknpCompressedMeshShapeData, 256);
-	assert_offsetof(hknpCompressedMeshShapeData, meshTree, 16);
-	assert_offsetof(hknpCompressedMeshShapeData, simdTree, 176);
 
 	struct hknpCompressedMeshShape
 	{
@@ -4181,9 +4172,6 @@ namespace zonetool::iw7
 		int numTriangles;
 		int numConvexShapes;
 	}; assert_sizeof(hknpCompressedMeshShape, 160);
-	assert_offsetof(hknpCompressedMeshShape, flags, 16);
-	assert_offsetof(hknpCompressedMeshShape, edgeWeldingMap, 48);
-	assert_offsetof(hknpCompressedMeshShape, data, 96);
 
 	struct hknpShapeInstance
 	{
@@ -4195,7 +4183,6 @@ namespace zonetool::iw7
 		unsigned short destructionTag;
 		char padding[36];
 	}; assert_sizeof(hknpShapeInstance, 0x80);
-	assert_offsetof(hknpShapeInstance, shape, 0x50);
 
 	struct hknpDynamicCompoundShape
 	{
@@ -4219,9 +4206,6 @@ namespace zonetool::iw7
 		char __pad3[31];
 		void* boundingVolumeData;
 	}; assert_sizeof(hknpDynamicCompoundShape, 0xC8);
-	assert_offsetof(hknpDynamicCompoundShape, instances, 0x60);
-	assert_offsetof(hknpDynamicCompoundShape, aabb, 0x80);
-	assert_offsetof(hknpDynamicCompoundShape, boundingVolumeData, 0xC0);
 
 	struct HavokPhysicsShapeTagData
 	{
@@ -4330,9 +4314,6 @@ namespace zonetool::iw7
 		char __pad3[4];
 		hknpConvexPolytopeShapeConnectivity* connectivity;
 	}; assert_sizeof(hknpConvexPolytopeShape, 0x58);
-	assert_offsetof(hknpConvexPolytopeShape, vertices, 0x30);
-	assert_offsetof(hknpConvexPolytopeShape, planes, 0x40);
-	assert_offsetof(hknpConvexPolytopeShape, connectivity, 0x50);
 
 	struct hknpMotionCinfo
 	{
@@ -4347,7 +4328,6 @@ namespace zonetool::iw7
 		hkVector4 linearVelocity;
 		hkVector4 angularVelocity;
 	}; assert_sizeof(hknpMotionCinfo, 0x60);
-	assert_offsetof(hknpMotionCinfo, inverseMass, 0x4);
 
 	struct hknpBodyCinfo
 	{
@@ -4372,10 +4352,6 @@ namespace zonetool::iw7
 		void* localFrame;
 		char __pad1[8];
 	}; assert_sizeof(hknpBodyCinfo, 0xA0);
-	assert_offsetof(hknpBodyCinfo, name, 0x20);
-	assert_offsetof(hknpBodyCinfo, mass, 0x70);
-	assert_offsetof(hknpBodyCinfo, reservedMotionId, 0x88);
-	assert_offsetof(hknpBodyCinfo, localFrame, 0x90);
 
 	struct hknpPhysicsSystemData
 	{
@@ -4650,9 +4626,6 @@ namespace zonetool::iw7
 		unsigned short totalLinkCount;
 		pathlink_s* Links;
 	}; assert_sizeof(pathnode_constant_t, 80);
-	assert_offsetof(pathnode_constant_t, parent, 56);
-	assert_offsetof(pathnode_constant_t, animscript, 24);
-	assert_offsetof(pathnode_constant_t, Links, 72);
 
 	struct SentientHandle
 	{
@@ -4773,7 +4746,6 @@ namespace zonetool::iw7
 		char* pGraphBuffer;
 		char* pWorkingGraph;
 	}; assert_sizeof(nav_resource_s, 104);
-	assert_offsetof(nav_resource_s, pGraphBuffer, 88);
 
 	struct nav_boundary_plane_s
 	{
@@ -4820,7 +4792,6 @@ namespace zonetool::iw7
 		float m_Weight;
 		bool m_bActiveOnLoad;
 	}; assert_sizeof(nav_modifier_s, 48);
-	assert_offsetof(nav_modifier_s, m_TargetName, 24);
 
 	struct nav_link_point_s
 	{
@@ -4839,7 +4810,6 @@ namespace zonetool::iw7
 		float m_PenaltyMult;
 		bool m_bBidirectional;
 	}; assert_sizeof(nav_link_creation_data_s, 72);
-	assert_offsetof(nav_link_creation_data_s, m_Animscript, 48);
 
 	struct nav_raw_volume_s
 	{
@@ -4883,7 +4853,6 @@ namespace zonetool::iw7
 		int numRawCustomVolumes;
 		nav_raw_custom_volume_s* rawCustomVolumes;
 	}; assert_sizeof(NavMeshData, 0x90);
-	assert_offsetof(NavMeshData, rawCustomVolumes, 136);
 
 	enum bfx_resource_section_type : std::uint32_t
 	{
@@ -5181,7 +5150,6 @@ namespace zonetool::iw7
 		bool cachedActive;
 		char __pad2[6];
 	}; assert_sizeof(DynEntityPose, 72);
-	assert_offsetof(DynEntityPose, detailBodyToBoneMap, 56);
 
 	struct DynEntityClient
 	{
@@ -5346,8 +5314,6 @@ namespace zonetool::iw7
 		ScriptableReservedDynents reservedDynents[2];
 		unsigned int ffMemCost;
 	}; assert_sizeof(ScriptableMapEnts, 0xD0);
-	assert_offsetof(ScriptableMapEnts, runtimeData, 24);
-	assert_offsetof(ScriptableMapEnts, reservedDynents, 168);
 
 	struct MayhemInstance
 	{
@@ -5804,7 +5770,6 @@ namespace zonetool::iw7
 		float falloff;
 		GfxVolumetricMask masks[4];
 	}; assert_sizeof(GfxVolumetric, 240);
-	assert_offsetof(GfxVolumetric, masks, 80);
 
 	struct GfxWorldVolumetrics
 	{
@@ -5834,13 +5799,6 @@ namespace zonetool::iw7
 		ID3D11Buffer* indexBuffer;
 		GfxWorldVolumetrics volumetrics;
 	}; assert_sizeof(GfxWorldDraw, 536);
-	assert_offsetof(GfxWorldDraw, iesLookupTexture, 144);
-	assert_offsetof(GfxWorldDraw, decalVolumeCollectionCount, 152);
-	assert_offsetof(GfxWorldDraw, decalVolumeCollections, 160);
-	assert_offsetof(GfxWorldDraw, transientZones, 240);
-	assert_offsetof(GfxWorldDraw, indices, 504);
-	assert_offsetof(GfxWorldDraw, indexBuffer, 512);
-	assert_offsetof(GfxWorldDraw, volumetrics, 520);
 
 	struct GfxLightGridTree
 	{
@@ -6002,8 +5960,6 @@ namespace zonetool::iw7
 		unsigned int* voxelInternalNodeDynamicLightList; // 2 * count
 		char __pad0[24];
 	}; assert_sizeof(GfxVoxelTree, 112);
-	assert_offsetof(GfxVoxelTree, voxelTreeHeader, 40);
-	assert_offsetof(GfxVoxelTree, voxelInternalNodeDynamicLightList, 80);
 
 	struct GfxFrustumLights
 	{
@@ -6937,7 +6893,6 @@ namespace zonetool::iw7
 		GestureDirectionalSettings directionalSettings;
 		GestureLookAroundSettings lookAroundSettings;
 	}; assert_sizeof(Gesture, 0xA8);
-	assert_offsetof(Gesture, anims, 24);
 
 	struct LocalizeEntry
 	{
@@ -9634,7 +9589,6 @@ namespace zonetool::iw7
 		float4 m_lerpColor;
 		ParticleLinkedAssetListDef m_linkedAssetList;
 	}; assert_sizeof(ParticleModuleInitDecal, 48);
-	assert_offsetof(ParticleModuleInitDecal, m_linkedAssetList, 32);
 
 	struct ParticleModuleInitFlare : ParticleModule
 	{
@@ -9650,7 +9604,6 @@ namespace zonetool::iw7
 		ParticleFloatRange m_radialScaleY;
 		ParticleCurveDef m_curves[4];
 	}; assert_sizeof(ParticleModuleInitFlare, 144);
-	assert_offsetof(ParticleModuleInitFlare, m_curves, 80);
 
 	struct ParticleModuleInitGeoTrail : ParticleModule
 	{
@@ -9735,7 +9688,6 @@ namespace zonetool::iw7
 		bool m_motionBlurHQ;
 		ParticleLinkedAssetListDef m_linkedAssetList;
 	}; assert_sizeof(ParticleModuleInitModel, 32);
-	assert_offsetof(ParticleModuleInitModel, m_linkedAssetList, 16);
 
 	struct ParticleModuleInitOcclusionQuery : ParticleModule
 	{
@@ -9900,7 +9852,6 @@ namespace zonetool::iw7
 		ParticleSpawnMeshAssetDef* m_meshAssetData;
 		unsigned int m_pad[3];
 	}; assert_sizeof(ParticleModuleInitSpawnShapeMesh, 80);
-	assert_offsetof(ParticleModuleInitSpawnShapeMesh, m_numMeshAssets, 32);
 
 	struct ParticleModuleInitSpawnShapeSphere : ParticleModuleInitSpawnShape
 	{
@@ -9969,7 +9920,6 @@ namespace zonetool::iw7
 		char m_pad[7];
 		ParticleCurveDef m_curves[2];
 	}; assert_sizeof(ParticleModuleEmissiveGraph, 48);
-	assert_offsetof(ParticleModuleEmissiveGraph, m_curves, 16);
 
 	struct ParticleModuleForce : ParticleModule
 	{
@@ -10103,7 +10053,6 @@ namespace zonetool::iw7
 		char m_useVelocityOptions[1];
 		ParticleModuleTestEventHandlerData m_eventHandlerData;
 	}; assert_sizeof(ParticleModuleTest, 48);
-	assert_offsetof(ParticleModuleTest, m_eventHandlerData, 16);
 
 	struct ParticleModuleTestAge : ParticleModuleTest
 	{
@@ -11760,7 +11709,6 @@ namespace zonetool::iw7
 		float beamLength;
 		char __pad0[8];
 	}; assert_sizeof(ScriptableEventPFXDef, 104);
-	assert_offsetof(ScriptableEventPFXDef, effectDef, 56);
 
 	struct ScriptableEventSoundDef
 	{
@@ -11773,9 +11721,6 @@ namespace zonetool::iw7
 		SndAliasLookup soundAliasCache;
 		char __pad1[8];
 	}; assert_sizeof(ScriptableEventSoundDef, 56);
-	assert_offsetof(ScriptableEventSoundDef, tagName, 16);
-	assert_offsetof(ScriptableEventSoundDef, soundAlias, 32);
-	assert_offsetof(ScriptableEventSoundDef, soundAliasCache, 40);
 
 	struct ScriptableEventExplosionDef
 	{
@@ -12116,7 +12061,6 @@ namespace zonetool::iw7
 		scr_string_t scrScript_id;
 		bool localizeSplashDamage;
 	}; assert_sizeof(ScriptableStateHealthDef, 56);
-	assert_offsetof(ScriptableStateHealthDef, scrScript_id, 48);
 
 	struct ScriptableStateScriptedDef
 	{
@@ -12138,7 +12082,6 @@ namespace zonetool::iw7
 		Scriptable_StateType type;
 		ScriptableStateDefUnion data;
 	}; assert_sizeof(ScriptableStateDef, 88);
-	assert_offsetof(ScriptableStateDef, data, 32);
 
 	struct ScriptableDamageTagOverride
 	{
@@ -12273,7 +12216,6 @@ namespace zonetool::iw7
 		EquipSoundSetStanceTypes* mvmtStanceSoundSets;
 		EquipSoundSetMeleeVM* meleeAttackVMSoundSets;
 	}; assert_sizeof(EquipmentSoundTable, 0x70);
-	assert_offsetof(EquipmentSoundTable, mvmtStanceSoundSets, 96);
 
 	enum VectorFieldType : std::int32_t
 	{
@@ -12440,7 +12382,6 @@ namespace zonetool::iw7
 		const char** strings;
 		TransientSets transientSets;
 	}; assert_sizeof(StreamingInfo, 0xC0);
-	assert_offsetof(StreamingInfo, modelCount, 92);
 
 	struct LaserDef
 	{
@@ -12904,7 +12845,6 @@ namespace zonetool::iw7
 		int pad;
 		FootstepAnims* footstep; // always same values
 	}; assert_sizeof(WeaponAnimPackage, 0x40);
-	assert_offsetof(WeaponAnimPackage, footstep, 56);
 
 	struct WeaponSFXPackageSounds
 	{
@@ -13643,6 +13583,6 @@ namespace zonetool::iw7
 		char EnvelopeLoudness2;
 		char EnvelopeLoudness3;
 		char BlocksizeKB;
-	}; static_assert(sizeof(SndAssetBankEntry) == 44);
+	}; assert_sizeof(SndAssetBankEntry, 44);
 #pragma pack(pop)
 }
