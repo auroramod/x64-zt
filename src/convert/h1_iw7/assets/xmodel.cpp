@@ -20,7 +20,7 @@ namespace zonetool::h1
 
 				constexpr target::SurfaceFlags surface_types[SURF_TYPE_COUNT] =
 				{
-					target::SURFACE_FLAG_DEFAULT,
+					target::SURFACE_FLAG_NONE,
 					target::SURFACE_FLAG_BARK,
 					target::SURFACE_FLAG_BRICK,
 					target::SURFACE_FLAG_CARPET_SOLID,
@@ -77,7 +77,7 @@ namespace zonetool::h1
 
 				bool collision_triangle(const XSurface& surface, const Face& face, float (&corners)[3][3])
 				{
-					const unsigned short indices[3] = {face.v1, face.v2, face.v3};
+					const unsigned short indices[3] = {face.v1, face.v3, face.v2};
 					for (auto c = 0; c < 3; c++)
 					{
 						if (indices[c] >= surface.vertCount)

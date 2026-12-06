@@ -17,7 +17,8 @@ namespace zonetool::h1
 			void dump(GfxImage* asset);
 			void dump_scaled_bc6h_cube(GfxImage* asset, float scale);
 			std::string dump_reveal(GfxImage* asset, float sharpness);
-			std::optional<packed_images> dump_packed(GfxImage* color, GfxImage* normal, GfxImage* specular);
+			std::string dump_packed_reveal(GfxImage* asset, float sharpness);
+			std::optional<packed_images> dump_packed(GfxImage* color, GfxImage* normal, GfxImage* specular, GfxImage* occlusion = nullptr);
 		}
 	}
 }

@@ -10,6 +10,8 @@
 #include <iw7/assets/hullshader.hpp>
 #include <iw7/assets/domainshader.hpp>
 #include <iw7/assets/pixelshader.hpp>
+#include <iw7/assets/techset.hpp>
+#include <utils/shader_compiler.hpp>
 
 #include <utils/io.hpp>
 namespace zonetool::h1
@@ -905,6 +907,564 @@ namespace zonetool::h1
 				utils::memory::allocator allocator;
 				const auto converted_asset = convert(asset, allocator);
 				zonetool::iw7::techset::dump(converted_asset);
+			}
+
+			namespace
+			{
+				constexpr std::array<std::uint32_t, 17> ocean_const_hashes
+				{
+					105790181u,  // oceanUVAnimP (foam)
+					1033475292u, // envMapParms
+					1053693182u, // oceanSpecPar
+					1069609438u, // oceanFoamPar
+					1192193178u, // oceanUVAnimP (wave 0)
+					1192193179u, // oceanUVAnimP (wave 1)
+					1668524960u, // oceanUVAnimP (detail 0)
+					1668524961u, // oceanUVAnimP (detail 1)
+					2639530239u, // oceanAmplitu
+					2748500635u, // oceanSeconda
+					2855173199u, // oceanMiscPar
+					3044320614u, // oceanImageSi (detail)
+					3346571058u, // oceanVtxDisp
+					3348684887u, // oceanImageSi (wave)
+					3379990750u, // hdrColorParm
+					3654906817u, // oceanImageSi (foam)
+					3754247760u, // oceanFoamWei
+				};
+
+				constexpr std::string_view ocean_common_hlsl = R"(
+cbuffer per_prim : register(b0)
+{
+	float4 world_rows[4];
+};
+
+cbuffer per_object : register(b1)
+{
+	float4 view_projection_rows[4];
+};
+
+cbuffer stable : register(b2)
+{
+	float4 world_matrix_eye_offset;
+	float4 game_time;
+	float4 sun_light_dir;
+	float4 sun_light_color;
+	float4 fog_params;
+	float4 fog_color;
+};
+
+cbuffer material : register(b3)
+{
+	float4 ocean_uv_foam;
+	float4 env_map_parms;
+	float4 ocean_spec_parms;
+	float4 ocean_foam_parms;
+	float4 ocean_uv_wave0;
+	float4 ocean_uv_wave1;
+	float4 ocean_uv_detail0;
+	float4 ocean_uv_detail1;
+	float4 ocean_amplitude;
+	float4 ocean_secondary;
+	float4 ocean_misc_parms;
+	float4 ocean_img_size_detail;
+	float4 ocean_vtx_disp;
+	float4 ocean_img_size_wave;
+	float4 hdr_color_parms;
+	float4 ocean_img_size_foam;
+	float4 ocean_foam_weights;
+};
+
+float4 to_world(float3 position)
+{
+	const float4 p = float4(position, 1.0f);
+	return float4(
+		dot(p, float4(world_rows[0].xyz, world_rows[0].w - world_matrix_eye_offset.x)),
+		dot(p, float4(world_rows[1].xyz, world_rows[1].w - world_matrix_eye_offset.y)),
+		dot(p, float4(world_rows[2].xyz, world_rows[2].w - world_matrix_eye_offset.z)),
+		dot(p, world_rows[3]));
+}
+
+float4 to_clip(float4 world_position)
+{
+	return float4(
+		dot(world_position, view_projection_rows[0]),
+		dot(world_position, view_projection_rows[1]),
+		dot(world_position, view_projection_rows[2]),
+		dot(world_position, view_projection_rows[3]));
+}
+
+float2 ocean_scroll_uv(float2 pos, float4 uv_anim, float4 img_size)
+{
+	float2 denom = abs(uv_anim.xy) > 1e-6f ? uv_anim.xy : float2(1.0f, 1.0f);
+	float2 scroll = (game_time.w * uv_anim.zw * img_size.xy) / denom;
+	return pos * uv_anim.xy + scroll;
+}
+)";
+
+				constexpr std::string_view ocean_null_ps = R"(
+void main(float4 position : SV_POSITION)
+{
+}
+)";
+
+				constexpr std::string_view ocean_vs = R"(
+Texture2D wave_map : register(t0);
+SamplerState wave_sampler : register(s0);
+
+struct vs_out
+{
+	float4 position : SV_POSITION;
+	float2 texcoord : TEXCOORD0;
+	float3 world_abs_xy_z : TEXCOORD1;
+	float3 eye_rel_pos : TEXCOORD2;
+	float4 color : COLOR0;
+};
+
+vs_out main(float3 position : SV_POSITION, float4 color : COLOR0, float4 texcoord : TEXCOORD0)
+{
+	vs_out o;
+	float4 wp = to_world(position);
+	float3 abs_pos = wp.xyz + world_matrix_eye_offset.xyz;
+
+	float2 uv0 = ocean_scroll_uv(abs_pos.xy, ocean_uv_wave0, ocean_img_size_wave);
+	float2 uv1 = ocean_scroll_uv(abs_pos.xy, ocean_uv_wave1, ocean_img_size_wave);
+	float d0 = (wave_map.SampleLevel(wave_sampler, uv0, 0).w * 2.0f - 1.0f) * ocean_amplitude.x;
+	float d1 = (wave_map.SampleLevel(wave_sampler, uv1, 0).w * 2.0f - 1.0f) * ocean_amplitude.y;
+	float2 mask = saturate(1.0f - ocean_vtx_disp.xy) + color.z * ocean_vtx_disp.xy;
+	float disp = d0 * mask.x + d1 * mask.y;
+	wp.xyz += float3(world_rows[0].z, world_rows[1].z, world_rows[2].z) * disp;
+
+	precise const float4 clip_pos = to_clip(wp);
+	o.position = clip_pos;
+	o.texcoord = texcoord.xy;
+	o.world_abs_xy_z = abs_pos;
+	o.eye_rel_pos = wp.xyz;
+	o.color = color;
+	return o;
+}
+)";
+
+				constexpr std::string_view ocean_ps = R"(
+TextureCube sky_cube : register(t0);
+Texture2D detail_map : register(t1);
+Texture2D wave_map : register(t2);
+Texture2D color_map : register(t3);
+Texture2D foam_map : register(t4);
+
+SamplerState sky_sampler : register(s0);
+SamplerState detail_sampler : register(s1);
+SamplerState wave_sampler : register(s2);
+SamplerState color_sampler : register(s3);
+SamplerState foam_sampler : register(s4);
+
+struct ps_in
+{
+	float4 position : SV_POSITION;
+	float2 texcoord : TEXCOORD0;
+	float3 world_abs_xy_z : TEXCOORD1;
+	float3 eye_rel_pos : TEXCOORD2;
+	float4 color : COLOR0;
+};
+
+float2 decode_octahedral_normal(float4 texel)
+{
+	float a = (texel.y - 0.5f) * 2.0f;
+	float b = (texel.w - 0.5f) * 2.0f;
+	return float2((a + b) * 0.5f, (a - b) * 0.5f);
+}
+
+float4 shade_ocean(ps_in input, bool use_foam)
+{
+	float2 xy = input.world_abs_xy_z.xy;
+	float2 mask = saturate(1.0f - ocean_vtx_disp.xy) + input.color.z * ocean_vtx_disp.xy;
+
+	float2 uv_w0 = ocean_scroll_uv(xy, ocean_uv_wave0, ocean_img_size_wave);
+	float2 uv_w1 = ocean_scroll_uv(xy, ocean_uv_wave1, ocean_img_size_wave);
+	float4 w0 = (wave_map.Sample(wave_sampler, uv_w0) * 2.0f - 1.0f) * ocean_amplitude.x;
+	float4 w1 = (wave_map.Sample(wave_sampler, uv_w1) * 2.0f - 1.0f) * ocean_amplitude.y;
+
+	float2 uv_d0 = ocean_scroll_uv(xy, ocean_uv_detail0, ocean_img_size_detail);
+	float2 uv_d1 = ocean_scroll_uv(xy, ocean_uv_detail1, ocean_img_size_detail);
+	float2 d0 = decode_octahedral_normal(detail_map.Sample(detail_sampler, uv_d0)) * ocean_misc_parms.w;
+	float2 d1 = decode_octahedral_normal(detail_map.Sample(detail_sampler, uv_d1)) * ocean_misc_parms.z;
+
+	float3 n_base = normalize(w0.xyz * mask.x + w1.xyz * mask.y);
+	float det_atten = saturate(1.0f - (-n_base.z * ocean_misc_parms.y));
+	float3 N = normalize(float3(n_base.xy + (d0 + d1) * 0.25f * (det_atten * det_atten), max(n_base.z, 0.05f)));
+
+	float3 V = normalize(-input.eye_rel_pos);
+	float3 L = normalize(sun_light_dir.xyz);
+	float3 H = normalize(L + V);
+
+	float NdotL = saturate(dot(N, L));
+	float VdotH = saturate(dot(V, H));
+	float fresnel = lerp(0.02f, 1.0f, pow(saturate(1.0f - VdotH), max(env_map_parms.z, 1.0f)));
+
+	float3 R = reflect(-V, N);
+	R.z = max(R.z, 0.02f);
+	float3 sky_refl = max(sky_cube.Sample(sky_sampler, R).rgb * hdr_color_parms.x + hdr_color_parms.y, 0.0f) * 10.0f;
+
+	float gloss = saturate(ocean_spec_parms.w);
+	float a2 = 2.0f / (exp2(gloss * 16.0f) + 2.0f);
+	float NdotH = saturate(dot(N, H));
+	float denom = (NdotH * NdotH) * (a2 - 1.0f) + 1.0f;
+	float D = a2 / (3.14159265f * denom * denom);
+	float spec = D * 0.25f * NdotL * fresnel;
+
+	float3 base_col = color_map.Sample(color_sampler, input.texcoord).rgb;
+	float3 water_body = base_col * float3(0.03f, 0.08f, 0.10f) * (0.25f + 0.75f * NdotL) * max(sun_light_color.rgb, 0.5f);
+	float3 color = lerp(water_body, sky_refl, fresnel) + sun_light_color.rgb * spec;
+
+	if (use_foam)
+	{
+		float2 uv_foam = ocean_scroll_uv(xy, ocean_uv_foam, ocean_img_size_foam);
+		float4 foam_tex = foam_map.Sample(foam_sampler, uv_foam);
+		float crest = saturate((w0.w * mask.x * ocean_foam_weights.x + w1.w * mask.y * ocean_foam_weights.y - ocean_foam_parms.x) * ocean_foam_parms.y);
+		crest *= crest;
+		float foam_alpha = saturate(crest * foam_tex.a);
+		float3 foam_lit = foam_tex.rgb * (0.35f + 0.65f * NdotL) * max(sun_light_color.rgb, 0.5f);
+		color = lerp(color, foam_lit, foam_alpha);
+	}
+
+	float dist = length(input.eye_rel_pos);
+	float fog_d = saturate(1.0f - exp(-max(dist - fog_params.x, 0.0f) * max(fog_params.z, 0.00008f)));
+	color = lerp(color, fog_color.rgb, fog_d * 0.65f);
+	return float4(min(color, 65504.0f), 1.0f);
+}
+)";
+
+				constexpr std::string_view ocean_ps_nofoam_entry = R"(
+float4 main(ps_in input) : SV_TARGET
+{
+	return shade_ocean(input, false);
+}
+)";
+
+				constexpr std::string_view ocean_ps_foam_entry = R"(
+float4 main(ps_in input) : SV_TARGET
+{
+	return shade_ocean(input, true);
+}
+)";
+
+				zonetool::iw7::MaterialShaderArgument make_code_arg(const std::uint8_t stage, const std::uint16_t dest,
+					const zonetool::iw7::ShaderCodeConstants constant, const std::uint8_t rows)
+				{
+					zonetool::iw7::MaterialShaderArgument arg{};
+					arg.type = zonetool::iw7::MTL_ARG_CODE_CONST;
+					arg.shader = stage;
+					arg.dest = dest;
+					arg.u.codeConst.index = static_cast<unsigned short>(constant);
+					arg.u.codeConst.rowCount = rows;
+					return arg;
+				}
+
+				zonetool::iw7::MaterialShaderArgument make_named_arg(const zonetool::iw7::MaterialShaderArgumentType type,
+					const std::uint8_t stage, const std::uint16_t dest, const std::uint32_t hash)
+				{
+					zonetool::iw7::MaterialShaderArgument arg{};
+					arg.type = type;
+					arg.shader = stage;
+					arg.dest = dest;
+					arg.u.nameHash = hash;
+					return arg;
+				}
+
+				template <typename T>
+				T* compile_ocean_shader(const char* name, const std::initializer_list<std::string_view> sources, const char* profile, utils::memory::allocator& allocator)
+				{
+					std::string full_source(ocean_common_hlsl);
+					for (const auto src : sources)
+					{
+						full_source.append(src);
+					}
+					const auto bytecode = utils::shader_compiler::compile(full_source, name, "main", profile);
+					auto* shader = allocator.allocate<T>();
+					shader->name = allocator.duplicate_string(name);
+					shader->debugName = shader->name;
+					shader->prog.loadDef.program = allocator.allocate_array<unsigned char>(bytecode.size());
+					std::memcpy(shader->prog.loadDef.program, bytecode.data(), bytecode.size());
+					shader->prog.loadDef.programSize = static_cast<unsigned int>(bytecode.size());
+					return shader;
+				}
+
+				zonetool::iw7::MaterialVertexDeclaration* make_ocean_vertex_decl(utils::memory::allocator& allocator)
+				{
+					auto* decl = allocator.allocate<zonetool::iw7::MaterialVertexDeclaration>();
+					decl->name = "pp.fc0t0.f";
+					decl->streamCount = 3;
+					decl->routing.data[0] = {zonetool::iw7::STREAM_SRC_POSITION, zonetool::iw7::STREAM_DST_POSITION, 15};
+					decl->routing.data[1] = {zonetool::iw7::STREAM_SRC_COLOR, zonetool::iw7::STREAM_DST_COLOR_0, 15};
+					decl->routing.data[2] = {zonetool::iw7::STREAM_SRC_TEXCOORD_0, zonetool::iw7::STREAM_DST_TEXCOORD_0, 15};
+					return decl;
+				}
+
+				zonetool::iw7::MaterialTechnique* make_ocean_depth_technique(utils::memory::allocator& allocator,
+					zonetool::iw7::MaterialVertexShader* vs, zonetool::iw7::MaterialPixelShader* ps)
+				{
+					auto* tech = reinterpret_cast<zonetool::iw7::MaterialTechnique*>(allocator.allocate_array<char>(sizeof(zonetool::iw7::MaterialTechnique)));
+					tech->hdr.name = "h1_ocean_depth";
+					tech->hdr.flags = 0;
+					tech->hdr.passCount = 1;
+
+					auto& pass = tech->passArray[0];
+					pass.vertexShader = vs;
+					pass.pixelShader = ps;
+					pass.vertexDecl = make_ocean_vertex_decl(allocator);
+
+					constexpr std::uint8_t stage_vs_ps = zonetool::iw7::MTL_SHADER_STAGE_VS | zonetool::iw7::MTL_SHADER_STAGE_PS;
+					std::vector<zonetool::iw7::MaterialShaderArgument> args;
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_VS, 0, zonetool::iw7::CONST_SRC_CODE_TRANSPOSE_WORLD_MATRIX0, 4));
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_VS, 0, zonetool::iw7::CONST_SRC_CODE_TRANSPOSE_VIEW_PROJECTION_MATRIX, 4));
+					args.emplace_back(make_code_arg(stage_vs_ps, 0, zonetool::iw7::CONST_SRC_CODE_WORLD_MATRIX_EYE_OFFSET, 1));
+					args.emplace_back(make_code_arg(stage_vs_ps, 1, zonetool::iw7::CONST_SRC_CODE_GAMETIME, 1));
+
+					for (std::uint16_t row = 0; row < ocean_const_hashes.size(); row++)
+					{
+						args.emplace_back(make_named_arg(zonetool::iw7::MTL_ARG_MATERIAL_CONST, stage_vs_ps, row, ocean_const_hashes[row]));
+					}
+					args.emplace_back(make_named_arg(zonetool::iw7::MTL_ARG_MATERIAL_TEXTURE, zonetool::iw7::MTL_SHADER_STAGE_VS, 0, 2360956214u));
+					args.emplace_back(make_named_arg(zonetool::iw7::MTL_ARG_MATERIAL_SAMPLER, zonetool::iw7::MTL_SHADER_STAGE_VS, 0, 2360956214u));
+
+					pass.pixelOutputMask = 0;
+					pass.perPrimArgCount = 1;
+					pass.perObjArgCount = 1;
+					pass.stableArgCount = static_cast<unsigned char>(args.size() - pass.perPrimArgCount - pass.perObjArgCount);
+					pass.perPrimArgSize = 64;
+					pass.perObjArgSize = 64;
+					pass.stableArgSize = 32;
+					pass.customBufferFlags = 1;
+					pass.depthStencilStateMask = 0x17;
+					pass.resourceFlags = zonetool::iw7::PASS_RESOURCE_PER_PRIM_BUFFER | zonetool::iw7::PASS_RESOURCE_PER_OBJECT_BUFFER
+						| zonetool::iw7::PASS_RESOURCE_STABLE_BUFFER | zonetool::iw7::PASS_RESOURCE_MATERIAL_BUFFER;
+					pass.vertexFormat = zonetool::iw7::PASS_VERTEX_FORMAT_WORLD;
+					pass.customSamplerFlags = 1;
+					pass.args = allocator.allocate_array<zonetool::iw7::MaterialShaderArgument>(args.size());
+					std::memcpy(pass.args, args.data(), args.size() * sizeof(zonetool::iw7::MaterialShaderArgument));
+					return tech;
+				}
+
+				zonetool::iw7::MaterialTechnique* make_ocean_lit_technique(const bool with_foam, utils::memory::allocator& allocator,
+					zonetool::iw7::MaterialVertexShader* vs, zonetool::iw7::MaterialPixelShader* ps)
+				{
+					auto* tech = reinterpret_cast<zonetool::iw7::MaterialTechnique*>(allocator.allocate_array<char>(sizeof(zonetool::iw7::MaterialTechnique)));
+					tech->hdr.name = with_foam ? "h1_ocean_foam_lit" : "h1_ocean_lit";
+					tech->hdr.flags = 0;
+					tech->hdr.passCount = 1;
+
+					auto& pass = tech->passArray[0];
+					pass.vertexShader = vs;
+					pass.pixelShader = ps;
+					pass.vertexDecl = make_ocean_vertex_decl(allocator);
+
+					constexpr std::uint8_t stage_vs_ps = zonetool::iw7::MTL_SHADER_STAGE_VS | zonetool::iw7::MTL_SHADER_STAGE_PS;
+					std::vector<zonetool::iw7::MaterialShaderArgument> args;
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_VS, 0, zonetool::iw7::CONST_SRC_CODE_TRANSPOSE_WORLD_MATRIX0, 4));
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_VS, 0, zonetool::iw7::CONST_SRC_CODE_TRANSPOSE_VIEW_PROJECTION_MATRIX, 4));
+					args.emplace_back(make_code_arg(stage_vs_ps, 0, zonetool::iw7::CONST_SRC_CODE_WORLD_MATRIX_EYE_OFFSET, 1));
+					args.emplace_back(make_code_arg(stage_vs_ps, 1, zonetool::iw7::CONST_SRC_CODE_GAMETIME, 1));
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_PS, 2, zonetool::iw7::CONST_SRC_CODE_SUN_LIGHT_DIR, 1));
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_PS, 3, zonetool::iw7::CONST_SRC_CODE_SUN_LIGHT_COLOR_AND_UV, 1));
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_PS, 4, zonetool::iw7::CONST_SRC_CODE_FOG, 1));
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_PS, 5, zonetool::iw7::CONST_SRC_CODE_FOG_COLOR, 1));
+
+					for (std::uint16_t row = 0; row < ocean_const_hashes.size(); row++)
+					{
+						args.emplace_back(make_named_arg(zonetool::iw7::MTL_ARG_MATERIAL_CONST, stage_vs_ps, row, ocean_const_hashes[row]));
+					}
+
+					const std::array<std::uint32_t, 5> ps_tex_hashes{2100898151u, 2289643064u, 2360956214u, 2695565377u, 3231078207u};
+					const std::size_t tex_count = with_foam ? 5 : 4;
+					for (std::uint16_t slot = 0; slot < tex_count; slot++)
+					{
+						args.emplace_back(make_named_arg(zonetool::iw7::MTL_ARG_MATERIAL_TEXTURE, zonetool::iw7::MTL_SHADER_STAGE_PS, slot, ps_tex_hashes[slot]));
+						if (ps_tex_hashes[slot] == 2360956214u)
+						{
+							args.emplace_back(make_named_arg(zonetool::iw7::MTL_ARG_MATERIAL_TEXTURE, zonetool::iw7::MTL_SHADER_STAGE_VS, 0, 2360956214u));
+						}
+					}
+					for (std::uint16_t slot = 0; slot < tex_count; slot++)
+					{
+						args.emplace_back(make_named_arg(zonetool::iw7::MTL_ARG_MATERIAL_SAMPLER, zonetool::iw7::MTL_SHADER_STAGE_PS, slot, ps_tex_hashes[slot]));
+						if (ps_tex_hashes[slot] == 2360956214u)
+						{
+							args.emplace_back(make_named_arg(zonetool::iw7::MTL_ARG_MATERIAL_SAMPLER, zonetool::iw7::MTL_SHADER_STAGE_VS, 0, 2360956214u));
+						}
+					}
+
+					pass.pixelOutputMask = 1;
+					pass.perPrimArgCount = 1;
+					pass.perObjArgCount = 1;
+					pass.stableArgCount = static_cast<unsigned char>(args.size() - pass.perPrimArgCount - pass.perObjArgCount);
+					pass.perPrimArgSize = 64;
+					pass.perObjArgSize = 64;
+					pass.stableArgSize = 96;
+					pass.customBufferFlags = 1;
+					pass.depthStencilStateMask = 1;
+					pass.resourceFlags = zonetool::iw7::PASS_RESOURCE_PER_PRIM_BUFFER | zonetool::iw7::PASS_RESOURCE_PER_OBJECT_BUFFER
+						| zonetool::iw7::PASS_RESOURCE_STABLE_BUFFER | zonetool::iw7::PASS_RESOURCE_MATERIAL_BUFFER;
+					pass.vertexFormat = zonetool::iw7::PASS_VERTEX_FORMAT_WORLD;
+					pass.customSamplerFlags = 1;
+					pass.args = allocator.allocate_array<zonetool::iw7::MaterialShaderArgument>(args.size());
+					std::memcpy(pass.args, args.data(), args.size() * sizeof(zonetool::iw7::MaterialShaderArgument));
+					return tech;
+				}
+
+				bool is_ocean_depth_slot(const std::uint32_t t)
+				{
+					return (t >= zonetool::iw7::TECHNIQUE_DEPTH_PREPASS && t <= zonetool::iw7::TECHNIQUE_DEPTH_PREPASS_OBJECTID_VELOCITY_SKINNED)
+						|| (t >= zonetool::iw7::TECHNIQUE_NO_DISPLACEMENT_DEPTH_PREPASS && t <= zonetool::iw7::TECHNIQUE_NO_DISPLACEMENT_DEPTH_PREPASS_OBJECTID_VELOCITY_SKINNED);
+				}
+
+				bool is_ocean_lit_slot(const std::uint32_t t)
+				{
+					return t == zonetool::iw7::TECHNIQUE_UNLIT || t == zonetool::iw7::TECHNIQUE_NO_DISPLACEMENT_UNLIT
+						|| (t >= zonetool::iw7::TECHNIQUE_LIT && t < zonetool::iw7::TECHNIQUE_LIT + 14)
+						|| (t >= zonetool::iw7::TECHNIQUE_NO_DISPLACEMENT_LIT && t < zonetool::iw7::TECHNIQUE_NO_DISPLACEMENT_LIT + 14);
+				}
+			}
+
+			void dump_ocean_techsets()
+			{
+				static bool dumped = false;
+				if (dumped)
+				{
+					return;
+				}
+				dumped = true;
+
+				utils::memory::allocator allocator;
+				auto* null_ps = compile_ocean_shader<zonetool::iw7::MaterialPixelShader>("h1_ocean_null_ps", {ocean_null_ps}, "ps_5_0", allocator);
+				auto* lit_vs = compile_ocean_shader<zonetool::iw7::MaterialVertexShader>("h1_ocean_vs", {ocean_vs}, "vs_5_0", allocator);
+				auto* ps_nofoam = compile_ocean_shader<zonetool::iw7::MaterialPixelShader>("h1_ocean_ps", {ocean_ps, ocean_ps_nofoam_entry}, "ps_5_0", allocator);
+				auto* ps_foam = compile_ocean_shader<zonetool::iw7::MaterialPixelShader>("h1_ocean_foam_ps", {ocean_ps, ocean_ps_foam_entry}, "ps_5_0", allocator);
+
+				zonetool::iw7::pixel_shader::dump(null_ps);
+				zonetool::iw7::vertex_shader::dump(lit_vs);
+				zonetool::iw7::pixel_shader::dump(ps_nofoam);
+				zonetool::iw7::pixel_shader::dump(ps_foam);
+
+				auto* depth_tech = make_ocean_depth_technique(allocator, lit_vs, null_ps);
+				auto* lit_tech = make_ocean_lit_technique(false, allocator, lit_vs, ps_nofoam);
+				auto* foam_tech = make_ocean_lit_technique(true, allocator, lit_vs, ps_foam);
+
+				const auto emit_ts = [&](const char* name, zonetool::iw7::MaterialTechnique* color_tech)
+				{
+					auto* ts = allocator.allocate<zonetool::iw7::MaterialTechniqueSet>();
+					ts->name = name;
+					std::vector<zonetool::iw7::MaterialTechnique*> masked;
+					for (auto i = 0u; i < zonetool::iw7::TECHNIQUE_COUNT; i++)
+					{
+						if (is_ocean_depth_slot(i))
+						{
+							ts->techniqueMask[i >> 6] |= 1ull << (i & zonetool::iw7::TECHNIQUE_MASK);
+							masked.emplace_back(depth_tech);
+						}
+						else if (is_ocean_lit_slot(i))
+						{
+							ts->techniqueMask[i >> 6] |= 1ull << (i & zonetool::iw7::TECHNIQUE_MASK);
+							masked.emplace_back(color_tech);
+						}
+					}
+					for (auto i = 1u; i < std::size(ts->techniqueMaskStartIndex); i++)
+					{
+						ts->techniqueMaskStartIndex[i] = static_cast<short>(ts->techniqueMaskStartIndex[i - 1]
+							+ std::popcount(ts->techniqueMask[i - 1]));
+					}
+					ts->techniqueCount = static_cast<unsigned short>(masked.size());
+					ts->techniques = masked.data();
+					zonetool::iw7::techset::dump(ts);
+				};
+
+				emit_ts("wc_h1_ocean", lit_tech);
+				emit_ts("wc_h1_ocean_foam", foam_tech);
+			}
+
+			void dump_ocean_material_data(const std::string& techset_name, const std::string& mat_name,
+				const std::vector<std::pair<std::uint32_t, std::array<float, 4>>>& constants)
+			{
+				const auto write_bin = [&](const std::string& path, const void* data, const std::size_t size)
+				{
+					filesystem::file f(path);
+					f.open("wb");
+					f.write(data, size);
+					f.close();
+				};
+
+				std::array<unsigned char, zonetool::iw7::TECHNIQUE_COUNT> state_entries;
+				state_entries.fill(0xFF);
+				std::array<unsigned char, zonetool::iw7::TECHNIQUE_COUNT> cbi;
+				cbi.fill(0xFF);
+				for (auto i = 0u; i < zonetool::iw7::TECHNIQUE_COUNT; i++)
+				{
+					if (is_ocean_depth_slot(i))
+					{
+						state_entries[i] = 0;
+						cbi[i] = 0;
+					}
+					else if (is_ocean_lit_slot(i))
+					{
+						state_entries[i] = 1;
+						cbi[i] = 0;
+					}
+				}
+
+				write_bin(std::format("techsets\\state\\{}\\{}.statebits", techset_name, mat_name), state_entries.data(), state_entries.size());
+				write_bin(std::format("techsets\\constantbuffer\\{}\\{}.cbi", techset_name, mat_name), cbi.data(), cbi.size());
+
+				ordered_json state_map = ordered_json::array();
+				state_map.push_back({
+					{"loadBits", {17u, 0xE49E490Du, 0u, 0u, 0u, 0u}},
+					{"depthStencilStateBits", {0x1111E49E490Dull, 0x7676E02E024Dull, 0x5656E02E024Dull, 0x1010E02E024Dull,
+						0x404E02E024Dull, 0x1111E49E490Dull, 0x808E49E490Dull, 0x8080004004Dull, 0x8080004004Dull,
+						0x8080E49E490Dull, 0x1111E49E490Dull, 0x7676E02E024Dull, 0x5656E02E024Dull, 0x1010E02E024Dull}},
+					{"blendStateBits", {0u, 0u, 0u, 0u}},
+					{"rasterizerState", 2},
+				});
+				state_map.push_back({
+					{"loadBits", {81u, 12u, 0x1F012012u, 0u, 0u, 0u}},
+					{"depthStencilStateBits", {0x11110000000Cull, 0x7676E02E024Cull, 0x5656E02E024Cull, 0x1010E02E024Cull,
+						0x404E02E024Cull, 0x11110000000Cull, 0x8080000000Cull, 0x8080004004Cull, 0x8080004004Cull,
+						0x80800000000Cull, 0x11110000000Dull, 0x7676E02E024Dull, 0x5656E02E024Dull, 0x1010E02E024Dull}},
+					{"blendStateBits", {0xF012012u, 0u, 0u, 0u}},
+					{"rasterizerState", 2},
+				});
+				{
+					filesystem::file f(std::format("techsets\\state\\{}\\{}.statebitsmap", techset_name, mat_name));
+					f.open("wb");
+					f.write(state_map.dump(4));
+					f.close();
+				}
+				{
+					filesystem::file f(std::format("techsets\\state\\{}\\{}.stateinfo", techset_name, mat_name));
+					f.open("wb");
+					f.write(ordered_json({{"stateFlags", 57}}).dump(4));
+					f.close();
+				}
+
+				std::vector<unsigned char> cb_data(ocean_const_hashes.size() * 16, 0);
+				std::vector<unsigned short> cb_offsets(constants.size(), 0xFFFF);
+				for (auto i = 0u; i < constants.size(); i++)
+				{
+					const auto it = std::ranges::find(ocean_const_hashes, constants[i].first);
+					if (it != ocean_const_hashes.end())
+					{
+						const auto row = static_cast<unsigned short>(it - ocean_const_hashes.begin());
+						cb_offsets[i] = static_cast<unsigned short>(row * 16);
+						std::memcpy(&cb_data[cb_offsets[i]], constants[i].second.data(), sizeof(float[4]));
+					}
+				}
+
+				zonetool::iw7::MaterialConstantBufferDef buf{};
+				buf.vsDataSize = static_cast<unsigned int>(cb_data.size());
+				buf.vsData = cb_data.data();
+				buf.psDataSize = static_cast<unsigned int>(cb_data.size());
+				buf.psData = cb_data.data();
+				buf.vsOffsetDataSize = static_cast<unsigned int>(cb_offsets.size());
+				buf.vsOffsetData = cb_offsets.data();
+				buf.psOffsetDataSize = static_cast<unsigned int>(cb_offsets.size());
+				buf.psOffsetData = cb_offsets.data();
+				zonetool::iw7::techset::dump_constant_buffer_def_array(techset_name, mat_name, 1, &buf);
 			}
 		}
 	}

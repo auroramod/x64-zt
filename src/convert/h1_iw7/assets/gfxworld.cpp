@@ -617,11 +617,11 @@ namespace zonetool::h1
 				{
 					const float offsets[5][3] =
 					{
-						{bounds.halfSize[0] + 32.0f, 0.0f, 0.0f},
-						{-bounds.halfSize[0] - 32.0f, 0.0f, 0.0f},
-						{0.0f, bounds.halfSize[1] + 32.0f, 0.0f},
-						{0.0f, -bounds.halfSize[1] - 32.0f, 0.0f},
-						{0.0f, 0.0f, bounds.halfSize[2] + 64.0f},
+						{0.0f, 0.0f, 0.0f},
+						{bounds.halfSize[0] + 16.0f, 0.0f, 0.0f},
+						{-bounds.halfSize[0] - 16.0f, 0.0f, 0.0f},
+						{0.0f, bounds.halfSize[1] + 16.0f, 0.0f},
+						{0.0f, -bounds.halfSize[1] - 16.0f, 0.0f},
 					};
 
 					float total[28]{};
@@ -662,7 +662,7 @@ namespace zonetool::h1
 
 					const auto flags = asset->dpvs.smodelDrawInsts[i].flags;
 					const auto* lighting = asset->dpvs.smodelLightingInsts ? &asset->dpvs.smodelLightingInsts[i] : nullptr;
-					const auto* entry = lighting && (flags & STATIC_MODEL_FLAG_LIGHTGRID_LIGHTING)
+					const auto* entry = lighting && (flags & (STATIC_MODEL_FLAG_LIGHTGRID_LIGHTING | STATIC_MODEL_FLAG_GROUND_LIGHTING))
 						? palette_entry(lighting->ambientLightingInfo.colorIndex) : nullptr;
 
 					float sh[28]{};
@@ -680,16 +680,6 @@ namespace zonetool::h1
 					else
 					{
 						sample(position, sh);
-						if (sh[0] < 0.25f)
-						{
-							float raised[3] = {position[0], position[1], position[2] + 64.0f};
-							float raised_sh[28]{};
-							sample(raised, raised_sh);
-							if (raised_sh[0] > sh[0])
-							{
-								std::memcpy(sh, raised_sh, sizeof(sh));
-							}
-						}
 					}
 					unsigned short coefficients[32];
 					lightgrid_probes::encode_probe_sh(sh, coefficients);
@@ -1780,6 +1770,7 @@ namespace zonetool::h1
 						}
 						new_asset->dpvs.smodelDrawInsts[i].cullDist = cull_dist;
 						auto sm_flags = static_cast<unsigned short>(src_draw_inst.flags & ~(
+							zonetool::iw7::STATIC_MODEL_FLAG_GROUND_LIGHTING |
 							zonetool::iw7::STATIC_MODEL_FLAG_VERTEXLIT_LIGHTING | zonetool::iw7::STATIC_MODEL_FLAG_LIGHTMAP_LIGHTING));
 						sm_flags |= zonetool::iw7::STATIC_MODEL_FLAG_LIGHTGRID_LIGHTING;
 						if (!src_draw_inst.model || !src_draw_inst.model->reactiveMotionTweaks)

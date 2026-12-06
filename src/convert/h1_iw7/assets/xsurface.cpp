@@ -150,7 +150,7 @@ namespace zonetool::h1
 							dst.xyz[1] = src.xyz[1];
 							dst.xyz[2] = src.xyz[2];
 
-							dst.color.packed = src.color.packed;
+							dst.color.packed = (surf->flags & zonetool::h1::SURF_FLAG_VERTCOL_NONE) != 0 ? 0xFFFFFFFFu : src.color.packed;
 							dst.texCoord.packed = src.texCoord.packed;
 							dst.normal.packed = src.normal.packed;
 							dst.tangent.packed = src.tangent.packed;

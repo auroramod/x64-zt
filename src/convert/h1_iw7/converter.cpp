@@ -5,11 +5,20 @@
 #include <utils/compression.hpp>
 #include <utils/string.hpp>
 
+#include <h1/assets/loadedsound.hpp>
+#include <iw7/assets/sound_bank.hpp>
+#include <iw7/assets/sound_globals.hpp>
 #include <iw7/common/level_builder.hpp>
+#include <iw7/common/sound.hpp>
 
+#include <algorithm>
+#include <map>
+#include <ranges>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace zonetool::convert::h1_iw7
 {
@@ -135,8 +144,8 @@ namespace zonetool::convert::h1_iw7
 			set_key("lmhHighSaturation", "0");
 			constexpr float max_iw7_sky_intensity = 10.0f;
 			set_key("r_hdrSkyIntensity", std::format("{}", std::min(g_sky_intensity, max_iw7_sky_intensity)));
-			set_key("fogSkyIntensity", "0");
 			set_key("tonemapExposure", "10");
+			set_key("tonemapMaxExposure", "10");
 			set_key("veilStrength", "0.05");
 
 			if (!entry.fog_hdr_text.empty())
@@ -150,16 +159,52 @@ namespace zonetool::convert::h1_iw7
 					out = std::strtof(m[1].str().c_str(), nullptr);
 					return true;
 				};
-				float half_dist = 0.0f, max_op = 0.0f;
-				if (find_num("halfwayDist", half_dist) && half_dist > 0.0f)
+				auto find_vec3 = [&](const char* field, std::string& out) -> bool
 				{
-					set_key("fogDensity", std::format("{}", std::max(half_dist * 6.0f, 30000.0f)));
-				}
-				if (find_num("maxOpacity", max_op))
+					const std::regex re(std::string(R"(ent\.)") + field + R"(\s*=\s*\(\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*,\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*,\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*\)\s*;)", std::regex_constants::icase);
+					std::smatch m;
+					if (!std::regex_search(clean, m, re)) return false;
+					out = std::format("{} {} {}", m[1].str(), m[2].str(), m[3].str());
+					return true;
+				};
+				float v = 0.0f;
+				std::string vec;
+				if (find_num("startDist", v))
 				{
-					set_key("fogMaxOpacity", std::format("{}", std::clamp(max_op * 0.3f, 0.0f, 0.35f)));
+					set_key("fogStartDist", std::format("{}", v));
 				}
-				set_key("fogColorIntensity", "2.0");
+				if (find_num("halfwayDist", v) && v > 0.0f)
+				{
+					set_key("fogDensity", std::format("{}", v * 6.0f));
+				}
+				if (find_num("maxOpacity", v))
+				{
+					set_key("fogMaxOpacity", std::format("{}", std::clamp(v, 0.0f, 1.0f)));
+				}
+				if (find_num("HDRColorIntensity", v) && v > 0.0f)
+				{
+					set_key("fogColorIntensity", std::format("{}", v));
+				}
+				if (find_num("skyFogIntensity", v))
+				{
+					set_key("fogSkyIntensity", std::format("{}", std::clamp(v, 0.0f, 1.0f)));
+				}
+				if (find_num("skyFogMinAngle", v))
+				{
+					set_key("fogSkyMinAngle", std::format("{}", v));
+				}
+				if (find_num("skyFogMaxAngle", v))
+				{
+					set_key("fogSkyMaxAngle", std::format("{}", v));
+				}
+				if (find_vec3("atmosFogSunFogColor", vec))
+				{
+					set_key("fogSunColor", vec);
+				}
+				if (find_vec3("atmosFogSunDirection", vec))
+				{
+					set_key("fogSunDir", vec);
+				}
 			}
 
 			if (!entry.lightsets_hdr_text.empty())
@@ -205,6 +250,10 @@ namespace zonetool::convert::h1_iw7
 					{
 						set_key("tonemapAutoExposureAdjustCurve", val == "0" ? "1" : "0");
 					}
+					else if (key == "tonemapmaxexposure" && std::strtof(val.c_str(), nullptr) <= 0.0f)
+					{
+						continue;
+					}
 					else if (const auto target = lightset_keys.find(key); target != lightset_keys.end())
 					{
 						set_key(target->second, val);
@@ -219,28 +268,711 @@ namespace zonetool::convert::h1_iw7
 		}
 
 		std::unordered_map<std::string, std::string> g_level_scripts;
+		std::unordered_map<std::string, std::string> g_map_ambience;
 		std::string g_level_world;
+
+		template <typename T, std::size_t Size>
+		unsigned int find_snd_index(const std::string_view name, const T(&table)[Size], const unsigned int fallback = 0)
+		{
+			const auto it = std::ranges::find(table, name);
+			return it == std::end(table) ? fallback : static_cast<unsigned int>(it - std::begin(table));
+		}
+
+		bool dump_h1_xanim_to_iw7(const zonetool::h1::XAnimParts* src)
+		{
+			if (!src || !src->name)
+			{
+				return false;
+			}
+
+			zonetool::iw7::XAnimParts dst{};
+			dst.name = src->name;
+			dst.names = src->names;
+			dst.dataByte = src->dataByte;
+			dst.dataShort = src->dataShort;
+			dst.dataInt = src->dataInt;
+			dst.randomDataShort = src->randomDataShort;
+			dst.randomDataByte = reinterpret_cast<char*>(src->randomDataByte);
+			dst.randomDataInt = src->randomDataInt;
+			dst.indices.data = src->indices.data;
+			dst.notify = reinterpret_cast<zonetool::iw7::XAnimNotifyInfo*>(src->notify);
+			dst.deltaPart = reinterpret_cast<zonetool::iw7::XAnimDeltaPart*>(src->deltaPart);
+			dst.randomDataShortCount = src->randomDataShortCount;
+			dst.randomDataByteCount = src->randomDataByteCount;
+			dst.indexCount = src->indexCount;
+			dst.framerate = src->framerate;
+			dst.frequency = src->frequency;
+			dst.dataByteCount = src->dataByteCount;
+			dst.dataShortCount = src->dataShortCount;
+			dst.dataIntCount = src->dataIntCount;
+			dst.randomDataIntCount = static_cast<unsigned short>(src->randomDataIntCount);
+			dst.numframes = src->numframes;
+			dst.flags = src->flags;
+			std::memcpy(dst.boneCount, src->boneCount, sizeof(dst.boneCount));
+			dst.notifyCount = src->notifyCount;
+			dst.assetType = src->assetType;
+			dst.ikType = src->ikType;
+			dst.fingerPoseType = 0;
+
+			assetmanager::dumper dump;
+			if (!dump.open("xanim\\"s + src->name + ".xab"))
+			{
+				return false;
+			}
+
+			dump.dump_single(&dst);
+			dump.dump_string(src->name);
+
+			if (src->names)
+			{
+				for (unsigned char bone = 0; bone < src->boneCount[9]; bone++)
+				{
+					dump.dump_string(zonetool::SL_ConvertToString(static_cast<std::uint32_t>(src->names[bone])));
+				}
+			}
+
+			if (src->dataByte)
+			{
+				dump.dump_array(src->dataByte, src->dataByteCount);
+			}
+			if (src->dataShort)
+			{
+				dump.dump_array(src->dataShort, src->dataShortCount);
+			}
+			if (src->dataInt)
+			{
+				dump.dump_array(src->dataInt, src->dataIntCount);
+			}
+			if (src->randomDataShort)
+			{
+				dump.dump_array(src->randomDataShort, src->randomDataShortCount);
+			}
+			if (src->randomDataByte)
+			{
+				dump.dump_array(reinterpret_cast<char*>(src->randomDataByte), src->randomDataByteCount);
+			}
+			if (src->randomDataInt)
+			{
+				dump.dump_array(src->randomDataInt, dst.randomDataIntCount);
+			}
+
+			if (src->indices.data)
+			{
+				if (src->numframes >= 256)
+				{
+					dump.dump_array(src->indices._2, src->indexCount);
+				}
+				else
+				{
+					dump.dump_array(src->indices._1, src->indexCount);
+				}
+			}
+
+			if (src->notify)
+			{
+				dump.dump_array(src->notify, src->notifyCount);
+				for (unsigned char i = 0; i < src->notifyCount; i++)
+				{
+					dump.dump_string(zonetool::SL_ConvertToString(static_cast<std::uint32_t>(src->notify[i].name)));
+				}
+			}
+
+			if (src->deltaPart)
+			{
+				dump.dump_single(src->deltaPart);
+
+				if (src->deltaPart->trans)
+				{
+					std::size_t extra_size = 0;
+					if (src->deltaPart->trans->size)
+					{
+						extra_size += src->numframes >= 256
+							? (static_cast<std::size_t>(src->deltaPart->trans->size) * 2) + 2
+							: static_cast<std::size_t>(src->deltaPart->trans->size) + 1;
+					}
+					dump.dump_raw(src->deltaPart->trans, static_cast<std::uint32_t>(sizeof(zonetool::h1::XAnimPartTrans) + extra_size));
+
+					if (src->deltaPart->trans->size && src->deltaPart->trans->u.frames.frames._1)
+					{
+						if (src->deltaPart->trans->smallTrans)
+						{
+							dump.dump_raw(src->deltaPart->trans->u.frames.frames._1, (3u * src->deltaPart->trans->size) + 3u);
+						}
+						else
+						{
+							dump.dump_raw(src->deltaPart->trans->u.frames.frames._2, (6u * src->deltaPart->trans->size) + 6u);
+						}
+					}
+				}
+
+				if (src->deltaPart->quat2)
+				{
+					std::size_t extra_size = 0;
+					if (src->deltaPart->quat2->size)
+					{
+						extra_size += src->numframes >= 256
+							? (static_cast<std::size_t>(src->deltaPart->quat2->size) * 2) + 2
+							: static_cast<std::size_t>(src->deltaPart->quat2->size) + 1;
+					}
+					dump.dump_raw(src->deltaPart->quat2, static_cast<std::uint32_t>(sizeof(zonetool::h1::XAnimDeltaPartQuat2) + extra_size));
+
+					if (src->deltaPart->quat2->size && src->deltaPart->quat2->u.frames.frames)
+					{
+						dump.dump_raw(src->deltaPart->quat2->u.frames.frames, (4u * src->deltaPart->quat2->size) + 4u);
+					}
+				}
+
+				if (src->deltaPart->quat)
+				{
+					std::size_t extra_size = 0;
+					if (src->deltaPart->quat->size)
+					{
+						extra_size += src->numframes >= 256
+							? (static_cast<std::size_t>(src->deltaPart->quat->size) * 2) + 2
+							: static_cast<std::size_t>(src->deltaPart->quat->size) + 1;
+					}
+					else
+					{
+						extra_size += 4;
+					}
+					dump.dump_raw(src->deltaPart->quat, static_cast<std::uint32_t>(sizeof(zonetool::h1::XAnimDeltaPartQuat) + extra_size));
+
+					if (src->deltaPart->quat->size && src->deltaPart->quat->u.frames.frames)
+					{
+						dump.dump_raw(src->deltaPart->quat->u.frames.frames, (8u * src->deltaPart->quat->size) + 8u);
+					}
+				}
+			}
+
+			dump.close();
+			return true;
+		}
+
+		struct map_loop_sound
+		{
+			std::string origin;
+			std::string alias;
+		};
+
+		struct map_interval_sound
+		{
+			std::string origin;
+			std::string alias;
+			float delay_min = 1.0f;
+			float delay_max = 2.0f;
+		};
+
+		void parse_createfx_sounds(const std::string& createfx_source,
+			std::vector<map_loop_sound>& loop_sounds,
+			std::vector<map_interval_sound>& interval_sounds)
+		{
+			if (createfx_source.empty())
+			{
+				return;
+			}
+
+			const auto clean = zonetool::iw7::level_builder::strip_script_comments(createfx_source);
+			const std::regex statement(
+				R"re(ent\s*=\s*(?:[\w\\]+::)?create(\w+)\s*\([^)]*\)\s*;|ent\s+set_origin_and_angles\s*\(\s*(\([^)]+\))\s*,\s*\([^)]+\)\s*\)\s*;|ent\.v\s*\[\s*"([^"]+)"\s*\]\s*=\s*([^;]+);)re",
+				std::regex_constants::icase);
+
+			enum class mode_t { none, loop, interval };
+			auto mode = mode_t::none;
+			std::string cur_origin;
+			std::string cur_alias;
+			float cur_delay_min = 1.0f;
+			float cur_delay_max = 2.0f;
+
+			const auto flush = [&]
+			{
+				if (!cur_origin.empty() && !cur_alias.empty())
+				{
+					if (mode == mode_t::loop)
+					{
+						loop_sounds.push_back({cur_origin, cur_alias});
+					}
+					else if (mode == mode_t::interval)
+					{
+						interval_sounds.push_back({cur_origin, cur_alias, cur_delay_min, std::max(cur_delay_min, cur_delay_max)});
+					}
+				}
+				mode = mode_t::none;
+				cur_origin.clear();
+				cur_alias.clear();
+				cur_delay_min = 1.0f;
+				cur_delay_max = 2.0f;
+			};
+
+			std::smatch match;
+			for (auto begin = clean.cbegin(); std::regex_search(begin, clean.cend(), match, statement); begin = match[0].second)
+			{
+				if (match[1].matched)
+				{
+					flush();
+					const auto kind = utils::string::to_lower(match[1].str());
+					if (kind == "loopsound")
+					{
+						mode = mode_t::loop;
+					}
+					else if (kind == "intervalsound")
+					{
+						mode = mode_t::interval;
+					}
+				}
+				else if (match[2].matched && mode != mode_t::none)
+				{
+					cur_origin = match[2].str();
+				}
+				else if (match[3].matched && mode != mode_t::none)
+				{
+					const auto key = utils::string::to_lower(match[3].str());
+					const auto val = match[4].str();
+					if (key == "origin")
+					{
+						cur_origin = val;
+					}
+					else if (key == "soundalias")
+					{
+						const auto q1 = val.find('"');
+						const auto q2 = val.rfind('"');
+						if (q1 != std::string::npos && q2 > q1)
+						{
+							cur_alias = val.substr(q1 + 1, q2 - q1 - 1);
+						}
+					}
+					else if (key == "delay_min")
+					{
+						cur_delay_min = std::strtof(val.c_str(), nullptr);
+					}
+					else if (key == "delay_max")
+					{
+						cur_delay_max = std::strtof(val.c_str(), nullptr);
+					}
+				}
+			}
+			flush();
+		}
+
+		std::string clean_snd_name(std::string path)
+		{
+			path = utils::string::to_lower(std::move(path));
+			std::ranges::replace(path, '/', '\\');
+			if (path.starts_with("sound\\"))
+			{
+				path.erase(0, 6);
+			}
+			const auto dot = path.find_last_of('.');
+			if (dot != std::string::npos)
+			{
+				path.erase(dot);
+			}
+			return path;
+		}
+
+		bool extract_h1_sound_flac(const zonetool::h1::snd_alias_t& src,
+			std::string& out_asset_name, std::string& out_flac, bool& out_streamed)
+		{
+			if (!src.soundFile)
+			{
+				return false;
+			}
+
+			out_asset_name.clear();
+			out_flac.clear();
+			out_streamed = false;
+
+			auto read_loaded = [&](const zonetool::h1::LoadedSound* ls)
+			{
+				if (!ls)
+				{
+					return;
+				}
+				if (ls->name && *ls->name)
+				{
+					out_asset_name = clean_snd_name(ls->name);
+				}
+				if (ls->filename.fileIndex)
+				{
+					if (const auto data = zonetool::h1::loaded_sound::read_stream_file(ls->filename))
+					{
+						out_flac = *data;
+					}
+				}
+				else if (ls->info.data && ls->info.loadedSize > 4)
+				{
+					out_flac.assign(ls->info.data, ls->info.loadedSize);
+				}
+			};
+
+			if (src.soundFile->type == zonetool::h1::SAT_LOADED)
+			{
+				read_loaded(src.soundFile->u.loadSnd);
+				out_streamed = false;
+			}
+			else if (src.soundFile->type == zonetool::h1::SAT_STREAMED)
+			{
+				const auto& fn = src.soundFile->u.streamSnd.filename;
+				out_streamed = true;
+				if (fn.fileIndex)
+				{
+					if (const auto data = zonetool::h1::loaded_sound::read_stream_file(fn))
+					{
+						out_flac = *data;
+					}
+					out_asset_name = std::format("h1_s{}_{}", fn.fileIndex, fn.info.packed.offset);
+				}
+				else if (fn.info.raw.name && *fn.info.raw.name)
+				{
+					const auto dir = fn.info.raw.dir && *fn.info.raw.dir ? std::string(fn.info.raw.dir) + "\\" : std::string{};
+					out_asset_name = clean_snd_name(dir + fn.info.raw.name);
+				}
+			}
+			else if (src.soundFile->type == zonetool::h1::SAT_PRIMED)
+			{
+				const auto& ps = src.soundFile->u.primedSnd;
+				out_streamed = true;
+				if (ps.loadedPart && ps.loadedPart->name && *ps.loadedPart->name)
+				{
+					out_asset_name = clean_snd_name(ps.loadedPart->name);
+				}
+				else if (ps.streamedPart.fileIndex)
+				{
+					out_asset_name = std::format("h1_p{}_{}", ps.streamedPart.fileIndex, ps.streamedPart.info.packed.offset);
+				}
+
+				if (ps.streamedPart.fileIndex)
+				{
+					if (const auto data = zonetool::h1::loaded_sound::read_stream_file(ps.streamedPart))
+					{
+						out_flac = *data;
+					}
+				}
+				if (out_flac.empty() && ps.loadedPart)
+				{
+					read_loaded(ps.loadedPart);
+				}
+			}
+
+			if (out_flac.size() <= 4 || !out_flac.starts_with("fLaC"))
+			{
+				ZONETOOL_WARNING("h1_iw7 sound \"%s\" is not FLAC (size=%zu, type=%d), skipping",
+					src.aliasName ? src.aliasName : "", out_flac.size(), static_cast<int>(src.soundFile->type));
+				return false;
+			}
+
+			if (out_asset_name.empty())
+			{
+				out_asset_name = std::format("h1_snd_{}_{}", clean_snd_name(src.aliasName ? src.aliasName : "snd"), out_flac.size());
+			}
+			return true;
+		}
+
+		std::unordered_set<std::string> dump_h1_map_soundbank(const std::string& map, const std::set<std::string>& wanted_aliases)
+		{
+			namespace source = zonetool::h1;
+			namespace target = zonetool::iw7;
+
+			std::unordered_set<std::string> converted_names;
+			if (map.empty() || wanted_aliases.empty())
+			{
+				return converted_names;
+			}
+
+			std::vector<std::string> queue;
+			std::unordered_set<std::string> queued;
+			auto enqueue = [&](const std::string& name)
+			{
+				if (name.empty())
+				{
+					return;
+				}
+				const auto lower = utils::string::to_lower(name);
+				if (queued.insert(lower).second)
+				{
+					queue.push_back(name);
+				}
+			};
+			for (const auto& name : wanted_aliases)
+			{
+				enqueue(name);
+			}
+
+			const auto volmod_emitter = static_cast<int>(find_snd_index("emitter", target::VOLMODS));
+			const auto volmod_ambience = static_cast<int>(find_snd_index("ambience", target::VOLMODS));
+			const auto chan_3d = find_snd_index("amb_elm_unres_3d", target::ENTCHANNELS);
+			const auto chan_2d = find_snd_index("amb_bed_2d", target::ENTCHANNELS);
+			const auto vf_default = static_cast<unsigned char>(find_snd_index("default", target::vf_curves_s));
+			const auto vf_exp40 = static_cast<unsigned char>(find_snd_index("exponential_40db", target::vf_curves_s, vf_default));
+			const auto lpf_default = static_cast<unsigned char>(find_snd_index("default", target::lpf_curves_s));
+			const auto hpf_default = static_cast<unsigned char>(find_snd_index("default", target::hpf_curves_s));
+			const auto rvb_default = static_cast<unsigned char>(find_snd_index("default", target::rvb_curves_s));
+			const auto spk_default = static_cast<unsigned char>(find_snd_index("default", target::speaker_maps_s));
+			const auto occ_default = static_cast<unsigned char>(find_snd_index("default", target::occlusion_shapes_s));
+
+			utils::memory::allocator allocator;
+			std::vector<target::SndAliasList> lists;
+			std::unordered_set<std::string> written_files;
+			std::size_t total_aliases = 0;
+
+			for (std::size_t q = 0; q < queue.size(); q++)
+			{
+				const auto& raw_name = queue[q];
+				auto* list = source::db_find_x_asset_header_safe(source::ASSET_TYPE_SOUND, raw_name.c_str()).sound;
+				if (!list)
+				{
+					const auto lower = utils::string::to_lower(raw_name);
+					list = source::db_find_x_asset_header_safe(source::ASSET_TYPE_SOUND, lower.c_str()).sound;
+				}
+				if (!list || !list->head || list->count == 0)
+				{
+					continue;
+				}
+
+				std::vector<target::SndAlias> converted_entries;
+				converted_entries.reserve(list->count);
+				const char* canonical_alias_name = nullptr;
+
+				for (unsigned char i = 0; i < list->count; i++)
+				{
+					const auto& src = list->head[i];
+					std::string asset_file_name;
+					std::string flac_bytes;
+					bool streamed = false;
+					if (!extract_h1_sound_flac(src, asset_file_name, flac_bytes, streamed))
+					{
+						continue;
+					}
+
+					if (written_files.insert(asset_file_name).second)
+					{
+						const auto out_path = target::sound_path_assets + asset_file_name + ".flac";
+						auto file = filesystem::file(out_path);
+						file.open("wb");
+						file.write(flac_bytes.data(), flac_bytes.size(), 1);
+						file.close();
+					}
+
+					source::SoundAliasFlags h1_flags{};
+					h1_flags.intValue = src.flags;
+					const bool is_3d = h1_flags.packed.spatializedIs3D != 0;
+					const bool is_loop = h1_flags.packed.looping != 0;
+					const bool is_rand_loop = h1_flags.packed.randomLooping != 0;
+
+					target::SndAlias alias{};
+					const auto* aname = (src.aliasName && *src.aliasName) ? src.aliasName : (list->aliasName ? list->aliasName : raw_name.c_str());
+					alias.aliasName = allocator.duplicate_string(aname);
+					canonical_alias_name = alias.aliasName;
+
+					if (src.secondaryAliasName && *src.secondaryAliasName)
+					{
+						alias.secondaryAliasName = allocator.duplicate_string(src.secondaryAliasName);
+						enqueue(src.secondaryAliasName);
+					}
+					if (src.chainAliasName && *src.chainAliasName)
+					{
+						enqueue(src.chainAliasName);
+					}
+					if (src.subtitle && *src.subtitle)
+					{
+						alias.subtitle = allocator.duplicate_string(src.subtitle);
+					}
+					alias.assetFileName = allocator.duplicate_string(asset_file_name);
+
+					alias.volMin = std::clamp(src.volMin, 0.0f, 1.0f);
+					alias.volMax = std::clamp(src.volMax, 0.0f, 1.0f);
+					alias.volModIndex = is_3d ? volmod_emitter : volmod_ambience;
+					alias.pitchMin = src.pitchMin > 0.0f ? src.pitchMin : 1.0f;
+					alias.pitchMax = src.pitchMax > 0.0f ? src.pitchMax : 1.0f;
+					alias.distMin = src.distMin > 0.0f ? src.distMin : 40.0f;
+					alias.distMax = src.distMax > alias.distMin ? src.distMax : 800.0f;
+					alias.donutFadeEnd = alias.distMin;
+
+					alias.flags.channel = is_3d ? chan_3d : chan_2d;
+					alias.flags.type = (streamed || flac_bytes.size() > 512u * 1024u) ? target::SAT_STREAMED : target::SAT_LOADED;
+					alias.flags.looping = is_loop ? ((is_rand_loop || is_3d) ? 3u : 1u) : 0u;
+					alias.flags.ignoreDistanceCheck = is_loop ? 1u : 0u;
+
+					alias.probability = src.probability > 0.0f ? src.probability : 1.0f;
+					alias.volumeFalloffCurveIndex = is_3d ? vf_exp40 : vf_default;
+					alias.lpfCurveIndex = lpf_default;
+					alias.hpfCurveIndex = hpf_default;
+					alias.reverbSendCurveIndex = rvb_default;
+					alias.speakerMapIndex = spk_default;
+					alias.occlusionShapeIndex = occ_default;
+					alias.dopplerPresetIndex = 0xFF;
+					alias.reverbMultiplier = is_3d ? 0.031622f : 0.0f;
+					alias.farReverbMultiplier = 1.0f;
+					alias.smartPanAttenuation2d = 1.0f;
+					alias.masterPriority = 50;
+					alias.slavePercentage = 1.0f;
+
+					converted_entries.push_back(alias);
+					total_aliases++;
+				}
+
+				if (converted_entries.empty())
+				{
+					continue;
+				}
+
+				target::SndAliasList out_list{};
+				out_list.aliasName = canonical_alias_name;
+				out_list.count = static_cast<int>(converted_entries.size());
+				out_list.head = allocator.allocate_array<target::SndAlias>(converted_entries.size());
+				std::ranges::copy(converted_entries, out_list.head);
+				lists.push_back(out_list);
+				converted_names.insert(utils::string::to_lower(raw_name));
+			}
+
+			if (lists.empty())
+			{
+				return converted_names;
+			}
+
+			const auto bank = allocator.allocate<target::SndBankResident>();
+			bank->bank.name = allocator.duplicate_string(std::format("{}.all", map));
+			bank->bank.zone = allocator.duplicate_string(map);
+			bank->bank.gameLanguage = "all";
+			bank->bank.soundLanguage = "all";
+			bank->bank.aliasCount = static_cast<unsigned int>(lists.size());
+			bank->bank.alias = allocator.allocate_array<target::SndAliasList>(lists.size());
+			std::ranges::copy(lists, bank->bank.alias);
+
+			target::aliases::dump(&bank->bank);
+			{
+				auto file = filesystem::file("soundbank\\"s + bank->bank.name + ".json"s);
+				file.open("wb");
+				ordered_json data;
+				data["name"] = bank->bank.name;
+				data["zone"] = bank->bank.zone;
+				data["gameLanguage"] = bank->bank.gameLanguage;
+				data["soundLanguage"] = bank->bank.soundLanguage;
+				data["aliases"][0] = target::aliases::get_path(&bank->bank);
+				file.write(data.dump(4));
+				file.close();
+			}
+
+			ZONETOOL_INFO("Converted H1 map soundbank \"%s\": %zu alias lists, %zu aliases, %zu FLAC files",
+				bank->bank.name, lists.size(), total_aliases, written_files.size());
+
+			return converted_names;
+		}
 
 		void dump_level(const char* world_name)
 		{
+			namespace source = zonetool::h1;
 			namespace level = zonetool::iw7::level_builder;
 			namespace target = zonetool::h1::converter::iw7;
 
 			g_level_world = world_name;
 			const auto map = utils::string::to_lower(std::filesystem::path(world_name).stem().string());
-			const auto effects = target::particle_system::port_createfx(g_level_scripts[std::format("maps/mp/{}_fx.gsc", map)],
-				g_level_scripts[std::format("maps/createfx/{}_fx.gsc", map)]);
-			level::dump_net_const_strings();
+			const auto& fx_gsc = g_level_scripts[std::format("maps/mp/{}_fx.gsc", map)];
+			const auto& createfx_gsc = g_level_scripts[std::format("maps/createfx/{}_fx.gsc", map)];
+			const auto effects = target::particle_system::port_createfx(fx_gsc, createfx_gsc);
+
+			std::vector<std::string> dumped_anims;
+			std::string anim_precache;
+			std::string anim_body;
+			for (const auto& anim : target::clip_map::scriptable_anims())
+			{
+				if (const auto* parts = source::db_find_x_asset_header_safe(source::ASSET_TYPE_XANIMPARTS, anim.c_str()).parts)
+				{
+					if (dump_h1_xanim_to_iw7(parts))
+					{
+						dumped_anims.push_back(anim);
+						anim_precache += std::format("\n    precachempanim( \"{}\" );", anim);
+						anim_body += std::format("\n    foreach ( ent in getentarray( \"zt_anim_{}\", \"targetname\" ) )\n        ent scriptmodelplayanim( \"{}\" );",
+							anim, anim);
+					}
+				}
+			}
+			const auto anim_func = anim_body.empty() ? std::string{} : std::format("\nzt_play_animated_models()\n{{{}\n}}\n", anim_body);
+			level::dump_net_const_strings(dumped_anims);
+
+			std::vector<map_loop_sound> loop_sounds;
+			std::vector<map_interval_sound> interval_sounds;
+			parse_createfx_sounds(createfx_gsc, loop_sounds, interval_sounds);
+
+			std::set<std::string> wanted_sounds;
+			std::string amb_alias;
+			if (const auto it = g_map_ambience.find(map); it != g_map_ambience.end() && !it->second.empty())
+			{
+				amb_alias = it->second;
+				wanted_sounds.insert(amb_alias);
+			}
+			for (const auto& s : loop_sounds)
+			{
+				wanted_sounds.insert(s.alias);
+			}
+			for (const auto& s : interval_sounds)
+			{
+				wanted_sounds.insert(s.alias);
+			}
+
+			const auto available_sounds = dump_h1_map_soundbank(map, wanted_sounds);
+			std::set<std::string> used_sound_aliases;
+			std::string sound_body;
+			if (!amb_alias.empty() && available_sounds.contains(utils::string::to_lower(amb_alias)))
+			{
+				used_sound_aliases.insert(amb_alias);
+				sound_body += std::format("\n    e = spawn( \"script_origin\", (0, 0, 0) );\n    e playloopsound( \"{}\" );", amb_alias);
+			}
+			for (const auto& s : loop_sounds)
+			{
+				if (available_sounds.contains(utils::string::to_lower(s.alias)))
+				{
+					used_sound_aliases.insert(s.alias);
+					sound_body += std::format("\n    e = spawn( \"script_origin\", {} );\n    e playloopsound( \"{}\" );", s.origin, s.alias);
+				}
+			}
+			bool has_interval = false;
+			for (const auto& s : interval_sounds)
+			{
+				if (available_sounds.contains(utils::string::to_lower(s.alias)))
+				{
+					used_sound_aliases.insert(s.alias);
+					sound_body += std::format("\n    level thread zt_interval_sound( {}, \"{}\", {}, {} );",
+						s.origin, s.alias, s.delay_min, s.delay_max);
+					has_interval = true;
+				}
+			}
+			std::string sound_precache;
+			for (const auto& alias : used_sound_aliases)
+			{
+				sound_precache += std::format("\n    precachesound( \"{}\" );", alias);
+			}
+			std::string sound_func;
+			if (!sound_body.empty())
+			{
+				sound_func = std::format("\nzt_play_map_sounds()\n{{{}\n}}\n", sound_body);
+				if (has_interval)
+				{
+					sound_func += R"(
+zt_interval_sound( origin, alias, min_delay, max_delay )
+{
+    for ( ;; )
+    {
+        wait( randomfloatrange( min_delay, max_delay ) );
+        playsoundatpos( origin, alias );
+    }
+}
+)";
+				}
+			}
+
+			const auto anim_call = anim_func.empty() ? std::string{} : "\n    level thread zt_play_animated_models();";
+			const auto sound_call = sound_func.empty() ? std::string{} : "\n    level thread zt_play_map_sounds();";
+
 			level::dump_script(std::format("scripts/mp/maps/{}/{}", map, map), std::format(R"(main()
-{{{}
-    scripts\mp\load::main();
+{{{}{}{}
+    scripts\mp\load::main();{}{}
     scripts\mp\compass::setupminimap( "compass_map_{}" );
     game["attackers"] = "allies";
     game["defenders"] = "axis";
     game["allies_outfit"] = "urban";
     game["axis_outfit"] = "woodland";
 }}
-)", effects, map)); // TODO: port the H1 ambient sound and level threads
+{}{})", effects, anim_precache, sound_precache, anim_call, sound_call, map, anim_func, sound_func));
 		}
 
 		void dump_asset(const std::int32_t type, void* header)
@@ -376,6 +1108,22 @@ namespace zonetool::convert::h1_iw7
 						entry.lightsets_hdr_text = std::move(csv);
 						flush_h1_vision(entry);
 					}
+					else if (const auto snd_map = map_from_path(name, "soundtables/", ".csv"); !snd_map.empty())
+					{
+						for (int r = 1; r < st->rowCount; r++)
+						{
+							if (st->columnCount >= 3)
+							{
+								const auto* c0 = st->values[r * st->columnCount + 0].string;
+								const auto* c2 = st->values[r * st->columnCount + 2].string;
+								if (c0 && c2 && *c2 && utils::string::to_lower(c0) == snd_map)
+								{
+									g_map_ambience[snd_map] = c2;
+									break;
+								}
+							}
+						}
+					}
 				}
 				source::string_table::dump(header_as<source::StringTable>(header));
 				break;
@@ -403,9 +1151,17 @@ namespace zonetool::convert::h1_iw7
 				}
 			}
 
+			if (!g_level_world.empty())
+			{
+				const auto world = g_level_world;
+				dump_level(world.c_str());
+			}
+
 			target::particle_system::finish();
+			target::clip_map::clear_scriptable_anims();
 			g_vision_cache.clear();
 			g_level_scripts.clear();
+			g_map_ambience.clear();
 			g_level_world.clear();
 			g_sky_intensity = 4.0f;
 			g_sky_image_name.clear();

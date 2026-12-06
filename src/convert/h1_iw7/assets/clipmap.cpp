@@ -212,6 +212,76 @@ namespace zonetool::h1
 					return result;
 				}
 
+				std::vector<std::string> g_scriptable_anims;
+
+				std::string find_scriptable_idle_anim(const ScriptableDef* def)
+				{
+					if (!def || !def->parts)
+					{
+						return {};
+					}
+					for (unsigned char p = 0; p < def->partCount; p++)
+					{
+						const auto& part = def->parts[p];
+						if (!part.states || part.stateCount == 0)
+						{
+							continue;
+						}
+						const auto& state = part.states[0];
+						for (unsigned char e = 0; e < state.onEnterEventCount; e++)
+						{
+							const auto& ev = state.onEnterEvents[e];
+							if (ev.type == SCRIPTABLE_EVENT_ANIMATION && ev.data.playAnim.animName && *ev.data.playAnim.animName)
+							{
+								return ev.data.playAnim.animName;
+							}
+						}
+					}
+					return {};
+				}
+
+				std::string append_scriptable_models(const clipMap_t* clipmap)
+				{
+					std::string result;
+					const auto& sm = clipmap->scriptableMapEnts;
+					if (!sm.instances || !sm.instanceCount)
+					{
+						return result;
+					}
+
+					unsigned int converted = 0;
+					for (unsigned int i = 0; i < sm.instanceCount; i++)
+					{
+						const auto& inst = sm.instances[i];
+						const auto* model = inst.currentModel ? inst.currentModel : (inst.def ? inst.def->baseModel : nullptr);
+						if (!model || !model->name || !*model->name)
+						{
+							continue;
+						}
+
+						const auto anim = find_scriptable_idle_anim(inst.def);
+						result.append("{\n");
+						result.append("\"classname\" \"script_model\"\n");
+						result.append(std::format("\"model\" \"{}\"\n", model->name));
+						result.append(std::format("\"origin\" \"{} {} {}\"\n", inst.origin[0], inst.origin[1], inst.origin[2]));
+						result.append(std::format("\"angles\" \"{} {} {}\"\n", inst.angles[0], inst.angles[1], inst.angles[2]));
+						if (!anim.empty())
+						{
+							result.append(std::format("\"targetname\" \"zt_anim_{}\"\n", anim));
+							if (std::ranges::find(g_scriptable_anims, anim) == g_scriptable_anims.end())
+							{
+								g_scriptable_anims.push_back(anim);
+							}
+						}
+						result.append("}\n");
+						converted++;
+					}
+
+					ZONETOOL_INFO("mapents: converted %u/%u scriptable instances to script_model (%zu anims)",
+						converted, sm.instanceCount, g_scriptable_anims.size());
+					return result;
+				}
+
 				std::string append_spawn_list(const SpawnPointRecordList& spawn_list)
 				{
 					std::string result;
@@ -448,6 +518,7 @@ namespace zonetool::h1
 					entity_string = map_ents_builder::fix_entity_model_references(entity_string, cmodel_bounds, new_asset->trigger);
 					entity_string = map_ents_builder::add_default_entities(entity_string, cmodel_bounds.empty() ? nullptr : &cmodel_bounds[0]);
 					entity_string = map_ents_builder::make_spawn_list(entity_string, new_asset->spawnList, allocator);
+					entity_string.append(append_scriptable_models(clipmap));
 					entity_string = map_ents_builder::convert_entity_keys(entity_string);
 					new_asset->entityString = allocator.duplicate_string(entity_string);
 					new_asset->numEntityChars = static_cast<int>(entity_string.size());
@@ -470,11 +541,6 @@ namespace zonetool::h1
 
 					convert_dynents(clipmap, new_asset, allocator);
 					reserve_scriptables(new_asset, allocator);
-
-					if (clipmap->scriptableMapEnts.instanceCount)
-					{
-						ZONETOOL_WARNING("mapents: %u scriptable instances are not converted", clipmap->scriptableMapEnts.instanceCount);
-					}
 
 					return new_asset;
 				}
@@ -641,6 +707,16 @@ namespace zonetool::h1
 
 				target::clip_map::dump(new_asset);
 				dump_navmesh(asset, make_source(asset));
+			}
+
+			const std::vector<std::string>& scriptable_anims()
+			{
+				return g_scriptable_anims;
+			}
+
+			void clear_scriptable_anims()
+			{
+				g_scriptable_anims.clear();
 			}
 		}
 	}

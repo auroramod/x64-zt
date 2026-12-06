@@ -229,7 +229,7 @@ namespace zonetool::h1
 					{
 						return std::sqrt(std::max(0.0f, elem->hdrLightingFrac * 0.25f));
 					}
-					return std::sqrt(std::max(0.0f, max_emissive(state)));
+					return std::max(0.0f, max_emissive(state));
 				}
 
 				float color_value(const FxElemDef* elem, const FxElemVisualState& state, const int channel)
@@ -928,64 +928,73 @@ namespace zonetool::h1
 					}
 
 					const auto count = point_count(elem->velIntervalCount);
-					const auto& last = velocity_sample(elem, count - 1);
-					const auto world = has_world && (!has_local || length_squared(last.world.totalDelta.base) > length_squared(last.local.totalDelta.base));
-
 					const auto units_per_second = static_cast<float>(count - 1) * 1000.0f;
 
-					float scales[3]{};
-					for (auto i = 0; i < count; i++)
+					const auto emit_velocity = [&](const bool world)
 					{
-						const auto& sample = velocity_sample(elem, i);
-						const auto& velocity = world ? sample.world.velocity : sample.local.velocity;
-						for (auto axis = 0; axis < 3; axis++)
-						{
-							scales[axis] = std::max({ scales[axis], std::abs(velocity.base[axis]), std::abs(velocity.amplitude[axis]) });
-						}
-					}
-
-					if (!scales[0] && !scales[1] && !scales[2])
-					{
-						return;
-					}
-
-					auto& data = add_module(build, target::PARTICLE_MODULE_VELOCITY_GRAPH, &target::ParticleModuleTypeDef::velocityGraph);
-					if (world)
-					{
-						data.m_flags |= target::PARTICLE_MODULE_FLAG_USE_WORLD_SPACE;
-					}
-
-					for (auto axis = 0; axis < 3; axis++)
-					{
-						auto& first = data.m_curves[axis];
-						auto& second = data.m_curves[axis + 3];
-
-						const auto scale = scales[axis] * units_per_second * 2.0f;
-						if (!scale)
-						{
-							set_flat_curve(first, 0.0f, 1.0f, *build.allocator);
-							set_flat_curve(second, 0.0f, 1.0f, *build.allocator);
-							continue;
-						}
-
-						allocate_curve(first, count, scale, *build.allocator);
-						allocate_curve(second, count, scale, *build.allocator);
+						float scales[3]{};
 						for (auto i = 0; i < count; i++)
 						{
 							const auto& sample = velocity_sample(elem, i);
 							const auto& velocity = world ? sample.world.velocity : sample.local.velocity;
-							first.controlPoints[i].time = point_time(i, count);
-							first.controlPoints[i].value = velocity.base[axis] * units_per_second / scale;
-							second.controlPoints[i].time = point_time(i, count);
-							second.controlPoints[i].value = (velocity.base[axis] + velocity.amplitude[axis]) * units_per_second / scale;
+							for (auto axis = 0; axis < 3; axis++)
+							{
+								scales[axis] = std::max({ scales[axis], std::abs(velocity.base[axis]), std::abs(velocity.amplitude[axis]) });
+							}
 						}
 
-						flag_random_curves(first, second, data.m_flags);
+						if (!scales[0] && !scales[1] && !scales[2])
+						{
+							return;
+						}
+
+						auto& data = add_module(build, target::PARTICLE_MODULE_VELOCITY_GRAPH, &target::ParticleModuleTypeDef::velocityGraph);
+						if (world)
+						{
+							data.m_flags |= target::PARTICLE_MODULE_FLAG_USE_WORLD_SPACE;
+						}
+
+						for (auto axis = 0; axis < 3; axis++)
+						{
+							auto& first = data.m_curves[axis];
+							auto& second = data.m_curves[axis + 3];
+
+							const auto scale = scales[axis] * units_per_second * 2.0f;
+							if (!scale)
+							{
+								set_flat_curve(first, 0.0f, 1.0f, *build.allocator);
+								set_flat_curve(second, 0.0f, 1.0f, *build.allocator);
+								continue;
+							}
+
+							allocate_curve(first, count, scale, *build.allocator);
+							allocate_curve(second, count, scale, *build.allocator);
+							for (auto i = 0; i < count; i++)
+							{
+								const auto& sample = velocity_sample(elem, i);
+								const auto& velocity = world ? sample.world.velocity : sample.local.velocity;
+								first.controlPoints[i].time = point_time(i, count);
+								first.controlPoints[i].value = velocity.base[axis] * units_per_second / scale;
+								second.controlPoints[i].time = point_time(i, count);
+								second.controlPoints[i].value = (velocity.base[axis] + velocity.amplitude[axis]) * units_per_second / scale;
+							}
+
+							flag_random_curves(first, second, data.m_flags);
+						}
+
+						set_inverse_time_deltas(data.m_curves, 6);
+
+						build.state_flags |= world ? target::PARTICLE_STATE_DEF_FLAG_HAS_VELOCITY_CURVE_WORLD : target::PARTICLE_STATE_DEF_FLAG_HAS_VELOCITY_CURVE_LOCAL;
+					};
+
+					if (has_local)
+					{
+						emit_velocity(false);
 					}
-
-					set_inverse_time_deltas(data.m_curves, 6);
-
-					build.state_flags |= world ? target::PARTICLE_STATE_DEF_FLAG_HAS_VELOCITY_CURVE_WORLD : target::PARTICLE_STATE_DEF_FLAG_HAS_VELOCITY_CURVE_LOCAL;
+					if (has_world)
+					{
+						emit_velocity(true);
+					}
 				}
 
 				void add_gravity_module(emitter_build& build)

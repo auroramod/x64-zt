@@ -8,6 +8,8 @@ namespace zonetool::h1
 		{
 			zonetool::iw7::clipMap_t* convert(clipMap_t* asset, utils::memory::allocator& allocator);
 			void dump(clipMap_t* asset);
+			const std::vector<std::string>& scriptable_anims();
+			void clear_scriptable_anims();
 		}
 	}
 }

@@ -576,35 +576,51 @@ namespace zonetool::iw7
 
 				if (cbt->vsData)
 				{
-					destcbt[i].vsData = buf->write_s(15, cbt->vsData, cbt->vsDataSize);
+					buf->align(15);
+					buf->write(cbt->vsData, cbt->vsDataSize);
+					buf->clear_pointer(&destcbt[i].vsData);
 				}
 				if (cbt->hsData)
 				{
-					destcbt[i].hsData = buf->write_s(15, cbt->hsData, cbt->hsDataSize);
+					buf->align(15);
+					buf->write(cbt->hsData, cbt->hsDataSize);
+					buf->clear_pointer(&destcbt[i].hsData);
 				}
 				if (cbt->dsData)
 				{
-					destcbt[i].dsData = buf->write_s(15, cbt->dsData, cbt->dsDataSize);
+					buf->align(15);
+					buf->write(cbt->dsData, cbt->dsDataSize);
+					buf->clear_pointer(&destcbt[i].dsData);
 				}
 				if (cbt->psData)
 				{
-					destcbt[i].psData = buf->write_s(15, cbt->psData, cbt->psDataSize);
+					buf->align(15);
+					buf->write(cbt->psData, cbt->psDataSize);
+					buf->clear_pointer(&destcbt[i].psData);
 				}
 				if (cbt->vsOffsetData)
 				{
-					destcbt[i].vsOffsetData = buf->write_s(1, cbt->vsOffsetData, cbt->vsOffsetDataSize);
+					buf->align(1);
+					buf->write(cbt->vsOffsetData, cbt->vsOffsetDataSize);
+					buf->clear_pointer(&destcbt[i].vsOffsetData);
 				}
 				if (cbt->hsOffsetData)
 				{
-					destcbt[i].hsOffsetData = buf->write_s(1, cbt->hsOffsetData, cbt->hsOffsetDataSize);
+					buf->align(1);
+					buf->write(cbt->hsOffsetData, cbt->hsOffsetDataSize);
+					buf->clear_pointer(&destcbt[i].hsOffsetData);
 				}
 				if (cbt->dsOffsetData)
 				{
-					destcbt[i].dsOffsetData = buf->write_s(1, cbt->dsOffsetData, cbt->dsOffsetDataSize);
+					buf->align(1);
+					buf->write(cbt->dsOffsetData, cbt->dsOffsetDataSize);
+					buf->clear_pointer(&destcbt[i].dsOffsetData);
 				}
 				if (cbt->psOffsetData)
 				{
-					destcbt[i].psOffsetData = buf->write_s(1, cbt->psOffsetData, cbt->psOffsetDataSize);
+					buf->align(1);
+					buf->write(cbt->psOffsetData, cbt->psOffsetDataSize);
+					buf->clear_pointer(&destcbt[i].psOffsetData);
 				}
 			}
 

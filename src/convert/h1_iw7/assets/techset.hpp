@@ -16,6 +16,10 @@ namespace zonetool::h1
 
 			zonetool::iw7::MaterialTechniqueSet* convert(zonetool::h1::MaterialTechniqueSet* asset, utils::memory::allocator& allocator);
 			void dump(zonetool::h1::MaterialTechniqueSet* asset);
+
+			void dump_ocean_techsets();
+			void dump_ocean_material_data(const std::string& techset_name, const std::string& mat_name,
+				const std::vector<std::pair<std::uint32_t, std::array<float, 4>>>& constants);
 		}
 	}
 }

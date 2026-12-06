@@ -734,11 +734,12 @@ namespace zonetool::h1
 				}
 			}
 
-			std::optional<packed_images> dump_packed(GfxImage* color, GfxImage* normal, GfxImage* specular)
+			std::optional<packed_images> dump_packed(GfxImage* color, GfxImage* normal, GfxImage* specular, GfxImage* occlusion)
 			{
 				color = find_loaded_image(color);
 				normal = normal && normal->name[0] != '$' ? find_loaded_image(normal) : nullptr;
 				specular = find_loaded_image(specular);
+				occlusion = occlusion && occlusion->name[0] != '$' ? find_loaded_image(occlusion) : nullptr;
 				if (!color)
 				{
 					return {};
@@ -749,7 +750,8 @@ namespace zonetool::h1
 					const auto color_pixels = decode_top_level(color);
 					const auto normal_pixels = normal ? decode_top_level(normal) : std::nullopt;
 					const auto specular_pixels = specular ? decode_top_level(specular) : std::nullopt;
-					if (!color_pixels || (normal && !normal_pixels) || (specular && !specular_pixels))
+					const auto occlusion_pixels = occlusion ? decode_top_level(occlusion) : std::nullopt;
+					if (!color_pixels || (normal && !normal_pixels) || (specular && !specular_pixels) || (occlusion && !occlusion_pixels))
 					{
 						return {};
 					}
@@ -801,13 +803,14 @@ namespace zonetool::h1
 
 						out[0] = to_unorm8(gloss);
 						out[1] = to_unorm8((normal_x + normal_y) * inverse_length * 0.5f + 0.5f);
-						out[2] = 255; // no occlusion
+						out[2] = occlusion_pixels ? to_unorm8(sample_nearest(*occlusion_pixels->GetImage(0, 0, 0), x, y, normal_width, normal_height)[0]) : 255;
 						out[3] = to_unorm8((normal_x - normal_y) * inverse_length * 0.5f + 0.5f);
 					});
 
 					packed_images result;
 					result.color_specular = std::format("{}_packed_cs", color->name);
-					result.normal_gloss = std::format("{}_{}_packed_ng", normal ? normal->name : "$identitynormalmap", specular ? specular->name : "00000000");
+					result.normal_gloss = std::format("{}_{}_packed_{}", normal ? normal->name : "$identitynormalmap",
+						specular ? specular->name : "00000000", occlusion_pixels ? "nog" : "ng");
 					result.alpha = std::format("{}_packed_a", color->name);
 
 					const auto written =
@@ -911,6 +914,54 @@ namespace zonetool::h1
 
 				write.close();
 				return name;
+			}
+
+			std::string dump_packed_reveal(GfxImage* asset, const float sharpness)
+			{
+				asset = find_loaded_image(asset);
+				if (!asset)
+				{
+					return "$white";
+				}
+
+				const auto name = std::format("{}~pr{}", asset->name, std::lround(sharpness * 10.0f));
+				const auto header_path = "images\\"s + clean_name(name) + ".iw7Image";
+				if (utils::io::file_exists(filesystem::get_dump_path() + header_path))
+				{
+					return name;
+				}
+
+				try
+				{
+					const auto pixels = decode_top_level(asset);
+					if (!pixels)
+					{
+						return "$white";
+					}
+
+					const auto& img = *pixels->GetImage(0, 0, 0);
+					const auto table = get_reveal_table(sharpness, false);
+					const auto rgba = build_rgba(img.width, img.height, [&](const std::size_t x, const std::size_t y, std::uint8_t* out)
+					{
+						const auto* src = sample_nearest(img, x, y, img.width, img.height);
+						out[0] = 255;
+						out[1] = table[to_unorm8(src[0])];
+						out[2] = 255;
+						out[3] = 255;
+					});
+
+					if (!write_packed_image(asset, name, rgba, DXGI_FORMAT_BC7_UNORM, zonetool::iw7::TS_ALPHA_REVEAL_THICKNESS_MAP,
+						zonetool::iw7::IMG_DISK_FLAG_GAMMA_SRGB | zonetool::iw7::IMG_DISK_FLAG_PACKED_ATLAS, DirectX::TEX_FILTER_DEFAULT))
+					{
+						return "$white";
+					}
+
+					return name;
+				}
+				catch (const std::exception&)
+				{
+					return "$white";
+				}
 			}
 
 			void dump_scaled_bc6h_cube(GfxImage* asset, const float scale)
