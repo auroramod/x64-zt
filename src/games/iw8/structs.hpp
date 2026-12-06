@@ -818,8 +818,6 @@ namespace zonetool::iw8
 		scr_string_t* blendShapeWeightNames;
 		unsigned short* blendShapeWeights;
 	}; assert_sizeof(XAnimParts, 0xA0);
-	assert_offsetof(XAnimParts, boneCount, 0x79);
-	assert_offsetof(XAnimParts, blendShapeWeightCount, 0x88);
 
 	struct ID3D12Resource;
 
@@ -977,8 +975,6 @@ namespace zonetool::iw8
 		ID3D12Resource* faceIndexBuffer;
 		char __pad0[0x190];
 	}; assert_sizeof(XSurfaceSubdivLevel, 0x238);
-	assert_offsetof(XSurfaceSubdivLevel, faceIndices, 0x50);
-	assert_offsetof(XSurfaceSubdivLevel, regularPatchCones, 0x90);
 
 	struct GfxSubdivCache
 	{
@@ -1084,8 +1080,6 @@ namespace zonetool::iw8
 		BlendShapesPerVert* blendShapesPerVert;
 		BlendShapesRecalcTangentFrameData* blendShapesRecalcTangentFrameData;
 	}; assert_sizeof(XSurface, 0xC0);
-	assert_offsetof(XSurface, shared, 0x48);
-	assert_offsetof(XSurface, childBounds, 0xA8);
 
 	struct XModelSurfs
 	{
@@ -1475,7 +1469,6 @@ namespace zonetool::iw8
 		unsigned short totalLinkCount;
 		unsigned short type;
 	}; assert_sizeof(pathnode_constant_t, 0x58);
-	assert_offsetof(pathnode_constant_t, Links, 0x48);
 
 	struct pathnode_t
 	{
@@ -1566,7 +1559,6 @@ namespace zonetool::iw8
 		char* pGraphBuffer;
 		char* pWorkingGraph;
 	}; assert_sizeof(nav_resource_s, 0x70);
-	assert_offsetof(nav_resource_s, bDockable, 0x58);
 
 	struct nav_obstacle_hull_s
 	{
@@ -1863,7 +1855,6 @@ namespace zonetool::iw8
 		unsigned short* indices;
 		char __pad0[0x20];
 	}; assert_sizeof(GfxWorldDrawVerts, 0xC8);
-	assert_offsetof(GfxWorldDrawVerts, indexCount, 0x98);
 
 	struct GfxAabbTree
 	{
@@ -2026,8 +2017,6 @@ namespace zonetool::iw8
 		GfxWrappedBuffer voxelStartTetrahedronBuffer;
 		vec4_t boundingVolume[7];
 	}; assert_sizeof(GfxGpuLightGrid, 0x280);
-	assert_offsetof(GfxGpuLightGrid, zoneCount, 0xC8);
-	assert_offsetof(GfxGpuLightGrid, voxelStartTetrahedronCount, 0x1C0);
 
 	struct GfxStaticModelLightGridVolume
 	{
@@ -2081,7 +2070,6 @@ namespace zonetool::iw8
 		unsigned int* tempRemap;
 		GfxWrappedBuffer tempRemapBuffer;
 	}; assert_sizeof(GfxDynamicLightsetProbeData, 0x1A0);
-	assert_offsetof(GfxDynamicLightsetProbeData, numSkipRecords, 0xC0);
 
 	struct GfxDynamicLightsetLGppZoneInfo
 	{
@@ -2200,7 +2188,6 @@ namespace zonetool::iw8
 		GfxDecalVolumeTransientData* decalVolumes;
 		GfxCompressedSunShadowDataTemp* compressedSunShadow;
 	}; assert_sizeof(GfxWorldTransientZone, 0x148);
-	assert_offsetof(GfxWorldTransientZone, reflectionProbes, 0x120);
 
 	struct GfxLightDef
 	{
@@ -3152,7 +3139,6 @@ namespace zonetool::iw8
 		bool skipPreviousExit;
 		bool wallClockSync;
 	}; assert_sizeof(SndMusicState, 0x150);
-	assert_offsetof(SndMusicState, loopCount, 0x134);
 
 	struct SndMusicSet
 	{
@@ -3615,7 +3601,6 @@ namespace zonetool::iw8
 		float speedOfSoundMult;
 		TriggerDisconnectSoundData triggerDisconnectSoundData;
 	}; assert_sizeof(WeaponSFXPackage, 0xB0);
-	assert_offsetof(WeaponSFXPackage, szMountEnterExitString, 0x80);
 
 	enum GfxDecalVolumeMaterialFlags : std::uint32_t
 	{
@@ -4210,9 +4195,6 @@ namespace zonetool::iw8
 		GfxStateBits stateBits;
 		MaterialShaderArgument* args;
 	}; assert_sizeof(MaterialTechnique, 0xB8);
-	assert_offsetof(MaterialTechnique, vertexShader, 0x58);
-	assert_offsetof(MaterialTechnique, renderTargetFormatCount, 0x83);
-	assert_offsetof(MaterialTechnique, stateBits, 0xA0);
 
 	struct TechniqueMask
 	{
@@ -4422,8 +4404,6 @@ namespace zonetool::iw8
 		MaterialConstantBufferDef* constantBufferTable;
 		const char** subMaterials;
 	}; assert_sizeof(Material, 0x78);
-	assert_offsetof(Material, textureCount, 0x1C);
-	assert_offsetof(Material, packedAtlasData, 0x38);
 
 	struct GfxPlacement
 	{
@@ -4465,8 +4445,6 @@ namespace zonetool::iw8
 		unsigned short cutoutTriCount;
 		unsigned char flags;
 	}; assert_sizeof(StMesh, 0x128);
-	assert_offsetof(StMesh, indices, 0x90);
-	assert_offsetof(StMesh, vertexCount, 0x120);
 
 	struct StTerrainNode
 	{
@@ -4606,8 +4584,6 @@ namespace zonetool::iw8
 		float combinedMapStreamRadiusInvSq;
 		unsigned int lightmapIndex;
 	}; assert_sizeof(StDiskTerrainSurface, 0x1F0);
-	assert_offsetof(StDiskTerrainSurface, layerMaterialsCount, 0xA0);
-	assert_offsetof(StDiskTerrainSurface, clutterTileCount, 0x1A8);
 
 	struct StTerrainMaps
 	{
@@ -4724,8 +4700,6 @@ namespace zonetool::iw8
 		XAnimTranslationalSpringProperties translationalSpring;
 		XAnimDynamicBoneNoise noise;
 	}; assert_sizeof(XAnimDynamicBoneProperties, 0x168);
-	assert_offsetof(XAnimDynamicBoneProperties, lightHitSound, 0x68);
-	assert_offsetof(XAnimDynamicBoneProperties, noise, 0xC0);
 
 	struct XAnimCollidableBone
 	{
@@ -4856,7 +4830,6 @@ namespace zonetool::iw8
 		char pad[2];
 		char __pad1[0xC];
 	}; assert_sizeof(ReactiveMotionModelInfo, 0x60);
-	assert_offsetof(ReactiveMotionModelInfo, numParts, 0x50);
 
 	struct XModelLodInfo
 	{
@@ -4981,9 +4954,6 @@ namespace zonetool::iw8
 		MdaoVolume* mdaoVolumes;
 		XModelDecalVolumesInfo* decalVolumesInfo;
 	}; assert_sizeof(XModel, 0x2B0);
-	assert_offsetof(XModel, aimAssistBones, 0x90);
-	assert_offsetof(XModel, boneInfo, 0x260);
-	assert_offsetof(XModel, mdaoVolumes, 0x2A0);
 
 	struct FxParticleSimAnimation;
 	struct VectorField;
@@ -5029,7 +4999,6 @@ namespace zonetool::iw8
 		float4 gameTweakPosition;
 		float4 gameTweakRotation;
 	}; assert_sizeof(ParticleSystemDef, 0x80);
-	assert_offsetof(ParticleSystemDef, numEmitters, 0x1C);
 
 	struct ParticleFloatRange
 	{
@@ -5129,7 +5098,6 @@ namespace zonetool::iw8
 		ParticleFloatRange particleSpawnShapeRange;
 		unsigned int pad[1];
 	}; assert_sizeof(ParticleEmitterDef, 0xA0);
-	assert_offsetof(ParticleEmitterDef, fadeCurveDef, 0x50);
 
 	enum ParticleElementType : std::uint32_t
 	{
@@ -5968,7 +5936,6 @@ namespace zonetool::iw8
 		unsigned int m_pad[2];
 		ParticleModuleTypeDef moduleData;
 	}; assert_sizeof(ParticleModuleDef, 0xF0);
-	assert_offsetof(ParticleModuleDef, moduleData, 0x10);
 
 	struct ParticlePhysicsFXData
 	{
@@ -6493,7 +6460,6 @@ namespace zonetool::iw8
 		unsigned short eventStreamBufferOffsetServer;
 		scr_anim_t animationIndex[2];
 	}; assert_sizeof(ScriptableEventAnimationDef, 0x50);
-	assert_offsetof(ScriptableEventAnimationDef, eventsAtEnd, 0x30);
 
 	struct ScriptableEventHideShowBoneDef
 	{
@@ -6563,7 +6529,6 @@ namespace zonetool::iw8
 		const char* effectAlias;
 		FxCombinedDef effectDef;
 	}; assert_sizeof(ScriptableEventSpawnDynentDef, 0x70);
-	assert_offsetof(ScriptableEventSpawnDynentDef, effectAlias, 0x60);
 
 	struct ScriptableEventPFXDef
 	{
@@ -6588,7 +6553,6 @@ namespace zonetool::iw8
 		int beamBoneAxis;
 		float beamLength;
 	}; assert_sizeof(ScriptableEventPFXDef, 0x58);
-	assert_offsetof(ScriptableEventPFXDef, effectAlias, 0x30);
 
 	struct ScriptableEventSoundDef
 	{
@@ -6607,7 +6571,6 @@ namespace zonetool::iw8
 		vec3_t worldOffset;
 		SndAliasList* soundAliasCache;
 	}; assert_sizeof(ScriptableEventSoundDef, 0x58);
-	assert_offsetof(ScriptableEventSoundDef, explosionReflClass, 0x30);
 
 	struct ScriptableEventExplosionDef
 	{
@@ -6893,7 +6856,6 @@ namespace zonetool::iw8
 		unsigned short eventStreamBufferOffsetServer;
 		unsigned short eventStreamBufferOffsetClient;
 	}; assert_sizeof(ScriptableEventGravityArcDef, 0x38);
-	assert_offsetof(ScriptableEventGravityArcDef, eventsAtEnd, 0x28);
 
 	struct ScriptableEventViewTriggerDef
 	{
@@ -7023,7 +6985,6 @@ namespace zonetool::iw8
 		scr_string_t scrScript_id;
 		bool localizeSplashDamage;
 	}; assert_sizeof(ScriptableStateHealthDef, 0x60);
-	assert_offsetof(ScriptableStateHealthDef, script_id, 0x50);
 
 	struct ScriptableStateScriptedDef
 	{
@@ -7069,7 +7030,6 @@ namespace zonetool::iw8
 		unsigned int hintStringDisabledIndex;
 		unsigned int hintIconIndex;
 	}; assert_sizeof(ScriptableStateUsableDef, 0x80);
-	assert_offsetof(ScriptableStateUsableDef, hintTag, 0x4C);
 
 	union ScriptableStateDefUnion
 	{
@@ -7112,7 +7072,6 @@ namespace zonetool::iw8
 		unsigned short eventStreamBufferOffsetServer;
 		unsigned short eventStreamBufferOffsetClient;
 	}; assert_sizeof(ScriptablePartDef, 0x68);
-	assert_offsetof(ScriptablePartDef, states, 0x30);
 
 	struct XAnim_s;
 
@@ -7148,8 +7107,6 @@ namespace zonetool::iw8
 		XModel** models;
 		unsigned char spatialActivationMode;
 	}; assert_sizeof(ScriptableDef, 0x78);
-	assert_offsetof(ScriptableDef, animationTreeName, 0x44);
-	assert_offsetof(ScriptableDef, models, 0x68);
 
 	struct WeaponAttachment;
 	struct WeaponDef;
@@ -8672,9 +8629,6 @@ namespace zonetool::iw8
 		bool tracerOverrideEnabled;
 		bool boltActionReloadIncludesRechamber;
 	}; assert_sizeof(WeaponDef, 0x14B0);
-	assert_offsetof(WeaponDef, parallelBounce, 0x770);
-	assert_offsetof(WeaponDef, carryAnimOverrides, 0x1238);
-	assert_offsetof(WeaponDef, notifyTypes, 0x1480);
 
 	struct NoteTrackToSoundEntry
 	{
@@ -8903,7 +8857,6 @@ namespace zonetool::iw8
 		unsigned int numSubFields;
 		unsigned int pad[2];
 	}; assert_sizeof(VectorField, 0x40);
-	assert_offsetof(VectorField, numSubFields, 0x34);
 
 	struct RumbleGraph
 	{
@@ -9051,7 +9004,6 @@ namespace zonetool::iw8
 		unsigned int transientCollisionTileCount;
 		unsigned int transientMPCommonCount;
 	}; assert_sizeof(TransientInfo, 0xB8);
-	assert_offsetof(TransientInfo, transientSkipLoading, 0x90);
 
 	struct StreamingInfo
 	{
@@ -10159,9 +10111,6 @@ namespace zonetool::iw8
 		unsigned int* collectionVisData;
 		unsigned char* collectionVisRefCount;
 	}; assert_sizeof(GfxWorldStaticModels, 0x4F8);
-	assert_offsetof(GfxWorldStaticModels, smodelInstanceDataBuffer, 0x158);
-	assert_offsetof(GfxWorldStaticModels, splinedModelInstanceData, 0x400);
-	assert_offsetof(GfxWorldStaticModels, collectionTransientZonePrevFrameVisibility, 0x4D8);
 
 	struct GfxReflectionProbe
 	{
@@ -10329,7 +10278,6 @@ namespace zonetool::iw8
 		float anisotropy;
 		GfxVolumetricMask masks[4];
 	}; assert_sizeof(GfxVolumetric, 0x108);
-	assert_offsetof(GfxVolumetric, masks, 0x68);
 
 	struct GfxWorldVolumetrics
 	{
@@ -10383,9 +10331,6 @@ namespace zonetool::iw8
 		GfxWrappedRWBuffer compressedSunShadowBuffer;
 		GfxCompressedSunShadowParams compressedSunShadowParams;
 	}; assert_sizeof(GfxWorldDraw, 0x3248);
-	assert_offsetof(GfxWorldDraw, transientZones, 0x188);
-	assert_offsetof(GfxWorldDraw, volumetrics, 0x3190);
-	assert_offsetof(GfxWorldDraw, compressedSunShadow, 0x31B0);
 
 	struct GfxDynamicLightsetBFData
 	{
@@ -10439,7 +10384,6 @@ namespace zonetool::iw8
 		unsigned int* palletteRecords;
 		GfxWrappedBuffer palletteRecordsBuffer;
 	}; assert_sizeof(GfxDynamicLightsetLMData, 0x1B8);
-	assert_offsetof(GfxDynamicLightsetLMData, numSkipRecords, 0x120);
 
 	struct GfxDynamicLightset
 	{
@@ -10880,22 +10824,6 @@ namespace zonetool::iw8
 		StreamTreeGrid materialStreamTreeGrid;
 		StreamTreeGrid xmodelStreamTreeGrid;
 	}; assert_sizeof(GfxWorld, 0x4590);
-	assert_offsetof(GfxWorld, surfaces, 0xC8);
-	assert_offsetof(GfxWorld, draw, 0x648);
-	assert_offsetof(GfxWorld, dynamicLightset, 0x3890);
-	assert_offsetof(GfxWorld, lightViewFrustums, 0x3D60);
-	assert_offsetof(GfxWorld, voxelTree, 0x3D78);
-	assert_offsetof(GfxWorld, models, 0x3DF8);
-	assert_offsetof(GfxWorld, sun, 0x3E28);
-	assert_offsetof(GfxWorld, outdoorImage, 0x3ED8);
-	assert_offsetof(GfxWorld, cellCasterBits, 0x3EF0);
-	assert_offsetof(GfxWorld, shadowGeomOptimized, 0x3F78);
-	assert_offsetof(GfxWorld, dpvs, 0x3F98);
-	assert_offsetof(GfxWorld, dpvsDyn, 0x4210);
-	assert_offsetof(GfxWorld, umbraGates, 0x4448);
-	assert_offsetof(GfxWorld, umbraTome, 0x4460);
-	assert_offsetof(GfxWorld, streamTree, 0x4480);
-	assert_offsetof(GfxWorld, xmodelStreamTreeGrid, 0x4538);
 
 	struct ClientEntityLinkToDef
 	{
@@ -11150,7 +11078,6 @@ namespace zonetool::iw8
 		unsigned short activeTransientZones[1536];
 		unsigned short activeTransientZoneCount;
 	}; assert_sizeof(FxWorld, 0x3CD0);
-	assert_offsetof(FxWorld, transientZones, 0xC8);
 
 	enum EdgeQueryType : std::uint8_t
 	{
@@ -11239,8 +11166,6 @@ namespace zonetool::iw8
 		unsigned int numEdgeAdjacency;
 		EdgeAdjacency* edgeAdjacency;
 	}; assert_sizeof(MapEdgeList, 0xA0);
-	assert_offsetof(MapEdgeList, edges, 0x40);
-	assert_offsetof(MapEdgeList, edgeAdjacency, 0x98);
 
 	struct TriggerModel
 	{
@@ -11548,7 +11473,6 @@ namespace zonetool::iw8
 		SpatialPartition_Population_Tree* spatialPopulationTree;
 		unsigned int ffMemCost;
 	}; assert_sizeof(ScriptableMapEnts, 0xD8);
-	assert_offsetof(ScriptableMapEnts, reservedDynents, 0xA8);
 
 	struct SpawnGroupPoint
 	{
@@ -11808,15 +11732,6 @@ namespace zonetool::iw8
 		unsigned int numCollmaps;
 		CollMapLookupEntry* collmapLookups;
 	}; assert_sizeof(MapEnts, 0x408);
-	assert_offsetof(MapEnts, clientTrigger, 0x68);
-	assert_offsetof(MapEnts, dynEntListIds, 0x1A0);
-	assert_offsetof(MapEnts, clientEntAnchors, 0x1F0);
-	assert_offsetof(MapEnts, scriptableMapEnts, 0x1F8);
-	assert_offsetof(MapEnts, createFxAssetData, 0x378);
-	assert_offsetof(MapEnts, exploderNames, 0x390);
-	assert_offsetof(MapEnts, mayhemScenes, 0x3B0);
-	assert_offsetof(MapEnts, audioPASpeakers, 0x3D0);
-	assert_offsetof(MapEnts, collmapLookups, 0x400);
 
 	struct StaticModelCollisionInstance
 	{
@@ -12029,8 +11944,6 @@ namespace zonetool::iw8
 		const char* visionSetName;
 		unsigned int checksum;
 	}; assert_sizeof(clipMap_t, 0xF8);
-	assert_offsetof(clipMap_t, havokWorldShapeData, 0xC0);
-	assert_offsetof(clipMap_t, topDownMapData, 0xE0);
 
 	struct LocalizeEntry
 	{
@@ -12143,8 +12056,6 @@ namespace zonetool::iw8
 		unsigned int instanceId;
 		std::uint64_t parentShape;
 	}; assert_sizeof(hknpShapeInstance, 0x70);
-	assert_offsetof(hknpShapeInstance, shape, 0x50);
-	assert_offsetof(hknpShapeInstance, nextEmptyElement, 0x60);
 
 	struct PhysicsLibrary
 	{

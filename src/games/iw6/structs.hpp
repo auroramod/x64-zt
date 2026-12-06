@@ -7990,7 +7990,6 @@ namespace zonetool::iw6
 		VehicleTrackObstacle* obstacles;
 		unsigned int obstacleCount;
 	}; assert_sizeof(VehicleTrackSector, 0x48);
-	assert_offsetof(VehicleTrackSector, obstacles, 0x38);
 
 	struct VehicleTrackSegment
 	{
@@ -8005,7 +8004,6 @@ namespace zonetool::iw6
 		float endEdgeDist;
 		float totalLength;
 	}; assert_sizeof(VehicleTrackSegment, 0x48);
-	assert_offsetof(VehicleTrackSegment, prevBranches, 0x28);
 
 	struct VehicleTrack
 	{

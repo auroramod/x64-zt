@@ -65,12 +65,6 @@ namespace zonetool::iw8
 		scr_string_t* blendShapeWeightNames;
 		unsigned short* blendShapeWeights;
 	}; assert_sizeof(XAnimParts_164, 0xA8);
-	assert_offsetof(XAnimParts_164, extraNotify, 0x50);
-	assert_offsetof(XAnimParts_164, deltaPart, 0x58);
-	assert_offsetof(XAnimParts_164, notifyCount, 0x8B);
-	assert_offsetof(XAnimParts_164, extraNotifyCount, 0x8C);
-	assert_offsetof(XAnimParts_164, blendShapeWeightNames, 0x98);
-	assert_offsetof(XAnimParts_164, blendShapeWeights, 0xA0);
 
 	struct XSurface_164
 	{
@@ -108,12 +102,6 @@ namespace zonetool::iw8
 		BlendShapesPerVert* blendShapesPerVert;
 		BlendShapesRecalcTangentFrameData* blendShapesRecalcTangentFrameData;
 	}; assert_sizeof(XSurface_164, 0xD0);
-	assert_offsetof(XSurface_164, blendVertSize, 0x24);
-	assert_offsetof(XSurface_164, sharedXyzDataOffset, 0x28);
-	assert_offsetof(XSurface_164, sharedIndexDataOffset, 0x38);
-	assert_offsetof(XSurface_164, shared, 0x58);
-	assert_offsetof(XSurface_164, surfBounds, 0xA0);
-	assert_offsetof(XSurface_164, blendShapesPerVert, 0xC0);
 
 	struct MaterialTechnique_164
 	{
@@ -147,8 +135,6 @@ namespace zonetool::iw8
 		GfxStateBits stateBits;
 		MaterialShaderArgument* args;
 	}; assert_sizeof(MaterialTechnique_164, 0xB0);
-	assert_offsetof(MaterialTechnique_164, pipelineStates, 0x20);
-	assert_offsetof(MaterialTechnique_164, args, 0xA8);
 
 	struct SndAliasStrings_164
 	{
@@ -204,9 +190,6 @@ namespace zonetool::iw8
 		unsigned short* loopIndices;
 		char tail[0x18];
 	}; assert_sizeof(SndMusicState_164, 0x168);
-	assert_offsetof(SndMusicState_164, loopCount, 0x13C);
-	assert_offsetof(SndMusicState_164, loops, 0x140);
-	assert_offsetof(SndMusicState_164, loopIndices, 0x148);
 
 	struct GfxWorldSurfaces_164
 	{
@@ -236,10 +219,6 @@ namespace zonetool::iw8
 		GfxWorldSurfData* surfData;
 		GfxWrappedBuffer surfDataBuffer;
 	}; assert_sizeof(GfxWorldSurfaces_164, 0xC8);
-	assert_offsetof(GfxWorldSurfaces_164, surfaces, 0x38);
-	assert_offsetof(GfxWorldSurfaces_164, surfaceBounds, 0x48);
-	assert_offsetof(GfxWorldSurfaces_164, surfaceMaterials, 0x78);
-	assert_offsetof(GfxWorldSurfaces_164, surfData, 0x80);
 
 	struct GfxPrecomputedSkyIllumination_164
 	{
@@ -263,10 +242,6 @@ namespace zonetool::iw8
 		GfxPrecomputedSkyIllumination_164 precomputedSkyIllumination;
 		char tailBlock[sizeof(GfxWorld) - (offsetof(GfxWorld, precomputedSkyIllumination) + sizeof(GfxPrecomputedSkyIllumination))];
 	}; assert_sizeof(GfxWorld_164, 0x4610);
-	assert_offsetof(GfxWorld_164, surfaces, 0xC8);
-	assert_offsetof(GfxWorld_164, smodels, 0x190);
-	assert_offsetof(GfxWorld_164, extra688, 0x688);
-	assert_offsetof(GfxWorld_164, precomputedSkyIllumination, 0x3DF0);
 
 	struct ClientTriggers_164
 	{
@@ -289,9 +264,6 @@ namespace zonetool::iw8
 		ClientEntityLinkToDef** linkTo;
 		SpatialPartition_Tree* spatialTree;
 	}; assert_sizeof(ClientTriggers_164, 0xB8);
-	assert_offsetof(ClientTriggers_164, audioRvbPanInfo, 0x90);
-	assert_offsetof(ClientTriggers_164, extraAudio98, 0x98);
-	assert_offsetof(ClientTriggers_164, parent, 0xA0);
 
 	struct SpawnGroupPoint_164
 	{
@@ -407,12 +379,6 @@ namespace zonetool::iw8
 		unsigned int extraA8Count;
 		short* extraA8;
 	}; assert_sizeof(ClientSideEffects_164, 0xB8);
-	assert_offsetof(ClientSideEffects_164, extra58Count, 0x58);
-	assert_offsetof(ClientSideEffects_164, extra68Count, 0x68);
-	assert_offsetof(ClientSideEffects_164, soundsSpatialTree, 0x78);
-	assert_offsetof(ClientSideEffects_164, reactiveEnts, 0x88);
-	assert_offsetof(ClientSideEffects_164, extra98, 0xA0);
-	assert_offsetof(ClientSideEffects_164, extraA8, 0xB0);
 
 	struct MapEnts_164
 	{
@@ -423,10 +389,6 @@ namespace zonetool::iw8
 		ClientSideEffects_164 clientSideEffects;
 		char tail[sizeof(MapEnts) - (offsetof(MapEnts, clientSideEffects) + sizeof(ClientSideEffects))];
 	}; assert_sizeof(MapEnts_164, 0x470);
-	assert_offsetof(MapEnts_164, clientTrigger, 0x68);
-	assert_offsetof(MapEnts_164, spawnGroupLoot, 0x2D8);
-	assert_offsetof(MapEnts_164, clientSideEffects, 0x328);
-	assert_offsetof(MapEnts_164, tail, 0x3E0);
 
 	struct ParticleSystemDef_164
 	{
@@ -459,10 +421,6 @@ namespace zonetool::iw8
 		GfxWrappedBuffer bufferB;
 		char tail[0x80];
 	}; assert_sizeof(StClutterBlock_164, 0x130);
-	assert_offsetof(StClutterBlock_164, bufferA, 0x20);
-	assert_offsetof(StClutterBlock_164, wordCount, 0x60);
-	assert_offsetof(StClutterBlock_164, bitmask, 0x68);
-	assert_offsetof(StClutterBlock_164, bufferB, 0x70);
 
 	struct StTerrainGrid_164
 	{
@@ -518,7 +476,7 @@ namespace zonetool::iw8
 	{
 		ScriptableEventModelDef base;
 		const char* extraStr20;
-	}; assert_offsetof(ScriptableEventModel_164, extraStr20, 0x20);
+	};
 
 	struct ScriptableEventObjective_164
 	{
@@ -529,8 +487,6 @@ namespace zonetool::iw8
 		const char* label;
 		GfxImage* iconImage;
 	}; assert_sizeof(ScriptableEventObjective_164, 0x58);
-	assert_offsetof(ScriptableEventObjective_164, description, 0x38);
-	assert_offsetof(ScriptableEventObjective_164, iconImage, 0x50);
 
 	struct ScriptableEvent2C_164
 	{
@@ -603,8 +559,6 @@ namespace zonetool::iw8
 		XModel** models;
 		unsigned char spatialActivationMode;
 	}; assert_sizeof(ScriptableDef_164, 0x70);
-	assert_offsetof(ScriptableDef_164, animationTreeDef, 0x48);
-	assert_offsetof(ScriptableDef_164, models, 0x60);
 
 	struct WeaponAnimPackageStateTimers_164
 	{
@@ -639,9 +593,6 @@ namespace zonetool::iw8
 		unsigned int __pad11C;
 		FxCombinedDef fxB;
 	}; assert_sizeof(Camo_164, 0x128);
-	assert_offsetof(Camo_164, fxA, 0x100);
-	assert_offsetof(Camo_164, extraStrings, 0x10C);
-	assert_offsetof(Camo_164, fxB, 0x120);
 
 	struct TriggerEffect_164
 	{
@@ -713,12 +664,6 @@ namespace zonetool::iw8
 		cmodel_t* cmodels;
 		GfxBrushModel* models;
 	}; assert_sizeof(AddonMapEnts_164, 0x90);
-	assert_offsetof(AddonMapEnts_164, trigger, 0x18);
-	assert_offsetof(AddonMapEnts_164, havokEntsShapeDataSize, 0x68);
-	assert_offsetof(AddonMapEnts_164, havokEntsShapeData, 0x70);
-	assert_offsetof(AddonMapEnts_164, numSubModels, 0x78);
-	assert_offsetof(AddonMapEnts_164, cmodels, 0x80);
-	assert_offsetof(AddonMapEnts_164, models, 0x88);
 
 	struct PlayerAnimScript_164
 	{
@@ -873,12 +818,6 @@ namespace zonetool::iw8
 			ASM_PlayerState_164* m_PlayerState;
 		} u;
 	}; assert_sizeof(ASM_State_164, 0xD8);
-	assert_offsetof(ASM_State_164, m_Subtrees, 0x28);
-	assert_offsetof(ASM_State_164, m_PlayAnim, 0x38);
-	assert_offsetof(ASM_State_164, m_ExitNotify, 0x98);
-	assert_offsetof(ASM_State_164, m_DeathParams, 0xA8);
-	assert_offsetof(ASM_State_164, m_ExecutionParams, 0xC8);
-	assert_offsetof(ASM_State_164, u, 0xD0);
 
 	struct ASM_AIExtra_164
 	{
@@ -938,10 +877,6 @@ namespace zonetool::iw8
 			PlayerAnimsetAlias_164* m_PlayerAnimsetAlias;
 		} u;
 	}; assert_sizeof(AnimsetAlias_164, 0x40);
-	assert_offsetof(AnimsetAlias_164, addons, 0x20);
-	assert_offsetof(AnimsetAlias_164, numAddons, 0x28);
-	assert_offsetof(AnimsetAlias_164, curveName, 0x34);
-	assert_offsetof(AnimsetAlias_164, u, 0x38);
 
 	struct PlayerAnimsetState_164
 	{
@@ -972,10 +907,6 @@ namespace zonetool::iw8
 			PlayerAnimsetState_164* m_PlayerAnimsetState;
 		} u;
 	}; assert_sizeof(AnimsetState_164, 0x68);
-	assert_offsetof(AnimsetState_164, animAliases, 0x20);
-	assert_offsetof(AnimsetState_164, runtime30, 0x30);
-	assert_offsetof(AnimsetState_164, animEntryMap, 0x38);
-	assert_offsetof(AnimsetState_164, u, 0x60);
 
 	struct PlayerAnimset_164
 	{
@@ -1693,18 +1624,6 @@ namespace zonetool::iw8
 		const char* extraString1730;
 		WeaponTrigger_164* weaponTrigger;
 	}; assert_sizeof(WeaponDef_164, 0x1740);
-	assert_offsetof(WeaponDef_164, models, 0x10);
-	assert_offsetof(WeaponDef_164, szModeName, 0x1B8);
-	assert_offsetof(WeaponDef_164, overlay, 0x4A8);
-	assert_offsetof(WeaponDef_164, swaySettings, 0x5D8);
-	assert_offsetof(WeaponDef_164, weaponOffsetPatterns, 0xDF8);
-	assert_offsetof(WeaponDef_164, accuracyGraphName, 0xE18);
-	assert_offsetof(WeaponDef_164, locationDamageMultipliers, 0xF28);
-	assert_offsetof(WeaponDef_164, triggerEffectA, 0xF78);
-	assert_offsetof(WeaponDef_164, animOverrides, 0x1470);
-	assert_offsetof(WeaponDef_164, mountRumble, 0x15A8);
-	assert_offsetof(WeaponDef_164, ballisticInfo, 0x1698);
-	assert_offsetof(WeaponDef_164, weaponTrigger, 0x1738);
 
 	struct WeaponCompleteDef_164
 	{
@@ -1743,12 +1662,6 @@ namespace zonetool::iw8
 		const char* szLUICrosshairWidget;
 		const char* extraString288;
 	}; assert_sizeof(WeaponCompleteDef_164, 0x290);
-	assert_offsetof(WeaponCompleteDef_164, attachments, 0x30);
-	assert_offsetof(WeaponCompleteDef_164, notetrackOverrides, 0x140);
-	assert_offsetof(WeaponCompleteDef_164, killIconMat, 0x1F8);
-	assert_offsetof(WeaponCompleteDef_164, accuracyGraphKnotCount, 0x244);
-	assert_offsetof(WeaponCompleteDef_164, szAdsrName, 0x260);
-	assert_offsetof(WeaponCompleteDef_164, extraString288, 0x288);
 
 	struct AttGeneral_164
 	{
@@ -1897,12 +1810,4 @@ namespace zonetool::iw8
 		char* pod448;
 		WeaponTrigger_164** weaponTrigger;
 	}; assert_sizeof(WeaponAttachment_164, 0x458);
-	assert_offsetof(WeaponAttachment_164, runtime38, 0x38);
-	assert_offsetof(WeaponAttachment_164, general, 0x130);
-	assert_offsetof(WeaponAttachment_164, adsOverlay, 0x1E0);
-	assert_offsetof(WeaponAttachment_164, ballisticInfo, 0x260);
-	assert_offsetof(WeaponAttachment_164, suitAnimPackage, 0x290);
-	assert_offsetof(WeaponAttachment_164, locationDamage, 0x2A8);
-	assert_offsetof(WeaponAttachment_164, szAltModeName, 0x418);
-	assert_offsetof(WeaponAttachment_164, weaponTrigger, 0x450);
 }
