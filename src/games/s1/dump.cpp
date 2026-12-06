@@ -3,6 +3,7 @@
 #include "zone/loader.hpp"
 
 #include <game.hpp>
+#include <utils/compression.hpp>
 
 namespace zonetool::s1
 {
@@ -161,7 +162,7 @@ namespace zonetool::s1
 		std::vector<map_zone> map_zones(const std::string& map)
 		{
 			const auto suffix = common_zone_suffix(map);
-			return
+			std::vector<map_zone> zones
 			{
 				{"code_post_gfx" + suffix, map_zone_dump::referenced},
 				{"patch_code_post_gfx" + suffix, map_zone_dump::referenced},
@@ -170,13 +171,33 @@ namespace zonetool::s1
 				{"patch_common" + suffix, map_zone_dump::referenced},
 				{"common" + suffix, map_zone_dump::referenced},
 				{"techsets_common_core_mp", map_zone_dump::referenced},
+			};
+
+			if (map.starts_with("mp_zombie_"))
+			{
+				zones.insert(zones.end(),
+				{
+					{"code_post_gfx_zm_mp", map_zone_dump::referenced},
+					{"patch_code_post_gfx_zm_mp", map_zone_dump::referenced},
+					{"common_core_zm_mp", map_zone_dump::referenced},
+					{"patch_common_core_zm_mp", map_zone_dump::referenced},
+					{"common_zm_mp", map_zone_dump::referenced},
+					{"patch_common_zm_mp", map_zone_dump::referenced},
+					{"common_zombie_mp", map_zone_dump::referenced},
+					{"patch_common_zombie_mp", map_zone_dump::referenced},
+				});
+			}
+
+			zones.insert(zones.end(),
+			{
 				{"eng_" + map, map_zone_dump::all},
 				{map + "_path", map_zone_dump::all},
 				{map + "_load", map_zone_dump::all},
 				{map, map_zone_dump::all},
 				{"eng_patch_" + map, map_zone_dump::all},
 				{"patch_" + map, map_zone_dump::all},
-			};
+			});
+			return zones;
 		}
 
 		void add_techset_shaders(const MaterialTechniqueSet* techset, std::unordered_set<const void*>& references)
@@ -318,6 +339,42 @@ namespace zonetool::s1
 			}
 		}
 
+		std::string rawfile_text(const RawFile* rawfile)
+		{
+			if (rawfile->compressedLen > 0)
+			{
+				return utils::compression::zlib::decompress({rawfile->buffer, static_cast<std::size_t>(rawfile->compressedLen)});
+			}
+
+			return rawfile->buffer ? std::string(rawfile->buffer, rawfile->len) : std::string();
+		}
+
+		void add_rumble_dependencies(const NetConstStrings* strings, std::unordered_set<const void*>& references)
+		{
+			for (auto i = 0u; strings->stringList && i < strings->entryCount; i++)
+			{
+				const auto* rumble = db_find_x_asset_header_safe(ASSET_TYPE_RAWFILE, std::format("rumble/{}", strings->stringList[i]).data()).rawfile;
+				if (!rumble || !references.insert(rumble).second)
+				{
+					continue;
+				}
+
+				const auto fields = utils::string::split(rawfile_text(rumble), '\\');
+				for (auto field = 1u; field + 1 < fields.size(); field += 2)
+				{
+					if (!fields[field].ends_with("RumbleFile") || fields[field + 1].empty())
+					{
+						continue;
+					}
+
+					if (const auto* graph = db_find_x_asset_header_safe(ASSET_TYPE_RAWFILE, std::format("rumble/{}", fields[field + 1]).data()).rawfile)
+					{
+						references.insert(graph);
+					}
+				}
+			}
+		}
+
 		void add_common_dependencies(const std::vector<std::pair<std::unique_ptr<loaded_zone>, map_zone_dump>>& zones,
 			std::unordered_set<const void*>& references)
 		{
@@ -356,6 +413,12 @@ namespace zonetool::s1
 			{
 				for (const auto& asset : zone->assets)
 				{
+					if (dump == map_zone_dump::all && !asset.referenced && asset.type == ASSET_TYPE_NET_CONST_STRINGS
+						&& static_cast<const NetConstStrings*>(asset.header)->stringType == NETCONSTSTRINGTYPE_RUMBLE)
+					{
+						add_rumble_dependencies(static_cast<const NetConstStrings*>(asset.header), references);
+					}
+
 					if (dump != map_zone_dump::all || !asset.referenced)
 					{
 						continue;

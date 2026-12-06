@@ -2,6 +2,133 @@
 #include "converter.hpp"
 
 #include <game.hpp>
+#include <utils/io.hpp>
+#include <h1/zone/loader.hpp>
+
+namespace zonetool::s1::converter::h1
+{
+	namespace
+	{
+		std::filesystem::path h1_folder;
+		std::vector<std::string> csv_rows;
+		std::unordered_set<std::string> added_csv_rows;
+		std::unordered_set<std::string> removed_csv_rows;
+
+		std::unordered_set<std::string> find_h1_common_materials()
+		{
+			std::unordered_set<std::string> names;
+			if (h1_folder.empty())
+			{
+				return names;
+			}
+
+			const auto database = db_create();
+			db_scope _(*database);
+			std::vector<std::unique_ptr<zonetool::h1::loaded_zone>> zones;
+			for (const auto* zone_name : {"code_post_gfx_mp", "patch_code_post_gfx_mp", "common_core_mp", "patch_common_core_mp", "common_mp", "patch_common_mp"})
+			{
+				const auto path = h1_folder / "zone" / std::format("{}.ff", zone_name);
+				if (!std::filesystem::exists(path))
+				{
+					continue;
+				}
+
+				const auto& zone = zones.emplace_back(zonetool::h1::load_zone(path));
+				for (const auto& asset : zone->assets)
+				{
+					if (asset.type == zonetool::h1::ASSET_TYPE_MATERIAL)
+					{
+						names.emplace(zonetool::h1::get_asset_name(asset.type, asset.header));
+					}
+				}
+			}
+
+			return names;
+		}
+
+		std::string reference_h1_common_material(const std::string& row, const std::unordered_set<std::string>& h1_materials)
+		{
+			constexpr std::string_view prefix = "material,";
+			if (!row.starts_with(prefix) || row.starts_with("material,,") || !h1_materials.contains(row.substr(prefix.size())))
+			{
+				return row;
+			}
+
+			return std::format("material,,{}", row.substr(prefix.size()));
+		}
+	}
+
+	void set_h1_folder(const std::filesystem::path& folder)
+	{
+		h1_folder = folder;
+	}
+
+	void add_csv_row(const std::string_view type, const std::string_view name)
+	{
+		auto row = std::format("{},{}", type, name);
+		if (added_csv_rows.insert(row).second)
+		{
+			csv_rows.emplace_back(std::move(row));
+		}
+	}
+
+	void remove_csv_row(const std::string_view type, const std::string_view name)
+	{
+		removed_csv_rows.insert(std::format("{},{}", type, name));
+		removed_csv_rows.insert(std::format("{},,{}", type, name));
+	}
+
+	void update_csv_rows(const std::string& zone_name)
+	{
+		const auto h1_materials = find_h1_common_materials();
+		if (csv_rows.empty() && removed_csv_rows.empty() && h1_materials.empty())
+		{
+			return;
+		}
+
+		std::string text;
+		utils::io::read_file(filesystem::get_dump_path() + zone_name + ".csv", &text);
+
+		std::string new_text;
+		std::unordered_set<std::string> rows;
+		auto referenced_materials = 0u;
+		for (const auto& source_row : utils::string::split(text, '\n'))
+		{
+			if (source_row.empty() || removed_csv_rows.contains(source_row))
+			{
+				continue;
+			}
+
+			const auto row = reference_h1_common_material(source_row, h1_materials);
+			referenced_materials += row != source_row;
+			if (rows.insert(row).second)
+			{
+				new_text += row + "\n";
+			}
+		}
+
+		if (referenced_materials)
+		{
+			ZONETOOL_INFO("%u materials reference the H1 common zones", referenced_materials);
+		}
+
+		for (const auto& row : csv_rows)
+		{
+			if (rows.insert(row).second)
+			{
+				new_text += row + "\n";
+			}
+		}
+
+		filesystem::file csv(zone_name + ".csv");
+		csv.open("wb");
+		csv.write(new_text);
+		csv.close();
+		csv_rows.clear();
+		added_csv_rows.clear();
+		removed_csv_rows.clear();
+	}
+}
 
 namespace zonetool::convert::s1_h1
 {
@@ -15,7 +142,7 @@ namespace zonetool::convert::s1_h1
 
 		void dump_net_const_strings(zonetool::h1::NetConstStrings* asset)
 		{
-			if (asset->stringType != zonetool::h1::NETCONSTSTRINGTYPE_WEAPON)
+			if (asset->stringType != zonetool::h1::NETCONSTSTRINGTYPE_WEAPON && asset->stringType != zonetool::h1::NETCONSTSTRINGTYPE_ATTACHMENT)
 			{
 				zonetool::h1::net_const_strings::dump(asset);
 				return;
@@ -23,7 +150,7 @@ namespace zonetool::convert::s1_h1
 
 			for (auto i = 0u; asset->stringList && i < asset->entryCount; i++)
 			{
-				ZONETOOL_WARNING("netconststrings \"%s\": weapon \"%s\" is not converted, dropping it", asset->name, asset->stringList[i]);
+				ZONETOOL_WARNING("netconststrings \"%s\": \"%s\" is not converted, dropping it", asset->name, asset->stringList[i]);
 			}
 
 			auto new_asset = *asset;
@@ -206,6 +333,16 @@ namespace zonetool::convert::s1_h1
 				break;
 			}
 		}
+
+		void setup(const std::filesystem::path& target_game_path)
+		{
+			zonetool::s1::converter::h1::set_h1_folder(target_game_path);
+		}
+
+		void finish(const std::string& zone_name)
+		{
+			zonetool::s1::converter::h1::update_csv_rows(zone_name);
+		}
 	}
 
 	const converter& definition()
@@ -215,6 +352,8 @@ namespace zonetool::convert::s1_h1
 			.source = "s1",
 			.target = "h1",
 			.dump_asset = dump_asset,
+			.setup = setup,
+			.finish = finish,
 		};
 
 		return s1_h1;

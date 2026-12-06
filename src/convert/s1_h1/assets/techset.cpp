@@ -531,9 +531,12 @@ namespace zonetool::s1
 				{zonetool::s1::MTL_WORLDVERT_T4N1, zonetool::h1::MTL_WORLDVERT_T4N1D0},
 				{zonetool::s1::MTL_WORLDVERT_T4N2, zonetool::h1::MTL_WORLDVERT_T4N2D0},
 				{zonetool::s1::MTL_WORLDVERT_T4N3, zonetool::h1::MTL_WORLDVERT_T4N3D0},
+				{zonetool::s1::MTL_WORLDVERT_T4N4, zonetool::h1::MTL_WORLDVERT_T4N4D0},
 				{zonetool::s1::MTL_WORLDVERT_T5N1, zonetool::h1::MTL_WORLDVERT_T5N1D0},
 				{zonetool::s1::MTL_WORLDVERT_T5N2, zonetool::h1::MTL_WORLDVERT_T5N2D0},
 				{zonetool::s1::MTL_WORLDVERT_T5N3, zonetool::h1::MTL_WORLDVERT_T5N3D0},
+				{zonetool::s1::MTL_WORLDVERT_T5N4, zonetool::h1::MTL_WORLDVERT_T5N4D0},
+				{zonetool::s1::MTL_WORLDVERT_T5N5, zonetool::h1::MTL_WORLDVERT_T5N5D0},
 			};
 
 			template <typename T, typename S>
@@ -543,6 +546,12 @@ namespace zonetool::s1
 				std::memcpy(new_shader, source, sizeof(S));
 				new_shader->name = allocator.duplicate_string(game::add_source_postfix(new_shader->name, game::s1));
 				return new_shader;
+			}
+
+			void rename_csv_row(const zonetool::h1::XAssetType type, const char* name, const char* new_name)
+			{
+				remove_csv_row(zonetool::h1::type_to_string(type), name);
+				add_csv_row(zonetool::h1::type_to_string(type), new_name);
 			}
 
 			template <typename T, typename S>
@@ -676,6 +685,7 @@ namespace zonetool::s1
 				utils::memory::allocator allocator;
 				const auto converted_shader = convert_shader<zonetool::h1::ComputeShader>(asset, allocator);
 				zonetool::h1::compute_shader::dump(converted_shader);
+				rename_csv_row(zonetool::h1::ASSET_TYPE_COMPUTESHADER, asset->name, converted_shader->name);
 			}
 
 			void dump(zonetool::s1::MaterialVertexShader* asset)
@@ -683,6 +693,7 @@ namespace zonetool::s1
 				utils::memory::allocator allocator;
 				const auto converted_shader = convert_shader<zonetool::h1::MaterialVertexShader>(asset, allocator);
 				zonetool::h1::vertex_shader::dump(converted_shader);
+				rename_csv_row(zonetool::h1::ASSET_TYPE_VERTEXSHADER, asset->name, converted_shader->name);
 			}
 
 			void dump(zonetool::s1::MaterialHullShader* asset)
@@ -690,6 +701,7 @@ namespace zonetool::s1
 				utils::memory::allocator allocator;
 				const auto converted_shader = convert_shader<zonetool::h1::MaterialHullShader>(asset, allocator);
 				zonetool::h1::hull_shader::dump(converted_shader);
+				rename_csv_row(zonetool::h1::ASSET_TYPE_HULLSHADER, asset->name, converted_shader->name);
 			}
 
 			void dump(zonetool::s1::MaterialDomainShader* asset)
@@ -697,6 +709,7 @@ namespace zonetool::s1
 				utils::memory::allocator allocator;
 				const auto converted_shader = convert_shader<zonetool::h1::MaterialDomainShader>(asset, allocator);
 				zonetool::h1::domain_shader::dump(converted_shader);
+				rename_csv_row(zonetool::h1::ASSET_TYPE_DOMAINSHADER, asset->name, converted_shader->name);
 			}
 
 			void dump(zonetool::s1::MaterialPixelShader* asset)
@@ -704,6 +717,7 @@ namespace zonetool::s1
 				utils::memory::allocator allocator;
 				const auto converted_shader = convert_shader<zonetool::h1::MaterialPixelShader>(asset, allocator);
 				zonetool::h1::pixel_shader::dump(converted_shader);
+				rename_csv_row(zonetool::h1::ASSET_TYPE_PIXELSHADER, asset->name, converted_shader->name);
 			}
 
 			void dump(MaterialTechniqueSet* asset)
@@ -711,6 +725,7 @@ namespace zonetool::s1
 				utils::memory::allocator allocator;
 				const auto converted_asset = convert(asset, allocator);
 				zonetool::h1::techset::dump(converted_asset);
+				rename_csv_row(zonetool::h1::ASSET_TYPE_TECHNIQUE_SET, asset->name, converted_asset->name);
 			}
 		}
 	}
