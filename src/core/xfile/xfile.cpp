@@ -750,7 +750,11 @@ namespace zonetool::xfile
 
 			if (std::memcmp(&patch.base, &header, sizeof(header)))
 			{
-				throw std::runtime_error("patch file is for another version of the zone");
+				throw std::runtime_error(std::format("patch file {} is for another version of the zone {} "
+					"(patch base: version 0x{:X}, size 0x{:X}, hash 0x{:08X}; zone: version 0x{:X}, size 0x{:X}, hash 0x{:08X})",
+					patch_path.string(), path.string(),
+					patch.base.xfile_version, patch.base.size, patch.base.resident_hash,
+					header.xfile_version, header.size, header.resident_hash));
 			}
 
 			if (!patch.resident_diff_compressed_size)
