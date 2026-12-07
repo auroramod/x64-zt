@@ -12,6 +12,43 @@ namespace zonetool::h1
 	{
 		namespace xsurface
 		{
+			namespace
+			{
+				unsigned int pack_self_visibility_from_normal(const unsigned int packed_normal)
+				{
+					float nx = static_cast<float>(packed_normal & 0x3FFu) * (2.0f / 1023.0f) - 1.0f;
+					float ny = static_cast<float>((packed_normal >> 10) & 0x3FFu) * (2.0f / 1023.0f) - 1.0f;
+					float nz = static_cast<float>((packed_normal >> 20) & 0x3FFu) * (2.0f / 1023.0f) - 1.0f;
+					const float len = std::sqrt(nx * nx + ny * ny + nz * nz);
+					if (len > 1e-6f)
+					{
+						nx /= len;
+						ny /= len;
+						nz /= len;
+					}
+					else
+					{
+						nx = 0.0f;
+						ny = 0.0f;
+						nz = 1.0f;
+					}
+
+					const float l1 = std::fabs(nx) + std::fabs(ny) + std::fabs(nz);
+					float ox = nx / l1;
+					float oy = ny / l1;
+					if (nz < 0.0f)
+					{
+						const float tx = (1.0f - std::fabs(oy)) * (ox >= 0.0f ? 1.0f : -1.0f);
+						const float ty = (1.0f - std::fabs(ox)) * (oy >= 0.0f ? 1.0f : -1.0f);
+						ox = tx;
+						oy = ty;
+					}
+
+					float vis[4] = { ox, oy, 1.0f, 0.0f };
+					return self_visibility::XSurfacePackSelfVisibility(vis);
+				}
+			}
+
 			// packs h1 blend verts (1/3/5/7 shorts per entry, vert idx pre-multiplied by 64)
 			// into iw7 layout (2/4/6/8 shorts per entry, vert idx raw, trailing 0).
 			// past weights4 are not handled by the iw7->h1 mate we mirror that and skip them
@@ -134,8 +171,7 @@ namespace zonetool::h1
 							dst.normal.packed = src.normal.packed;
 							dst.tangent.packed = src.tangent.packed;
 
-							float default_visibility[4] = { 0.0f, 0.0f, 1.0f, 0.0f };
-							dst.selfVisibility.packed = self_visibility::XSurfacePackSelfVisibility(default_visibility);
+							dst.selfVisibility.packed = pack_self_visibility_from_normal(src.normal.packed);
 						}
 					}
 					else
@@ -155,8 +191,7 @@ namespace zonetool::h1
 							dst.normal.packed = src.normal.packed;
 							dst.tangent.packed = src.tangent.packed;
 
-							float default_visibility[4] = { 0.0f, 0.0f, 1.0f, 0.0f };
-							dst.selfVisibility.packed = self_visibility::XSurfacePackSelfVisibility(default_visibility);
+							dst.selfVisibility.packed = pack_self_visibility_from_normal(src.normal.packed);
 						}
 					}
 

@@ -173,15 +173,15 @@ namespace zonetool::convert::h1_iw7
 				}
 				if (find_num("halfwayDist", v) && v > 0.0f)
 				{
-					set_key("fogDensity", std::format("{}", v * 6.0f));
+					set_key("fogDensity", std::format("{}", std::clamp(v, 1.0f, 70000.0f)));
 				}
 				if (find_num("maxOpacity", v))
 				{
-					set_key("fogMaxOpacity", std::format("{}", std::clamp(v, 0.0f, 0.65f)));
+					set_key("fogMaxOpacity", std::format("{}", std::clamp(v, 0.0f, 1.0f)));
 				}
 				if (find_num("HDRColorIntensity", v) && v > 0.0f)
 				{
-					set_key("fogColorIntensity", std::format("{}", v / sky_scale));
+					set_key("fogColorIntensity", std::format("{}", v / std::max(1.0f, sky_scale * 0.5f)));
 				}
 				if (find_num("skyFogIntensity", v))
 				{
@@ -879,6 +879,36 @@ namespace zonetool::convert::h1_iw7
 			}
 			const auto anim_func = anim_body.empty() ? std::string{} : std::format("\nzt_play_animated_models()\n{{\n    wait( 0.05 );{}\n}}\n", anim_body);
 			level::dump_net_const_strings(dumped_anims);
+
+			{
+				const auto ents_path = filesystem::get_dump_path() + std::format("maps\\mp\\{}.d3dbsp.ents", map);
+				std::string ents_text;
+				if (utils::io::read_file(ents_path, &ents_text))
+				{
+					std::set<std::string> mdl_names;
+					const std::regex mdl_re(R"((?:^|\n)497\s+"([^"]+)")");
+					for (std::sregex_iterator it(ents_text.begin(), ents_text.end(), mdl_re), end; it != end; ++it)
+					{
+						const auto name = (*it)[1].str();
+						if (name.empty() || name[0] == '*' || name[0] == '?')
+						{
+							continue;
+						}
+						if (utils::io::file_exists(filesystem::get_dump_path() + "xmodel\\" + name + ".xmb"))
+						{
+							mdl_names.insert(name);
+						}
+					}
+					if (!mdl_names.empty())
+					{
+						ordered_json ncs_mdl;
+						ncs_mdl["stringType"] = 0;
+						ncs_mdl["sourceType"] = 0;
+						ncs_mdl["stringList"] = std::vector<std::string>(mdl_names.begin(), mdl_names.end());
+						utils::io::write_file(filesystem::get_dump_path() + "netconststrings\\ncs_mdl_level.json", ncs_mdl.dump(4), false);
+					}
+				}
+			}
 
 			std::vector<map_loop_sound> loop_sounds;
 			std::vector<map_interval_sound> interval_sounds;

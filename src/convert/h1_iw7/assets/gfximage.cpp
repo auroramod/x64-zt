@@ -3,6 +3,7 @@
 #include "../include.hpp"
 #include "gfximage.hpp"
 
+#include <utils/flags.hpp>
 #include <utils/io.hpp>
 #include <utils/string.hpp>
 #include <formats/compression.hpp>
@@ -410,7 +411,7 @@ namespace zonetool::h1
 					{
 						std::string parent_path = filesystem::get_dump_path() + "streamed_images\\";
 						std::string raw_path = utils::string::va("%s%s_stream%i.pixels", parent_path.data(), name.data(), i);
-						if(utils::io::file_exists(raw_path))
+						if (!utils::flags::has_flag("no_cache") && utils::io::file_exists(raw_path))
 						{
 							// already dumped this stream, skip it to speedup the process
 							continue;
@@ -696,7 +697,7 @@ namespace zonetool::h1
 					const auto& meta = rgba.GetMetadata();
 					const bool make_streamed = std::max(meta.width, meta.height) >= 256;
 					const auto header_path = (make_streamed ? "streamed_images\\"s : "images\\"s) + cleaned + ".iw7Image";
-					if (utils::io::file_exists(filesystem::get_dump_path() + header_path))
+					if (!utils::flags::has_flag("no_cache") && utils::io::file_exists(filesystem::get_dump_path() + header_path))
 					{
 						return true;
 					}

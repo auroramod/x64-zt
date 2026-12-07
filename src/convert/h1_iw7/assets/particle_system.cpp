@@ -226,11 +226,11 @@ namespace zonetool::h1
 
 				float intensity_value(const FxElemDef* elem, const FxElemVisualState& state)
 				{
+					const float sky_scale = std::max(g_fx_sky_intensity, 10.0f) / 10.0f;
 					if (is_lit(elem))
 					{
-						return std::sqrt(std::max(0.0f, elem->hdrLightingFrac * 0.25f));
+						return std::sqrt(std::max(0.0f, elem->hdrLightingFrac * 0.5f / (3.14159265f * sky_scale)));
 					}
-					const float sky_scale = std::max(g_fx_sky_intensity, 10.0f) / 10.0f;
 					return std::max(0.0f, max_emissive(state)) / sky_scale;
 				}
 
@@ -1134,6 +1134,66 @@ namespace zonetool::h1
 					emitter->particleCountMax = std::max(alive_count, 1);
 				}
 
+				void set_distance_fade(const FxElemDef* elem, target::ParticleEmitterDef* emitter, utils::memory::allocator& allocator)
+				{
+					const bool has_far = elem->fadeInRange.amplitude > 0.0f;
+					const bool has_near = elem->fadeOutRange.amplitude > 0.0f;
+					if (!has_far && !has_near)
+					{
+						return;
+					}
+
+					const float far0 = elem->fadeInRange.base;
+					const float far1 = far0 + elem->fadeInRange.amplitude;
+					const float near0 = elem->fadeOutRange.base;
+					const float near1 = near0 + elem->fadeOutRange.amplitude;
+					const float max_dist = std::max(has_far ? far1 : 0.0f, has_near ? near1 : 0.0f);
+					if (max_dist <= 0.0f)
+					{
+						return;
+					}
+
+					std::vector<float> dists{ 0.0f, max_dist };
+					if (has_near)
+					{
+						dists.push_back(std::clamp(near0, 0.0f, max_dist));
+						dists.push_back(std::clamp(near1, 0.0f, max_dist));
+					}
+					if (has_far)
+					{
+						dists.push_back(std::clamp(far0, 0.0f, max_dist));
+						dists.push_back(std::clamp(far1, 0.0f, max_dist));
+					}
+					std::sort(dists.begin(), dists.end());
+
+					std::vector<float> pts;
+					for (const float d : dists)
+					{
+						if (pts.empty() || (d - pts.back()) > 1e-3f)
+						{
+							pts.push_back(d);
+						}
+					}
+					if (pts.size() < 2)
+					{
+						return;
+					}
+					pts.front() = 0.0f;
+					pts.back() = max_dist;
+
+					emitter->fadeOutMaxDistance = max_dist;
+					allocate_curve(emitter->fadeCurveDef, static_cast<int>(pts.size()), 1.0f, allocator);
+					for (std::size_t i = 0; i < pts.size(); i++)
+					{
+						const float d = pts[i];
+						const float far_fade = has_far ? std::clamp(1.0f - (d - far0) / elem->fadeInRange.amplitude, 0.0f, 1.0f) : 1.0f;
+						const float near_fade = has_near ? std::clamp((d - near0) / elem->fadeOutRange.amplitude, 0.0f, 1.0f) : 1.0f;
+						emitter->fadeCurveDef.controlPoints[i].time = (i + 1 == pts.size()) ? 1.0f : (d / max_dist);
+						emitter->fadeCurveDef.controlPoints[i].value = std::min(far_fade, near_fade);
+					}
+					set_inverse_time_deltas(&emitter->fadeCurveDef, 1);
+				}
+
 				void convert_emitter(const FxEffectDef* asset, const FxElemDef* elem, const bool looping, target::ParticleEmitterDef* emitter, emitter_build& build)
 				{
 					build.elem = elem;
@@ -1154,6 +1214,7 @@ namespace zonetool::h1
 					emitter->particleDelay.max = static_cast<float>(elem->spawnDelayMsec.base + elem->spawnDelayMsec.amplitude) / 1000.0f;
 					emitter->spawnRangeSq.min = elem->spawnRange.base * elem->spawnRange.base;
 					emitter->spawnRangeSq.max = (elem->spawnRange.base + elem->spawnRange.amplitude) * (elem->spawnRange.base + elem->spawnRange.amplitude);
+					set_distance_fade(elem, emitter, *build.allocator);
 					emitter->spawnFrustumCullRadius = elem->spawnFrustumCullRadius;
 					emitter->randomSeed = elem->randomSeed;
 					emitter->unk2 = 100.0f;

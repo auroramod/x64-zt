@@ -549,7 +549,7 @@ namespace zonetool::h1
 							}
 							if (techset.find("flagext") != std::string::npos)
 							{
-								return "mco_l_sm_flagext_wv0_atest_i0c0s0n0pa0_nocast_ssvsc";
+								return "mco_l_sm_flagext_wv0wv1wv2_atest_i0c0s0n0pa0";
 							}
 							return "mco_l_sm_flag_atest_i0c0s0n0pa0";
 						}
@@ -593,6 +593,15 @@ namespace zonetool::h1
 							return "wc_l_sm_ndw_blend_" + ch;
 						}
 						return has_n0 ? "w_l_sm_replace_i0c0s0n0" : "w_l_sm_replace_i0c0s0";
+					}
+
+					if ((techset.starts_with("ml_") || techset.starts_with("mlc_")) && !is_blend)
+					{
+						return is_atest ? "ml_l_sm_atest_i0c0s0o0n0pa0" : "ml_l_sm_replace_i0c0s0o0n0";
+					}
+					if ((techset.starts_with("mv_") || techset.starts_with("mvc_")) && !is_blend && !is_atest)
+					{
+						return "mvo_l_sm_replace_i0c0s0o0n0";
 					}
 
 					if (is_blend)
@@ -1328,7 +1337,9 @@ namespace zonetool::h1
 				else if (iw7_techset.starts_with("w_")) material_type = MaterialType_::MTL_TYPE_WORLD;
 				else if (iw7_techset.starts_with("wc_")) material_type = MaterialType_::MTL_TYPE_WORLD_VERTCOL;
 				else if (iw7_techset.starts_with("m_")) material_type = MaterialType_::MTL_TYPE_MODEL;
+				else if (iw7_techset.starts_with("ml_")) material_type = MaterialType_::MTL_TYPE_MODEL_LMAP;
 				else if (iw7_techset.starts_with("mo_")) material_type = MaterialType_::MTL_TYPE_MODEL_SELFVIS;
+				else if (iw7_techset.starts_with("mvo_")) material_type = MaterialType_::MTL_TYPE_MODEL_VERTLIT_SELFVIS;
 				else if (iw7_techset.starts_with("mco_")) material_type = MaterialType_::MTL_TYPE_MODEL_VERTCOL_SELFVIS;
 				else if (iw7_techset.starts_with("eq_")) material_type = MaterialType_::MTL_TYPE_EFFECT_QUAD;
 				else if (iw7_techset.starts_with("particle_cloud_")) material_type = MaterialType_::MTL_TYPE_EFFECT_LMAP;
@@ -1489,6 +1500,10 @@ namespace zonetool::h1
 					CONSTANT_TABLE_ADD_IF_NOT_FOUND("textureAtlas", 1128936273u,
 						static_cast<float>(asset->info.textureAtlasColumnCount), static_cast<float>(asset->info.textureAtlasRowCount), 1.0f, 1.0f);
 				}
+				if (iw7_techset.find("wv1") != std::string::npos)
+				{
+					CONSTANT_TABLE_ADD_IF_NOT_FOUND("flagWave1Par", 3390076645u, 0.0f, 0.0f, 0.0f, 0.0f);
+				}
 				if (iw7_techset.find("wv2") != std::string::npos)
 				{
 					CONSTANT_TABLE_ADD_IF_NOT_FOUND("flagWave2Par", 3279639942u, 0.0f, 0.0f, 0.0f, 0.0f);
@@ -1600,15 +1615,32 @@ namespace zonetool::h1
 						image["image"] = "default";
 					}
 
-					image["semantic"] = asset->textureTable[i].semantic;
-					image["samplerState"] = asset->textureTable[i].samplerState;
-					image["lastCharacter"] = asset->textureTable[i].nameEnd;
-					image["firstCharacter"] = asset->textureTable[i].nameStart;
-					image["typeHash"] = asset->textureTable[i].nameHash;
+					if (is_lit_techset && !is_custom_ocean && !packed_images_opt && iw7_techset.find("o0") != std::string::npos && asset->textureTable[i].nameHash == 1610742065u)
+					{
+						image["semantic"] = 16;
+						image["samplerState"] = 19;
+						image["lastCharacter"] = 'p';
+						image["firstCharacter"] = 's';
+						image["typeHash"] = 2771134132u;
+					}
+					else
+					{
+						image["semantic"] = asset->textureTable[i].semantic;
+						image["samplerState"] = asset->textureTable[i].samplerState;
+						image["lastCharacter"] = asset->textureTable[i].nameEnd;
+						image["firstCharacter"] = asset->textureTable[i].nameStart;
+						image["typeHash"] = asset->textureTable[i].nameHash;
+					}
 
 					// add image data to material
 					material_images.push_back(image);
 				}
+
+				std::sort(material_images.begin(), material_images.end(),
+					[](const ordered_json& a, const ordered_json& b)
+					{
+						return a["typeHash"].get<std::size_t>() < b["typeHash"].get<std::size_t>();
+					});
 
 #define IMAGE_ADD_IF_NOT_FOUND(IMAGE, SEMANTIC, SAMPLER_STATE, LAST_CHARACTER, FIRST_CHARACTER, HASH) \
 				{ \
