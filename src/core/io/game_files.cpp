@@ -123,11 +123,6 @@ namespace zonetool::game_files
 	std::optional<std::filesystem::path> find_zone(const std::string_view name)
 	{
 		const auto file_name = std::filesystem::path(name).replace_extension(".ff");
-		if (std::filesystem::is_regular_file(file_name))
-		{
-			return file_name;
-		}
-
 		if (get().exists(file_name.string()))
 		{
 			return get().path(file_name.string());
@@ -141,26 +136,31 @@ namespace zonetool::game_files
 			}
 		}
 
+		if (std::filesystem::is_regular_file(file_name))
+		{
+			return std::filesystem::absolute(file_name);
+		}
+
 		return {};
 	}
 
 	bool read(const std::filesystem::path& path, std::string& data)
 	{
-		if (std::filesystem::is_regular_file(path))
+		if (!path.is_absolute() && get().read(path.string(), data))
 		{
-			return utils::io::read_file(path.string(), &data);
+			return true;
 		}
 
-		return get().read(path.string(), data);
+		return utils::io::read_file(path.string(), &data);
 	}
 
 	bool read(const std::filesystem::path& path, const std::uint64_t offset, const std::size_t size, void* buffer)
 	{
-		if (std::filesystem::is_regular_file(path))
+		if (!path.is_absolute() && get().read(path.string(), offset, size, buffer))
 		{
-			return read_disk(path, offset, size, buffer);
+			return true;
 		}
 
-		return get().read(path.string(), offset, size, buffer);
+		return read_disk(path, offset, size, buffer);
 	}
 }
