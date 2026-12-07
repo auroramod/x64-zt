@@ -729,6 +729,111 @@ namespace zonetool::iw8::converter::iw7::material
 			two_layer_world_techset.constant_buffer_techniques,
 		};
 
+		const stock_techset decal_world_techset
+		{
+			"w_l_sm_ndw_blend_i0c0s0o0n0pa0",
+			false,
+			{19, 10, 53, 68},
+			target::CAMERA_REGION_LIT_DECAL,
+			19,
+			decal_model_techset.states,
+			{
+				{8, 0}, {13, 1}, {14, 1}, {15, 1}, {16, 1}, {17, 1}, {18, 1}, {19, 1}, {20, 1}, {21, 1}, {22, 1}, {23, 1}, {24, 1},
+				{25, 1}, {26, 1}, {28, 2}, {29, 2}, {30, 3}, {122, 0}, {127, 1}, {128, 1}, {129, 1}, {130, 1}, {131, 1}, {132, 1},
+				{133, 1}, {134, 1}, {135, 1}, {136, 1}, {137, 1}, {138, 1}, {139, 1}, {140, 1}, {142, 2}, {143, 2}, {144, 3},
+			},
+			{
+				8, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 29, 30,
+				122, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 142, 143, 144,
+			},
+		};
+
+		const stock_techset sky_stock_techset
+		{
+			"w_sky",
+			false,
+			{12, 3, 17, 68},
+			target::CAMERA_REGION_LIT_OPAQUE,
+			243,
+			{
+				{
+					{81, 12, 0x0F012012, 0, 0, 0},
+					{18764712116236ull, 130252939330124ull, 94931128287820ull, 17664666632780ull, 4418987491916ull, 18764712116236ull,
+						8830452760588ull, 8830453022796ull, 8830453022796ull, 141287244169228ull, 18764712116237ull, 130252939330125ull,
+						94931128287821ull, 17664666632781ull},
+					{0x0F012012, 0, 0, 0},
+					2,
+				},
+				{
+					{49, 3835578668u, 0x07012012, 0, 0, 0},
+					{18768547694860ull, 130252939330124ull, 94931128287820ull, 17664666632780ull, 4418987491916ull, 18768547694860ull,
+						8834288339212ull, 8830453022796ull, 8830453022796ull, 141291079747852ull, 18768547694861ull, 130252939330125ull,
+						94931128287821ull, 17664666632781ull},
+					{0x07012012, 0, 0, 0},
+					26,
+				},
+			},
+			{
+				{8, 0}, {13, 0}, {14, 0}, {15, 0}, {16, 0}, {17, 0}, {18, 0}, {19, 0}, {20, 0}, {21, 0}, {22, 0}, {23, 0}, {24, 0}, {25, 0},
+				{26, 0}, {30, 1},
+			},
+			{},
+		};
+
+		const stock_techset sun_stock_techset
+		{
+			"unlit_add_lin_nofog_ndw",
+			false,
+			{0, 30, 17, 68},
+			target::CAMERA_REGION_LIT_TRANS,
+			226,
+			{
+				{
+					{81, 12, 252060002u, 252060002u, 0, 0},
+					{18764712116236ull, 130252939330124ull, 94931128287820ull, 17664666632780ull, 4418987491916ull, 18764712116236ull,
+						8830452760588ull, 8830453022796ull, 8830453022796ull, 141287244169228ull, 18764712116237ull, 130252939330125ull,
+						94931128287821ull, 17664666632781ull},
+					{252060002u, 252060002u, 0, 0},
+					2,
+				},
+				{
+					{49, 3835578668u, 117514258u, 0, 0, 0},
+					{18768547694860ull, 130252939330124ull, 94931128287820ull, 17664666632780ull, 4418987491916ull, 18768547694860ull,
+						8834288339212ull, 8830453022796ull, 8830453022796ull, 141291079747852ull, 18768547694861ull, 130252939330125ull,
+						94931128287821ull, 17664666632781ull},
+					{117514258u, 0, 0, 0},
+					26,
+				},
+			},
+			sky_stock_techset.technique_states,
+			{8, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 30},
+		};
+
+		const stock_techset sun_flare_stock_techset
+		{
+			"unlit_add_lin_nofog_ndw",
+			false,
+			{0, 30, 17, 68},
+			target::CAMERA_REGION_LIT_TRANS,
+			19,
+			{
+				{
+					{81, 0, 252060002u, 252060002u, 0, 0},
+					{18764712116224ull, 130252939330112ull, 94931128287808ull, 17664666632768ull, 4418987491904ull, 18764712116236ull,
+						8830452760588ull, 8830453022784ull, 8830453022796ull, 141287244169216ull, 18764712116225ull, 130252939330113ull,
+						94931128287809ull, 17664666632769ull},
+					{252060002u, 252060002u, 0, 0},
+					2,
+				},
+				sun_stock_techset.states[1],
+			},
+			sky_stock_techset.technique_states,
+			{8, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 30},
+		};
+
+		float g_sky_intensity = 4.0f;
+		bool g_sky_intensity_resolved = false;
+
 		const std::array layered_world_techsets{&two_layer_world_techset, &three_layer_world_techset, &four_layer_world_techset};
 
 		const stock_techset two_d_techset
@@ -824,15 +929,27 @@ namespace zonetool::iw8::converter::iw7::material
 			}
 		}
 
+		bool is_shadowcaster(const Material* asset)
+		{
+			if (!asset->name)
+			{
+				return false;
+			}
+
+			const std::string_view name(asset->name);
+			return name.contains("shadowcaster") || name.contains("caulk_shadow") || asset->materialType == 0x90008;
+		}
+
 		bool is_hidden(const Material* asset)
 		{
 			const auto is_world = (asset->materialType & 0xFF0000) == 0x210000;
-			return (asset->surfaceFlags & SURFACE_FLAG_NODRAW) || (is_world && asset->cameraRegion == CAMERA_REGION_LIT_TRANS); // TODO: lit trans world
+			return (asset->surfaceFlags & SURFACE_FLAG_NODRAW) || (is_world && asset->cameraRegion == CAMERA_REGION_LIT_TRANS);
 		}
 
 		unsigned char get_camera_region(const Material* asset, const techset::generated_techset techset_type)
 		{
-			if (is_hidden(asset))
+			if (techset_type == techset::GENERATED_TECHSET_WORLD_SHADOWCASTER || techset_type == techset::GENERATED_TECHSET_MODEL_SHADOWCASTER
+				|| techset_type == techset::GENERATED_TECHSET_NODRAW || is_hidden(asset))
 			{
 				return target::CAMERA_REGION_NONE_2;
 			}
@@ -845,6 +962,16 @@ namespace zonetool::iw8::converter::iw7::material
 			if (asset->contents & PHYSICS_CONTENTS_SKY)
 			{
 				return techset::GENERATED_TECHSET_SKY;
+			}
+
+			if (is_shadowcaster(asset))
+			{
+				return techset::GENERATED_TECHSET_WORLD_SHADOWCASTER;
+			}
+
+			if (is_hidden(asset))
+			{
+				return techset::GENERATED_TECHSET_NODRAW;
 			}
 
 			switch (asset->cameraRegion)
@@ -871,9 +998,14 @@ namespace zonetool::iw8::converter::iw7::material
 				return get_world_techset(asset);
 			case 0x080000:
 			case 0x090000:
-				if (asset->materialType & 0x10) // lit models only, 0x90008 is tml/model_shadowcaster
+				if (is_shadowcaster(asset))
 				{
-					return techset::GENERATED_TECHSET_MODEL;
+					return techset::GENERATED_TECHSET_MODEL_SHADOWCASTER;
+				}
+
+				if (asset->materialType & 0x10) // lit models only
+				{
+					return is_hidden(asset) ? techset::GENERATED_TECHSET_NODRAW : techset::GENERATED_TECHSET_MODEL;
 				}
 
 				return {};
@@ -1044,6 +1176,11 @@ namespace zonetool::iw8::converter::iw7::material
 				states.emplace_back(technique_states[technique]);
 			}
 
+			if (states.empty())
+			{
+				states.emplace_back(technique_states[techset::GENERATED_DEPTH_PREPASS]);
+			}
+
 			write_states(techset_name, name, entries, states, state_flags);
 		}
 
@@ -1135,8 +1272,12 @@ namespace zonetool::iw8::converter::iw7::material
 			auto states = stock.states;
 			for (auto& state : states)
 			{
-				state.load_bits[0] = (state.load_bits[0] & ~target::GFXS0_CULL_MASK) | (cull << target::GFXS0_CULL_SHIFT);
-				state.rasterizer_state = static_cast<unsigned char>((state.rasterizer_state & ~target::RASTERIZER_STATE_CULL_MASK) | cull);
+				const auto stock_cull = (state.load_bits[0] & target::GFXS0_CULL_MASK) >> target::GFXS0_CULL_SHIFT;
+				const auto target_cull = (stock_cull == target::RASTERIZER_STATE_CULL_NONE)
+					? target::RASTERIZER_STATE_CULL_NONE
+					: cull;
+				state.load_bits[0] = (state.load_bits[0] & ~target::GFXS0_CULL_MASK) | (target_cull << target::GFXS0_CULL_SHIFT);
+				state.rasterizer_state = static_cast<unsigned char>((state.rasterizer_state & ~target::RASTERIZER_STATE_CULL_MASK) | target_cull);
 			}
 
 			write_states(stock.name, name, entries, states, get_cull_state_flags(stock.flags.state_flags, cull));
@@ -1193,24 +1334,36 @@ namespace zonetool::iw8::converter::iw7::material
 
 		const char* get_image_name(const GfxImage* image, const char* code_image)
 		{
-			if (image)
+			if (image && image->name)
 			{
-				return image->name;
+				const std::string_view name(image->name);
+				const auto loaded = static_cast<GfxImage*>(db_find_asset(ASSET_TYPE_IMAGE, image->name));
+				const auto missing_placeholder = !loaded && (name.contains("defaultspec") || name.starts_with("shadow&")
+					|| name.starts_with("caulk_shadow&") || name.starts_with("white&"));
+				if (!missing_placeholder)
+				{
+					return image->name;
+				}
 			}
 
 			add_csv_row("image", std::format(",{}", code_image));
 			return code_image;
 		}
 
-		ordered_json make_textures(const Material* asset, const techset::generated_techset techset_type)
+		ordered_json make_textures(const Material* asset, const techset::generated_techset techset_type,
+			const std::string& color_name, const std::string& normal_name)
 		{
-			const auto color = get_image_name(find_texture(asset, 0), "$white");
-			const auto normal = get_image_name(find_texture(asset, 9), "$identitynormalmap");
+			if (techset_type == techset::GENERATED_TECHSET_WORLD_SHADOWCASTER
+				|| techset_type == techset::GENERATED_TECHSET_MODEL_SHADOWCASTER
+				|| techset_type == techset::GENERATED_TECHSET_NODRAW)
+			{
+				return ordered_json::array();
+			}
 
 			std::vector<ordered_json> textures
 			{
-				make_texture(techset::material_texture_names[0], color, target::TS_COLOR_SPECULAR_MAP, 19),
-				make_texture(techset::material_texture_names[1], normal, target::TS_NORMAL_OCCLUSSION_GLOSS_MAP, 20),
+				make_texture(techset::material_texture_names[0], color_name.data(), target::TS_COLOR_SPECULAR_MAP, 19),
+				make_texture(techset::material_texture_names[1], normal_name.data(), target::TS_NORMAL_OCCLUSSION_GLOSS_MAP, 20),
 			};
 
 			if (techset_type == techset::GENERATED_TECHSET_DECAL)
@@ -1251,7 +1404,14 @@ namespace zonetool::iw8::converter::iw7::material
 			}
 		}
 
-		ordered_json make_header(const std::string& techset_name, const material_flags& flags, const unsigned char camera_region)
+		std::uint64_t convert_surface_type_bits(const unsigned int surface_flags)
+		{
+			const auto surf_type = (surface_flags >> 19) & 0x3Fu;
+			return surf_type ? (1ull << surf_type) : 0ull;
+		}
+
+		ordered_json make_header(const std::string& techset_name, const material_flags& flags, const unsigned char camera_region,
+			const unsigned int surface_flags = 0)
 		{
 			ordered_json data;
 			data["techniqueSet->name"] = techset_name;
@@ -1263,7 +1423,7 @@ namespace zonetool::iw8::converter::iw7::material
 			data["textureAtlasColumnCount"] = 1;
 			data["textureAtlasFrameBlend"] = 0;
 			data["textureAtlasAsArray"] = 0;
-			data["surfaceTypeBits"] = 0; // TODO: convert from surfaceFlags
+			data["surfaceTypeBits"] = convert_surface_type_bits(surface_flags);
 			data["stateFlags"] = flags.state_flags;
 			data["cameraRegion"] = camera_region;
 			data["materialType"] = flags.material_type;
@@ -1312,22 +1472,29 @@ namespace zonetool::iw8::converter::iw7::material
 			return uv ? (*uv)[0] : 0;
 		}
 
+		GfxImage* find_loaded_image(const GfxImage* handle)
+		{
+			const auto image = handle ? static_cast<GfxImage*>(db_find_asset(ASSET_TYPE_IMAGE, handle->name)) : nullptr;
+			return image && image->width ? image : nullptr;
+		}
+
 		std::array<float, 4> get_layer_tint(const Material* asset, const unsigned int layer)
 		{
 			const auto tint = find_constant(asset, static_cast<unsigned char>(9 + layer));
-			if (!tint || (get_layer_flags(asset, layer) & MATERIAL_LAYER_TINT_MASK))
+			if (!tint)
+			{
+				return {1.0f, 1.0f, 1.0f, 1.0f};
+			}
+
+			const auto has_tint_mask = (get_layer_flags(asset, layer) & MATERIAL_LAYER_TINT_MASK) != 0
+				&& find_loaded_image(find_texture(asset, static_cast<unsigned char>(59 + layer))) != nullptr;
+			if (has_tint_mask)
 			{
 				return {1.0f, 1.0f, 1.0f, 1.0f};
 			}
 
 			const auto bits = (*tint)[0];
 			return {byte_of(bits, 0) / 255.0f, byte_of(bits, 1) / 255.0f, byte_of(bits, 2) / 255.0f, 1.0f};
-		}
-
-		GfxImage* find_loaded_image(const GfxImage* handle)
-		{
-			const auto image = handle ? static_cast<GfxImage*>(db_find_asset(ASSET_TYPE_IMAGE, handle->name)) : nullptr;
-			return image && image->width ? image : nullptr;
 		}
 
 		GfxImage* find_layer_mask(const Material* asset, const unsigned int layer)
@@ -1375,8 +1542,7 @@ namespace zonetool::iw8::converter::iw7::material
 				return *name;
 			}
 
-			gfximage::dump(image);
-			return image->name;
+			return gfximage::dump(image) ? image->name : get_image_name(nullptr, "$white");
 		}
 
 		std::string get_color_specular_image(const Material* asset, const unsigned int layer)
@@ -1391,13 +1557,28 @@ namespace zonetool::iw8::converter::iw7::material
 			const auto ranges = find_constant(asset, static_cast<unsigned char>(54 + layer));
 			const auto scale = static_cast<unsigned char>(ranges ? (*ranges)[0] & 0xFF : 0xFF);
 			const auto offset = static_cast<unsigned char>(ranges ? ((*ranges)[0] >> 8) & 0xFF : 0);
-			if (const auto name = gfximage::dump_color_specular(image, scale, offset))
+
+			const GfxImage* tint_mask = nullptr;
+			std::array<float, 3> tint_rgb{1.0f, 1.0f, 1.0f};
+			if ((get_layer_flags(asset, layer) & MATERIAL_LAYER_TINT_MASK) != 0)
+			{
+				tint_mask = find_loaded_image(find_texture(asset, static_cast<unsigned char>(59 + layer)));
+				if (tint_mask)
+				{
+					if (const auto tint = find_constant(asset, static_cast<unsigned char>(9 + layer)))
+					{
+						const auto bits = (*tint)[0];
+						tint_rgb = {byte_of(bits, 0) / 255.0f, byte_of(bits, 1) / 255.0f, byte_of(bits, 2) / 255.0f};
+					}
+				}
+			}
+
+			if (const auto name = gfximage::dump_color_specular(image, scale, offset, tint_mask, tint_rgb))
 			{
 				return *name;
 			}
 
-			gfximage::dump(image);
-			return image->name;
+			return gfximage::dump(image) ? image->name : get_image_name(nullptr, "$white");
 		}
 
 		std::string get_normal_image(const Material* asset, const unsigned int layer)
@@ -1418,8 +1599,7 @@ namespace zonetool::iw8::converter::iw7::material
 				return *name;
 			}
 
-			gfximage::dump(image);
-			return image->name;
+			return gfximage::dump(image) ? image->name : get_image_name(nullptr, "$identitynormalmap");
 		}
 
 		std::string get_alpha_image(const Material* asset)
@@ -1427,8 +1607,10 @@ namespace zonetool::iw8::converter::iw7::material
 			const auto handle = find_texture(asset, 27);
 			if (const auto image = find_loaded_image(handle))
 			{
-				gfximage::dump(image);
-				return image->name;
+				if (gfximage::dump(image))
+				{
+					return image->name;
+				}
 			}
 
 			return get_image_name(handle, "$white");
@@ -1462,8 +1644,7 @@ namespace zonetool::iw8::converter::iw7::material
 				return *name;
 			}
 
-			gfximage::dump(image);
-			return image->name;
+			return gfximage::dump(image) ? image->name : get_image_name(nullptr, "$black");
 		}
 
 		ordered_json make_constant(const char* name, const std::array<float, 4>& literal)
@@ -1479,7 +1660,7 @@ namespace zonetool::iw8::converter::iw7::material
 		bool uses_alpha_map(const stock_techset& stock)
 		{
 			return &stock == &alpha_tested_model_techset || &stock == &alpha_tested_world_techset || &stock == &decal_model_techset
-				|| &stock == &blended_model_techset;
+				|| &stock == &blended_model_techset || &stock == &decal_world_techset;
 		}
 
 		void dump_stock_material(const Material* asset, const stock_techset& stock)
@@ -1519,7 +1700,7 @@ namespace zonetool::iw8::converter::iw7::material
 
 				const auto reveal = get_reveal_image(asset, layer);
 				textures.emplace_back(make_texture(("specOcclusionMap" + suffix).data(), reveal.data(), target::TS_ALPHA_REVEAL_THICKNESS_MAP, stock.sampler_state));
-				constants.emplace_back(make_constant(("revealParams" + suffix).data(), {get_reveal_sharpness(asset, layer), 0.0f, 0.0f, 0.0f}));
+				constants.emplace_back(make_constant(("revealParams" + suffix).data(), {get_reveal_sharpness(asset, layer), 0.5f, 0.0f, 0.0f}));
 			}
 
 			if (uses_alpha_map(stock))
@@ -1545,7 +1726,7 @@ namespace zonetool::iw8::converter::iw7::material
 			flags.state_flags = get_cull_state_flags(flags.state_flags, cull);
 
 			const std::string name = asset->name;
-			auto data = make_header(stock.name, flags, stock.camera_region);
+			auto data = make_header(stock.name, flags, stock.camera_region, asset->surfaceFlags);
 			data["constantTable"] = constant_table;
 			data["textureTable"] = textures;
 
@@ -1612,6 +1793,8 @@ namespace zonetool::iw8::converter::iw7::material
 				}
 
 				return &lit_world_techset;
+			case techset::GENERATED_TECHSET_DECAL:
+				return &decal_world_techset;
 			default:
 				return nullptr;
 			}
@@ -1632,10 +1815,7 @@ namespace zonetool::iw8::converter::iw7::material
 
 			const auto handle = find_texture(asset, 158);
 			const auto image = find_loaded_image(handle);
-			if (image)
-			{
-				gfximage::dump(image);
-			}
+			const auto color_name = (image && gfximage::dump(image)) ? std::string(image->name) : get_image_name(handle, "$white");
 
 			const auto tint = find_constant(asset, 126);
 			const auto color_tint = tint ? std::bit_cast<std::array<float, 4>>(*tint) : std::array{1.0f, 1.0f, 1.0f, 1.0f};
@@ -1644,11 +1824,84 @@ namespace zonetool::iw8::converter::iw7::material
 			const std::string name = asset->name;
 			auto data = make_header(stock.name, stock.flags, stock.camera_region);
 			data["constantTable"] = constants;
-			data["textureTable"] = ordered_json::array({make_texture("colorMap", image ? image->name : get_image_name(handle, "$white"), target::TS_2D, stock.sampler_state)});
+			data["textureTable"] = ordered_json::array({make_texture("colorMap", color_name.data(), target::TS_2D, stock.sampler_state)});
 
 			write_json("materials\\" + name + ".json", data);
 			dump_stock_states(stock, name, target::RASTERIZER_STATE_CULL_NONE);
 			dump_stock_constant_buffer(stock, name, constants, data["constantTable"]);
+			add_csv_row("material", name);
+		}
+
+		bool dump_sky_material(const Material* asset)
+		{
+			const auto sky_handle = find_texture(asset, 151);
+			const auto sky_img = find_loaded_image(sky_handle);
+			const auto params = find_constant(asset, 128);
+			const auto sky_params = params ? std::bit_cast<std::array<float, 4>>(*params) : std::array<float, 4>{1.0f, 0.0f, 0.0f, 0.0f};
+			const auto cubemap = sky_img ? gfximage::dump_sky_cubemap(sky_img, sky_params, g_sky_intensity) : std::nullopt;
+			if (!cubemap)
+			{
+				return false;
+			}
+
+			g_sky_intensity_resolved = true;
+
+			const auto& stock = sky_stock_techset;
+			if (mark_dumped(ASSET_TYPE_TECHNIQUE_SET, stock.name))
+			{
+				if (stock.in_common_zone)
+				{
+					add_csv_row("require", "techsets_common");
+				}
+				add_csv_row("techset", stock.in_common_zone ? std::format(",{}", stock.name) : stock.name);
+			}
+
+			const std::string name = asset->name;
+			auto data = make_header(stock.name, stock.flags, stock.camera_region, asset->surfaceFlags);
+			data["constantTable"] = nullptr;
+			data["textureTable"] = ordered_json::array({make_texture("colorMap", cubemap->data(), target::TS_2D, stock.sampler_state)});
+
+			write_json("materials\\" + name + ".json", data);
+			dump_stock_states(stock, name, target::RASTERIZER_STATE_CULL_BACK);
+			std::array<unsigned char, target::TECHNIQUE_COUNT> indexes;
+			indexes.fill(0xFF);
+			target::techset::dump_constant_buffer_indexes(stock.name, name, indexes.data());
+			target::techset::dump_constant_buffer_def_array(stock.name, name, 0, nullptr);
+			return true;
+		}
+
+		void dump_sun_material(const char* name, const char* image_name, const stock_techset& stock, const unsigned char sampler_state)
+		{
+			if (!mark_dumped(ASSET_TYPE_MATERIAL, name))
+			{
+				return;
+			}
+
+			if (mark_dumped(ASSET_TYPE_TECHNIQUE_SET, stock.name))
+			{
+				if (stock.in_common_zone)
+				{
+					add_csv_row("require", "techsets_common");
+				}
+				add_csv_row("techset", stock.in_common_zone ? std::format(",{}", stock.name) : stock.name);
+			}
+
+			const std::vector constants
+			{
+				make_constant("textureAtlas", {1.0f, 1.0f, 1.0f, 1.0f}),
+				make_constant("colorTint", {1.0f, 1.0f, 1.0f, 1.0f}),
+			};
+			auto constant_table = constants;
+			std::ranges::sort(constant_table, {}, [](const ordered_json& c) { return c["nameHash"].get<std::uint32_t>(); });
+
+			auto data = make_header(stock.name, stock.flags, stock.camera_region);
+			data["constantTable"] = constant_table;
+			data["textureTable"] = ordered_json::array({make_texture("colorMap", image_name, target::TS_2D, sampler_state)});
+
+			write_json("materials\\"s + name + ".json", data);
+			dump_stock_states(stock, name, target::RASTERIZER_STATE_CULL_BACK);
+			dump_stock_constant_buffer(stock, name, constants, data["constantTable"]);
+			add_csv_row("image", image_name);
 			add_csv_row("material", name);
 		}
 
@@ -1657,6 +1910,57 @@ namespace zonetool::iw8::converter::iw7::material
 			const auto techset_type = get_techset(asset);
 			return techset_type ? find_stock_techset(asset, *techset_type) : nullptr;
 		}
+	}
+
+	float get_sky_intensity()
+	{
+		if (!g_sky_intensity_resolved)
+		{
+			g_sky_intensity_resolved = true;
+			db_enum_assets(ASSET_TYPE_MATERIAL, [](void* header)
+			{
+				auto* mat = static_cast<Material*>(header);
+				if (mat && mat->techniqueSet && (mat->contents & PHYSICS_CONTENTS_SKY))
+				{
+					dump(mat);
+				}
+			});
+		}
+
+		return g_sky_intensity;
+	}
+
+	void dump_sun_materials()
+	{
+		gfximage::dump_sun_images();
+		dump_sun_material("sun", "sun", sun_stock_techset, 226);
+		dump_sun_material("sun_flare", "sun_flare", sun_flare_stock_techset, 19);
+	}
+
+	std::string dump_fallback_nodraw()
+	{
+		constexpr auto* name = "iw8_fallback_nodraw";
+		if (!mark_dumped(ASSET_TYPE_MATERIAL, name))
+		{
+			return name;
+		}
+
+		techset::dump_techset(techset::GENERATED_TECHSET_NODRAW);
+		const auto techset_name = techset::get_techset_name(techset::GENERATED_TECHSET_NODRAW);
+		const material_flags flags{12, 3, target::STATE_FLAG_CULL_BACK | target::STATE_FLAG_USES_DEPTH_BUFFER, 23};
+
+		auto data = make_header(techset_name, flags, target::CAMERA_REGION_NONE_2);
+		data["constantTable"] = ordered_json::array();
+		data["textureTable"] = ordered_json::array();
+
+		write_json(std::format("materials\\{}.json", name), data);
+		dump_states(techset::GENERATED_TECHSET_NODRAW, techset_name, name, flags.state_flags);
+		std::array<unsigned char, target::TECHNIQUE_COUNT> indexes;
+		indexes.fill(0xFF);
+		target::techset::dump_constant_buffer_indexes(techset_name, name, indexes.data());
+		target::techset::dump_constant_buffer_def_array(techset_name, name, 0, nullptr);
+		add_csv_row("material", name);
+		return name;
 	}
 
 	bool is_supported(const Material* asset)
@@ -1707,24 +2011,56 @@ namespace zonetool::iw8::converter::iw7::material
 			return true;
 		}
 
+		if (*techset_type == techset::GENERATED_TECHSET_SKY && dump_sky_material(asset))
+		{
+			return true;
+		}
+
 		techset::dump_techset(*techset_type);
 
 		const auto is_sky = *techset_type == techset::GENERATED_TECHSET_SKY;
+		const auto is_lit_gen = *techset_type == techset::GENERATED_TECHSET_WORLD || *techset_type == techset::GENERATED_TECHSET_MODEL
+			|| *techset_type == techset::GENERATED_TECHSET_DECAL;
 		const auto flags = get_material_flags(asset, *techset_type);
 		const std::string techset_name = techset::get_techset_name(*techset_type);
 		const std::string name = asset->name;
 
-		auto data = make_header(techset_name, flags, get_camera_region(asset, *techset_type));
-		data["constantTable"] = is_sky ? make_sky_constants(asset) : make_constants(decode_constants(asset), techset::get_constant_names(*techset_type));
-		data["textureTable"] = is_sky ? make_sky_textures(asset) : make_textures(asset, *techset_type);
+		const auto color_name = is_lit_gen ? get_color_specular_image(asset, 0) : std::string{};
+		const auto normal_name = is_lit_gen ? get_normal_image(asset, 0) : std::string{};
+
+		auto data = make_header(techset_name, flags, get_camera_region(asset, *techset_type), asset->surfaceFlags);
+		data["constantTable"] = is_sky ? make_sky_constants(asset)
+			: is_lit_gen ? make_constants(decode_constants(asset), techset::get_constant_names(*techset_type))
+			: ordered_json::array();
+		data["textureTable"] = is_sky ? make_sky_textures(asset) : make_textures(asset, *techset_type, color_name, normal_name);
 
 		write_json("materials\\" + name + ".json", data);
 		dump_states(*techset_type, techset_name, name, flags.state_flags);
-		dump_constant_buffer(*techset_type, techset_name, name, data["constantTable"]);
-
-		for (const auto index : get_dumped_texture_indexes(*techset_type))
+		if (is_lit_gen || is_sky)
 		{
-			if (const auto image = find_loaded_image(find_texture(asset, index)))
+			dump_constant_buffer(*techset_type, techset_name, name, data["constantTable"]);
+		}
+		else
+		{
+			std::array<unsigned char, target::TECHNIQUE_COUNT> indexes;
+			indexes.fill(0xFF);
+			target::techset::dump_constant_buffer_indexes(techset_name, name, indexes.data());
+			target::techset::dump_constant_buffer_def_array(techset_name, name, 0, nullptr);
+		}
+
+		if (is_sky)
+		{
+			for (const auto index : get_dumped_texture_indexes(*techset_type))
+			{
+				if (const auto image = find_loaded_image(find_texture(asset, index)))
+				{
+					gfximage::dump(image);
+				}
+			}
+		}
+		else if (*techset_type == techset::GENERATED_TECHSET_DECAL)
+		{
+			if (const auto image = find_loaded_image(find_texture(asset, 27)))
 			{
 				gfximage::dump(image);
 			}

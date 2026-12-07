@@ -23,6 +23,7 @@ namespace zonetool::iw7
 		static void read(zone_reader& reader, SndBank* asset);
 		void write(zone_base* zone, zone_buffer* buffer) override;
 
+		static void dump_data(SndBank* asset);
 		static void dump(SndBank* asset);
 	};
 

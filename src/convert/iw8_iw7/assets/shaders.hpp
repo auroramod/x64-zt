@@ -219,8 +219,8 @@ struct pixel_input
 
 float3 decode_normal(float4 texel)
 {
-	const float a = (texel.y - 0.5f) * surface_ranges.w * 2.0f;
-	const float b = (texel.w - 0.5f) * surface_ranges.w * 2.0f;
+	const float a = (texel.y - 0.5f) * 2.0f;
+	const float b = (texel.w - 0.5f) * 2.0f;
 	const float x = (a + b) * 0.5f;
 	const float y = (a - b) * 0.5f;
 	return normalize(float3(x, y, 1.0f - abs(x) - abs(y)));
@@ -231,9 +231,9 @@ float3 shade_surface(pixel_input input, float2 uv)
 	const float4 color = color_map.Sample(color_sampler, uv);
 	const float4 normal_texel = normal_map.Sample(normal_sampler, uv);
 
-	const float3 albedo = color.rgb * color_tint.rgb;
-	const float specular = color.a * surface_ranges.x + surface_ranges.y;
-	const float gloss = saturate(normal_texel.x * surface_ranges.z + color_tint.w);
+	const float3 albedo = color.rgb * color.rgb * color_tint.rgb;
+	const float specular = color.a;
+	const float gloss = saturate(normal_texel.x);
 
 	const float3 tangent_normal = decode_normal(normal_texel);
 	const float3 normal = normalize(input.normal);
@@ -248,7 +248,7 @@ float3 shade_surface(pixel_input input, float2 uv)
 	const float power = exp2(gloss * 11.0f + 1.0f);
 	const float highlight = pow(saturate(dot(world_normal, half_vector)), power) * (power + 8.0f) / 25.0f;
 
-	const float3 ambient = albedo * 0.25f;
+	const float3 ambient = albedo * 0.45f;
 	const float3 lit = (albedo + specular * highlight) * sun * sun_light_color.rgb;
 	return ambient + lit;
 }

@@ -3,6 +3,8 @@
 #include "../include.hpp"
 #include "mapents.hpp"
 #include "havok.hpp"
+#include "material.hpp"
+#include "sound.hpp"
 
 #include <iw7/assets/mapents.hpp>
 #include <iw7/assets/scriptfile.hpp>
@@ -35,24 +37,101 @@ namespace zonetool::iw8::converter::iw7::mapents
 			return *context;
 		}
 
-		std::string make_map_script(const std::string& map)
+		std::string make_map_script(const std::string& map, const MapEnts* asset)
 		{
+			std::vector<std::pair<std::string, std::array<float, 3>>> loop_sounds;
+			std::vector<std::tuple<std::string, std::array<float, 3>, float, float>> interval_sounds;
+			std::set<std::string> precache_aliases;
+
+			const auto add_alias = [](const SndAliasLookup& lookup, const SndAliasList* list) -> const char*
+			{
+				if (lookup.name && *lookup.name)
+				{
+					return lookup.name;
+				}
+				return list && list->aliasName && *list->aliasName ? list->aliasName : nullptr;
+			};
+
+			const auto& cse = asset->clientSideEffects;
+			for (auto i = 0u; i < cse.loopSoundCount && cse.loopSounds; i++)
+			{
+				const auto& s = cse.loopSounds[i];
+				if (const auto* alias = add_alias(s.effectSound, s.aliasList); alias && sound::is_alias_dumped(alias))
+				{
+					loop_sounds.push_back({alias, {s.origin[0], s.origin[1], s.origin[2]}});
+					precache_aliases.emplace(alias);
+				}
+			}
+
+			for (auto i = 0u; i < cse.intervalSoundCount && cse.intervalSounds; i++)
+			{
+				const auto& s = cse.intervalSounds[i];
+				if (const auto* alias = add_alias(s.effectSound, s.aliasList); alias && sound::is_alias_dumped(alias))
+				{
+					const auto dmin = std::max(0.05f, static_cast<float>(s.delayMinMsec) / 1000.0f);
+					const auto dmax = std::max(dmin, static_cast<float>(s.delayMaxMsec) / 1000.0f);
+					interval_sounds.push_back({alias, {s.origin[0], s.origin[1], s.origin[2]}, dmin, dmax});
+					precache_aliases.emplace(alias);
+				}
+			}
+
+			std::string precache;
+			for (const auto& alias : precache_aliases)
+			{
+				precache += std::format("\n    precachesound( \"{}\" );", alias);
+			}
+
+			std::string sound_body;
+			for (const auto& [alias, origin] : loop_sounds)
+			{
+				sound_body += std::format("\n    e = spawn( \"script_origin\", ({}, {}, {}) );\n    e playloopsound( \"{}\" );",
+					origin[0], origin[1], origin[2], alias);
+			}
+			for (const auto& [alias, origin, dmin, dmax] : interval_sounds)
+			{
+				sound_body += std::format("\n    level thread zt_interval_sound( ({}, {}, {}), \"{}\", {}, {} );",
+					origin[0], origin[1], origin[2], alias, dmin, dmax);
+			}
+
+			std::string sound_func;
+			if (!sound_body.empty())
+			{
+				sound_func = std::format("\nzt_play_map_sounds()\n{{{}\n}}\n", sound_body);
+				if (!interval_sounds.empty())
+				{
+					sound_func += R"(
+zt_interval_sound( origin, alias, min_delay, max_delay )
+{
+    for ( ;; )
+    {
+        wait( randomfloatrange( min_delay, max_delay ) );
+        playsoundatpos( origin, alias );
+    }
+}
+)";
+				}
+			}
+
+			ZONETOOL_INFO("mapents \"%s\": wired %zu loopSounds and %zu intervalSounds into map GSC",
+				asset->name, loop_sounds.size(), interval_sounds.size());
+
+			const auto sound_call = sound_func.empty() ? std::string{} : "\n    level thread zt_play_map_sounds();";
 			return std::format(R"(main()
-{{
-    scripts\mp\load::main();
+{{{}
+    scripts\mp\load::main();{}
     scripts\mp\compass::setupminimap( "compass_map_{}" );
     game["attackers"] = "allies";
     game["defenders"] = "axis";
     game["allies_outfit"] = "urban";
     game["axis_outfit"] = "woodland";
 }}
-)", map);
+{})", precache, sound_call, map, sound_func);
 		}
 
-		void dump_map_script(const std::string& map)
+		void dump_map_script(const std::string& map, const MapEnts* asset)
 		{
 			const auto name = std::format("scripts/mp/maps/{}/{}", map, map);
-			const auto source = make_map_script(map);
+			const auto source = make_map_script(map, asset);
 			std::vector<std::uint8_t> data(source.begin(), source.end());
 
 			auto& context = target_context();
@@ -69,6 +148,14 @@ namespace zonetool::iw8::converter::iw7::mapents
 			script.bytecode = reinterpret_cast<char*>(const_cast<std::uint8_t*>(bytecode.data));
 			target::scriptfile::dump(&script);
 			add_csv_row("scriptfile", name);
+
+			for (const auto& compass_name : {std::format("compass_map_{}", map), std::format("codcaster_compass_map_{}", map)})
+			{
+				if (auto* mat = static_cast<Material*>(db_find_asset(ASSET_TYPE_MATERIAL, compass_name)))
+				{
+					material::dump(mat);
+				}
+			}
 		}
 
 		std::string convert_key(const std::string_view key)
@@ -115,6 +202,11 @@ namespace zonetool::iw8::converter::iw7::mapents
 		template <typename T, typename S>
 		T* convert_array(const S* source, const unsigned int count, utils::memory::allocator& allocator)
 		{
+			if (!source || !count)
+			{
+				return nullptr;
+			}
+
 			auto* converted = allocator.allocate_array<T>(count);
 			for (auto i = 0u; i < count; i++)
 			{
@@ -122,6 +214,81 @@ namespace zonetool::iw8::converter::iw7::mapents
 			}
 
 			return converted;
+		}
+
+		void convert_client_triggers(const MapEnts* asset, target::MapEnts* converted, utils::memory::allocator& allocator)
+		{
+			const auto& src = asset->clientTrigger;
+			auto& dst = converted->clientTrigger;
+			const auto count = src.trigger.count;
+			dst.trigger.count = count;
+			if (!count)
+			{
+				return;
+			}
+
+			dst.trigger.models = allocator.allocate_array<target::TriggerModel>(count);
+			for (auto i = 0u; i < count && src.trigger.models; i++)
+			{
+				const auto& m = src.trigger.models[i];
+				dst.trigger.models[i].hullCount = m.hullCount;
+				dst.trigger.models[i].firstHull = static_cast<unsigned short>(m.firstHull);
+				dst.trigger.models[i].flags = m.flags;
+				dst.trigger.models[i].physicsShapeOverrideIdx = 0xFFFF;
+			}
+
+			dst.trigger.hullCount = src.trigger.hullCount;
+			dst.trigger.hulls = allocator.allocate_array<target::TriggerHull>(src.trigger.hullCount);
+			for (auto i = 0u; i < src.trigger.hullCount && src.trigger.hulls; i++)
+			{
+				const auto& h = src.trigger.hulls[i];
+				dst.trigger.hulls[i].bounds = std::bit_cast<target::Bounds>(h.triggerSpaceBounds);
+				dst.trigger.hulls[i].slabCount = h.slabCount;
+				dst.trigger.hulls[i].firstSlab = static_cast<unsigned short>(h.firstSlab);
+			}
+
+			dst.trigger.slabCount = src.trigger.slabCount;
+			dst.trigger.slabs = convert_array<target::TriggerSlab>(src.trigger.slabs, src.trigger.slabCount, allocator);
+
+			dst.triggerStringLength = src.triggerStringLength;
+			dst.triggerString = convert_array<char>(src.triggerString, src.triggerStringLength, allocator);
+			dst.visionSetTriggers = convert_array<short>(src.visionSetTriggers, count, allocator);
+			dst.triggerType = allocator.allocate_array<unsigned char>(count);
+			for (auto i = 0u; i < count && src.triggerType; i++)
+			{
+				dst.triggerType[i] = static_cast<unsigned char>(src.triggerType[i] & 0x7Fu);
+			}
+			dst.origins = allocator.allocate_array<vec3_t>(count);
+			if (src.origins)
+			{
+				std::memcpy(dst.origins, src.origins, count * sizeof(vec3_t));
+			}
+			dst.scriptDelay = convert_array<float>(src.scriptDelay, count, allocator);
+			dst.audioTriggers = convert_array<short>(src.audioTriggers, count, allocator);
+			dst.blendLookup = convert_array<short>(src.blendLookup, count, allocator);
+			dst.npcTriggers = convert_array<short>(src.npcTriggers, count, allocator);
+			dst.audioStateIds = convert_array<short>(src.audioStateIds, count, allocator);
+			dst.audioRvbPanInfo = convert_array<target::CTAudRvbPanInfo>(src.audioRvbPanInfo, count, allocator);
+			dst.transientIndex = allocator.allocate_array<short>(count);
+			if (src.linkTo)
+			{
+				dst.linkTo = allocator.allocate_array<target::ClientEntityLinkToDef*>(count);
+				for (auto i = 0u; i < count; i++)
+				{
+					if (src.linkTo[i])
+					{
+						dst.linkTo[i] = allocator.allocate<target::ClientEntityLinkToDef>();
+						*dst.linkTo[i] = std::bit_cast<target::ClientEntityLinkToDef>(*src.linkTo[i]);
+					}
+				}
+			}
+
+			converted->clientTriggerBlend.numClientTriggerBlendNodes = asset->clientTriggerBlend.numClientTriggerBlendNodes;
+			converted->clientTriggerBlend.blendNodes = convert_array<target::ClientTriggerBlendNode>(
+				asset->clientTriggerBlend.blendNodes, asset->clientTriggerBlend.numClientTriggerBlendNodes, allocator);
+
+			ZONETOOL_INFO("mapents \"%s\": converted %u clientTriggers and %u blend nodes",
+				asset->name, count, converted->clientTriggerBlend.numClientTriggerBlendNodes);
 		}
 
 		void convert_submodels(const MapEnts* asset, target::MapEnts* converted, utils::memory::allocator& allocator)
@@ -201,6 +368,10 @@ namespace zonetool::iw8::converter::iw7::mapents
 		converted->numEntityChars = static_cast<int>(entity_string.size() + 1);
 
 		convert_triggers(asset->trigger, converted->trigger, allocator);
+		convert_client_triggers(asset, converted, allocator);
+
+		converted->audioPASpeakerCount = asset->audioPASpeakerCount;
+		converted->audioPASpeakers = convert_array<target::AudioPASpeaker>(asset->audioPASpeakers, asset->audioPASpeakerCount, allocator);
 
 		converted->spawnList.spawnsCount = asset->spawnList.spawnsCount;
 		converted->spawnList.spawns = convert_array<target::SpawnPointEntityRecord>(asset->spawnList.spawns, asset->spawnList.spawnsCount, allocator);
@@ -224,8 +395,9 @@ namespace zonetool::iw8::converter::iw7::mapents
 		converted->havokEntsShapeDataSize = static_cast<unsigned int>(ents_shapes.size());
 		converted->havokEntsShapeData = ents_shapes.data();
 
+		sound::ensure_map_banks_dumped();
 		target::map_ents::dump(converted);
 		add_csv_row("map_ents", asset->name);
-		dump_map_script(filesystem::get_fastfile());
+		dump_map_script(filesystem::get_fastfile(), asset);
 	}
 }

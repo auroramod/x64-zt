@@ -16,9 +16,33 @@ namespace zonetool::iw8::converter::iw7::xmodel
 	{
 		namespace target = zonetool::iw7;
 
+		std::string resolve_surface_material(const Material* handle, const char* model_name)
+		{
+			if (!handle || !handle->name)
+			{
+				return {};
+			}
+
+			const auto material = static_cast<Material*>(db_find_asset(ASSET_TYPE_MATERIAL, handle->name));
+			if (!material || !material->techniqueSet)
+			{
+				ZONETOOL_WARNING("Material \"%s\" of xmodel \"%s\" is not loaded, using fallback", handle->name, model_name);
+				return material::dump_fallback_nodraw();
+			}
+
+			if (!material::dump(material))
+			{
+				ZONETOOL_WARNING("Material \"%s\" of xmodel \"%s\" has unsupported type 0x%X, using fallback",
+					material->name, model_name, static_cast<unsigned int>(material->materialType));
+				return material::dump_fallback_nodraw();
+			}
+
+			return material->name;
+		}
+
 		target::Material** convert_materials(const XModel* asset, utils::memory::allocator& allocator)
 		{
-			std::unordered_map<std::string_view, target::Material*> stubs;
+			std::unordered_map<std::string, target::Material*> stubs;
 			const auto materials = allocator.allocate_array<target::Material*>(asset->numsurfs);
 			for (auto i = 0; i < asset->numsurfs; i++)
 			{
@@ -27,11 +51,12 @@ namespace zonetool::iw8::converter::iw7::xmodel
 					continue;
 				}
 
-				auto& stub = stubs[asset->materialHandles[i]->name];
+				const auto name = resolve_surface_material(asset->materialHandles[i], asset->name);
+				auto& stub = stubs[name];
 				if (!stub)
 				{
 					stub = allocator.allocate<target::Material>();
-					stub->name = asset->materialHandles[i]->name;
+					stub->name = allocator.duplicate_string(name);
 				}
 
 				materials[i] = stub;
@@ -114,28 +139,15 @@ namespace zonetool::iw8::converter::iw7::xmodel
 
 		bool dump_materials(const XModel* asset)
 		{
-			auto converted = true;
 			for (auto i = 0; i < asset->numsurfs; i++)
 			{
-				if (!asset->materialHandles[i])
+				if (asset->materialHandles[i])
 				{
-					continue;
-				}
-
-				const auto material = find_loaded_material(asset->materialHandles[i]);
-				if (!material)
-				{
-					ZONETOOL_WARNING("Material \"%s\" of xmodel \"%s\" is not loaded", asset->materialHandles[i]->name, asset->name);
-					converted = false;
-				}
-				else if (!material::dump(material))
-				{
-					ZONETOOL_WARNING("Material \"%s\" of xmodel \"%s\" has the unsupported type 0x%X", material->name, asset->name, material->materialType);
-					converted = false;
+					resolve_surface_material(asset->materialHandles[i], asset->name);
 				}
 			}
 
-			return converted;
+			return true;
 		}
 
 		int convert_flags(const unsigned int flags)
@@ -501,7 +513,7 @@ namespace zonetool::iw8::converter::iw7::xmodel
 			result->materialHandles = allocator.allocate_array<target::Material*>(result->numsurfs);
 			result->invHighMipRadius = has_radius ? allocator.allocate_array<unsigned short>(result->numsurfs) : nullptr;
 
-			std::unordered_map<std::string_view, target::Material*> stubs;
+			std::unordered_map<std::string, target::Material*> stubs;
 			auto surface = 0;
 			for (const auto part : parts)
 			{
@@ -511,11 +523,12 @@ namespace zonetool::iw8::converter::iw7::xmodel
 					const auto source = lod.surfIndex + i;
 					if (const auto material = part->materialHandles[source])
 					{
-						auto& stub = stubs[material->name];
+						const auto name = resolve_surface_material(material, part->name);
+						auto& stub = stubs[name];
 						if (!stub)
 						{
 							stub = allocator.allocate<target::Material>();
-							stub->name = material->name;
+							stub->name = allocator.duplicate_string(name);
 						}
 
 						result->materialHandles[surface] = stub;
@@ -618,26 +631,7 @@ namespace zonetool::iw8::converter::iw7::xmodel
 
 	bool is_supported(const XModel* asset)
 	{
-		if (!has_loaded_surfaces(asset))
-		{
-			return false;
-		}
-
-		for (auto i = 0; i < asset->numsurfs; i++)
-		{
-			if (!asset->materialHandles[i])
-			{
-				continue;
-			}
-
-			const auto material = find_loaded_material(asset->materialHandles[i]);
-			if (!material || !material::is_supported(material))
-			{
-				return false;
-			}
-		}
-
-		return true;
+		return asset != nullptr;
 	}
 
 	bool dump(XModel* asset)

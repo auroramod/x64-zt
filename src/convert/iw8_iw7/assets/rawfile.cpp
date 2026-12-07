@@ -3,6 +3,7 @@
 #include "../include.hpp"
 #include "rawfile.hpp"
 #include "gfximage.hpp"
+#include "material.hpp"
 
 #include <zlib.h>
 
@@ -16,6 +17,20 @@ namespace zonetool::iw8::converter::iw7::rawfile
 			{"MSLPPMPKSM", "r_mdaoCullDistance", "1000"},
 			{"TQORTRNQ", "r_mdaoFadeoutDistance", "900"},
 			{"LOTQRPQLTP", "r_mdaoBoneSizeThreshold", "150"},
+			{"LOTKNSTQSP", "r_glare_normalStart", "0.125"},
+			{"MNRLLTRRK", "r_glare_normalEnd", "0.75"},
+			{"OTTTLQMLK", "r_glare_normalPower", "1"},
+			{"NONQMPOOSP", "r_glare_normalAmount", "0"},
+			{"MTKLNRROLT", "r_glare_mirrorStart", "0.125"},
+			{"MQMTPPNLMO", "r_glare_mirrorEnd", "0.75"},
+			{"MNRTMKMOTM", "r_glare_mirrorPower", "1"},
+			{"MSLLQRMLNT", "r_glare_mirrorAmount", "0"},
+			{"LLPRLLRRRM", "r_rimLightScale", "0"},
+			{"MSNNNKMSSR", "r_rimLightStartDistance", "100"},
+			{"MMMPPKPOMN", "r_rimLightDistance", "300"},
+			{"NKMONTORPL", "r_rimLightFill", "0"},
+			{"NTLPOKSSTL", "r_EVCompBounds", "0"},
+			{"NMPKSTQSPM", "r_EVCompGrayReference", "0.18"},
 			{"LLQOLROKNQ", "r_skyBlendAmount", "0"},
 			{"NSMOTTMQOT", "r_skyBlendFeather", "0.001"},
 			{"MSTOLQOTKN", "fogDensity", "70000"},
@@ -50,8 +65,23 @@ namespace zonetool::iw8::converter::iw7::rawfile
 			{"MOSRNQNQTN", "tonemapMinExposureAdjust", "-3.17"},
 			{"NSROSTQOSN", "tonemapMaxExposureAdjust", "2.3"},
 			{"LRROOOSOMM", "toneWhitePoint", "1 1 1"},
+			{"MMQLTMKTPK", "veilStrength", "0.01"},
+			{"NSKNLMKQSR", "volumetricAirDensity", "0"},
+			{"MQMPKLKK", "volumetricAbsorption", "0"},
+			{"NKKRQROOQK", "volumetricAlbedo", "1 1 1"},
+			{"LKNNNKTPTM", "volumetricSunBrightness", "0"},
+			{"MQSQOLLMRM", "volumetricSpotBrightness", "0"},
+			{"RRKMLNPKP", "volumetricOmniBrightness", "1"},
+			{"MQRSTPRORQ", "volumetricAmbientBrightness", "1"},
+			{"MTNSRNMTKN", "volumetricSunAnisotropy", "0.15"},
 			{"MLNTKKPNMM", "sunshadowSoftness", "0"},
 			{"LPSPPMRPMO", "sunshadowSampleSizeNear", "0.25"},
+			{"MKLRNTOLRK", "cloudShadowScale", "1"},
+			{"MKLOMPOMMT", "cloudShadowScrollRate", "0"},
+			{"QMSKSTQKR", "cloudShadowScrollHeading", "0"},
+			{"MMTPPOTOLL", "cloudShadowOpacity", "0"},
+			{"PNSKMLSLN", "cloudShadowLowThreshold", "0"},
+			{"OLOQMTPPLT", "cloudShadowHighThreshold", "1"},
 			{"NKSQTPNOOK", "r_volumeLightScatter", "0"},
 			{"LTQQSMPMKN", "r_volumeLightScatterLinearAtten", "1"},
 			{"LSNRTORRKM", "r_volumeLightScatterQuadraticAtten", "0"},
@@ -144,14 +174,14 @@ namespace zonetool::iw8::converter::iw7::rawfile
 			{"tonemapAutoExposureAdjustCurve", "0"},
 			{"tonemapExposure", "12.75"},
 			{"tonemapAutoExposureAdjust", "0"},
-			{"tonemapMaxExposure", "12.75"},
+			{"tonemapMaxExposure", "-10"},
 			{"tonemapExposureAdjust", "0"},
 			{"tonemapAdaptSpeed", "0.02"},
 			{"tonemapBlackPoint", "0"},
-			{"tonemapWhitePoint", "2000"},
-			{"tonemapCrossover", "0.5"},
-			{"tonemapShoulder", "0.995"},
-			{"tonemapToe", "0.3"},
+			{"tonemapWhitePoint", "512"},
+			{"tonemapCrossover", "0.25"},
+			{"tonemapShoulder", "0.95"},
+			{"tonemapToe", "0.2"},
 			{"tonemapDarkEv", "2.84"},
 			{"tonemapMidEv", "7.823"},
 			{"tonemapLightEv", "12.81"},
@@ -273,6 +303,11 @@ namespace zonetool::iw8::converter::iw7::rawfile
 
 		std::optional<std::string> find_iw8_value(const std::vector<std::pair<std::string, std::string>>& values, const std::string_view iw7_name)
 		{
+			if (iw7_name == "r_hdrSkyIntensity")
+			{
+				return std::format("\"{}\"", material::get_sky_intensity());
+			}
+
 			const auto field = std::ranges::find(vision_fields, iw7_name, &vision_field::iw7_name);
 			if (field == vision_fields.end())
 			{
@@ -280,11 +315,6 @@ namespace zonetool::iw8::converter::iw7::rawfile
 			}
 
 			const auto value = find_vision_value(values, field->iw8_name).value_or(std::format("\"{}\"", field->iw8_default));
-			if (iw7_name == "tonemapMaxExposure" && value == "\"-10\"")
-			{
-				return std::nullopt; // IW8 -10 is no limit
-			}
-
 			return convert_vision_value(iw7_name, value, values);
 		}
 

@@ -338,6 +338,31 @@ namespace zonetool::iw8::converter::iw7::techset
 			return {};
 		}
 
+		std::optional<technique_slot> get_world_shadowcaster_slot(const std::uint32_t technique)
+		{
+			switch (technique)
+			{
+			case target::TECHNIQUE_BUILD_SHADOWMAP_DEPTH:
+			case target::TECHNIQUE_NO_DISPLACEMENT_BUILD_SHADOWMAP_DEPTH:
+				return technique_slot{GENERATED_SHADOWMAP, false};
+			default:
+				return {};
+			}
+		}
+
+		std::optional<technique_slot> get_model_shadowcaster_slot(const std::uint32_t technique)
+		{
+			switch (technique)
+			{
+			case target::TECHNIQUE_BUILD_SHADOWMAP_DEPTH:
+				return technique_slot{GENERATED_SHADOWMAP, false};
+			case target::TECHNIQUE_INSTANCED_BUILD_SHADOWMAP_DEPTH:
+				return technique_slot{GENERATED_SHADOWMAP, true};
+			default:
+				return {};
+			}
+		}
+
 		std::optional<technique_slot> get_slot(const generated_techset techset, const std::uint32_t technique)
 		{
 			switch (techset)
@@ -348,6 +373,12 @@ namespace zonetool::iw8::converter::iw7::techset
 				return get_model_slot(technique);
 			case GENERATED_TECHSET_DECAL:
 				return get_decal_slot(technique);
+			case GENERATED_TECHSET_WORLD_SHADOWCASTER:
+				return get_world_shadowcaster_slot(technique);
+			case GENERATED_TECHSET_MODEL_SHADOWCASTER:
+				return get_model_shadowcaster_slot(technique);
+			case GENERATED_TECHSET_NODRAW:
+				return {};
 			default:
 				return get_sky_slot(technique);
 			}
@@ -433,7 +464,7 @@ namespace zonetool::iw8::converter::iw7::techset
 		technique_definition get_definition(const generated_techset techset, const generated_technique type, const bool instanced)
 		{
 			auto definition = get_base_definition(type, instanced);
-			if (techset != GENERATED_TECHSET_MODEL)
+			if (techset != GENERATED_TECHSET_MODEL && techset != GENERATED_TECHSET_MODEL_SHADOWCASTER)
 			{
 				return definition;
 			}
@@ -484,6 +515,12 @@ namespace zonetool::iw8::converter::iw7::techset
 			return "iw8_model_lit";
 		case GENERATED_TECHSET_DECAL:
 			return "iw8_world_decal";
+		case GENERATED_TECHSET_WORLD_SHADOWCASTER:
+			return "iw8_world_shadowcaster";
+		case GENERATED_TECHSET_MODEL_SHADOWCASTER:
+			return "iw8_model_shadowcaster";
+		case GENERATED_TECHSET_NODRAW:
+			return "iw8_nodraw";
 		default:
 			return "iw8_sky";
 		}

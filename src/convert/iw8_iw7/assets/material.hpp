@@ -43,5 +43,8 @@ namespace zonetool::iw8::converter::iw7::material
 	bool is_supported(const Material* asset);
 	bool uses_lightmap(const Material* asset);
 	unsigned int get_vertex_layer_count(const Material* asset);
+	float get_sky_intensity();
+	void dump_sun_materials();
+	std::string dump_fallback_nodraw();
 	bool dump(Material* asset);
 }

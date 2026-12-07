@@ -19,6 +19,7 @@ namespace zonetool::iw8::converter::iw7::sound
 		namespace target = zonetool::iw7;
 
 		std::filesystem::path iw7_game_folder;
+		std::unordered_set<std::string> dumped_aliases;
 
 		const std::pair<std::size_t, target::SndAliasLookup target::WeaponSFXPackageSounds::*> sound_slots[] =
 		{
@@ -506,7 +507,9 @@ namespace zonetool::iw8::converter::iw7::sound
 
 			static_assert(sizeof(target::SndAssetBankEntry) == sizeof(SndAssetBankEntry));
 			auto target_entry = std::bit_cast<target::SndAssetBankEntry>(*entry);
-			target::sound_asset_bank::flac::dump(target_entry, alias.assetFileName, data.data(), data.size());
+			std::string clean_name(alias.assetFileName);
+			std::ranges::replace(clean_name, '\\', '/');
+			target::sound_asset_bank::flac::dump(target_entry, clean_name, data.data(), data.size());
 			return true;
 		}
 
@@ -535,6 +538,336 @@ namespace zonetool::iw8::converter::iw7::sound
 			file.write(data.dump(4));
 			file.close();
 		}
+
+		template <typename T, typename S>
+		T* convert_table_array(const S* source, const std::size_t count, utils::memory::allocator& allocator)
+		{
+			static_assert(sizeof(T) == sizeof(S));
+			if (!source || !count)
+			{
+				return nullptr;
+			}
+
+			auto* copy = allocator.allocate_array<T>(count);
+			std::memcpy(copy, source, sizeof(S) * count);
+			return copy;
+		}
+
+		target::SndSendEffectParams convert_send_effect(const SndSendEffectParams& effect)
+		{
+			target::SndSendEffectParams result{};
+			std::memcpy(result.name, effect.name, sizeof(result.name));
+			result.id = effect.id;
+			result.smoothing = effect.smoothing;
+			result.earlyTime = effect.earlyTime;
+			result.lateTime = effect.lateTime;
+			result.earlyGain = effect.earlyGain;
+			result.lateGain = effect.lateGain;
+			result.lateGainProx = effect.lateGainProx;
+			result.returnGain = effect.returnGain;
+			result.earlyLpf = effect.earlyLpf;
+			result.lateLpf = effect.lateLpf;
+			result.inputLpf = effect.inputLpf;
+			result.dampLpf = effect.dampLpf;
+			result.wallReflect = effect.wallReflect;
+			result.dryGain = effect.dryGain;
+			result.earlySize = effect.earlySize;
+			result.lateSize = effect.lateSize;
+			result.diffusion = effect.diffusion;
+			result.rearLevel = effect.rearLevel;
+			return result;
+		}
+
+		float* convert_duck_values(const float* values, const std::vector<unsigned int>& channels, utils::memory::allocator& allocator)
+		{
+			auto* result = allocator.allocate_array<float>(128);
+			std::fill_n(result, 128, 1.0f);
+			if (!values)
+			{
+				return result;
+			}
+
+			std::array<bool, 128> converted{};
+			for (auto i = 0u; i < std::min<std::size_t>(channels.size(), 128); i++)
+			{
+				if (const auto ch = channels[i]; ch < converted.size() && !converted[ch])
+				{
+					result[ch] = values[i];
+					converted[ch] = true;
+				}
+			}
+
+			return result;
+		}
+
+		target::SndDuck convert_duck(const SndDuck& duck, const std::vector<unsigned int>& channels, utils::memory::allocator& allocator)
+		{
+			target::SndDuck entry{};
+			std::memcpy(entry.name, duck.name, sizeof(entry.name));
+			entry.id = duck.id;
+			entry.fadeIn = duck.fadeIn;
+			entry.fadeOut = duck.fadeOut;
+			entry.startDelay = duck.startDelay;
+			entry.minDistance = duck.minDistance;
+			entry.distance = duck.distance;
+			entry.length = duck.length;
+			entry.fadeInCurve = duck.fadeInCurve;
+			entry.fadeOutCurve = duck.fadeOutCurve;
+			entry.attenuation = convert_duck_values(duck.attenuation, channels, allocator);
+			entry.lpf = convert_duck_values(duck.lpf, channels, allocator);
+			entry.updateWhilePaused = duck.updateWhilePaused;
+			entry.trackAmplitude = duck.trackAmplitude;
+			entry.disableInSplitscreen = duck.disableInSplitscreen;
+			entry.aliasAttenuation = duck.aliasAttenuation;
+			entry.aliasLpf = duck.aliasLpf;
+			entry.duckAlias = duck.duckAlias;
+			return entry;
+		}
+
+		target::SoundTable convert_sound_table(const SoundTable& table, const std::vector<unsigned int>& channels,
+			const std::vector<int>& volmods, utils::memory::allocator& allocator)
+		{
+			target::SoundTable result{};
+			result.id = table.id;
+			result.adsrSettings = convert_table_array<target::ADSRSetting>(table.adsrSettings, table.adsrCount, allocator);
+			result.adsrCount = table.adsrCount;
+			result.ambientDefs = convert_table_array<target::AmbientDef>(table.ambientDefs, table.ambientDefCount, allocator);
+			result.ambientDefCount = table.ambientDefCount;
+			result.ambientEvents = convert_table_array<target::AmbientEvent>(table.ambientEvents, table.ambientEventCount, allocator);
+			result.ambientEventCount = table.ambientEventCount;
+			result.ambientElements = convert_table_array<target::AmbientElement>(table.ambientElements, table.ambientElementsCount, allocator);
+			result.ambientElementsCount = table.ambientElementsCount;
+			result.filters = convert_table_array<target::FilterDef>(table.filters, table.filterCount, allocator);
+			result.filterCount = table.filterCount;
+			result.mixes = convert_table_array<target::MixDef>(table.mixes, table.mixCount, allocator);
+			result.mixCount = table.mixCount;
+			result.npcADSRZones = convert_table_array<target::AdsrZoneEntry>(table.npcADSRZones, table.npcADSRZoneCount, allocator);
+			result.npcADSRZoneCount = table.npcADSRZoneCount;
+			result.occlusionFilters = convert_table_array<target::OccludeDef>(table.occlusionFilters, table.occlusionFilterCount, allocator);
+			result.occlusionFilterCount = table.occlusionFilterCount;
+			result.playerADSRZones = convert_table_array<target::AdsrZoneEntry>(table.playerADSRZones, table.playerADSRZoneCount, allocator);
+			result.playerADSRZoneCount = table.playerADSRZoneCount;
+			result.reverbs = convert_table_array<target::ReverbDef>(table.reverbs, table.reverbCount, allocator);
+			result.reverbCount = table.reverbCount;
+			result.timeScaleSettings = convert_table_array<target::TimescaleEntry>(table.timeScaleSettings, table.timeScaleSettingCount, allocator);
+			result.timeScaleSettingCount = table.timeScaleSettingCount;
+			result.fullOcclusionDefs = convert_table_array<target::FullOcclusionDef>(table.fullOcclusionDefs, table.fullOcclusionDefCount, allocator);
+			result.fullOcclusionDefCount = table.fullOcclusionDefCount;
+			result.plrBreathStateDefs = convert_table_array<target::PlayerBreathStateDef>(table.plrBreathStateDefs, table.plrBreathStateDefCount, allocator);
+			result.plrBreathStateDefCount = table.plrBreathStateDefCount;
+
+			const auto map_ch = [&](const unsigned int idx) -> unsigned int
+			{
+				return idx < channels.size() ? channels[idx] : 0u;
+			};
+
+			for (auto i = 0u; i < result.filterCount; i++)
+			{
+				result.filters[i].entChannelIdx = static_cast<unsigned char>(map_ch(table.filters[i].entChannelIdx));
+			}
+
+			for (auto i = 0u; i < result.mixCount; i++)
+			{
+				const auto vm = table.mixes[i].volModIndex;
+				result.mixes[i].volModIndex = static_cast<unsigned short>(vm < volmods.size() ? volmods[vm] : convert_volmod(vm, "mix"));
+			}
+
+			for (auto i = 0u; i < result.occlusionFilterCount; i++)
+			{
+				result.occlusionFilters[i].entChannelIdx = static_cast<unsigned short>(map_ch(table.occlusionFilters[i].entChannelIdx));
+			}
+
+			for (auto i = 0u; i < result.timeScaleSettingCount; i++)
+			{
+				if (table.timeScaleSettings[i].entChannelIdx >= 0)
+				{
+					result.timeScaleSettings[i].entChannelIdx = static_cast<int>(map_ch(static_cast<unsigned int>(table.timeScaleSettings[i].entChannelIdx)));
+				}
+			}
+
+			for (auto i = 0u; i < result.fullOcclusionDefCount; i++)
+			{
+				if (table.fullOcclusionDefs[i].entChannelIdx >= 0)
+				{
+					result.fullOcclusionDefs[i].entChannelIdx = static_cast<int>(map_ch(static_cast<unsigned int>(table.fullOcclusionDefs[i].entChannelIdx)));
+				}
+			}
+
+			result.zoneCount = table.zoneCount;
+			result.zones = allocator.allocate_array<target::ZoneDef>(table.zoneCount);
+			for (auto i = 0u; i < table.zoneCount; i++)
+			{
+				const auto& z = table.zones[i];
+				auto& out = result.zones[i];
+				out.id = z.id;
+				out.stateId = z.stateId;
+				out.reverbIndex = z.reverbIndex;
+				out.startOcclusionIndex = z.startOcclusionIndex;
+				out.numOcclusion = z.numOcclusion;
+				out.startFilterIndex = z.startFilterIndex;
+				out.numFilter = z.numFilter;
+				out.startMixIndex = z.startMixIndex;
+				out.numMix = z.numMix;
+				out.ambientStream = z.ambientStream;
+				out.startAdsrZoneIndex = z.startAdsrZoneIndex;
+				out.numAdsrZone = z.numAdsrZone;
+				out.startNPCAdsrZoneIndex = z.startNPCAdsrZoneIndex;
+				out.numNPCAdsrZone = z.numNPCAdsrZone;
+				out.ambientDefIndex = z.ambientDefIndex;
+				out.unkIndex = -1;
+				out.startFullOccIndex = z.startFullOccIndex;
+				out.numDisableFullOcc = z.numDisableFullOcc;
+				out.startPlayerBreathStateIndex = z.startPlayerBreathStateIndex;
+				out.numPlayerBreathStates = z.numPlayerBreathStates;
+				out.weapReflId = z.weapReflId;
+				out.zoneName = z.zoneName;
+				out.stateName = z.stateName;
+				out.ambientName = z.ambientName;
+				out.mixName = z.mixName;
+				out.reverbName = z.reverbName;
+				out.filterName = z.filterName;
+				out.occlusionName = z.occlusionName;
+				out.plrAdsrName = z.plrAdsrName;
+				out.npcAdsrName = z.npcAdsrName;
+				out.weapReflName = z.weapReflName;
+				out.fullOccName = z.fullOccName;
+				out.playerBreathStateName = z.playerBreathStateName;
+				out.contextType1 = z.contextType1;
+				out.contextValue1 = z.contextValue1;
+				out.contextType2 = z.contextType2;
+				out.contextValue2 = z.contextValue2;
+				out.contextType3 = z.contextType3;
+				out.contextValue3 = z.contextValue3;
+				out.contextType4 = z.contextType4;
+				out.contextValue4 = z.contextValue4;
+			}
+
+			return result;
+		}
+	}
+
+	void dump_map_bank(SndBankResident* asset)
+	{
+		if (!asset || !asset->bank.name || !asset->bank.zone)
+		{
+			return;
+		}
+
+		const auto& map_name = filesystem::get_fastfile();
+		if (std::string_view(asset->bank.zone) != map_name || !mark_dumped(ASSET_TYPE_SOUND_BANK, asset->bank.name))
+		{
+			return;
+		}
+
+		auto state = build_state();
+		std::vector<unsigned int> channels(std::size(entchannel_names));
+		for (auto i = 0u; i < channels.size(); i++)
+		{
+			channels[i] = convert_channel(i);
+		}
+
+		std::vector<int> volmods(std::size(volmod_names));
+		for (auto i = 0u; i < volmods.size(); i++)
+		{
+			volmods[i] = convert_volmod(static_cast<int>(i), "table");
+		}
+
+		utils::memory::allocator allocator;
+		std::vector<target::SndAliasList> lists;
+		std::unordered_map<std::string, bool> exported_files;
+		std::size_t alias_count = 0;
+		std::size_t file_count = 0;
+
+		for (auto i = 0u; i < asset->bank.aliasCount; i++)
+		{
+			auto& src_list = asset->bank.alias[i];
+			target::SndAliasList dst_list{};
+			dst_list.aliasName = src_list.aliasName;
+			dst_list.id = src_list.id;
+			dst_list.sequence = src_list.sequence;
+			dst_list.head = allocator.allocate_array<target::SndAlias>(src_list.count);
+
+			for (auto j = 0; j < src_list.count; j++)
+			{
+				const auto& alias = src_list.head[j];
+				if (alias.assetFileName)
+				{
+					auto [exported, inserted] = exported_files.try_emplace(alias.assetFileName, false);
+					if (inserted)
+					{
+						exported->second = export_audio(state, {&asset->bank, &src_list}, alias);
+						file_count += exported->second;
+					}
+
+					if (!exported->second)
+					{
+						continue;
+					}
+				}
+
+				dst_list.head[dst_list.count] = convert_alias(alias, state);
+				if (dst_list.head[dst_list.count].assetFileName)
+				{
+					std::string clean_path(dst_list.head[dst_list.count].assetFileName);
+					std::ranges::replace(clean_path, '\\', '/');
+					dst_list.head[dst_list.count].assetFileName = allocator.duplicate_string(clean_path);
+				}
+				dst_list.count++;
+				alias_count++;
+			}
+
+			if (dst_list.count)
+			{
+				if (dst_list.aliasName)
+				{
+					dumped_aliases.emplace(utils::string::to_lower(dst_list.aliasName));
+				}
+				lists.emplace_back(dst_list);
+			}
+		}
+
+		target::SndBank out_bank{};
+		out_bank.name = asset->bank.name;
+		out_bank.zone = asset->bank.zone;
+		out_bank.gameLanguage = "all";
+		out_bank.soundLanguage = "all";
+		out_bank.aliasCount = static_cast<unsigned int>(lists.size());
+		out_bank.alias = allocator.allocate_array<target::SndAliasList>(lists.size());
+		std::ranges::copy(lists, out_bank.alias);
+
+		out_bank.sendEffectCount = asset->bank.sendEffectCount;
+		out_bank.sendEffects = allocator.allocate_array<target::SndSendEffectParams>(asset->bank.sendEffectCount);
+		for (auto i = 0u; i < asset->bank.sendEffectCount; i++)
+		{
+			out_bank.sendEffects[i] = convert_send_effect(asset->bank.sendEffects[i]);
+		}
+
+		out_bank.soundTable = convert_sound_table(asset->bank.soundTable, channels, volmods, allocator);
+		out_bank.duckCount = asset->bank.duckCount;
+		out_bank.ducks = allocator.allocate_array<target::SndDuck>(asset->bank.duckCount);
+		for (auto i = 0u; i < asset->bank.duckCount; i++)
+		{
+			out_bank.ducks[i] = convert_duck(asset->bank.ducks[i], channels, allocator);
+		}
+
+		target::sound_bank::dump_data(&out_bank);
+		add_csv_row("soundbank", out_bank.name);
+
+		ZONETOOL_INFO("Converted map soundbank \"%s\": %zu alias lists, %zu aliases, %zu audio files, %u zones, %u sendEffects",
+			out_bank.name, lists.size(), alias_count, file_count, out_bank.soundTable.zoneCount, out_bank.sendEffectCount);
+	}
+
+	void ensure_map_banks_dumped()
+	{
+		db_enum_assets(ASSET_TYPE_SOUND_BANK, [](void* header)
+		{
+			dump_map_bank(static_cast<SndBankResident*>(header));
+		});
+	}
+
+	bool is_alias_dumped(const std::string_view name)
+	{
+		return dumped_aliases.contains(utils::string::to_lower(std::string(name)));
 	}
 
 	void set_iw7_folder(const std::filesystem::path& folder)

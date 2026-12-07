@@ -1008,7 +1008,7 @@ namespace zonetool::iw7
 		std::string SND_TAB_AMB_ELEM_FIELDS[] =
 		{
 			"ambient_element",
-			"Alias"
+			"Alias",
 			"Range_Min",
 			"Range_Max",
 			"Cone_Min",
@@ -4135,7 +4135,7 @@ namespace zonetool::iw7
 		buf->pop_stream();
 	}
 
-	void sound_bank::dump(SndBank* asset)
+	void sound_bank::dump_data(SndBank* asset)
 	{
 		auto file = filesystem::file("soundbank\\"s + asset->name + ".json"s);
 		file.open("wb");
@@ -4204,9 +4204,13 @@ namespace zonetool::iw7
 
 		// music todo...
 
-		sound_asset_bank::dump(asset);
-
 		file.write(data.dump(4));
 		file.close();
+	}
+
+	void sound_bank::dump(SndBank* asset)
+	{
+		dump_data(asset);
+		sound_asset_bank::dump(asset);
 	}
 }

@@ -12,6 +12,7 @@
 #include <iw7/assets/gfxworld_tr.hpp>
 
 #include <formats/umbra_tome.hpp>
+#include <utils/umbra/tome.hpp>
 #include <log.hpp>
 
 #include <DirectXPackedVector.h>
@@ -874,15 +875,9 @@ namespace zonetool::iw8::converter::iw7::gfxworld
 			return result;
 		}
 
-		unsigned short get_cull_dist(const XModel* model, const float scale)
+		unsigned short get_cull_dist(const XModel*, const float)
 		{
-			if (!model->numLods)
-			{
-				return 0;
-			}
-
-			const auto dist = model->lodInfo[model->numLods - 1].dist * scale;
-			return dist > 65535.0f ? 0 : static_cast<unsigned short>(std::max(dist, 1.0f));
+			return 0;
 		}
 
 		std::vector<static_model_range> convert_static_models(const GfxWorld* asset, target::GfxWorld* world, utils::memory::allocator& allocator)
@@ -930,7 +925,7 @@ namespace zonetool::iw8::converter::iw7::gfxworld
 				draw.placement = convert_placement(*instance.data);
 				draw.model = make_named<target::XModel>(instance.model->name, allocator);
 				draw.modelLightmapInfo.lightmapIndex = -1; // TODO: lightmaps are not converted
-				draw.flags = target::STATIC_MODEL_FLAG_SCALE_6 | target::STATIC_MODEL_FLAG_LIGHTGRID_LIGHTING | target::STATIC_MODEL_FLAG_ALLOW_FXMARK;
+				draw.flags = target::STATIC_MODEL_FLAG_SCALE_9 | target::STATIC_MODEL_FLAG_LIGHTGRID_LIGHTING | target::STATIC_MODEL_FLAG_ALLOW_FXMARK;
 				draw.cullDist = get_cull_dist(instance.model, draw.placement.scale);
 				draw.sunShadowFlags = 1;
 
@@ -1074,51 +1069,297 @@ namespace zonetool::iw8::converter::iw7::gfxworld
 			}
 		}
 
-		void build_umbra_tome(target::GfxWorld* world, utils::memory::allocator& allocator)
+		void dump_world_image(const GfxImage* handle)
+		{
+			if (!handle || !handle->name)
+			{
+				return;
+			}
+
+			const auto* loaded = static_cast<const GfxImage*>(db_find_asset(ASSET_TYPE_IMAGE, handle->name));
+			const auto* image = loaded && loaded->width ? loaded : (handle->width ? handle : nullptr);
+			if (image)
+			{
+				gfximage::dump(const_cast<GfxImage*>(image));
+			}
+		}
+
+		bool is_opaque_umbra_occluder(const GfxSurface& surface)
+		{
+			if (!surface.material || !surface.material->name)
+			{
+				return false;
+			}
+
+			const auto* mat = static_cast<const Material*>(db_find_asset(ASSET_TYPE_MATERIAL, surface.material->name));
+			if (!mat || !mat->techniqueSet || (mat->contents & PHYSICS_CONTENTS_SKY) || (mat->surfaceFlags & SURFACE_FLAG_NODRAW))
+			{
+				return false;
+			}
+
+			if (mat->cameraRegion != CAMERA_REGION_LIT_OPAQUE)
+			{
+				return false;
+			}
+
+			const std::string_view name(mat->name ? mat->name : "");
+			if (name.contains("shadowcaster") || name.contains("caulk_shadow"))
+			{
+				return false;
+			}
+
+			for (auto i = 0; i < mat->textureCount; i++)
+			{
+				if (mat->textureTable[i].index == 27)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		void build_umbra_tome(const GfxWorld* asset, const world_geometry& geometry, target::GfxWorld* world, utils::memory::allocator& allocator)
 		{
 			const auto& dpvs = world->dpvs;
 			auto scene = make_umbra_object(0, world->bounds);
 
-			std::vector<umbra_tome::object> objects;
+			std::vector<umbra_tome::object> fallback_objects;
 			for (auto i = 0u; i < dpvs.staticSurfaceCount; i++)
 			{
-				objects.push_back(make_umbra_object(target::UMBRA_OBJECT_SURFACE << 28 | i, dpvs.surfacesBounds[dpvs.sortedSurfIndex[i]].bounds));
-				grow_umbra_object(scene, objects.back());
+				fallback_objects.push_back(make_umbra_object(target::UMBRA_OBJECT_SURFACE << 28 | i, dpvs.surfacesBounds[dpvs.sortedSurfIndex[i]].bounds));
+				grow_umbra_object(scene, fallback_objects.back());
 			}
 
 			for (auto i = 0u; i < dpvs.smodelCount; i++)
 			{
-				objects.push_back(make_umbra_object(target::UMBRA_OBJECT_STATIC_MODEL << 28 | i, dpvs.smodelInsts[i].bounds));
-				grow_umbra_object(scene, objects.back());
+				fallback_objects.push_back(make_umbra_object(target::UMBRA_OBJECT_STATIC_MODEL << 28 | i, dpvs.smodelInsts[i].bounds));
+				grow_umbra_object(scene, fallback_objects.back());
 			}
 
-			const auto first_scene_object = objects.size();
+			const auto first_scene_object = fallback_objects.size();
 			for (auto i = 0u; i < world->primaryLightCount; i++)
 			{
-				objects.push_back({target::UMBRA_OBJECT_PRIMARY_LIGHT << 28 | i});
+				fallback_objects.push_back({target::UMBRA_OBJECT_PRIMARY_LIGHT << 28 | i});
 			}
 
 			for (auto i = 0u; i < world->draw.reflectionProbeData.reflectionProbeInstanceCount; i++)
 			{
-				objects.push_back({target::UMBRA_OBJECT_REFLECTION_PROBE << 28 | i});
+				fallback_objects.push_back({target::UMBRA_OBJECT_REFLECTION_PROBE << 28 | i});
 			}
 
-			for (auto i = first_scene_object; i < objects.size(); i++)
+			for (auto i = first_scene_object; i < fallback_objects.size(); i++)
 			{
-				std::memcpy(objects[i].minimum, scene.minimum, sizeof(scene.minimum));
-				std::memcpy(objects[i].maximum, scene.maximum, sizeof(scene.maximum));
+				std::memcpy(fallback_objects[i].minimum, scene.minimum, sizeof(scene.minimum));
+				std::memcpy(fallback_objects[i].maximum, scene.maximum, sizeof(scene.maximum));
 			}
 
-			const auto tome = umbra_tome::build_single_cell(scene.minimum, scene.maximum, objects);
-			if (tome.empty())
+			const auto write_single_cell_fallback = [&]()
 			{
-				ZONETOOL_WARNING("gfxworld \"%s\": %zu umbra objects cannot be represented", world->name, objects.size());
+				const auto tome = umbra_tome::build_single_cell(scene.minimum, scene.maximum, fallback_objects);
+				if (tome.empty())
+				{
+					ZONETOOL_WARNING("gfxworld \"%s\": %zu umbra objects cannot be represented", world->name, fallback_objects.size());
+					return;
+				}
+
+				world->umbraTomeSize = static_cast<unsigned int>(tome.size());
+				world->umbraTomeData = allocator.allocate_array<char>(tome.size());
+				std::memcpy(world->umbraTomeData, tome.data(), tome.size());
+			};
+
+			utils::umbra::tome_input input;
+			input.name = world->baseName ? world->baseName : "world";
+
+			utils::umbra::scene_view_volume volume{};
+			for (auto axis = 0; axis < 3; axis++)
+			{
+				volume.mins[axis] = scene.minimum[axis] - 512.0f;
+				volume.maxs[axis] = scene.maximum[axis] + 512.0f;
+			}
+			input.view_volumes.push_back(volume);
+			const auto view_box_model = input.add_box_model(volume.mins, volume.maxs);
+			constexpr auto box_target = static_cast<unsigned int>(utils::umbra::SCENE_OBJECT_TARGET);
+
+			const auto finite3 = [](const float* v)
+			{
+				return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
+			};
+
+			unsigned int occluders = 0, surfaces = 0, smodels = 0;
+			for (auto i = 0u; i < dpvs.staticSurfaceCount; i++)
+			{
+				const auto surf_idx = dpvs.sortedSurfIndex[i];
+				const auto user_id = utils::umbra::USER_ID_SURFACE | (i & utils::umbra::USER_ID_INDEX_MASK);
+				if (surf_idx >= asset->surfaces.count)
+				{
+					input.objects.push_back({view_box_model, user_id, box_target});
+					continue;
+				}
+
+				const auto& src_surf = asset->surfaces.surfaces[surf_idx];
+				const auto* mat = src_surf.material ? static_cast<const Material*>(db_find_asset(ASSET_TYPE_MATERIAL, src_surf.material->name)) : nullptr;
+				if (mat && (mat->contents & PHYSICS_CONTENTS_SKY))
+				{
+					input.objects.push_back({view_box_model, user_id, box_target});
+					continue;
+				}
+
+				const auto& tris = dpvs.surfaces[surf_idx].tris;
+				utils::umbra::tome_model model;
+				bool ok = tris.triCount && tris.vertexCount
+					&& tris.firstVertex <= geometry.vertices.size()
+					&& tris.vertexCount <= geometry.vertices.size() - tris.firstVertex
+					&& tris.baseIndex <= geometry.indices.size()
+					&& tris.triCount * 3u <= geometry.indices.size() - tris.baseIndex;
+				if (ok)
+				{
+					std::vector<int> remap(tris.vertexCount, -1);
+					model.indices.reserve(static_cast<std::size_t>(tris.triCount) * 3);
+					for (auto idx = 0u; idx < tris.triCount * 3u; idx++)
+					{
+						const auto index = geometry.indices[tris.baseIndex + idx];
+						if (index >= tris.vertexCount)
+						{
+							ok = false;
+							break;
+						}
+
+						if (remap[index] == -1)
+						{
+							const auto* xyz = geometry.vertices[tris.firstVertex + index].xyz;
+							if (!finite3(xyz))
+							{
+								ok = false;
+								break;
+							}
+							remap[index] = static_cast<int>(model.vertices.size() / 3);
+							model.vertices.insert(model.vertices.end(), xyz, xyz + 3);
+						}
+
+						model.indices.push_back(static_cast<unsigned int>(remap[index]));
+					}
+				}
+
+				if (!ok)
+				{
+					input.objects.push_back({view_box_model, user_id, box_target});
+					continue;
+				}
+
+				input.models.emplace_back(std::move(model));
+				const auto model_index = static_cast<unsigned int>(input.models.size() - 1);
+				auto flags = box_target;
+				if (is_opaque_umbra_occluder(src_surf))
+				{
+					flags |= utils::umbra::SCENE_OBJECT_OCCLUDER;
+					occluders++;
+				}
+
+				surfaces++;
+				input.objects.push_back({model_index, user_id, flags});
+			}
+
+			for (auto i = 0u; i < dpvs.smodelCount && i < utils::umbra::USER_ID_INDEX_MASK; i++)
+			{
+				const auto& bounds = dpvs.smodelInsts[i].bounds;
+				float mins[3]{}, maxs[3]{};
+				for (auto axis = 0; axis < 3; axis++)
+				{
+					mins[axis] = bounds.midPoint[axis] - bounds.halfSize[axis];
+					maxs[axis] = bounds.midPoint[axis] + bounds.halfSize[axis];
+				}
+				if (!finite3(mins) || !finite3(maxs))
+				{
+					continue;
+				}
+				input.objects.push_back({input.add_box_model(mins, maxs), utils::umbra::USER_ID_SMODEL | i, box_target});
+				smodels++;
+			}
+
+			const auto* com = static_cast<const ComWorld*>(db_find_asset(ASSET_TYPE_COMWORLD, asset->name));
+			for (auto i = 0u; i < world->primaryLightCount; i++)
+			{
+				auto model_index = view_box_model;
+				if (com && i < com->primaryLightCount)
+				{
+					const auto& light = com->primaryLights[i];
+					if ((light.type == GFX_LIGHT_TYPE_SPOT || light.type == GFX_LIGHT_TYPE_OMNI)
+						&& light.radius > 0.0f && std::isfinite(light.radius) && finite3(light.origin))
+					{
+						float mins[3]{}, maxs[3]{};
+						for (auto axis = 0; axis < 3; axis++)
+						{
+							mins[axis] = light.origin[axis] - light.radius;
+							maxs[axis] = light.origin[axis] + light.radius;
+						}
+						model_index = input.add_box_model(mins, maxs);
+					}
+				}
+				input.objects.push_back({model_index, utils::umbra::USER_ID_PRIMARY_LIGHT | i, box_target});
+			}
+
+			for (auto i = 0u; i < world->draw.reflectionProbeData.reflectionProbeInstanceCount; i++)
+			{
+				input.objects.push_back({view_box_model, utils::umbra::USER_ID_REFLECTION_PROBE | i, box_target});
+			}
+
+			const auto log = [](const std::string& line)
+			{
+				ZONETOOL_INFO("umbra: %s", line.data());
+			};
+
+			utils::umbra::tome_result result;
+			for (auto attempt = 0;; attempt++)
+			{
+				if (!utils::umbra::generate_tome(input, result, log))
+				{
+					ZONETOOL_WARNING("umbra: %s, using single-cell fallback", result.error.data());
+					write_single_cell_fallback();
+					return;
+				}
+
+				const auto ids = utils::umbra::read_user_ids(result.data.data(), result.data.size());
+				const std::unordered_set<unsigned int> present(ids.begin(), ids.end());
+				auto dropped = 0u;
+				for (auto& object : input.objects)
+				{
+					if (!present.contains(object.user_id))
+					{
+						dropped++;
+						object.model = view_box_model;
+						object.flags = box_target;
+					}
+				}
+
+				if (!dropped)
+				{
+					break;
+				}
+
+				ZONETOOL_WARNING("umbra: optimizer dropped %u of %zu targets", dropped, input.objects.size());
+				if (attempt > 0)
+				{
+					ZONETOOL_WARNING("umbra: targets still missing after retry, using single-cell fallback");
+					write_single_cell_fallback();
+					return;
+				}
+			}
+
+			const auto& stats = result.stats;
+			ZONETOOL_INFO("umbra: tome 0x%X, %u bytes, %d objects (%u user IDs), %d tiles, %u cells, %u portals, %u surfaces (%u occluders), %u smodels in %.1fs",
+				stats.version, stats.size, stats.object_count, stats.user_id_count, stats.tile_count, stats.cell_count, stats.portal_count,
+				surfaces, occluders, smodels, result.generation_seconds);
+
+			if (stats.object_count <= 0)
+			{
+				write_single_cell_fallback();
 				return;
 			}
 
-			world->umbraTomeSize = static_cast<unsigned int>(tome.size());
-			world->umbraTomeData = allocator.allocate_array<char>(tome.size());
-			std::memcpy(world->umbraTomeData, tome.data(), tome.size());
+			world->umbraTomeSize = static_cast<unsigned int>(result.data.size());
+			world->umbraTomeData = allocator.allocate_array<char>(result.data.size());
+			std::memcpy(world->umbraTomeData, result.data.data(), result.data.size());
 		}
 
 		target::GfxWorld* convert(const GfxWorld* asset, world_geometry& geometry, utils::memory::allocator& allocator)
@@ -1151,6 +1392,7 @@ namespace zonetool::iw8::converter::iw7::gfxworld
 			const auto smodel_ranges = convert_static_models(asset, world, allocator);
 
 			world->draw.iesLookupTexture = make_named<target::GfxImage>(asset->draw.iesLookupTexture, allocator);
+			dump_world_image(asset->draw.iesLookupTexture);
 			world->draw.transientZoneCount = 1;
 			world->draw.transientZones[0] = convert_transient_zone(asset, geometry, smodel_ranges, allocator);
 			world->draw.indexCount = static_cast<unsigned int>(geometry.indices.size());
@@ -1160,20 +1402,52 @@ namespace zonetool::iw8::converter::iw7::gfxworld
 			convert_lights(asset, world, smodel_ranges, allocator);
 			convert_voxel_trees(asset, world, allocator);
 			convert_heightfields(asset, world, allocator);
+			for (auto i = 0; i < asset->heightfieldCount; i++)
+			{
+				dump_world_image(asset->heightfields[i].image);
+			}
 			convert_models(asset, world, allocator);
 
 			world->bounds = std::bit_cast<target::Bounds>(asset->bounds);
 			world->checksum = asset->checksum;
+
+			material::dump_sun_materials();
 			world->sun = std::bit_cast<target::sunflare_t>(asset->sun);
-			world->sun.hasValidData = false; // TODO: the sun flare materials are not converted
-			world->sun.spriteMaterial = nullptr;
-			world->sun.flareMaterial = nullptr;
+			world->sun.hasValidData = true;
+			world->sun.spriteMaterial = make_named<target::Material>("sun", allocator);
+			world->sun.flareMaterial = make_named<target::Material>("sun_flare", allocator);
+			if (const auto* com = static_cast<const ComWorld*>(db_find_asset(ASSET_TYPE_COMWORLD, asset->name));
+				com && com->primaryLightCount > 1)
+			{
+				const auto* dir = com->primaryLights[1].dir;
+				const auto sign = dir[2] < 0.0f ? -1.0f : 1.0f;
+				world->sun.sunFxPosition[0] = dir[0] * sign;
+				world->sun.sunFxPosition[1] = dir[1] * sign;
+				world->sun.sunFxPosition[2] = dir[2] * sign;
+			}
+			if (world->sun.spriteSize <= 0.0f)
+			{
+				world->sun.spriteSize = 32.0f;
+				world->sun.flareMinSize = 64.0f;
+				world->sun.flareMaxSize = 180.0f;
+				world->sun.flareMaxAlpha = 0.65f;
+				world->sun.flareMinDot = 0.8f;
+				world->sun.flareMaxDot = 1.0f;
+				world->sun.flareFadeInTime = 250;
+				world->sun.flareFadeOutTime = 500;
+			}
+			ZONETOOL_INFO("gfxworld sun: pos=(%.3f %.3f %.3f) sprite=%.1f flare=(%.1f..%.1f alpha %.2f)",
+				world->sun.sunFxPosition[0], world->sun.sunFxPosition[1], world->sun.sunFxPosition[2],
+				world->sun.spriteSize, world->sun.flareMinSize, world->sun.flareMaxSize,
+				world->sun.flareMaxAlpha);
+
 			std::memcpy(world->outdoorLookupMatrix, asset->outdoorLookupMatrix, sizeof(world->outdoorLookupMatrix));
 			world->outdoorImage = make_named<target::GfxImage>(asset->outdoorImage, allocator);
+			dump_world_image(asset->outdoorImage);
 			world->materialLod0SizeThreshold = asset->materialLod0SizeThreshold;
 
 			convert_dynamic_data(world, allocator);
-			build_umbra_tome(world, allocator);
+			build_umbra_tome(asset, geometry, world, allocator);
 			return world;
 		}
 

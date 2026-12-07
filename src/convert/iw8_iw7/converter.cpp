@@ -142,9 +142,6 @@ namespace zonetool::convert::iw8_iw7
 			case source::ASSET_TYPE_RAWFILE:
 				target::rawfile::dump(header_as<source::RawFile>(header));
 				break;
-			case source::ASSET_TYPE_IMAGE:
-				target::gfximage::dump(header_as<source::GfxImage>(header));
-				break;
 			case source::ASSET_TYPE_MATERIAL:
 				target::material::dump(header_as<source::Material>(header));
 				break;
@@ -184,6 +181,9 @@ namespace zonetool::convert::iw8_iw7
 			case source::ASSET_TYPE_WEAPON:
 				target::weapon::dump(header_as<source::WeaponCompleteDef>(header));
 				break;
+			case source::ASSET_TYPE_SOUND_BANK:
+				target::sound::dump_map_bank(header_as<source::SndBankResident>(header));
+				break;
 			default:
 				break;
 			}
@@ -207,7 +207,11 @@ namespace zonetool::convert::iw8_iw7
 		{
 			std::vector<std::string> zones{"global_mp", "global_stream_mp", "common", "common_core_mp", "common_base_mp", "common_mp", "techsets_common",
 				"techsets_common_mp"};
-			if (!zone_name.starts_with("techsets_"))
+			if (zone_name.starts_with("techsets_"))
+			{
+				zones.emplace_back(zone_name.substr(9));
+			}
+			else
 			{
 				zones.emplace_back("techsets_" + zone_name);
 			}

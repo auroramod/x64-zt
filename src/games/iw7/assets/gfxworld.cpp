@@ -23,8 +23,27 @@ namespace zonetool::iw7
 
 		MaterialTechnique* Material_GetTechnique(const Material* material, int techType, zone_base* zone)
 		{
+			if (!material || !material->techniqueSet || techType < 0 || techType >= TECHNIQUE_COUNT)
+			{
+				return nullptr;
+			}
+
 			const auto techset = get_asset<MaterialTechniqueSet>(ASSET_TYPE_TECHNIQUE_SET, material->techniqueSet->name, zone);
-			return techset ? techset->techniques[techType] : nullptr;
+			if (!techset || !techset->techniques)
+			{
+				return nullptr;
+			}
+
+			const auto word = static_cast<unsigned int>(techType) >> 6;
+			const auto bit = 1ull << (static_cast<unsigned int>(techType) & TECHNIQUE_MASK);
+			if (!(techset->techniqueMask[word] & bit))
+			{
+				return nullptr;
+			}
+
+			const auto index = static_cast<unsigned int>(techset->techniqueMaskStartIndex[word])
+				+ static_cast<unsigned int>(std::popcount(techset->techniqueMask[word] & (bit - 1)));
+			return index < techset->techniqueCount ? techset->techniques[index] : nullptr;
 		}
 
 		bool Material_IsEmissive(Material* material, zone_base* zone)
@@ -50,9 +69,15 @@ namespace zonetool::iw7
 		bool Material_IsOpaque(Material* material, zone_base* zone)
 		{
 			return material->techniqueSet &&
-				(Material_GetTechnique(material, TECHNIQUE_LIT, zone) ||
-					Material_GetTechnique(material, TECHNIQUE_BUILD_SHADOWMAP_DEPTH, zone)) &&
+				Material_GetTechnique(material, TECHNIQUE_LIT, zone) &&
 				material->info.sortKey < 7;
+		}
+
+		bool Material_IsShadowCaster(Material* material, zone_base* zone)
+		{
+			return material->techniqueSet &&
+				!Material_GetTechnique(material, TECHNIQUE_LIT, zone) &&
+				Material_GetTechnique(material, TECHNIQUE_BUILD_SHADOWMAP_DEPTH, zone);
 		}
 
 		void sort_dpvs_surfaces(GfxWorld* asset, zone_base* zone)
@@ -76,6 +101,8 @@ namespace zonetool::iw7
 						decal.push_back(surf_idx);
 					else if (Material_IsTransparent(surf_material, zone))
 						trans.push_back(surf_idx);
+					else if (Material_IsShadowCaster(surf_material, zone))
+						shadow_caster.push_back(surf_idx);
 					else if (Material_IsEmissive(surf_material, zone))
 						emissive.push_back(surf_idx);
 					else
@@ -150,6 +177,23 @@ namespace zonetool::iw7
 					}
 				}
 
+				// Remap surfaceCastsSunShadow bitset
+				if (asset->dpvs.surfaceCastsSunShadow && asset->dpvs.surfaceVisDataCount)
+				{
+					auto remapped = mem->allocate_array<unsigned int>(asset->dpvs.surfaceVisDataCount);
+					std::memset(remapped, 0, sizeof(unsigned int) * asset->dpvs.surfaceVisDataCount);
+					for (unsigned int old_idx = 0; old_idx < surfaceCount; ++old_idx)
+					{
+						if (asset->dpvs.surfaceCastsSunShadow[old_idx >> 5] & (1u << (old_idx & 31)))
+						{
+							const auto new_idx = old_to_new_surface_index.at(old_idx);
+							remapped[new_idx >> 5] |= 1u << (new_idx & 31);
+						}
+					}
+					std::memcpy(asset->dpvs.surfaceCastsSunShadow, remapped, sizeof(unsigned int) * asset->dpvs.surfaceVisDataCount);
+					mem->free(remapped);
+				}
+
 				// Update surface range information
 				asset->dpvs.litOpaqueSurfsBegin = 0;
 				asset->dpvs.litOpaqueSurfsEnd = static_cast<unsigned int>(opaque.size());
@@ -157,7 +201,7 @@ namespace zonetool::iw7
 				asset->dpvs.litDecalSurfsEnd = asset->dpvs.litDecalSurfsBegin + static_cast<unsigned int>(decal.size());
 				asset->dpvs.litTransSurfsBegin = asset->dpvs.litDecalSurfsEnd;
 				asset->dpvs.litTransSurfsEnd = asset->dpvs.litTransSurfsBegin + static_cast<unsigned int>(trans.size());
-				asset->dpvs.emissiveSurfsBegin = asset->dpvs.litTransSurfsEnd;
+				asset->dpvs.emissiveSurfsBegin = asset->dpvs.litTransSurfsEnd + static_cast<unsigned int>(shadow_caster.size());
 				asset->dpvs.emissiveSurfsEnd = asset->dpvs.emissiveSurfsBegin + static_cast<unsigned int>(emissive.size());
 
 				// Free allocated memory

@@ -47,4 +47,7 @@ namespace zonetool::iw8::converter::iw7::sound
 
 	void set_iw7_folder(const std::filesystem::path& folder);
 	void dump(WeaponCompleteDef* asset, const std::vector<std::string>& notetrack_aliases);
+	void dump_map_bank(SndBankResident* asset);
+	void ensure_map_banks_dumped();
+	bool is_alias_dumped(std::string_view name);
 }
