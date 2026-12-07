@@ -33,6 +33,7 @@ namespace zonetool::h1
 			void mark_dumped_surfs(const char* name);
 			void mark_dumped_material(const char* name);
 			void mark_dumped_image(const char* name);
+			void set_sky_intensity(float sky_intensity);
 			void finish();
 			void clear();
 		}

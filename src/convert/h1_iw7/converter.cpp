@@ -137,12 +137,10 @@ namespace zonetool::convert::h1_iw7
 			};
 
 			set_key("lmhLowBalance", "0 0 0");
-			set_key("lmhLowSaturation", "0");
 			set_key("lmhMidBalance", "0 0 0");
-			set_key("lmhMidSaturation", "0");
 			set_key("lmhHighBalance", "0 0 0");
-			set_key("lmhHighSaturation", "0");
 			constexpr float max_iw7_sky_intensity = 10.0f;
+			const float sky_scale = std::max(g_sky_intensity, max_iw7_sky_intensity) / max_iw7_sky_intensity;
 			set_key("r_hdrSkyIntensity", std::format("{}", std::min(g_sky_intensity, max_iw7_sky_intensity)));
 			set_key("tonemapExposure", "10");
 			set_key("tonemapMaxExposure", "10");
@@ -179,11 +177,11 @@ namespace zonetool::convert::h1_iw7
 				}
 				if (find_num("maxOpacity", v))
 				{
-					set_key("fogMaxOpacity", std::format("{}", std::clamp(v, 0.0f, 1.0f)));
+					set_key("fogMaxOpacity", std::format("{}", std::clamp(v, 0.0f, 0.65f)));
 				}
 				if (find_num("HDRColorIntensity", v) && v > 0.0f)
 				{
-					set_key("fogColorIntensity", std::format("{}", v));
+					set_key("fogColorIntensity", std::format("{}", v / sky_scale));
 				}
 				if (find_num("skyFogIntensity", v))
 				{
@@ -213,20 +211,8 @@ namespace zonetool::convert::h1_iw7
 				{
 					{"tonemap", "tonemapMode"},
 					{"tonemapauto", "tonemapAuto"},
-					{"tonemapautoexposureadjust", "tonemapAutoExposureAdjust"},
-					{"tonemapexposureadjust", "tonemapExposureAdjust"},
-					{"tonemapmaxexposure", "tonemapMaxExposure"},
 					{"tonemapadaptspeed", "tonemapAdaptSpeed"},
-					{"tonemapdarkev", "tonemapDarkEv"},
-					{"tonemapmidev", "tonemapMidEv"},
-					{"tonemaplightev", "tonemapLightEv"},
-					{"tonemapdarkexposureadjust", "tonemapDarkExposureAdjust"},
-					{"tonemapmidexposureadjust", "tonemapMidExposureAdjust"},
-					{"tonemaplightexposureadjust", "tonemapLightExposureAdjust"},
-					{"tonemapminexposureadjust", "tonemapMinExposureAdjust"},
-					{"tonemapmaxexposureadjust", "tonemapMaxExposureAdjust"},
 					{"tonemapwhite", "tonemapWhitePoint"},
-					{"tonemapblack", "tonemapBlackPoint"},
 					{"tonemapshoulder", "tonemapShoulder"},
 					{"tonemapcrossover", "tonemapCrossover"},
 					{"tonemaptoe", "tonemapToe"},
@@ -246,20 +232,25 @@ namespace zonetool::convert::h1_iw7
 
 					const auto key = utils::string::to_lower(line.substr(0, comma));
 					const auto val = line.substr(comma + 1);
-					if (key == "tonemaplockautoexposureadjust")
-					{
-						set_key("tonemapAutoExposureAdjustCurve", val == "0" ? "1" : "0");
-					}
-					else if (key == "tonemapmaxexposure" && std::strtof(val.c_str(), nullptr) <= 0.0f)
-					{
-						continue;
-					}
-					else if (const auto target = lightset_keys.find(key); target != lightset_keys.end())
+					if (const auto target = lightset_keys.find(key); target != lightset_keys.end())
 					{
 						set_key(target->second, val);
 					}
 				}
 			}
+
+			set_key("tonemapBlackPoint", "0");
+			set_key("tonemapAutoExposureAdjustCurve", "1");
+			set_key("tonemapDarkEv", "9");
+			set_key("tonemapMidEv", "11");
+			set_key("tonemapLightEv", "14");
+			set_key("tonemapDarkExposureAdjust", "0");
+			set_key("tonemapMidExposureAdjust", "-0.25");
+			set_key("tonemapLightExposureAdjust", "0.5");
+			set_key("tonemapMinExposureAdjust", "-1");
+			set_key("tonemapMaxExposureAdjust", "0.75");
+			set_key("tonemapMaxExposure", "10");
+			set_key("tonemapExposure", "10");
 
 			zonetool::filesystem::file wf(entry.vision_name);
 			wf.open("wb");
@@ -886,7 +877,7 @@ namespace zonetool::convert::h1_iw7
 					}
 				}
 			}
-			const auto anim_func = anim_body.empty() ? std::string{} : std::format("\nzt_play_animated_models()\n{{{}\n}}\n", anim_body);
+			const auto anim_func = anim_body.empty() ? std::string{} : std::format("\nzt_play_animated_models()\n{{\n    wait( 0.05 );{}\n}}\n", anim_body);
 			level::dump_net_const_strings(dumped_anims);
 
 			std::vector<map_loop_sound> loop_sounds;
@@ -997,6 +988,7 @@ zt_interval_sound( origin, alias, min_delay, max_delay )
 					&& std::string_view(material->techniqueSet->name).starts_with("wc_sky") && material->constantCount == 1)
 				{
 					g_sky_intensity = material->constantTable[0].literal[0];
+					target::particle_system::set_sky_intensity(g_sky_intensity);
 					if (material->textureCount >= 1 && material->textureTable && material->textureTable[0].u.image
 						&& material->textureTable[0].u.image->name)
 					{
@@ -1157,7 +1149,9 @@ zt_interval_sound( origin, alias, min_delay, max_delay )
 				dump_level(world.c_str());
 			}
 
+			target::particle_system::set_sky_intensity(g_sky_intensity);
 			target::particle_system::finish();
+			target::xmodel::clear_dynamic_physics();
 			target::clip_map::clear_scriptable_anims();
 			g_vision_cache.clear();
 			g_level_scripts.clear();

@@ -658,6 +658,7 @@ namespace zonetool::h1
 					bool occlusion;
 					bool detail;
 					bool packed;
+					bool packed_alpha;
 				};
 
 				struct layered_techset
@@ -669,13 +670,17 @@ namespace zonetool::h1
 				const std::vector<std::string> packed_layered_world_techsets =
 				{
 					"w_l_sm_blend_b0c0s0nl0p0_b1c1s1nl1v1p1",
-					"w_l_sm_blend_b0c0s0o0nl0p0_b1c1s1ol1nl1v1p1",
 					"w_l_sm_replace_r0c0s0nl0p0_b1c1s1nl1v1p1",
-					"w_l_sm_replace_r0c0s0o0nl0p0_b1c1s1ol1nl1v1p1",
+					"w_l_sm_replace_r0c0s0nl0p0_b1c1s1nl1pa1_b2c2s2nl2v2p2",
+					"w_l_sm_replace_r0c0s0nl0p0_b1c1s1nl1v1p1_b2c2s2nl2pa2",
 					"w_l_sm_replace_r0c0s0nl0p0_b1c1s1nl1v1p1_b2c2s2nl2v2p2",
-					"w_l_sm_replace_r0c0s0o0nl0p0_b1c1s1ol1nl1v1p1_b2c2s2ol2nl2v2p2",
+					"w_l_sm_replace_r0c0s0nl0p0_b1c1s1nl1pa1_b2c2s2nl2pa2_b3c3s3nl3v3p3",
+					"w_l_sm_replace_r0c0s0nl0p0_b1c1s1nl1pa1_b2c2s2nl2v2p2_b3c3s3nl3pa3",
+					"w_l_sm_replace_r0c0s0nl0p0_b1c1s1nl1pa1_b2c2s2nl2v2p2_b3c3s3nl3v3p3",
+					"w_l_sm_replace_r0c0s0nl0p0_b1c1s1nl1v1p1_b2c2s2nl2pa2_b3c3s3nl3pa3",
+					"w_l_sm_replace_r0c0s0nl0p0_b1c1s1nl1v1p1_b2c2s2nl2pa2_b3c3s3nl3v3p3",
+					"w_l_sm_replace_r0c0s0nl0p0_b1c1s1nl1v1p1_b2c2s2nl2v2pa2_b3c3s3nl3pa3",
 					"w_l_sm_replace_r0c0s0nl0p0_b1c1s1nl1v1p1_b2c2s2nl2v2p2_b3c3s3nl3v3p3",
-					"w_l_sm_replace_r0c0s0o0nl0p0_b1c1s1ol1nl1v1p1_b2c2s2ol2nl2v2p2_b3c3s3ol3nl3v3p3",
 				};
 
 				// TODO: stock IW7 unpacked layered world techsets, replace with a native port
@@ -816,6 +821,7 @@ namespace zonetool::h1
 							layer.occlusion |= token == "ol" || token == "o";
 							layer.detail |= token == "ql";
 							layer.packed |= token == "p" || token == "pa";
+							layer.packed_alpha |= token == "pa";
 						}
 					}
 
@@ -1007,6 +1013,7 @@ namespace zonetool::h1
 					const std::array<unsigned int, 4> reveal_hashes{886589909u, 3487663172u, 3487663175u, 3487663174u};
 					const std::array<unsigned int, 4> occlusion_hashes{2771134132u, 1253113093u, 1253113094u, 1253113095u};
 					const std::array<unsigned int, 2> detail_hashes{3948059469u, 1436943580u};
+					const std::array<unsigned int, 4> h1_occ_hashes{1610742065u, 1614880608u, 1614880611u, 1614880610u};
 
 					ordered_json table = json::array();
 					const auto add = [&](const unsigned int hash, const unsigned char semantic, const char first, const std::size_t layer, const std::string& image)
@@ -1031,15 +1038,23 @@ namespace zonetool::h1
 					{
 						add(occlusion_hashes[0], zonetool::iw7::TS_SPECULAR_OCCLUSION_MAP, 's', 0, "$white");
 					}
+					const MaterialTextureDef* inherited_occ = nullptr;
 					for (auto i = 0u; i < techset.layers.size(); i++)
 					{
+						if (i < h1_occ_hashes.size())
+						{
+							if (const auto* layer_occ = find_texture(asset, h1_occ_hashes[i]))
+							{
+								inherited_occ = layer_occ;
+							}
+						}
 						const auto& layer = techset.layers[i];
 						if (layer.packed)
 						{
 							const auto* col = find_texture(asset, color_hashes[i]);
 							const auto* nml = find_texture(asset, normal_hashes[i]);
 							const auto* spec = find_texture(asset, specular_hashes[i]);
-							const auto* occ = i == 0 ? find_texture(asset, 1610742065u) : nullptr;
+							const auto* occ = inherited_occ;
 							const auto packed = gfximage::dump_packed(col ? col->u.image : nullptr, nml ? nml->u.image : nullptr,
 								spec ? spec->u.image : nullptr, occ ? occ->u.image : nullptr);
 							add(color_hashes[i], zonetool::iw7::TS_COLOR_SPECULAR_MAP, 'c', i, packed ? packed->color_specular : source_image(color_hashes[i], "$white"));
@@ -1048,7 +1063,13 @@ namespace zonetool::h1
 							{
 								const auto* reveal = find_texture(asset, reveal_hashes[i]);
 								add(occlusion_hashes[i], zonetool::iw7::TS_ALPHA_REVEAL_THICKNESS_MAP, 's', i, reveal
-									? gfximage::dump_packed_reveal(reveal->u.image, get_h1_reveal_sharpness(asset, i)) : "$white");
+									? gfximage::dump_packed_reveal(col ? col->u.image : nullptr, reveal->u.image, get_h1_reveal_sharpness(asset, i))
+									: (packed ? packed->alpha : "$white"));
+							}
+							else if (layer.packed_alpha)
+							{
+								add(occlusion_hashes[i], zonetool::iw7::TS_ALPHA_REVEAL_THICKNESS_MAP, 's', i,
+									packed ? packed->alpha : "$white");
 							}
 							continue;
 						}
@@ -1531,8 +1552,11 @@ namespace zonetool::h1
 					}
 					else if (is_packed_v0p0)
 					{
+						const auto* col = find_texture(asset, 2695565377u);
 						const auto* reveal = find_texture(asset, 886589909u);
-						add_packed(reveal ? gfximage::dump_packed_reveal(reveal->u.image, get_h1_reveal_sharpness(asset, 0)) : "$white",
+						add_packed(reveal
+							? gfximage::dump_packed_reveal(col ? col->u.image : nullptr, reveal->u.image, get_h1_reveal_sharpness(asset, 0))
+							: "$white",
 							zonetool::iw7::TS_ALPHA_REVEAL_THICKNESS_MAP, 's', 2771134132u);
 					}
 				}

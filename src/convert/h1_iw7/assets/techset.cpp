@@ -946,11 +946,15 @@ cbuffer per_object : register(b1)
 cbuffer stable : register(b2)
 {
 	float4 world_matrix_eye_offset;
+	float4 eye_offset;
 	float4 game_time;
 	float4 sun_light_dir;
 	float4 sun_light_color;
 	float4 fog_params;
 	float4 fog_color;
+	float4 fog_sun_consts;
+	float4 fog_sun_color;
+	float4 fog_sun_dir;
 };
 
 cbuffer material : register(b3)
@@ -1024,7 +1028,7 @@ vs_out main(float3 position : SV_POSITION, float4 color : COLOR0, float4 texcoor
 {
 	vs_out o;
 	float4 wp = to_world(position);
-	float3 abs_pos = wp.xyz + world_matrix_eye_offset.xyz;
+	float3 abs_pos = wp.xyz + eye_offset.xyz;
 
 	float2 uv0 = ocean_scroll_uv(abs_pos.xy, ocean_uv_wave0, ocean_img_size_wave);
 	float2 uv1 = ocean_scroll_uv(abs_pos.xy, ocean_uv_wave1, ocean_img_size_wave);
@@ -1068,9 +1072,11 @@ struct ps_in
 
 float2 decode_octahedral_normal(float4 texel)
 {
-	float a = (texel.y - 0.5f) * 2.0f;
-	float b = (texel.w - 0.5f) * 2.0f;
-	return float2((a + b) * 0.5f, (a - b) * 0.5f);
+	float g = texel.y * 2.0f - 1.0f;
+	float a = texel.w * 2.0f - 1.0f;
+	float2 xy = float2((a + g) * 0.5f, (g - a) * 0.5f);
+	float z = max(1.0f - abs(xy.x) - abs(xy.y), 0.0f);
+	return normalize(float3(xy, z)).xy;
 }
 
 float4 shade_ocean(ps_in input, bool use_foam)
@@ -1088,47 +1094,63 @@ float4 shade_ocean(ps_in input, bool use_foam)
 	float2 d0 = decode_octahedral_normal(detail_map.Sample(detail_sampler, uv_d0)) * ocean_misc_parms.w;
 	float2 d1 = decode_octahedral_normal(detail_map.Sample(detail_sampler, uv_d1)) * ocean_misc_parms.z;
 
-	float3 n_base = normalize(w0.xyz * mask.x + w1.xyz * mask.y);
-	float det_atten = saturate(1.0f - (-n_base.z * ocean_misc_parms.y));
-	float3 N = normalize(float3(n_base.xy + (d0 + d1) * 0.25f * (det_atten * det_atten), max(n_base.z, 0.05f)));
+	float4 r4 = w0 * mask.x + w1 * mask.y;
+	float3 n_base = normalize(r4.xyz);
+	float det_atten = saturate(1.0f - (-r4.w * ocean_misc_parms.y));
+	det_atten *= det_atten;
+	float3 N = normalize(float3(n_base.xy + (d0 + d1) * 0.25f * det_atten, max(n_base.z, 0.05f)));
 
-	float3 V = normalize(-input.eye_rel_pos);
+	float3 V_to_surf = normalize(input.eye_rel_pos);
+	float3 V = -V_to_surf;
 	float3 L = normalize(sun_light_dir.xyz);
 	float3 H = normalize(L + V);
 
 	float NdotL = saturate(dot(N, L));
+	float NdotV = saturate(dot(N, V));
+	float NdotH = saturate(dot(N, H));
 	float VdotH = saturate(dot(V, H));
-	float fresnel = lerp(0.02f, 1.0f, pow(saturate(1.0f - VdotH), max(env_map_parms.z, 1.0f)));
+	float invNdotV = saturate(dot(V_to_surf, N) + 1.0f);
 
-	float3 R = reflect(-V, N);
+	float crest = saturate(((w0.w * mask.x) * ocean_foam_weights.x + (w1.w * mask.y) * ocean_foam_weights.y - ocean_foam_parms.x) * ocean_foam_parms.y);
+	crest *= crest;
+	float foam_u = use_foam ? (crest * ocean_foam_parms.w) : 0.0f;
+
+	float u_lut = saturate(lerp(invNdotV * invNdotV, 1.0f, foam_u));
+	float3 water_albedo = color_map.Sample(color_sampler, float2(u_lut, 0.5f)).rgb;
+	water_albedo *= water_albedo;
+
+	float3 R = reflect(V_to_surf, N);
 	R.z = max(R.z, 0.02f);
 	float3 sky_refl = max(sky_cube.Sample(sky_sampler, R).rgb * hdr_color_parms.x + hdr_color_parms.y, 0.0f) * 10.0f;
+	float3 sky_ambient = max(sky_cube.SampleLevel(sky_sampler, float3(0.0f, 0.0f, 1.0f), 6.0f).rgb * hdr_color_parms.x + hdr_color_parms.y, 0.0f) * 10.0f * 0.25f;
+
+	float fresnel_sun = lerp(0.02f, max(env_map_parms.y, 0.02f), pow(saturate(1.0f - VdotH), max(env_map_parms.z, 1.0f)));
+	float fresnel_env = saturate(lerp(0.02f, 1.0f, pow(1.0f - NdotV, max(env_map_parms.z, 1.0f))) * max(env_map_parms.x * 0.25f, 0.25f));
 
 	float gloss = saturate(ocean_spec_parms.w);
 	float a2 = 2.0f / (exp2(gloss * 16.0f) + 2.0f);
-	float NdotH = saturate(dot(N, H));
 	float denom = (NdotH * NdotH) * (a2 - 1.0f) + 1.0f;
 	float D = a2 / (3.14159265f * denom * denom);
-	float spec = D * 0.25f * NdotL * fresnel;
+	float3 spec_sun = sun_light_color.rgb * (D * 0.25f * NdotL * fresnel_sun);
+	float3 spec_total = (sky_refl * fresnel_env + spec_sun) * ocean_spec_parms.rgb;
 
-	float3 base_col = color_map.Sample(color_sampler, input.texcoord).rgb;
-	float3 water_body = base_col * float3(0.03f, 0.08f, 0.10f) * (0.25f + 0.75f * NdotL) * max(sun_light_color.rgb, 0.5f);
-	float3 color = lerp(water_body, sky_refl, fresnel) + sun_light_color.rgb * spec;
-
+	float3 lighting = NdotL * sun_light_color.rgb * 0.35f + sky_ambient;
+	float3 albedo = water_albedo;
 	if (use_foam)
 	{
-		float2 uv_foam = ocean_scroll_uv(xy, ocean_uv_foam, ocean_img_size_foam);
+		float2 uv_foam = ocean_scroll_uv(xy, ocean_uv_foam, ocean_img_size_foam) + (w0.xy * mask.x) * ocean_foam_parms.z;
 		float4 foam_tex = foam_map.Sample(foam_sampler, uv_foam);
-		float crest = saturate((w0.w * mask.x * ocean_foam_weights.x + w1.w * mask.y * ocean_foam_weights.y - ocean_foam_parms.x) * ocean_foam_parms.y);
-		crest *= crest;
 		float foam_alpha = saturate(crest * foam_tex.a);
-		float3 foam_lit = foam_tex.rgb * (0.35f + 0.65f * NdotL) * max(sun_light_color.rgb, 0.5f);
-		color = lerp(color, foam_lit, foam_alpha);
+		albedo = lerp(water_albedo, foam_tex.rgb * foam_tex.rgb, foam_alpha);
 	}
+	float3 color = albedo * lighting + spec_total;
 
 	float dist = length(input.eye_rel_pos);
-	float fog_d = saturate(1.0f - exp(-max(dist - fog_params.x, 0.0f) * max(fog_params.z, 0.00008f)));
-	color = lerp(color, fog_color.rgb, fog_d * 0.65f);
+	float sun_t = saturate((dot(fog_sun_dir.xyz, V_to_surf) - fog_sun_consts.y) * fog_sun_consts.z);
+	float3 fcol = lerp(fog_color.rgb, fog_sun_color.rgb, sun_t);
+	float2 fexp = max(exp2((dist * fog_sun_consts.wx + fog_params.ww) * 1.442695f), fog_params.yy);
+	float trans = saturate(lerp(fexp.x, fexp.y, sun_t));
+	color = color * trans + fcol * (1.0f - trans);
 	return float4(min(color, 65504.0f), 1.0f);
 }
 )";
@@ -1217,7 +1239,8 @@ float4 main(ps_in input) : SV_TARGET
 					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_VS, 0, zonetool::iw7::CONST_SRC_CODE_TRANSPOSE_WORLD_MATRIX0, 4));
 					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_VS, 0, zonetool::iw7::CONST_SRC_CODE_TRANSPOSE_VIEW_PROJECTION_MATRIX, 4));
 					args.emplace_back(make_code_arg(stage_vs_ps, 0, zonetool::iw7::CONST_SRC_CODE_WORLD_MATRIX_EYE_OFFSET, 1));
-					args.emplace_back(make_code_arg(stage_vs_ps, 1, zonetool::iw7::CONST_SRC_CODE_GAMETIME, 1));
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_VS, 1, zonetool::iw7::CONST_SRC_CODE_EYEOFFSET, 1));
+					args.emplace_back(make_code_arg(stage_vs_ps, 2, zonetool::iw7::CONST_SRC_CODE_GAMETIME, 1));
 
 					for (std::uint16_t row = 0; row < ocean_const_hashes.size(); row++)
 					{
@@ -1232,7 +1255,7 @@ float4 main(ps_in input) : SV_TARGET
 					pass.stableArgCount = static_cast<unsigned char>(args.size() - pass.perPrimArgCount - pass.perObjArgCount);
 					pass.perPrimArgSize = 64;
 					pass.perObjArgSize = 64;
-					pass.stableArgSize = 32;
+					pass.stableArgSize = 48;
 					pass.customBufferFlags = 1;
 					pass.depthStencilStateMask = 0x17;
 					pass.resourceFlags = zonetool::iw7::PASS_RESOURCE_PER_PRIM_BUFFER | zonetool::iw7::PASS_RESOURCE_PER_OBJECT_BUFFER
@@ -1262,11 +1285,15 @@ float4 main(ps_in input) : SV_TARGET
 					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_VS, 0, zonetool::iw7::CONST_SRC_CODE_TRANSPOSE_WORLD_MATRIX0, 4));
 					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_VS, 0, zonetool::iw7::CONST_SRC_CODE_TRANSPOSE_VIEW_PROJECTION_MATRIX, 4));
 					args.emplace_back(make_code_arg(stage_vs_ps, 0, zonetool::iw7::CONST_SRC_CODE_WORLD_MATRIX_EYE_OFFSET, 1));
-					args.emplace_back(make_code_arg(stage_vs_ps, 1, zonetool::iw7::CONST_SRC_CODE_GAMETIME, 1));
-					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_PS, 2, zonetool::iw7::CONST_SRC_CODE_SUN_LIGHT_DIR, 1));
-					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_PS, 3, zonetool::iw7::CONST_SRC_CODE_SUN_LIGHT_COLOR_AND_UV, 1));
-					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_PS, 4, zonetool::iw7::CONST_SRC_CODE_FOG, 1));
-					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_PS, 5, zonetool::iw7::CONST_SRC_CODE_FOG_COLOR, 1));
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_VS, 1, zonetool::iw7::CONST_SRC_CODE_EYEOFFSET, 1));
+					args.emplace_back(make_code_arg(stage_vs_ps, 2, zonetool::iw7::CONST_SRC_CODE_GAMETIME, 1));
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_PS, 3, zonetool::iw7::CONST_SRC_CODE_SUN_LIGHT_DIR, 1));
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_PS, 4, zonetool::iw7::CONST_SRC_CODE_SUN_LIGHT_COLOR_AND_UV, 1));
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_PS, 5, zonetool::iw7::CONST_SRC_CODE_FOG, 1));
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_PS, 6, zonetool::iw7::CONST_SRC_CODE_FOG_COLOR, 1));
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_PS, 7, zonetool::iw7::CONST_SRC_CODE_FOG_SUN_CONSTS, 1));
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_PS, 8, zonetool::iw7::CONST_SRC_CODE_FOG_SUN_COLOR, 1));
+					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_PS, 9, zonetool::iw7::CONST_SRC_CODE_FOG_SUN_DIR, 1));
 
 					for (std::uint16_t row = 0; row < ocean_const_hashes.size(); row++)
 					{
@@ -1298,7 +1325,7 @@ float4 main(ps_in input) : SV_TARGET
 					pass.stableArgCount = static_cast<unsigned char>(args.size() - pass.perPrimArgCount - pass.perObjArgCount);
 					pass.perPrimArgSize = 64;
 					pass.perObjArgSize = 64;
-					pass.stableArgSize = 96;
+					pass.stableArgSize = 160;
 					pass.customBufferFlags = 1;
 					pass.depthStencilStateMask = 1;
 					pass.resourceFlags = zonetool::iw7::PASS_RESOURCE_PER_PRIM_BUFFER | zonetool::iw7::PASS_RESOURCE_PER_OBJECT_BUFFER

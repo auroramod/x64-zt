@@ -39,6 +39,17 @@ namespace zonetool::h1
 
 					return new_name;
 				}
+
+				std::uint32_t fnv1a_32(const std::string_view text)
+				{
+					std::uint32_t hash = 2166136261u;
+					for (const unsigned char ch : text)
+					{
+						hash ^= ch;
+						hash *= 16777619u;
+					}
+					return hash;
+				}
 			}
 
 			zonetool::iw7::TextureSemantic convert(IMG_TS ts)
@@ -681,7 +692,10 @@ namespace zonetool::h1
 				bool write_packed_image(GfxImage* source, const std::string& name, const DirectX::ScratchImage& rgba, const DXGI_FORMAT format,
 					const zonetool::iw7::TextureSemantic semantic, const unsigned int flags, const DirectX::TEX_FILTER_FLAGS mip_filter)
 				{
-					const auto header_path = "images\\"s + clean_name(name) + ".iw7Image";
+					const auto cleaned = clean_name(name);
+					const auto& meta = rgba.GetMetadata();
+					const bool make_streamed = std::max(meta.width, meta.height) >= 256;
+					const auto header_path = (make_streamed ? "streamed_images\\"s : "images\\"s) + cleaned + ".iw7Image";
 					if (utils::io::file_exists(filesystem::get_dump_path() + header_path))
 					{
 						return true;
@@ -690,14 +704,14 @@ namespace zonetool::h1
 					DirectX::ScratchImage mips;
 					if (FAILED(DirectX::GenerateMipMaps(*rgba.GetImage(0, 0, 0), mip_filter | DirectX::TEX_FILTER_FORCE_NON_WIC, 0, mips)))
 					{
-						ZONETOOL_WARNING("Cannot generate mips of packed image \"%s\" (%zux%zu)", name.data(), rgba.GetMetadata().width, rgba.GetMetadata().height);
+						ZONETOOL_WARNING("Cannot generate mips of packed image \"%s\" (%zux%zu)", name.data(), meta.width, meta.height);
 						return false;
 					}
 
 					auto compressed = image_compress::compress(mips, format, DirectX::TEX_COMPRESS_DEFAULT);
 					if (!compressed)
 					{
-						ZONETOOL_WARNING("Cannot compress packed image \"%s\" (%zux%zu)", name.data(), rgba.GetMetadata().width, rgba.GetMetadata().height);
+						ZONETOOL_WARNING("Cannot compress packed image \"%s\" (%zux%zu)", name.data(), meta.width, meta.height);
 						return false;
 					}
 
@@ -705,24 +719,92 @@ namespace zonetool::h1
 					auto* image = convert(source, allocator);
 					image->name = name.data();
 					image->imageFormat = format;
-					image->flags = flags;
 					image->mapType = zonetool::iw7::MAPTYPE_2D;
 					image->semantic = semantic;
+					std::memset(image->streams, 0, sizeof(image->streams));
+
+					const auto mip_levels = compressed->GetMetadata().mipLevels;
+					if (make_streamed && mip_levels >= 2)
+					{
+						const auto max_dim = std::max(compressed->GetMetadata().width, compressed->GetMetadata().height);
+						std::size_t stream0_mip = 0;
+						while ((max_dim >> stream0_mip) > 128 && stream0_mip < 3 && stream0_mip + 1 < mip_levels)
+						{
+							stream0_mip++;
+						}
+						const auto num_streams = stream0_mip + 1;
+
+						image->flags = flags | zonetool::iw7::IMG_DISK_FLAG_STREAMED;
+						image->category = zonetool::iw7::IMG_CATEGORY_LOAD_FROM_FILE;
+						std::memset(&image->picmip, 0, sizeof(image->picmip));
+						std::memset(&image->cardMemory, 0, sizeof(image->cardMemory));
+						image->width = 1;
+						image->height = 1;
+						image->depth = 1;
+						image->numElements = 1;
+						image->levelCount = 1;
+						image->streamed = 1;
+						image->unknown1 = 0;
+						image->pixelData = nullptr;
+
+						unsigned int cumulative_bytes = 0;
+						for (std::size_t s = 0; s < num_streams; s++)
+						{
+							const auto first_mip = (num_streams - 1) - s;
+							const auto end_mip = s == 0 ? mip_levels : first_mip + 1;
+							std::string stream_bytes;
+							for (std::size_t m = first_mip; m < end_mip; m++)
+							{
+								const auto* mip = compressed->GetImage(m, 0, 0);
+								stream_bytes.append(reinterpret_cast<const char*>(mip->pixels), mip->slicePitch);
+							}
+
+							const auto stream_path = std::format("{}streamed_images\\{}_stream{}.pixels", filesystem::get_dump_path(), cleaned, s);
+							if (!utils::io::write_file(stream_path, stream_bytes, false))
+							{
+								ZONETOOL_WARNING("Cannot write stream %zu of packed image \"%s\"", s, name.data());
+								return false;
+							}
+
+							cumulative_bytes += static_cast<unsigned int>(stream_bytes.size());
+							const auto* top_mip = compressed->GetImage(first_mip, 0, 0);
+							image->streams[s].width = static_cast<unsigned short>(top_mip->width);
+							image->streams[s].height = static_cast<unsigned short>(top_mip->height);
+							image->streams[s].levelCountAndSize.levelCount = static_cast<unsigned int>(mip_levels - first_mip);
+							image->streams[s].levelCountAndSize.pixelSize = cumulative_bytes;
+						}
+
+						image->dataLen1 = 0;
+						image->dataLen2 = cumulative_bytes;
+
+						assetmanager::dumper write;
+						if (!write.open(header_path))
+						{
+							ZONETOOL_WARNING("Cannot open \"%s\"", header_path.data());
+							return false;
+						}
+
+						write.dump_single(image);
+						write.dump_string(image->name);
+						write.close();
+						return true;
+					}
+
+					image->flags = flags;
 					image->width = static_cast<unsigned short>(compressed->GetMetadata().width);
 					image->height = static_cast<unsigned short>(compressed->GetMetadata().height);
 					image->depth = 1;
 					image->numElements = 1;
-					image->levelCount = static_cast<unsigned char>(compressed->GetMetadata().mipLevels);
+					image->levelCount = static_cast<unsigned char>(mip_levels);
 					image->dataLen1 = static_cast<unsigned int>(compressed->GetPixelsSize());
 					image->dataLen2 = image->dataLen1;
 					image->streamed = false;
 					image->pixelData = compressed->GetPixels();
-					std::memset(image->streams, 0, sizeof(image->streams));
 
 					assetmanager::dumper write;
-					if (!write.open(header_path))
+					if (!write.open("images\\"s + cleaned + ".iw7Image"))
 					{
-						ZONETOOL_WARNING("Cannot open \"%s\"", header_path.data());
+						ZONETOOL_WARNING("Cannot open \"%s\"", ("images\\"s + cleaned + ".iw7Image").data());
 						return false;
 					}
 
@@ -767,7 +849,21 @@ namespace zonetool::h1
 						out[0] = to_unorm8(source[0]);
 						out[1] = to_unorm8(source[1]);
 						out[2] = to_unorm8(source[2]);
-						out[3] = 10; // dielectric reflectance
+						if (specular_pixels)
+						{
+							const auto* spec_src = sample_nearest(*specular_pixels->GetImage(0, 0, 0), x, y, width, height);
+							const float spec_lum = srgb_to_linear(spec_src[0]) * 0.2126f
+								+ srgb_to_linear(spec_src[1]) * 0.7152f
+								+ srgb_to_linear(spec_src[2]) * 0.0722f;
+							const float f0 = spec_lum <= 0.20f
+								? std::clamp(spec_lum, 0.01f, 0.095f)
+								: std::clamp(0.10f + (spec_lum - 0.20f) / 0.80f * 0.90f, 0.10f, 1.0f);
+							out[3] = to_unorm8(f0);
+						}
+						else
+						{
+							out[3] = 10;
+						}
 					});
 
 					const auto alpha = build_rgba(width, height, [&](const std::size_t x, const std::size_t y, std::uint8_t* out)
@@ -809,8 +905,11 @@ namespace zonetool::h1
 
 					packed_images result;
 					result.color_specular = std::format("{}_packed_cs", color->name);
-					result.normal_gloss = std::format("{}_{}_packed_{}", normal ? normal->name : "$identitynormalmap",
-						specular ? specular->name : "00000000", occlusion_pixels ? "nog" : "ng");
+					result.normal_gloss = occlusion_pixels
+						? std::format("{}_{}_packed_nog_{:08x}", normal ? normal->name : "$identitynormalmap",
+							specular ? specular->name : "00000000", fnv1a_32(occlusion->name))
+						: std::format("{}_{}_packed_ng", normal ? normal->name : "$identitynormalmap",
+							specular ? specular->name : "00000000");
 					result.alpha = std::format("{}_packed_a", color->name);
 
 					const auto written =
@@ -916,42 +1015,50 @@ namespace zonetool::h1
 				return name;
 			}
 
-			std::string dump_packed_reveal(GfxImage* asset, const float sharpness)
+			std::string dump_packed_reveal(GfxImage* color, GfxImage* reveal, const float sharpness)
 			{
-				asset = find_loaded_image(asset);
-				if (!asset)
+				color = color && color->name[0] != '$' ? find_loaded_image(color) : nullptr;
+				reveal = find_loaded_image(reveal);
+				if (!reveal)
 				{
 					return "$white";
 				}
 
-				const auto name = std::format("{}~pr{}", asset->name, std::lround(sharpness * 10.0f));
-				const auto header_path = "images\\"s + clean_name(name) + ".iw7Image";
-				if (utils::io::file_exists(filesystem::get_dump_path() + header_path))
+				const auto name = color
+					? std::format("{}_{}~pr{}", color->name, reveal->name, std::lround(sharpness * 10.0f))
+					: std::format("{}~pr{}", reveal->name, std::lround(sharpness * 10.0f));
+				const auto cleaned = clean_name(name);
+				if (utils::io::file_exists(filesystem::get_dump_path() + "images\\"s + cleaned + ".iw7Image")
+					|| utils::io::file_exists(filesystem::get_dump_path() + "streamed_images\\"s + cleaned + ".iw7Image"))
 				{
 					return name;
 				}
 
 				try
 				{
-					const auto pixels = decode_top_level(asset);
-					if (!pixels)
+					const auto rev_pixels = decode_top_level(reveal);
+					if (!rev_pixels)
 					{
 						return "$white";
 					}
+					const auto col_pixels = color ? decode_top_level(color) : std::nullopt;
+					const auto& rev_img = *rev_pixels->GetImage(0, 0, 0);
+					const auto* col_img = col_pixels ? col_pixels->GetImage(0, 0, 0) : nullptr;
+					const auto width = std::max(rev_img.width, col_img ? col_img->width : std::size_t{0});
+					const auto height = std::max(rev_img.height, col_img ? col_img->height : std::size_t{0});
 
-					const auto& img = *pixels->GetImage(0, 0, 0);
 					const auto table = get_reveal_table(sharpness, false);
-					const auto rgba = build_rgba(img.width, img.height, [&](const std::size_t x, const std::size_t y, std::uint8_t* out)
+					const auto rgba = build_rgba(width, height, [&](const std::size_t x, const std::size_t y, std::uint8_t* out)
 					{
-						const auto* src = sample_nearest(img, x, y, img.width, img.height);
-						out[0] = 255;
+						const auto* src = sample_nearest(rev_img, x, y, width, height);
+						out[0] = col_img ? to_unorm8(sample_nearest(*col_img, x, y, width, height)[3]) : 255;
 						out[1] = table[to_unorm8(src[0])];
 						out[2] = 255;
 						out[3] = 255;
 					});
 
-					if (!write_packed_image(asset, name, rgba, DXGI_FORMAT_BC7_UNORM, zonetool::iw7::TS_ALPHA_REVEAL_THICKNESS_MAP,
-						zonetool::iw7::IMG_DISK_FLAG_GAMMA_SRGB | zonetool::iw7::IMG_DISK_FLAG_PACKED_ATLAS, DirectX::TEX_FILTER_DEFAULT))
+					if (!write_packed_image(reveal, name, rgba, DXGI_FORMAT_BC7_UNORM, zonetool::iw7::TS_ALPHA_REVEAL_THICKNESS_MAP,
+						zonetool::iw7::IMG_DISK_FLAG_PACKED_ATLAS, DirectX::TEX_FILTER_DEFAULT))
 					{
 						return "$white";
 					}

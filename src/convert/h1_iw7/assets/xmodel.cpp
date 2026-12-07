@@ -91,6 +91,183 @@ namespace zonetool::h1
 					return true;
 				}
 
+				std::unordered_map<std::string, float> dynamic_physics_requests;
+
+				target::havok::builder::polytope box_polytope(const Bounds& bounds)
+				{
+					target::havok::builder::polytope box{};
+					float mins[3], maxs[3];
+					for (auto axis = 0; axis < 3; axis++)
+					{
+						mins[axis] = bounds.midPoint[axis] - bounds.halfSize[axis];
+						maxs[axis] = bounds.midPoint[axis] + bounds.halfSize[axis];
+					}
+
+					for (auto i = 0; i < 8; i++)
+					{
+						box.verts.push_back({(i & 1) ? maxs[0] : mins[0], (i & 2) ? maxs[1] : mins[1], (i & 4) ? maxs[2] : mins[2]});
+					}
+
+					const struct { int axis; float sign; std::uint8_t corners[4]; } faces[6] =
+					{
+						{0, -1.0f, {0, 4, 6, 2}}, {0, 1.0f, {1, 3, 7, 5}},
+						{1, -1.0f, {0, 1, 5, 4}}, {1, 1.0f, {2, 6, 7, 3}},
+						{2, -1.0f, {0, 2, 3, 1}}, {2, 1.0f, {4, 5, 7, 6}},
+					};
+
+					for (const auto& face : faces)
+					{
+						target::havok::builder::polytope_face new_face{};
+						new_face.plane[face.axis] = face.sign;
+						new_face.plane[3] = face.sign > 0.0f ? maxs[face.axis] : -mins[face.axis];
+						new_face.indices.assign(face.corners, face.corners + 4);
+						box.faces.emplace_back(std::move(new_face));
+					}
+
+					return box;
+				}
+
+				std::vector<target::havok::builder::polytope> extract_h1_phys_collmap(const PhysCollmap* collmap)
+				{
+					std::vector<target::havok::builder::polytope> out;
+					if (!collmap || !collmap->geoms || !collmap->count)
+					{
+						return out;
+					}
+
+					for (unsigned int g = 0; g < collmap->count; g++)
+					{
+						const auto* poly = collmap->geoms[g].data;
+						if (!poly || !poly->m_aVertices || !poly->m_aPlanes || !poly->m_aSubEdges || !poly->m_aFaceSubEdges
+							|| poly->m_vertexCount < 4 || poly->m_vertexCount > 255 || poly->m_faceCount < 4)
+						{
+							continue;
+						}
+
+						target::havok::builder::polytope convex{};
+						convex.verts.reserve(static_cast<std::size_t>(poly->m_vertexCount));
+						float centroid[3]{};
+						for (int v = 0; v < poly->m_vertexCount; v++)
+						{
+							const auto& pt = poly->m_aVertices[v];
+							convex.verts.push_back({pt.x, pt.y, pt.z});
+							centroid[0] += pt.x;
+							centroid[1] += pt.y;
+							centroid[2] += pt.z;
+						}
+						for (auto& c : centroid)
+						{
+							c /= static_cast<float>(poly->m_vertexCount);
+						}
+
+						bool valid_hull = true;
+						for (int f = 0; f < poly->m_faceCount; f++)
+						{
+							target::havok::builder::polytope_face face{};
+							const unsigned int start = poly->m_aFaceSubEdges[f];
+							unsigned int edge = start;
+							for (int step = 0; step < poly->m_subEdgeCount; step++)
+							{
+								if (edge >= static_cast<unsigned int>(poly->m_subEdgeCount))
+								{
+									valid_hull = false;
+									break;
+								}
+								const auto v_idx = poly->m_aSubEdges[edge].tail;
+								if (v_idx >= static_cast<unsigned int>(poly->m_vertexCount))
+								{
+									valid_hull = false;
+									break;
+								}
+								face.indices.push_back(v_idx);
+								edge = poly->m_aSubEdges[edge].next;
+								if (edge == start)
+								{
+									break;
+								}
+							}
+							if (!valid_hull || face.indices.size() < 3)
+							{
+								valid_hull = false;
+								break;
+							}
+
+							const auto& v0 = convex.verts[face.indices[0]];
+							const auto& v1 = convex.verts[face.indices[1]];
+							const auto& v2 = convex.verts[face.indices[2]];
+							float n[3] = {poly->m_aPlanes[f].normal.x, poly->m_aPlanes[f].normal.y, poly->m_aPlanes[f].normal.z};
+							const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+							if (len <= 1e-6f)
+							{
+								valid_hull = false;
+								break;
+							}
+							n[0] /= len; n[1] /= len; n[2] /= len;
+
+							const float to_face[3] = {v0[0] - centroid[0], v0[1] - centroid[1], v0[2] - centroid[2]};
+							if (to_face[0] * n[0] + to_face[1] * n[1] + to_face[2] * n[2] < 0.0f)
+							{
+								n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2];
+							}
+
+							const float e1[3] = {v1[0] - v0[0], v1[1] - v0[1], v1[2] - v0[2]};
+							const float e2[3] = {v2[0] - v0[0], v2[1] - v0[1], v2[2] - v0[2]};
+							const float cr[3] = {
+								e1[1] * e2[2] - e1[2] * e2[1],
+								e1[2] * e2[0] - e1[0] * e2[2],
+								e1[0] * e2[1] - e1[1] * e2[0],
+							};
+							if (cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] < 0.0f)
+							{
+								std::reverse(face.indices.begin(), face.indices.end());
+							}
+
+							face.plane[0] = n[0];
+							face.plane[1] = n[1];
+							face.plane[2] = n[2];
+							face.plane[3] = n[0] * v0[0] + n[1] * v0[1] + n[2] * v0[2];
+							convex.faces.emplace_back(std::move(face));
+						}
+
+						if (valid_hull && convex.faces.size() >= 4)
+						{
+							out.emplace_back(std::move(convex));
+						}
+					}
+
+					return out;
+				}
+
+				target::PhysicsAsset* generate_dynamic_physics_asset(XModel* asset, const float requested_mass, utils::memory::allocator& allocator)
+				{
+					target::havok::builder::dynamic_physics_asset_input dynamic{};
+					dynamic.convexes = extract_h1_phys_collmap(asset->physCollmap);
+					const bool used_box_fallback = dynamic.convexes.empty();
+					if (used_box_fallback)
+					{
+						dynamic.convexes.emplace_back(box_polytope(asset->bounds));
+					}
+
+					const float base_mass = requested_mass > 0.0f ? requested_mass
+						: (asset->physPreset && asset->physPreset->mass > 0.0f ? asset->physPreset->mass : 5.0f);
+					dynamic.mass = std::max(base_mass * 0.3f, 1.0f);
+					if (asset->collSurfs && asset->numCollSurfs > 0)
+					{
+						const auto iw7_flags = convert_surface_flags(asset->collSurfs[0].surfFlags);
+						dynamic.material_crc = target::clip_collision::material_crc(static_cast<std::uint32_t>(iw7_flags));
+					}
+
+					const auto blob = target::havok::builder::build_dynamic_physics_asset(dynamic);
+					if (blob.empty())
+					{
+						return nullptr;
+					}
+
+					ZONETOOL_INFO("XModel \"%s\": dynamic physics asset (%s, %zu hulls, mass %.2f)",
+						asset->name, used_box_fallback ? "bounds box" : "physCollmap", dynamic.convexes.size(), dynamic.mass);
+					return target::model_physics::make_physics_asset(asset->name, blob, allocator);
+				}
+
 				target::havok::builder::mesh_input collision_mesh(XModel* asset, const float model_scale)
 				{
 					target::havok::builder::mesh_input mesh{};
@@ -186,6 +363,16 @@ namespace zonetool::h1
 				return result;
 			}
 
+			void request_dynamic_physics(const std::string& model, const float mass)
+			{
+				dynamic_physics_requests[model] = mass;
+			}
+
+			void clear_dynamic_physics()
+			{
+				dynamic_physics_requests.clear();
+			}
+
 			std::vector<target::havok::builder::triangle> collision_triangles(XModel* asset)
 			{
 				return collision_mesh(asset, 1.0f).triangles;
@@ -204,7 +391,10 @@ namespace zonetool::h1
 				new_asset->shadowCutoffLod = 6; // iw5->iw7 sentinel; 0xFF caused models to fade out
 				new_asset->characterCollBoundsType = 1; // CharCollBoundsType_Human
 
-				new_asset->flags = asset->flags;
+				new_asset->flags = 0;
+				if (asset->flags & XMODEL_FLAG_ANIMATED_VERTS) new_asset->flags |= zonetool::iw7::XMODEL_FLAG_ANIMATED_VERTS;
+				if (asset->flags & XMODEL_FLAG_REACTIVEMOTION) new_asset->flags |= zonetool::iw7::XMODEL_FLAG_REACTIVE_MOTION;
+				if (asset->flags & XMODEL_FLAG_COMPOSITE) new_asset->flags |= zonetool::iw7::XMODEL_FLAG_COMPOSITE;
 
 				COPY_VALUE(numBones);
 				COPY_VALUE(numRootBones);
@@ -267,7 +457,7 @@ namespace zonetool::h1
 					std::memcpy(new_asset->lodInfo[i].partBits, asset->lodInfo[i].partBits, sizeof(new_asset->lodInfo[i].partBits));
 
 					new_asset->lodInfo[i].subdivLodValidMask = asset->lodInfo[i].subdivLodValidMask;
-					new_asset->lodInfo[i].flags = asset->lodInfo[i].flags;
+					new_asset->lodInfo[i].flags = 0;
 				}
 
 				if (asset->numLods > 0 && asset->radius >= 60.0f)
@@ -289,7 +479,15 @@ namespace zonetool::h1
 				REINTERPRET_CAST_SAFE(invHighMipRadius);
 
 				const auto mesh = collision_mesh(asset, 0.03125f);
-				new_asset->physicsAsset = target::model_physics::static_physics_asset(asset->name, mesh, allocator);
+				const auto dyn_req = dynamic_physics_requests.find(asset->name);
+				if (dyn_req != dynamic_physics_requests.end())
+				{
+					new_asset->physicsAsset = generate_dynamic_physics_asset(asset, dyn_req->second, allocator);
+				}
+				if (!new_asset->physicsAsset)
+				{
+					new_asset->physicsAsset = target::model_physics::static_physics_asset(asset->name, mesh, allocator);
+				}
 				const auto root_bone = asset->numBones > 0 && asset->boneNames ? SL_ConvertToString(asset->boneNames[0]) : nullptr;
 				target::model_physics::add_physics_lod(new_asset, root_bone, mesh, allocator);
 				new_asset->physicsFXShape = nullptr;

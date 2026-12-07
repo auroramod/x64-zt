@@ -1170,6 +1170,48 @@ namespace zonetool::h1
 
 		namespace gfx_world
 		{
+			namespace
+			{
+				bool has_emissive_material(const XModel* model)
+				{
+					if (!model || !model->materialHandles)
+					{
+						return false;
+					}
+					for (auto i = 0; i < model->numsurfs; i++)
+					{
+						const auto* material = model->materialHandles[i];
+						if (material && material->cameraRegion == CAMERA_REGION_EMISSIVE)
+						{
+							return true;
+						}
+					}
+					return false;
+				}
+
+				unsigned int get_model_vertex_count(const XModel* model)
+				{
+					auto count = 0u;
+					if (!model)
+					{
+						return count;
+					}
+					for (auto i = 0; i < model->numLods; i++)
+					{
+						const auto* surfaces = model->lodInfo[i].modelSurfs;
+						if (!surfaces || !surfaces->surfs)
+						{
+							continue;
+						}
+						for (auto j = 0; j < surfaces->numsurfs; j++)
+						{
+							count += surfaces->surfs[j].vertCount;
+						}
+					}
+					return count;
+				}
+			}
+
 			zonetool::iw7::GfxImage* generate_reflection_probe_array_image(GfxWorldDraw* draw, utils::memory::allocator& allocator)
 			{
 				constexpr unsigned int first_probe = 1;
@@ -1748,6 +1790,17 @@ namespace zonetool::h1
 						COPY_ARR(dpvs.surfacesBounds[i].bounds);
 					}
 
+					bool any_h1_sun_shadow_flags = false;
+					for (unsigned int i = 0; i < asset->dpvs.smodelCount; i++)
+					{
+						if (asset->dpvs.smodelDrawInsts[i].sunShadowFlags != 0)
+						{
+							any_h1_sun_shadow_flags = true;
+							break;
+						}
+					}
+
+					unsigned int sm_anim_verts = 0, sm_no_shadow = 0, sm_sun_shadow_count = 0, sm_emissive_rigid = 0;
 					new_asset->dpvs.smodelDrawInsts = allocator.allocate_array<zonetool::iw7::GfxStaticModelDrawInst>(asset->dpvs.smodelCount);
 					for (unsigned int i = 0; i < asset->dpvs.smodelCount; i++)
 					{
@@ -1761,6 +1814,17 @@ namespace zonetool::h1
 						new_asset->dpvs.smodelDrawInsts[i].modelLightmapInfo.lightmapIndex = -1;
 						new_asset->dpvs.smodelDrawInsts[i].vertexLightingInfo.numLightingValues = 0;
 						new_asset->dpvs.smodelDrawInsts[i].vertexLightingInfo.lightingValues = nullptr;
+						if (src_draw_inst.model && has_emissive_material(src_draw_inst.model))
+						{
+							const auto vtx_count = get_model_vertex_count(src_draw_inst.model);
+							if (vtx_count > 0)
+							{
+								new_asset->dpvs.smodelDrawInsts[i].vertexLightingInfo.numLightingValues = vtx_count;
+								new_asset->dpvs.smodelDrawInsts[i].vertexLightingInfo.lightingValues =
+									allocator.allocate_array<zonetool::iw7::GfxStaticModelVertexLighting>(vtx_count);
+								sm_emissive_rigid++;
+							}
+						}
 
 						new_asset->dpvs.smodelDrawInsts[i].lightingHandle = asset->dpvs.smodelDrawInsts[i].lightingHandle;
 						auto cull_dist = asset->dpvs.smodelDrawInsts[i].cullDist;
@@ -1777,17 +1841,30 @@ namespace zonetool::h1
 						{
 							sm_flags = static_cast<unsigned short>(sm_flags & ~zonetool::iw7::STATIC_MODEL_FLAG_REACTIVEMOTION);
 						}
+						if ((sm_flags & zonetool::iw7::STATIC_MODEL_FLAG_REACTIVEMOTION) == 0
+							&& (!src_draw_inst.model || (src_draw_inst.model->flags & XMODEL_FLAG_ANIMATED_VERTS) == 0))
+						{
+							sm_flags = static_cast<unsigned short>(sm_flags & ~zonetool::iw7::STATIC_MODEL_FLAG_ANIMATED_VERTS);
+						}
+						if (sm_flags & zonetool::iw7::STATIC_MODEL_FLAG_ANIMATED_VERTS) sm_anim_verts++;
+						if (sm_flags & zonetool::iw7::STATIC_MODEL_FLAG_NO_CAST_SHADOW) sm_no_shadow++;
 						new_asset->dpvs.smodelDrawInsts[i].flags = sm_flags;
-						new_asset->dpvs.smodelDrawInsts[i].primaryLightEnvIndex = asset->dpvs.smodelDrawInsts[i].primaryLightEnvIndex;
+						new_asset->dpvs.smodelDrawInsts[i].primaryLightEnvIndex = 0;
 						new_asset->dpvs.smodelDrawInsts[i].reflectionProbeIndex = 0;
 						new_asset->dpvs.smodelDrawInsts[i].firstMtlSkinIndex = asset->dpvs.smodelDrawInsts[i].firstMtlSkinIndex;
-						new_asset->dpvs.smodelDrawInsts[i].sunShadowFlags = sun_light_mask;
+						const unsigned char sm_sun_shadow = (sm_flags & zonetool::iw7::STATIC_MODEL_FLAG_NO_CAST_SHADOW)
+							? 0
+							: (any_h1_sun_shadow_flags ? static_cast<unsigned char>(src_draw_inst.sunShadowFlags & sun_light_mask) : sun_light_mask);
+						if (sm_sun_shadow) sm_sun_shadow_count++;
+						new_asset->dpvs.smodelDrawInsts[i].sunShadowFlags = sm_sun_shadow;
 						new_asset->dpvs.smodelDrawInsts[i].firstProbe = 0;
 						new_asset->dpvs.smodelDrawInsts[i].unk2 = 0;
 						new_asset->dpvs.smodelDrawInsts[i].probeCount = 2;
 
 						new_asset->dpvs.smodelDrawInsts[i].transientZone = 0;
 					}
+					ZONETOOL_INFO("smodelDrawInsts: %u total, %u anim/rm 0x800, %u no_cast_shadow, %u sun_shadow, %u emissive_rigid",
+						asset->dpvs.smodelCount, sm_anim_verts, sm_no_shadow, sm_sun_shadow_count, sm_emissive_rigid);
 
 					//REINTERPRET_CAST_SAFE(dpvs.surfaceMaterials);
 					REINTERPRET_CAST_SAFE(dpvs.surfaceCastsSunShadow);

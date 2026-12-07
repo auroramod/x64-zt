@@ -33,6 +33,7 @@ namespace zonetool::h1
 				std::unordered_set<std::string> dumped_materials;
 				std::unordered_set<std::string> dumped_images;
 				std::unordered_map<std::string, std::string> shared_unlit_aliases;
+				float g_fx_sky_intensity = 10.0f;
 
 				target::PARTICLE_ELEMENT_TYPE convert_elem_type(const FxElemType type)
 				{
@@ -229,7 +230,8 @@ namespace zonetool::h1
 					{
 						return std::sqrt(std::max(0.0f, elem->hdrLightingFrac * 0.25f));
 					}
-					return std::max(0.0f, max_emissive(state));
+					const float sky_scale = std::max(g_fx_sky_intensity, 10.0f) / 10.0f;
+					return std::max(0.0f, max_emissive(state)) / sky_scale;
 				}
 
 				float color_value(const FxElemDef* elem, const FxElemVisualState& state, const int channel)
@@ -320,9 +322,16 @@ namespace zonetool::h1
 					flag_random_curves(data.curves[0], data.curves[1], data.m_flags);
 				}
 
+				bool is_sprite_atlas_tail(const FxElemDef* elem)
+				{
+					return (elem->elemType == FX_ELEM_TYPE_TAIL || elem->elemType == FX_ELEM_TYPE_LINE)
+						&& elem->atlas.colIndexBits > 0 && elem->atlas.rowIndexBits > 0;
+				}
+
 				void add_init_tail_module(emitter_build& build)
 				{
-					if (build.elem->elemType != FX_ELEM_TYPE_TAIL && build.elem->elemType != FX_ELEM_TYPE_LINE)
+					if ((build.elem->elemType != FX_ELEM_TYPE_TAIL && build.elem->elemType != FX_ELEM_TYPE_LINE)
+						|| is_sprite_atlas_tail(build.elem))
 					{
 						return;
 					}
@@ -1162,7 +1171,9 @@ namespace zonetool::h1
 					emitter->stateDefs = build.allocator->allocate<target::ParticleStateDef>();
 
 					const auto state = emitter->stateDefs;
-					state->elementType = convert_elem_type(elem->elemType);
+					state->elementType = is_sprite_atlas_tail(elem)
+						? target::PARTICLE_ELEMENT_TYPE_BILLBOARD_SPRITE
+						: convert_elem_type(elem->elemType);
 					state->moduleGroupDefs = build.allocator->allocate_array<target::ParticleModuleGroupDef>(target::PARTICLE_MODULE_GROUP_COUNT);
 
 					add_init_spawn_module(build);
@@ -1234,6 +1245,7 @@ namespace zonetool::h1
 					R"(|ent\s+set_origin_and_angles\s*\(\s*(\([^)]*\))\s*,\s*(\([^)]*\))\s*\)\s*;)"
 					R"(|ent\.v\s*\[\s*("[^"]+\")\s*\]\s*=\s*([^;]+);)", std::regex_constants::icase);
 				auto is_effect = false;
+				std::string current_fxid;
 				for (auto begin = createfx_text.cbegin(); std::regex_search(begin, createfx_text.cend(), match, statement); begin = match[0].second)
 				{
 					if (match[1].matched)
@@ -1242,6 +1254,7 @@ namespace zonetool::h1
 						is_effect = match[2].matched && (kind == "oneshoteffect" || kind == "loopeffect");
 						if (is_effect)
 						{
+							current_fxid = utils::string::to_lower(match[2].str());
 							body += std::format("\n    ent = scripts\\engine\\utility::create{}( {} );", kind, match[2].str());
 						}
 					}
@@ -1251,7 +1264,16 @@ namespace zonetool::h1
 					}
 					else if (match[3].matched)
 					{
-						body += std::format("\n    ent.v[\"origin\"] = {};\n    ent.v[\"angles\"] = {};", match[3].str(), match[4].str());
+						auto angles = match[4].str();
+						if (current_fxid.find("bird_") != std::string::npos)
+						{
+							const std::regex pitch_270(R"(\(\s*270(?:\.0+)?\s*,)");
+							if (std::regex_search(angles, pitch_270))
+							{
+								angles = "(0, 0, 0)";
+							}
+						}
+						body += std::format("\n    ent.v[\"origin\"] = {};\n    ent.v[\"angles\"] = {};", match[3].str(), angles);
 					}
 					else
 					{
@@ -1324,6 +1346,11 @@ namespace zonetool::h1
 			void mark_dumped_image(const char* name)
 			{
 				if (name && *name) dumped_images.insert(name);
+			}
+
+			void set_sky_intensity(const float sky_intensity)
+			{
+				g_fx_sky_intensity = sky_intensity;
 			}
 
 			void finish()
@@ -1560,6 +1587,7 @@ namespace zonetool::h1
 				dumped_materials.clear();
 				dumped_images.clear();
 				shared_unlit_aliases.clear();
+				g_fx_sky_intensity = 10.0f;
 			}
 		}
 	}

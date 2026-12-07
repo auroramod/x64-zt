@@ -161,7 +161,22 @@ namespace zonetool::h1
 					}
 
 					REINTERPRET_CAST_SAFE(surfs[i].triIndices);
-					REINTERPRET_CAST_SAFE(surfs[i].rigidVertLists);
+					if (surf->rigidVertLists && surf->rigidVertListCount)
+					{
+						new_surf->rigidVertLists = allocator.allocate_array<zonetool::iw7::XRigidVertList>(surf->rigidVertListCount);
+						for (unsigned char r = 0; r < surf->rigidVertListCount; r++)
+						{
+							new_surf->rigidVertLists[r].boneOffsetIndex = surf->rigidVertLists[r].boneOffset >> 6;
+							new_surf->rigidVertLists[r].vertCount = surf->rigidVertLists[r].vertCount;
+							new_surf->rigidVertLists[r].triOffset = surf->rigidVertLists[r].triOffset;
+							new_surf->rigidVertLists[r].triCount = surf->rigidVertLists[r].triCount;
+							new_surf->rigidVertLists[r].collisionTree = reinterpret_cast<zonetool::iw7::XSurfaceCollisionTree*>(surf->rigidVertLists[r].collisionTree);
+						}
+					}
+					else
+					{
+						new_surf->rigidVertLists = nullptr;
+					}
 
 					PackIW7BlendVerts(surf, new_surf, allocator);
 

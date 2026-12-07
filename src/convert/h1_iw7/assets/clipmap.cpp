@@ -397,6 +397,7 @@ namespace zonetool::h1
 					}
 
 					auto dropped = 0u;
+					std::unordered_set<std::string> clutter_models;
 					for (auto list = 0; list < 2; list++)
 					{
 						for (auto i = 0; i < clipmap->dynEntCount[list]; i++)
@@ -409,6 +410,13 @@ namespace zonetool::h1
 							case DYNENT_TYPE_CLUTTER:
 								new_dynent_def->type = target::DYNENT_TYPE_CLUTTER;
 								std::memcpy(&new_dynent_def->initialPose, &dynent_def->pose, sizeof(GfxPlacement));
+								if (dynent_def->baseModel && dynent_def->baseModel->name && *dynent_def->baseModel->name)
+								{
+									const float mass = dynent_def->physPreset && dynent_def->physPreset->mass > 0.0f
+										? dynent_def->physPreset->mass : 0.0f;
+									xmodel::request_dynamic_physics(dynent_def->baseModel->name, mass);
+									clutter_models.insert(dynent_def->baseModel->name);
+								}
 								break;
 							case DYNENT_TYPE_HINGE:
 								new_dynent_def->type = target::DYNENT_TYPE_HINGE;
@@ -422,6 +430,7 @@ namespace zonetool::h1
 							std::memcpy(&new_dynent_def->pose, &dynent_def->pose, sizeof(GfxPlacement));
 							new_dynent_def->baseModel = dynent_def->baseModel ? model_reference(dynent_def->baseModel->name, allocator) : nullptr;
 							new_dynent_def->brushModel = dynent_def->brushModel;
+							new_dynent_def->noPhysics = false;
 							new_dynent_def->spawnEnabled = true;
 
 							const auto source_pose = &clipmap->dynEntPoseList[list][i];
@@ -435,6 +444,14 @@ namespace zonetool::h1
 								pose->radius = source_pose->radius;
 								pose->detailBodyToBoneMap = basis == target::DYNENT_BASIS_MODEL ? allocator.allocate_array<char>(1) : nullptr;
 							}
+						}
+					}
+
+					for (const auto& model_name : clutter_models)
+					{
+						if (auto* model = db_find_x_asset_header_safe(ASSET_TYPE_XMODEL, model_name.c_str()).model)
+						{
+							xmodel::dump(model);
 						}
 					}
 
