@@ -23,5 +23,6 @@ namespace zonetool::iw7::converter::iw8::gfximage
 		const std::function<std::vector<std::uint16_t>(const std::vector<std::uint8_t>& texels, std::size_t source_size)>& convert_texels);
 	zonetool::iw8::GfxImage* dump_reflection_probes(const GfxImage* asset, std::size_t probe_count);
 	void dump_preview(const GfxImage* asset);
-	std::optional<zonetool::iw8::GfxLightmapRaw> convert_lightmap(const GfxLightMap* lightmap, utils::memory::allocator& allocator);
+	std::optional<zonetool::iw8::GfxLightmapRaw> convert_lightmap(const GfxLightMap* lightmap, std::size_t target_width, std::size_t target_height,
+		utils::memory::allocator& allocator);
 }

@@ -1389,7 +1389,8 @@ namespace zonetool::iw7::converter::iw8::gfximage
 		});
 	}
 
-	std::optional<target::GfxLightmapRaw> convert_lightmap(const GfxLightMap* lightmap, utils::memory::allocator& allocator)
+	std::optional<target::GfxLightmapRaw> convert_lightmap(const GfxLightMap* lightmap, const std::size_t target_width,
+		const std::size_t target_height, utils::memory::allocator& allocator)
 	{
 		if (!lightmap->textures[0] || !lightmap->textures[1] || !lightmap->textures[2])
 		{
@@ -1427,10 +1428,6 @@ namespace zonetool::iw7::converter::iw8::gfximage
 			ZONETOOL_WARNING("Lightmap \"%s\" has images of different sizes, resampling to %zux%zu", lightmap->name, width, height);
 		}
 
-		const auto scale = std::max<std::size_t>(1, std::max(width, height) / 1024);
-		const auto target_width = width / scale;
-		const auto target_height = height / scale;
-
 		DirectX::ScratchImage ambient, irradiance, direction_shadow;
 		if (FAILED(ambient.Initialize2D(DXGI_FORMAT_R8_UNORM, target_width, target_height, 1, 1))
 			|| FAILED(irradiance.Initialize2D(DXGI_FORMAT_R32G32B32A32_FLOAT, target_width, target_height, 1, 1))
@@ -1462,9 +1459,13 @@ namespace zonetool::iw7::converter::iw8::gfximage
 				std::array<float, 3> top{}, bottom{}, average_direction{};
 				auto visibility = 0.0f;
 				auto weight = 0.0f;
-				for (auto source_row = row * scale; source_row < (row + 1) * scale; source_row++)
+				const auto first_row = row * height / target_height;
+				const auto last_row = std::max(first_row + 1, (row + 1) * height / target_height);
+				const auto first_column = column * width / target_width;
+				const auto last_column = std::max(first_column + 1, (column + 1) * width / target_width);
+				for (auto source_row = first_row; source_row < last_row; source_row++)
 				{
-					for (auto source_column = column * scale; source_column < (column + 1) * scale; source_column++)
+					for (auto source_column = first_column; source_column < last_column; source_column++)
 					{
 						const auto* top_texel = light_texel(source_column, source_row, 0);
 						const auto* bottom_texel = light_texel(source_column, source_row, 1);

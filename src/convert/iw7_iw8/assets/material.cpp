@@ -1066,6 +1066,7 @@ namespace zonetool::iw7::converter::iw8::material
 		}
 
 		std::unordered_set<std::string> donor_techsets;
+		std::unordered_map<std::string, target::XAssetType> referenced_shaders;
 
 		target::MaterialTextureDef* convert_textures(target::GfxImage* color, target::GfxImage* normal, unsigned char& count,
 			utils::memory::allocator& allocator)
@@ -1783,6 +1784,8 @@ namespace zonetool::iw7::converter::iw8::material
 			return result;
 		}
 
+		void dump_shader(const zonetool::iw8::loaded_asset& asset);
+
 		void dump_zone_donor_techsets(const char* zone_name)
 		{
 			const auto path = game_files::find_zone(zone_name);
@@ -1837,26 +1840,58 @@ namespace zonetool::iw7::converter::iw8::material
 
 				if (asset.referenced)
 				{
-					add_csv_row(target::type_to_string(asset.type), ","s + shader);
+					referenced_shaders.emplace(shader, asset.type);
 					continue;
 				}
 
-				switch (asset.type)
+				dump_shader(asset);
+			}
+		}
+
+		void dump_shader(const zonetool::iw8::loaded_asset& asset)
+		{
+			switch (asset.type)
+			{
+			case target::ASSET_TYPE_VERTEXSHADER:
+				target::vertex_shader::dump(static_cast<target::MaterialVertexShader*>(asset.header));
+				break;
+			case target::ASSET_TYPE_HULLSHADER:
+				target::hull_shader::dump(static_cast<target::MaterialHullShader*>(asset.header));
+				break;
+			case target::ASSET_TYPE_DOMAINSHADER:
+				target::domain_shader::dump(static_cast<target::MaterialDomainShader*>(asset.header));
+				break;
+			case target::ASSET_TYPE_PIXELSHADER:
+				target::pixel_shader::dump(static_cast<target::MaterialPixelShader*>(asset.header));
+				break;
+			default:
+				break;
+			}
+		}
+
+		void dump_zone_referenced_shaders(const char* zone_name)
+		{
+			const auto path = game_files::find_zone(zone_name);
+			if (!path)
+			{
+				return;
+			}
+
+			const auto database = db_create();
+			db_scope scope(*database);
+			const auto zone = target::load_zone(*path);
+			for (const auto& asset : zone->assets)
+			{
+				if (asset.referenced || (asset.type != target::ASSET_TYPE_VERTEXSHADER && asset.type != target::ASSET_TYPE_HULLSHADER
+					&& asset.type != target::ASSET_TYPE_DOMAINSHADER && asset.type != target::ASSET_TYPE_PIXELSHADER))
 				{
-				case target::ASSET_TYPE_VERTEXSHADER:
-					target::vertex_shader::dump(static_cast<target::MaterialVertexShader*>(asset.header));
-					break;
-				case target::ASSET_TYPE_HULLSHADER:
-					target::hull_shader::dump(static_cast<target::MaterialHullShader*>(asset.header));
-					break;
-				case target::ASSET_TYPE_DOMAINSHADER:
-					target::domain_shader::dump(static_cast<target::MaterialDomainShader*>(asset.header));
-					break;
-				case target::ASSET_TYPE_PIXELSHADER:
-					target::pixel_shader::dump(static_cast<target::MaterialPixelShader*>(asset.header));
-					break;
-				default:
-					break;
+					continue;
+				}
+
+				const auto* shader = *static_cast<const char* const*>(asset.header);
+				if (referenced_shaders.erase(shader))
+				{
+					dump_shader(asset);
 				}
 			}
 		}
@@ -1914,6 +1949,7 @@ namespace zonetool::iw7::converter::iw8::material
 		if (const auto [donor, kind] = get_model_alpha_test_donor_techset(asset, variant); donor)
 		{
 			donor_techsets.emplace(donor);
+			add_csv_row("require", "code_post_gfx");
 			const auto converted = convert_donor(asset, asset->name, variant, donor, kind, allocator);
 			converted->materialType = target::MTL_TYPE_MODEL_SELFVIS;
 			zonetool::iw8::material::dump(converted);
@@ -2231,6 +2267,20 @@ namespace zonetool::iw7::converter::iw8::material
 			{
 				dump_zone_donor_techsets(zone);
 			}
+		}
+
+		for (const auto* zone : {"techsets_mp_rust", "techsets_mp_aniyah_tac", "techsets_mp_donetsk", "techsets_common_core_mp",
+			"techsets_global_mp", "techsets_global_core_mp", "techsets_common_mp", "techsets_common_base_mp", "techsets_global_stream_mp", "techsets_common"})
+		{
+			if (!referenced_shaders.empty())
+			{
+				dump_zone_referenced_shaders(zone);
+			}
+		}
+
+		for (const auto& [name, type] : referenced_shaders)
+		{
+			add_csv_row(target::type_to_string(type), ","s + name);
 		}
 
 		for (const auto& name : donor_techsets)

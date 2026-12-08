@@ -1526,10 +1526,25 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 			auto* atlas = allocator.allocate<target::GfxLightmapAtlasDataTemp>();
 			atlas->lightmapType = target::GFX_LIGHTMAP_TYPE_AB_LIGHTING;
 			const auto count = std::min<std::size_t>(asset->draw.lightMapCount, std::size(atlas->lightmaps));
+			std::size_t target_width = 1;
+			std::size_t target_height = 1;
 			for (auto i = 0u; i < count; i++)
 			{
 				const auto* source = asset->draw.lightMaps[i];
-				const auto lightmap = source ? gfximage::convert_lightmap(source, allocator) : std::nullopt;
+				if (source && source->textures[2])
+				{
+					target_width = std::max<std::size_t>(target_width, source->textures[2]->width);
+					target_height = std::max<std::size_t>(target_height, source->textures[2]->height);
+				}
+			}
+
+			target_width = std::min<std::size_t>(target_width, 1024);
+			target_height = std::min<std::size_t>(target_height, 1024);
+
+			for (auto i = 0u; i < count; i++)
+			{
+				const auto* source = asset->draw.lightMaps[i];
+				const auto lightmap = source ? gfximage::convert_lightmap(source, target_width, target_height, allocator) : std::nullopt;
 				if (!lightmap)
 				{
 					ZONETOOL_WARNING("gfxworld \"%s\": cannot convert lightmap %u", asset->name, i);
