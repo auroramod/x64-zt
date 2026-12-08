@@ -837,7 +837,9 @@ namespace zonetool::iw5::converter::iw7
 				const auto image = allocator.allocate<target::GfxImage>();
 				image->name = allocator.duplicate_string(name);
 				image->imageFormat = format;
-				image->flags = 0;
+				image->flags = semantic == target::TS_COLOR_SPECULAR_MAP
+					? target::IMG_DISK_FLAG_GAMMA_SRGB | target::IMG_DISK_FLAG_PACKED_ATLAS | target::IMG_DISK_FLAG_AUTOMETALNESS
+					: target::IMG_FLAG_NONE;
 				image->mapType = target::MAPTYPE_2D;
 				image->semantic = semantic;
 				image->category = target::IMG_CATEGORY_LOAD_FROM_FILE;
@@ -980,7 +982,7 @@ namespace zonetool::iw5::converter::iw7
 				const auto image = allocator.allocate<target::GfxImage>();
 				image->name = allocator.duplicate_string(name);
 				image->imageFormat = dxgi;
-				image->flags = 0;
+				image->flags = semantic == target::TS_COLOR_MAP ? target::IMG_DISK_FLAG_GAMMA_SRGB : target::IMG_FLAG_NONE;
 				image->semantic = static_cast<target::TextureSemantic>(semantic);
 				image->category = target::IMG_CATEGORY_LOAD_FROM_FILE;
 				image->picmip.platform[0] = 0;

@@ -128,6 +128,23 @@ namespace zonetool::iw7::converter::iw8::mapents
 			return std::regex_match(line, match, script_createfx_field_pattern()) && createfx_variables.contains(match[1].str());
 		}
 
+		bool is_source_only_call(const std::string& line)
+		{
+			static const std::regex call_statement(R"re(\s*(?:[\w\.\[\]"]+\s+)?(?:thread\s+)?(\w+)\s*\(.*\)\s*;\s*)re");
+			std::smatch match;
+			if (!std::regex_match(line, match, call_statement))
+			{
+				return false;
+			}
+
+			const auto name = utils::string::to_lower(match[1].str());
+			const auto& source = source_context();
+			const auto& target = target_context();
+			const auto source_builtin = source.func_exists(name) || source.meth_exists(name);
+			const auto target_builtin = target.func_exists(name) || target.meth_exists(name);
+			return source_builtin && !target_builtin;
+		}
+
 		std::string make_map_script(const std::string& map, const std::string& source, const bool remove_effects) // TODO: convert the precache and art scripts and the render dvars
 		{
 			const std::regex map_script_call(std::format(R"re(\s*scripts\\mp\\maps\\{}\\.*::main\(\s*\);\s*)re", map));
@@ -135,13 +152,25 @@ namespace zonetool::iw7::converter::iw8::mapents
 
 			std::string script;
 			std::unordered_set<std::string> createfx_variables;
+			auto source_only_calls = 0u;
 			for (const auto& line : split_lines(source))
 			{
+				if (is_source_only_call(line))
+				{
+					source_only_calls++;
+					continue;
+				}
+
 				if (!std::regex_match(line, map_script_call) && !std::regex_match(line, dvar_line)
 					&& !(remove_effects && is_script_effect_line(line, createfx_variables)))
 				{
 					script += line + "\n";
 				}
+			}
+
+			if (source_only_calls)
+			{
+				ZONETOOL_WARNING("map script of \"%s\": removed %u calls to IW7 builtins that IW8 does not have", map.data(), source_only_calls);
 			}
 
 			return script;

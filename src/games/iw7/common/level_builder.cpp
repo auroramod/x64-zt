@@ -293,6 +293,115 @@ namespace zonetool::iw7
 				}
 			}
 
+			struct art_sun_fog
+			{
+				std::string color;
+				std::string dir;
+				float begin_fade_angle;
+				float end_fade_angle;
+			};
+
+			struct art_fog
+			{
+				float start_dist;
+				float half_dist;
+				float r;
+				float g;
+				float b;
+				float max_opacity;
+				std::optional<art_sun_fog> sun;
+			};
+
+			std::optional<art_fog> parse_exp_fog(const std::string& arguments)
+			{
+				std::vector<float> args;
+				std::istringstream stream(arguments);
+				std::string token;
+				while (std::getline(stream, token, ','))
+				{
+					char* end = nullptr;
+					const auto value = std::strtof(token.data(), &end);
+					if (end == token.data())
+					{
+						return std::nullopt;
+					}
+					args.push_back(value);
+				}
+
+				if (args.size() < 6)
+				{
+					return std::nullopt;
+				}
+
+				return art_fog{args[0], args[1], args[2], args[3], args[4], args.size() >= 7 ? args[5] : 1.0f, std::nullopt};
+			}
+
+			std::optional<float> vision_set_fog_number(const std::string& clean, const char* field)
+			{
+				const std::regex number(std::format(R"(\bent\.{}\s*=\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*;)", field), std::regex_constants::icase);
+				std::smatch match;
+				if (!std::regex_search(clean, match, number))
+				{
+					return std::nullopt;
+				}
+				return std::strtof(match[1].str().data(), nullptr);
+			}
+
+			std::optional<std::string> vision_set_fog_vector(const std::string& clean, const char* field)
+			{
+				constexpr auto number = R"(\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*)";
+				const std::regex vector(std::format(R"(\bent\.{}\s*=\s*\({},{},{}\)\s*;)", field, number, number, number), std::regex_constants::icase);
+				std::smatch match;
+				if (!std::regex_search(clean, match, vector))
+				{
+					return std::nullopt;
+				}
+				return std::format("{} {} {}", std::strtof(match[1].str().data(), nullptr), std::strtof(match[2].str().data(), nullptr),
+					std::strtof(match[3].str().data(), nullptr));
+			}
+
+			std::optional<art_sun_fog> parse_vision_set_sun_fog(const std::string& clean)
+			{
+				if (vision_set_fog_number(clean, "sunFogEnabled").value_or(0.0f) == 0.0f)
+				{
+					return std::nullopt;
+				}
+
+				const auto r = vision_set_fog_number(clean, "sunRed");
+				const auto g = vision_set_fog_number(clean, "sunGreen");
+				const auto b = vision_set_fog_number(clean, "sunBlue");
+				const auto dir = vision_set_fog_vector(clean, "sunDir");
+				if (!r || !g || !b || !dir)
+				{
+					return std::nullopt;
+				}
+
+				return art_sun_fog{std::format("{} {} {}", *r, *g, *b), *dir,
+					vision_set_fog_number(clean, "sunBeginFadeAngle").value_or(0.0f),
+					vision_set_fog_number(clean, "sunEndFadeAngle").value_or(0.0f)};
+			}
+
+			std::optional<art_fog> parse_vision_set_fog(const std::string& clean)
+			{
+				const std::regex create_fog(R"(create_vision_set_fog\s*\()", std::regex_constants::icase);
+				if (!std::regex_search(clean, create_fog))
+				{
+					return std::nullopt;
+				}
+
+				const auto half_dist = vision_set_fog_number(clean, "halfwayDist");
+				const auto r = vision_set_fog_number(clean, "red");
+				const auto g = vision_set_fog_number(clean, "green");
+				const auto b = vision_set_fog_number(clean, "blue");
+				if (!half_dist || !r || !g || !b)
+				{
+					return std::nullopt;
+				}
+
+				return art_fog{vision_set_fog_number(clean, "startDist").value_or(0.0f), *half_dist, *r, *g, *b,
+					vision_set_fog_number(clean, "maxOpacity").value_or(1.0f), parse_vision_set_sun_fog(clean)};
+			}
+
 			void map_art_fog(const std::string& art_script, vision_values& result)
 			{
 				if (art_script.empty())
@@ -309,44 +418,26 @@ namespace zonetool::iw7
 
 				std::smatch match;
 				const std::regex exp_fog(R"(setExpFog\s*\(([^)]+)\))", std::regex_constants::icase);
-				if (!std::regex_search(clean, match, exp_fog))
+				const auto fog = std::regex_search(clean, match, exp_fog) ? parse_exp_fog(match[1].str()) : parse_vision_set_fog(clean);
+				if (!fog || fog->half_dist <= 0.0f || fog->max_opacity <= 0.0f)
 				{
 					return;
 				}
 
-				std::vector<float> args;
-				std::istringstream stream(match[1].str());
-				std::string token;
-				while (std::getline(stream, token, ','))
-				{
-					char* end = nullptr;
-					const auto value = std::strtof(token.data(), &end);
-					if (end == token.data())
-					{
-						return;
-					}
-					args.push_back(value);
-				}
+				*find_vision_key(result, "fogStartDist") = std::format("{}", fog->start_dist);
+				*find_vision_key(result, "fogDensity") = std::format("{}", std::clamp(fog->half_dist, 1.0f, 70000.0f));
+				*find_vision_key(result, "fogColor") = std::format("{} {} {}", fog->r, fog->g, fog->b);
+				*find_vision_key(result, "fogColorIntensity") = "1";
+				*find_vision_key(result, "fogMaxOpacity") = std::format("{}", std::clamp(fog->max_opacity, 0.0f, 1.0f));
 
-				if (args.size() < 6)
+				if (fog->sun)
 				{
-					return;
-				}
-
-				const auto start_dist = args[0];
-				const auto half_dist = args[1];
-				const auto r = args[2];
-				const auto g = args[3];
-				const auto b = args[4];
-				const auto max_opacity = args.size() >= 7 ? args[5] : 1.0f;
-
-				if (half_dist > 0.0f && max_opacity > 0.0f)
-				{
-					*find_vision_key(result, "fogStartDist") = std::format("{}", start_dist);
-					*find_vision_key(result, "fogDensity") = std::format("{}", std::clamp(half_dist, 1.0f, 70000.0f));
-					*find_vision_key(result, "fogColor") = std::format("{} {} {}", r, g, b);
-					*find_vision_key(result, "fogColorIntensity") = "1";
-					*find_vision_key(result, "fogMaxOpacity") = std::format("{}", std::clamp(max_opacity, 0.0f, 1.0f));
+					*find_vision_key(result, "fogSunColor") = fog->sun->color;
+					*find_vision_key(result, "fogSunColorIntensity") = "1";
+					*find_vision_key(result, "fogSunDensity") = *find_vision_key(result, "fogDensity");
+					*find_vision_key(result, "fogSunDir") = fog->sun->dir;
+					*find_vision_key(result, "fogSunBeginFadeAngle") = std::format("{}", fog->sun->begin_fade_angle);
+					*find_vision_key(result, "fogSunEndFadeAngle") = std::format("{}", fog->sun->end_fade_angle);
 				}
 			}
 		}

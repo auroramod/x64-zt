@@ -41,6 +41,33 @@ namespace zonetool::h1
 					return new_name;
 				}
 
+				void limit_streams(zonetool::iw7::GfxImage* image)
+				{
+					static const auto max_size = std::stoull(utils::flags::get_flag("max_image_size").value_or("0"));
+					if (!max_size || !image->streamed)
+					{
+						return;
+					}
+
+					for (auto i = 3; i > 0; i--)
+					{
+						auto& stream = image->streams[i];
+						if (!stream.levelCountAndSize.levelCount)
+						{
+							continue;
+						}
+
+						if (std::max<std::size_t>(stream.width, stream.height) <= max_size || !image->streams[i - 1].levelCountAndSize.levelCount)
+						{
+							break;
+						}
+
+						std::memset(&stream, 0, sizeof(stream));
+						image->dataLen2 = image->streams[i - 1].levelCountAndSize.pixelSize;
+						std::filesystem::remove(std::format("{}streamed_images\\{}_stream{}.pixels", filesystem::get_dump_path(), clean_name(image->name), i));
+					}
+				}
+
 				std::uint32_t fnv1a_32(const std::string_view text)
 				{
 					std::uint32_t hash = 2166136261u;
@@ -444,6 +471,7 @@ namespace zonetool::h1
 
 				utils::memory::allocator allocator;
 				auto* new_asset = convert(image, allocator);
+				limit_streams(new_asset);
 
 				const auto path = "streamed_images\\"s + name + ".iw7Image"s;
 				assetmanager::dumper write;
@@ -777,6 +805,7 @@ namespace zonetool::h1
 
 						image->dataLen1 = 0;
 						image->dataLen2 = cumulative_bytes;
+						limit_streams(image);
 
 						assetmanager::dumper write;
 						if (!write.open(header_path))
@@ -999,6 +1028,7 @@ namespace zonetool::h1
 					new_asset->pixelData = reinterpret_cast<unsigned char*>(resident->data());
 				}
 
+				limit_streams(new_asset);
 				assetmanager::dumper write;
 				if (!write.open(header_path))
 				{

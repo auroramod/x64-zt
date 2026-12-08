@@ -993,6 +993,18 @@ float3 world_vertex_albedo(effect_vertex input)
 	return world_color_map.Sample(material_sampler, input.uv).rgb * input.color.rgb * input.color.rgb;
 }
 
+float4 world_unlit_blend_color_ps(effect_vertex input) : SV_TARGET0
+{
+	const float alpha = material_alpha(input.uv) * input.color.a;
+	return float4(unlit_surface(world_vertex_albedo(input)) * alpha, alpha);
+}
+
+float4 world_unlit_blend_color_evc_ps(effect_vertex input) : SV_TARGET0
+{
+	const float alpha = material_alpha(input.uv) * input.color.a;
+	return float4(unlit_evc_surface(world_vertex_albedo(input)) * alpha, alpha);
+}
+
 float4 world_unlit_add_color_ps(effect_vertex input) : SV_TARGET0
 {
 	return float4(unlit_surface(world_vertex_albedo(input)) * material_alpha(input.uv) * input.color.a, 0.0);

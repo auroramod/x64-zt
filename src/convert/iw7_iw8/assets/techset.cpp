@@ -190,6 +190,11 @@ namespace zonetool::iw7::converter::iw8::techset
 
 			if (variant.vertex_color)
 			{
+				if (variant.blend == GENERATED_BLEND_ALPHA)
+				{
+					return evc ? "world_unlit_blend_color_evc_ps" : "world_unlit_blend_color_ps";
+				}
+
 				return evc ? "world_unlit_add_color_evc_ps" : "world_unlit_add_color_ps";
 			}
 

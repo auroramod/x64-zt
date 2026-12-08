@@ -197,6 +197,8 @@ namespace zonetool::h1
 					{"m_l_sm_lmpb_ndw_b0c0n0sd0om0_nfwpf",      {"mo_l_sm_ndw_blend_i0c0s0n0"}},
 					{"m_l_sm_lmpb_ndw_b0c0n0sd0sr0_cltrans",    {"mo_l_sm_ndw_blend_i0c0s0n0"}},
 					{"m_l_sm_heat_ndw_b0c0sd0p0_cltrans",       {"mo_l_sm_ndw_blend_i0c0s0"}},
+					{"mce_effect_zf_falloff_add_ndw_ua",        {"mo_effect_zfeather_falloff_add_lin_ndw_ua_uvd_nocast"}},
+					{"post_spritelight",                        {"eq_effect_add_lin_ndw_nocast"}}, // TODO: unproven blend
 					{"m_l_sm_heat_ndw_b0c0sd0_cltrans",         {"mo_l_sm_ndw_blend_i0c0s0"}},
 					{"m_l_sm_lmpb_ndw_b0c0n0sd0sr0_cltrans_sst",{"mo_l_sm_ndw_blend_i0c0s0n0"}},
 					{"m_l_sm_lmpb_ndw_b0c0sd0_cltrans_sst",     {"mo_l_sm_ndw_blend_i0c0s0"}},
@@ -272,6 +274,7 @@ namespace zonetool::h1
 					{17, 17},	// decal top 3
 					{18, 18},   // ? (trans begin)
 					{19, 19},   // ?
+					{20, 2},    // cloth translucency
 					{26, 25},   // window inside
 					{27, 26},   // window outside
 					{28, 27},   // cloud 1
@@ -1287,6 +1290,7 @@ namespace zonetool::h1
 
 					matdata["techniqueSet->name"] = iw7_techset;
 					matdata["techniqueSet->og_name"] = techset;
+					techset::use_stock_techset(iw7_techset);
 				}
 
 				auto sort_key = convert_sortkey(asset->info.sortKey);
@@ -1485,6 +1489,10 @@ namespace zonetool::h1
 				{
 					CONSTANT_TABLE_ADD_IF_NOT_FOUND("colorTint", 3054254906, 1.0f, 1.0f, 1.0f, 1.0f);
 				}
+				if (iw7_techset == "w_shadowcaster")
+				{
+					CONSTANT_TABLE_ADD_IF_NOT_FOUND("uvScale", 3809220315u, 1.0f, 1.0f, 0.0f, 0.0f);
+				}
 
 				if (!is_custom_ocean && iw7_techset.find("s0") != std::string::npos)
 				{
@@ -1540,7 +1548,7 @@ namespace zonetool::h1
 					techset::dump_ocean_material_data(iw7_techset, c_name, ocean_constants);
 				}
 
-				if (iw7_techset == "w_sky" || is_shadowcaster)
+				if (iw7_techset == "w_sky" || iw7_techset == "m_shadowcaster")
 					matdata["constantTable"] = nullptr;
 
 				ordered_json material_images = json::array();
@@ -1721,7 +1729,7 @@ namespace zonetool::h1
 					matdata["constantTable"] = get_layered_constant_table(asset, *layered);
 					matdata["textureTable"] = get_layered_texture_table(asset, *layered);
 				}
-				else if (is_effect)
+				else if (is_effect || iw7_techset.starts_with("mo_effect_"))
 				{
 					matdata["constantTable"] = get_effect_constant_table(asset, iw7_techset);
 				}

@@ -324,7 +324,7 @@ namespace zonetool::iw7::converter::iw8::material
 				result->textureCount = 1;
 				result->textureTable = allocator.allocate<target::MaterialTextureDef>();
 				result->textureTable->index = 157;
-				result->textureTable->image = image_or_reference(gfximage::dump_color(image), "$black", allocator);
+				result->textureTable->image = image_or_reference(gfximage::dump_distortion(image), "$black", allocator);
 			}
 			else if (image && blend)
 			{
@@ -689,8 +689,8 @@ namespace zonetool::iw7::converter::iw8::material
 			}
 
 			const auto blend_techset = has_techset_token(asset, "blend") || has_techset_token(asset, "add") || has_techset_token(asset, "multiply");
-			if (blend_techset || asset->cameraRegion == CAMERA_REGION_LIT_DECAL || asset->cameraRegion == CAMERA_REGION_LIT_TRANS
-				|| asset->cameraRegion == CAMERA_REGION_EMISSIVE)
+			if (blend_techset || (!alpha_test && (asset->cameraRegion == CAMERA_REGION_LIT_DECAL || asset->cameraRegion == CAMERA_REGION_LIT_TRANS
+				|| asset->cameraRegion == CAMERA_REGION_EMISSIVE)))
 			{
 				variant.blend = has_techset_token(asset, "add") ? techset::GENERATED_BLEND_ADD
 					: has_techset_token(asset, "multiply") ? techset::GENERATED_BLEND_MULTIPLY
@@ -701,7 +701,8 @@ namespace zonetool::iw7::converter::iw8::material
 				variant.effect = effect && variant.blend == techset::GENERATED_BLEND_ADD && !variant.uv_anim && !variant.exposure_compensated;
 				variant.near_fade = variant.effect && has_techset_token(asset, "zfeather") && find_layer_constant(asset, "featherParms", 0);
 				variant.vertex_color = techset::uses_world_vertices(techset) && !variant.effect && !variant.water && has_vertex_color(asset)
-					&& ((variant.blend == techset::GENERATED_BLEND_ADD && !variant.lit) || variant.blend == techset::GENERATED_BLEND_MULTIPLY);
+					&& ((!variant.lit && (variant.blend == techset::GENERATED_BLEND_ADD || variant.blend == techset::GENERATED_BLEND_ALPHA))
+						|| variant.blend == techset::GENERATED_BLEND_MULTIPLY);
 				return variant;
 			}
 
@@ -839,6 +840,17 @@ namespace zonetool::iw7::converter::iw8::material
 			const auto world = variant.techset == techset::GENERATED_TECHSET_WORLD;
 			if (variant.blend == techset::GENERATED_BLEND_ALPHA)
 			{
+				if (get_blend_camera_region(asset) == target::CAMERA_REGION_LIT_TRANS)
+				{
+					if (!world)
+					{
+						return "tmo/lit_3_lit_bad_ta1_1002_1002000000000010_0_1_1_0_0_13810015b_0_0_1_0_0";
+					}
+
+					return has_vertex_color(asset) ? "twc/lit_3_lit_bad_ta1_1042_1002000000001011_0_1_1_0_0_13814035b_0_0_1_0_0"
+						: "tw/lit_3_lit_bad_ta1_1006_1002000000080010_0_1_1_0_0_13810035b_0_0_1_0_0";
+				}
+
 				if (world && has_vertex_color(asset))
 				{
 					return "twc/lit_3_lit_bad_tca_810002_1002000000000010_0_1_1_0_0_13810015b_0_0_3_0_0";
@@ -882,7 +894,17 @@ namespace zonetool::iw7::converter::iw8::material
 
 		const char* get_model_alpha_test_donor_techset(const techset::generated_variant& variant) // TODO: stock mp_aniyah_tac techset, convert natively
 		{
-			if (!variant.visible || !variant.lit || variant.uv_anim || variant.blend != techset::GENERATED_BLEND_OPAQUE || !variant.alpha_test)
+			if (!variant.visible || !variant.lit || variant.uv_anim)
+			{
+				return nullptr;
+			}
+
+			if (variant.blend == techset::GENERATED_BLEND_ALPHA)
+			{
+				return "mo/lit_3_lit_bad_ta1_802_1002000000000010_0_1_1_0_0_13810015b_0_0_1_0_0";
+			}
+
+			if (variant.blend != techset::GENERATED_BLEND_OPAQUE || !variant.alpha_test)
 			{
 				return nullptr;
 			}
@@ -986,7 +1008,10 @@ namespace zonetool::iw7::converter::iw8::material
 				return {donor, donor_kind::emissive};
 			}
 
-			return {get_donor_techset(asset, variant), donor_kind::lit};
+			const auto donor = get_donor_techset(asset, variant);
+			const auto trans = donor && variant.techset == techset::GENERATED_TECHSET_WORLD && variant.blend == techset::GENERATED_BLEND_ALPHA
+				&& get_blend_camera_region(asset) == target::CAMERA_REGION_LIT_TRANS;
+			return {donor, trans ? donor_kind::trans : donor_kind::lit};
 		}
 
 		std::array<std::uint32_t, 4> get_emissive_tint(const Material* asset)
@@ -1231,6 +1256,7 @@ namespace zonetool::iw7::converter::iw8::material
 			const auto frosted = kind == donor_kind::frosted_glass;
 			const auto glass = kind == donor_kind::glass || frosted;
 			const auto emissive = kind == donor_kind::emissive;
+			const auto trans = kind == donor_kind::trans;
 			const auto world = variant.techset == techset::GENERATED_TECHSET_WORLD;
 			const auto blend = variant.blend != techset::GENERATED_BLEND_OPAQUE;
 			const auto opacity = !glass && (flag_wave || blend || variant.alpha_test || (world && variant.two_sided));
@@ -1284,11 +1310,21 @@ namespace zonetool::iw7::converter::iw8::material
 				textures.push_back({27, image ? image : make_image_reference("$white", allocator)});
 			}
 
+			if (trans && std::string_view(donor).starts_with("twc/"))
+			{
+				textures.push_back({54, make_image_reference("$black", allocator)});
+				textures.push_back({55, make_image_reference("$black", allocator)});
+			}
+
 			textures.push_back({59, make_image_reference("$black", allocator)});
 			if (glass)
 			{
 				const auto transmission = find_transmission_image(asset, allocator);
 				textures.push_back({68, transmission ? transmission : make_image_reference("$white", allocator)});
+			}
+			else if (trans)
+			{
+				textures.push_back({68, make_image_reference("$black", allocator)});
 			}
 
 			if (frosted)
@@ -1312,6 +1348,14 @@ namespace zonetool::iw7::converter::iw8::material
 			{
 				literals.insert(literals.begin() + 2, {target::MATERIAL_CONSTANT_TRANSMISSION_TINT, get_transmission_tint(asset)});
 			}
+			else if (trans)
+			{
+				literals.insert(literals.begin() + 2, {target::MATERIAL_CONSTANT_TRANSMISSION_TINT, {0, 0, 0, 0x3F800000}});
+				if (std::string_view(donor).starts_with("twc/"))
+				{
+					literals.push_back({98, {0, 0x3F800000, 0, 0}});
+				}
+			}
 
 			if (frosted)
 			{
@@ -1321,7 +1365,7 @@ namespace zonetool::iw7::converter::iw8::material
 			{
 				literals.insert(literals.begin() + 2, {target::MATERIAL_CONSTANT_EFFECT_COLOR_TINT, get_emissive_tint(asset)});
 			}
-			else if (blend)
+			else if (blend && !trans)
 			{
 				literals.push_back({87, {0x49742400, 0x36039605, 0x4BFA459C, 0xB4000000}});
 				literals.push_back({89, {0, 0, 0, 0}});
@@ -1588,8 +1632,8 @@ namespace zonetool::iw7::converter::iw8::material
 			result->contents = 0x20;
 			result->surfaceFlags = 0xACA030;
 			result->materialType = target::MTL_TYPE_WORLD_VERTCOL;
-			result->cameraRegion = target::CAMERA_REGION_LIT_OPAQUE;
-			result->sortKey = 33;
+			result->cameraRegion = target::CAMERA_REGION_LIT_TRANS;
+			result->sortKey = 24;
 			result->flags = 0x10;
 			result->textureAtlasRowCount = 1;
 			result->textureAtlasColumnCount = 1;
@@ -1600,7 +1644,7 @@ namespace zonetool::iw7::converter::iw8::material
 			result->textureCount = 1;
 			result->textureTable = allocator.allocate<target::MaterialTextureDef>();
 			result->textureTable->index = 157;
-			result->textureTable->image = image_or_reference(gfximage::dump_color(find_texture(asset, TS_COLOR_MAP, 'c')), "$black", allocator);
+			result->textureTable->image = image_or_reference(gfximage::dump_distortion(find_texture(asset, TS_COLOR_MAP, 'c')), "$black", allocator);
 
 			const std::array<std::pair<target::MaterialConstantIndex, std::string_view>, 2> sources
 			{{

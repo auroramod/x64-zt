@@ -3,6 +3,7 @@
 
 #include <game.hpp>
 #include <utils/compression.hpp>
+#include <utils/io.hpp>
 #include <utils/string.hpp>
 
 #include <h1/assets/loadedsound.hpp>
@@ -261,6 +262,9 @@ namespace zonetool::convert::h1_iw7
 		std::unordered_map<std::string, std::string> g_level_scripts;
 		std::unordered_map<std::string, std::string> g_map_ambience;
 		std::string g_level_world;
+		std::filesystem::path g_iw7_folder;
+		std::set<std::string> g_script_models;
+		std::vector<std::string> g_script_anims;
 
 		template <typename T, std::size_t Size>
 		unsigned int find_snd_index(const std::string_view name, const T(&table)[Size], const unsigned int fallback = 0)
@@ -879,6 +883,8 @@ namespace zonetool::convert::h1_iw7
 			}
 			const auto anim_func = anim_body.empty() ? std::string{} : std::format("\nzt_play_animated_models()\n{{\n    wait( 0.05 );{}\n}}\n", anim_body);
 			level::dump_net_const_strings(dumped_anims);
+			g_script_anims = dumped_anims;
+			g_script_models.clear();
 
 			{
 				const auto ents_path = filesystem::get_dump_path() + std::format("maps\\mp\\{}.d3dbsp.ents", map);
@@ -886,7 +892,7 @@ namespace zonetool::convert::h1_iw7
 				if (utils::io::read_file(ents_path, &ents_text))
 				{
 					std::set<std::string> mdl_names;
-					const std::regex mdl_re(R"((?:^|\n)497\s+"([^"]+)")");
+					const std::regex mdl_re(R"re((?:^|\n)497\s+"([^"]+)")re");
 					for (std::sregex_iterator it(ents_text.begin(), ents_text.end(), mdl_re), end; it != end; ++it)
 					{
 						const auto name = (*it)[1].str();
@@ -899,6 +905,7 @@ namespace zonetool::convert::h1_iw7
 							mdl_names.insert(name);
 						}
 					}
+					g_script_models = mdl_names;
 					if (!mdl_names.empty())
 					{
 						ordered_json ncs_mdl;
@@ -1160,7 +1167,98 @@ zt_interval_sound( origin, alias, min_delay, max_delay )
 				break;
 			}
 		}
-		void finish(const std::string&)
+		void write_build_csv(const std::string& zone_name, const zonetool::h1::converter::iw7::techset::stock_techsets& stock_techsets)
+		{
+			const auto map = utils::string::to_lower(std::filesystem::path(g_level_world).stem().string());
+			const auto dump_path = std::filesystem::path(filesystem::get_dump_path());
+			const auto world = std::format("maps/mp/{}.d3dbsp", map);
+
+			std::vector<std::string> rows;
+			for (const auto& zone : stock_techsets.zones)
+			{
+				rows.emplace_back("require," + zone);
+			}
+
+			const auto list_files = [&](const std::string& folder, const std::string& extension, const std::string& type)
+			{
+				std::vector<std::string> names;
+				if (!std::filesystem::is_directory(dump_path / folder))
+				{
+					return;
+				}
+
+				for (const auto& entry : std::filesystem::recursive_directory_iterator(dump_path / folder))
+				{
+					const auto path = entry.path().generic_string();
+					if (entry.is_regular_file() && path.ends_with(extension))
+					{
+						const auto relative = std::filesystem::relative(entry.path(), dump_path / folder).generic_string();
+						names.emplace_back(relative.substr(0, relative.size() - extension.size()));
+					}
+				}
+
+				std::ranges::sort(names);
+				for (const auto& name : names)
+				{
+					rows.emplace_back(type + "," + name);
+				}
+			};
+
+			list_files("netconststrings", ".json", "netconststrings");
+			if (std::filesystem::exists(dump_path / "materials" / std::format("compass_map_{}.json", map)))
+			{
+				rows.emplace_back(std::format("material,compass_map_{}", map));
+			}
+			if (std::filesystem::exists(dump_path / "vision" / std::format("{}.vision", map)))
+			{
+				rows.emplace_back(std::format("rawfile,vision/{}.vision", map));
+			}
+			rows.emplace_back(std::format("scriptfile,scripts/mp/maps/{}/{}", map, map));
+			for (const auto* type : {"com_map", "fx_map", "gfx_map", "map_ents", "glass_map", "col_map"})
+			{
+				rows.emplace_back(std::format("{},{}", type, world));
+			}
+			for (const auto& techset : stock_techsets.names)
+			{
+				rows.emplace_back("techset," + techset);
+			}
+			for (const auto* techset : {"wc_h1_ocean", "wc_h1_ocean_foam"})
+			{
+				if (std::filesystem::exists(dump_path / "techsets" / std::format("{}.techset", techset)))
+				{
+					rows.emplace_back(std::format("techset,{}", techset));
+				}
+			}
+			for (const auto& model : g_script_models)
+			{
+				rows.emplace_back("xmodel," + model);
+			}
+			for (const auto& anim : g_script_anims)
+			{
+				rows.emplace_back("xanim," + anim);
+			}
+			if (std::filesystem::exists(dump_path / "soundbank" / std::format("{}.all.json", map)))
+			{
+				rows.emplace_back(std::format("soundbank,{}.all", map));
+			}
+			list_files("particlesystem", ".iw7VFX", "vfx");
+
+			std::string text;
+			for (const auto& row : rows)
+			{
+				text += row + "\n";
+			}
+
+			utils::io::write_file((dump_path / (zone_name + ".csv")).string(), text, false);
+			ZONETOOL_INFO("Wrote IW7 build CSV \"%s.csv\" with %zu rows", zone_name.data(), rows.size());
+		}
+
+		void setup(const std::filesystem::path& target_game_path)
+		{
+			g_iw7_folder = target_game_path;
+		}
+
+		void finish(const std::string& map_name)
 		{
 			namespace source = zonetool::h1;
 			namespace target = zonetool::h1::converter::iw7;
@@ -1181,12 +1279,19 @@ zt_interval_sound( origin, alias, min_delay, max_delay )
 
 			target::particle_system::set_sky_intensity(g_sky_intensity);
 			target::particle_system::finish();
+			const auto stock_techsets = target::techset::dump_stock_techsets(g_iw7_folder);
+			if (!g_level_world.empty())
+			{
+				write_build_csv(map_name, stock_techsets);
+			}
 			target::xmodel::clear_dynamic_physics();
 			target::clip_map::clear_scriptable_anims();
 			g_vision_cache.clear();
 			g_level_scripts.clear();
 			g_map_ambience.clear();
 			g_level_world.clear();
+			g_script_models.clear();
+			g_script_anims.clear();
 			g_sky_intensity = 4.0f;
 			g_sky_image_name.clear();
 		}
@@ -1204,6 +1309,7 @@ zt_interval_sound( origin, alias, min_delay, max_delay )
 			.source = "h1",
 			.target = "iw7",
 			.dump_asset = dump_asset,
+			.setup = setup,
 			.finish = finish,
 			.required_zones = required_zones,
 		};

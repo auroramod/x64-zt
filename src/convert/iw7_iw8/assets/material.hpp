@@ -12,6 +12,7 @@ namespace zonetool::iw7::converter::iw8::material
 		frosted_glass,
 		emissive,
 		layered,
+		trans,
 	};
 
 	void dump(Material* asset);

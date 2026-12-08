@@ -12,6 +12,8 @@
 #include <iw7/assets/pixelshader.hpp>
 #include <iw7/assets/techset.hpp>
 #include <utils/shader_compiler.hpp>
+#include <utils/string.hpp>
+#include <iw7/zone/loader.hpp>
 
 #include <utils/io.hpp>
 namespace zonetool::h1
@@ -1492,6 +1494,240 @@ float4 main(ps_in input) : SV_TARGET
 				buf.psOffsetDataSize = static_cast<unsigned int>(cb_offsets.size());
 				buf.psOffsetData = cb_offsets.data();
 				zonetool::iw7::techset::dump_constant_buffer_def_array(techset_name, mat_name, 1, &buf);
+			}
+
+			namespace
+			{
+				struct stock_techset_source
+				{
+					std::string zone;
+					std::string material;
+				};
+
+				std::set<std::string> used_stock_techsets;
+
+				bool is_resident_techset_zone(const std::string& zone)
+				{
+					return zone == "techsets_common" || zone == "techsets_common_mp" || zone == "techsets_common_core_mp"
+						|| zone == "techsets_global_core_mp";
+				}
+
+				bool is_template_material(const std::string& name)
+				{
+					return !name.starts_with("$") && !name.contains("default");
+				}
+
+				std::string stock_material_file_name(std::string name)
+				{
+					std::ranges::replace(name, '*', '_');
+					return name;
+				}
+
+				std::vector<std::filesystem::path> list_techset_zones(const std::filesystem::path& iw7_folder)
+				{
+					std::vector<std::filesystem::path> zones;
+					for (const auto& entry : std::filesystem::directory_iterator(iw7_folder / "zone"))
+					{
+						const auto name = entry.path().stem().string();
+						if (entry.path().extension() == ".ff" && name.starts_with("techsets_"))
+						{
+							zones.emplace_back(entry.path());
+						}
+					}
+
+					std::ranges::sort(zones);
+					return zones;
+				}
+
+				template <typename Callback>
+				void with_iw7_zone(const std::filesystem::path& path, Callback&& callback)
+				{
+					const auto database = db_create();
+					db_scope _(*database);
+					const auto zone = zonetool::iw7::load_zone(path);
+					callback(*zone);
+				}
+
+				std::string catalog_signature(const std::vector<std::filesystem::path>& zones)
+				{
+					auto result = "iw7 stock techsets 1\n"s;
+					for (const auto& zone : zones)
+					{
+						result += std::format("zone {} {}\n", zone.stem().string(), std::filesystem::file_size(zone));
+					}
+
+					return result;
+				}
+
+				void add_catalog_entry(std::unordered_map<std::string, stock_techset_source>& catalog, const std::string& techset,
+					const stock_techset_source& source)
+				{
+					const auto [entry, inserted] = catalog.try_emplace(techset, source);
+					if (!inserted && is_resident_techset_zone(source.zone) && !is_resident_techset_zone(entry->second.zone))
+					{
+						entry->second = source;
+					}
+				}
+
+				std::unordered_map<std::string, stock_techset_source> scan_catalog(const std::vector<std::filesystem::path>& zones)
+				{
+					ZONETOOL_INFO("Reading IW7 stock techsets from %zu zones...", zones.size());
+
+					std::unordered_map<std::string, stock_techset_source> catalog;
+					for (const auto& path : zones)
+					{
+						const auto zone_name = path.stem().string();
+						try
+						{
+							with_iw7_zone(path, [&](const zonetool::iw7::loaded_zone& zone)
+							{
+								std::unordered_map<std::string, std::pair<std::string, bool>> templates;
+								for (const auto& asset : zone.assets)
+								{
+									if (asset.referenced || asset.type != zonetool::iw7::ASSET_TYPE_MATERIAL)
+									{
+										continue;
+									}
+
+									const auto* material = static_cast<const zonetool::iw7::Material*>(asset.header);
+									if (!material->name || !material->techniqueSet || !material->techniqueSet->name || !is_template_material(material->name))
+									{
+										continue;
+									}
+
+									auto& current = templates[material->techniqueSet->name];
+									if (current.first.empty() || (!current.second && material->constantCount))
+									{
+										current = {material->name, material->constantCount != 0};
+									}
+								}
+
+								for (const auto& [techset, material] : templates)
+								{
+									add_catalog_entry(catalog, techset, {zone_name, material.first});
+								}
+							});
+						}
+						catch (const std::exception& e)
+						{
+							ZONETOOL_WARNING("Skipped IW7 zone \"%s\": %s", zone_name.data(), e.what());
+						}
+					}
+
+					return catalog;
+				}
+
+				std::unordered_map<std::string, stock_techset_source> load_catalog(const std::filesystem::path& iw7_folder)
+				{
+					const auto zones = list_techset_zones(iw7_folder);
+					const auto signature = catalog_signature(zones);
+					const auto cache_path = filesystem::get_cache_path("iw7_stock_techsets.txt");
+
+					std::string data;
+					if (utils::io::read_file(cache_path, &data) && data.starts_with(signature))
+					{
+						std::unordered_map<std::string, stock_techset_source> catalog;
+						std::istringstream stream(data.substr(signature.size()));
+						std::string line;
+						while (std::getline(stream, line))
+						{
+							const auto fields = utils::string::split(line, '\t');
+							if (fields.size() == 3)
+							{
+								catalog.try_emplace(fields[1], stock_techset_source{fields[0], fields[2]});
+							}
+						}
+
+						return catalog;
+					}
+
+					auto catalog = scan_catalog(zones);
+					data = signature;
+					for (const auto& [techset, source] : catalog)
+					{
+						data += std::format("{}\t{}\t{}\n", source.zone, techset, source.material);
+					}
+
+					utils::io::write_file(cache_path, data);
+					return catalog;
+				}
+
+				bool has_dumped_state(const std::string& techset)
+				{
+					return std::filesystem::is_directory(filesystem::get_dump_path() + "techsets\\state\\" + techset);
+				}
+
+				void dump_stock_state(zonetool::iw7::Material* material)
+				{
+					const auto* techset = material->techniqueSet->name;
+					const auto name = stock_material_file_name(material->name);
+					zonetool::iw7::techset::dump_stateinfo(techset, name, material);
+					zonetool::iw7::techset::dump_statebits(techset, name, material->stateBitsEntry);
+					zonetool::iw7::techset::dump_statebits_map(techset, name, material->stateBitsTable, material->stateBitsCount);
+					if (material->constantCount)
+					{
+						zonetool::iw7::techset::dump_constant_buffer_indexes(techset, name, material->constantBufferIndex);
+						zonetool::iw7::techset::dump_constant_buffer_def_array(techset, name, material->constantBufferCount, material->constantBufferTable);
+					}
+				}
+			}
+
+			void use_stock_techset(const std::string& name)
+			{
+				used_stock_techsets.insert(name);
+			}
+
+			stock_techsets dump_stock_techsets(const std::filesystem::path& iw7_folder)
+			{
+				const auto used = std::exchange(used_stock_techsets, {});
+				stock_techsets result;
+				if (used.empty())
+				{
+					return result;
+				}
+
+				if (!std::filesystem::is_directory(iw7_folder / "zone"))
+				{
+					ZONETOOL_WARNING("IW7 folder \"%s\" has no zone folder, set -target_path", iw7_folder.string().data());
+					return result;
+				}
+
+				const auto catalog = load_catalog(iw7_folder);
+				std::map<std::string, std::unordered_set<std::string>> zone_materials;
+				for (const auto& techset : used)
+				{
+					const auto source = catalog.find(techset);
+					if (source == catalog.end())
+					{
+						ZONETOOL_WARNING("IW7 techset \"%s\" has no stock material in a techsets zone", techset.data());
+						continue;
+					}
+
+					result.zones.insert(source->second.zone);
+					result.names.insert(techset);
+					if (!has_dumped_state(techset))
+					{
+						zone_materials[source->second.zone].insert(source->second.material);
+					}
+				}
+
+				for (const auto& [zone_name, materials] : zone_materials)
+				{
+					with_iw7_zone(iw7_folder / "zone" / (zone_name + ".ff"), [&](const zonetool::iw7::loaded_zone& zone)
+					{
+						for (const auto& asset : zone.assets)
+						{
+							auto* material = static_cast<zonetool::iw7::Material*>(asset.header);
+							if (!asset.referenced && asset.type == zonetool::iw7::ASSET_TYPE_MATERIAL && materials.contains(material->name))
+							{
+								dump_stock_state(material);
+							}
+						}
+					});
+				}
+
+				ZONETOOL_INFO("Using %zu IW7 stock techsets from %zu zones", result.names.size(), result.zones.size());
+				return result;
 			}
 		}
 	}

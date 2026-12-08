@@ -320,7 +320,10 @@ namespace zonetool::iw7::converter::iw8::gfximage
 			const target::TextureSemantic semantic, const channel_tables& tables, const std::array<std::uint8_t, 4>& sources = {0, 1, 2, 3})
 		{
 			auto loaded = read_source(asset);
-			if (loaded && is_identity(tables, sources) && is_bc7_2d(*loaded) && limit_size(*loaded))
+			const auto needs_mips = !(flags & target::IMG_DISK_FLAG_NOMIPMAPS);
+			if (loaded && is_identity(tables, sources) && is_bc7_2d(*loaded)
+				&& (!needs_mips || loaded->GetMetadata().mipLevels > 1 || (loaded->GetMetadata().width <= 4 && loaded->GetMetadata().height <= 4))
+				&& limit_size(*loaded))
 			{
 				return make_image(name, *loaded, format, flags, semantic);
 			}
@@ -340,8 +343,17 @@ namespace zonetool::iw7::converter::iw8::gfximage
 
 			if (source_metadata.width % 4 || source_metadata.height % 4)
 			{
-				ZONETOOL_WARNING("Image \"%s\" is %zux%zu, BC7 needs a multiple of 4", asset->name, source_metadata.width, source_metadata.height);
-				return nullptr;
+				const auto padded_width = (source_metadata.width + 3) & ~3ull;
+				const auto padded_height = (source_metadata.height + 3) & ~3ull;
+				DirectX::ScratchImage resized;
+				if (FAILED(DirectX::Resize(*decoded->GetImage(0, 0, 0), padded_width, padded_height,
+					DirectX::TEX_FILTER_LINEAR | DirectX::TEX_FILTER_FORCE_NON_WIC, resized)))
+				{
+					ZONETOOL_WARNING("Image \"%s\" is %zux%zu, BC7 needs a multiple of 4", asset->name, source_metadata.width, source_metadata.height);
+					return nullptr;
+				}
+
+				decoded = std::move(resized);
 			}
 
 			if (!limit_size(*decoded))
@@ -364,6 +376,16 @@ namespace zonetool::iw7::converter::iw8::gfximage
 							texel[channel] = tables[channel][source[sources[channel]]];
 						}
 					}
+				}
+			}
+
+			if (needs_mips && decoded->GetMetadata().mipLevels == 1
+				&& (decoded->GetMetadata().width > 4 || decoded->GetMetadata().height > 4))
+			{
+				DirectX::ScratchImage mips;
+				if (SUCCEEDED(DirectX::GenerateMipMaps(*decoded->GetImage(0, 0, 0), DirectX::TEX_FILTER_BOX | DirectX::TEX_FILTER_FORCE_NON_WIC, 0, mips)))
+				{
+					decoded = std::move(mips);
 				}
 			}
 
@@ -881,7 +903,7 @@ namespace zonetool::iw7::converter::iw8::gfximage
 	target::GfxImage* dump_color_specular(const GfxImage* asset, const std::array<float, 3>& tint)
 	{
 		const auto name = get_tinted_name(asset, tint);
-		return dump_once(name, get_fingerprint("color_specular", {asset}), {.albedoMapScaleBias = 0xFF}, [&]
+		return dump_once(name, get_fingerprint("color_specular_v2", {asset}), {.albedoMapScaleBias = 0xFF}, [&]
 		{
 			return convert(asset, name, target::GFX_PF_BC7_SRGB, target::IMG_DISK_FLAG_GAMMA_SRGB | target::IMG_DISK_FLAG_AUTOMETALNESS,
 				target::TS_METALNESS_MAP, make_tinted_tables(asset, tint));
@@ -957,7 +979,7 @@ namespace zonetool::iw7::converter::iw8::gfximage
 	target::GfxImage* dump_color(const GfxImage* asset, const std::array<float, 3>& tint)
 	{
 		const auto name = get_tinted_name(asset, tint);
-		return dump_once(name, get_fingerprint("color", {asset}), {}, [&]
+		return dump_once(name, get_fingerprint("color_v2", {asset}), {.albedoMapScaleBias = 9}, [&]
 		{
 			return convert(asset, name, target::GFX_PF_BC7_SRGB, target::IMG_DISK_FLAG_GAMMA_SRGB, target::TS_COLOR_MAP, make_tinted_tables(asset, tint));
 		});
@@ -1107,10 +1129,19 @@ namespace zonetool::iw7::converter::iw8::gfximage
 		});
 	}
 
+	target::GfxImage* dump_distortion(const GfxImage* asset)
+	{
+		const auto name = get_output_name(asset) + "_dist";
+		return dump_once(name, get_fingerprint("distortion", {asset}), {}, [&]
+		{
+			return convert(asset, name, target::GFX_PF_BC7, 0, target::TS_2D, make_identity_tables());
+		});
+	}
+
 	target::GfxImage* dump_opacity(const GfxImage* asset)
 	{
 		const auto name = get_output_name(asset) + "_opacity";
-		return dump_once(name, get_fingerprint("opacity", {asset}), {}, [&]
+		return dump_once(name, get_fingerprint("opacity_v2", {asset}), {}, [&]
 		{
 			return convert(asset, name, target::GFX_PF_BC7, 0, target::TS_2D, make_identity_tables(), {3, 3, 3, 3});
 		});

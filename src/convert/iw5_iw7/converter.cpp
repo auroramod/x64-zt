@@ -14,6 +14,7 @@
 #include "assets/clipmap.hpp"
 #include "assets/gfxworld.hpp"
 #include "assets/glass_world.hpp"
+#include "assets/fx_world.hpp"
 #include "assets/level.hpp"
 #include "assets/sound.hpp"
 
@@ -31,6 +32,7 @@ namespace zonetool::convert::iw5_iw7
 		std::unordered_map<std::string, std::string> zone_visions;
 		std::set<std::string> wanted_map_sounds;
 		std::string level_script_world;
+		std::set<std::string> converted_fx_worlds;
 
 		std::string level_script_source(const std::string& map,
 			const zonetool::iw5::converter::iw7::level::animated_models_port& animated,
@@ -69,8 +71,13 @@ namespace zonetool::convert::iw5_iw7
 				: (db_vision && db_vision->buffer ? zonetool::iw5::rawfile::text(db_vision) : iwd::read_file(name));
 			const auto art_it = level_script_sources.find(std::format("maps/createart/{}_art.gsc", map));
 			const auto gsc_it = level_script_sources.find(std::format("maps/mp/{}.gsc", map));
-			const auto& art_script = art_it != level_script_sources.end() ? art_it->second
+			const auto fog_it = level_script_sources.find(std::format("maps/createart/{}_fog.gsc", map));
+			auto art_script = art_it != level_script_sources.end() ? art_it->second
 				: (gsc_it != level_script_sources.end() ? gsc_it->second : std::string{});
+			if (fog_it != level_script_sources.end())
+			{
+				art_script += "\n" + fog_it->second;
+			}
 			stage::level::dump_vision(name, vision_text, art_script);
 		}
 
@@ -87,7 +94,10 @@ namespace zonetool::convert::iw5_iw7
 			const auto animated = stage::level::port_animated_models(level_script_sources, available_sounds);
 			const auto map_sounds = stage::level::port_map_sounds(createfx, available_sounds);
 			stage::level::dump_net_const_strings(animated.anims);
-			stage::level::dump_empty_fx_world(world_name);
+			if (!converted_fx_worlds.contains(world_name))
+			{
+				stage::level::dump_empty_fx_world(world_name);
+			}
 			stage::level::dump_script(std::format("scripts/mp/maps/{}/{}", map, map), level_script_source(map, animated, map_sounds)); // TODO: port the IW5 level threads
 			dump_level_vision(world_name);
 		}
@@ -126,6 +136,13 @@ namespace zonetool::convert::iw5_iw7
 			case source::ASSET_TYPE_GLASSWORLD:
 				stage::glass_world::dump(header_as<source::GlassWorld>(header));
 				break;
+			case source::ASSET_TYPE_FXWORLD:
+			{
+				const auto world = header_as<source::FxWorld>(header);
+				stage::fx_world::dump(world);
+				converted_fx_worlds.insert(world->name.get());
+				break;
+			}
 			case source::ASSET_TYPE_FX:
 				stage::particle_system::dump(header_as<source::FxEffectDef>(header));
 				break;
@@ -155,7 +172,8 @@ namespace zonetool::convert::iw5_iw7
 							const auto world = level_script_world;
 							dump_level(world.data());
 						}
-						else if (name == std::format("maps/createart/{}_art.gsc", map) || name == std::format("maps/mp/{}.gsc", map))
+						else if (name == std::format("maps/createart/{}_art.gsc", map) || name == std::format("maps/createart/{}_fog.gsc", map)
+							|| name == std::format("maps/mp/{}.gsc", map))
 						{
 							dump_level_vision(level_script_world.data());
 						}

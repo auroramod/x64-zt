@@ -296,6 +296,10 @@ namespace zonetool::iw5::converter::iw7
 			{"mc_effect_zfeather_falloff_add_nofog",	make_techset_map("mcopw_effect_zfeather_falloff_add_lin_nofog_ndw_nocast")},
 			{"mc_effect_zfeather_falloff_add_nofog_eyeoffset",	make_techset_map("mcopw_effect_zfeather_falloff_add_lin_nofog_eyeoffset_ndw_nocast")},
 			{"mc_effect_zfeather_falloff_add_lin_nofog_eyeoffset", make_techset_map("mcopw_effect_zfeather_falloff_add_lin_nofog_eyeoffset_ndw_nocast")},
+			{"mc_effect_zfeather_falloff_screen_nofog_eyeoffset", make_techset_map("mcopw_effect_zfeather_falloff_add_lin_nofog_eyeoffset_ndw_nocast")},
+			{"mc_effect_zfeather_falloff_add_lin_nofog",	make_techset_map("mcopw_effect_zfeather_falloff_add_lin_nofog_ndw_nocast")},
+			{"mc_effect_falloff_add_lin_nofog",			make_techset_map("mcopw_effect_falloff_add_lin_nofog_ndw_nocast")},
+			{"mc_effect_add_nofog",						make_techset_map("mcopw_effect_add_lin_nofog_ndw_nocast")},
 			
 			{"mc_unlit",								make_techset_map("mo_unlit_replace_lin", "mo_unlit_replace_lin_ct")},
 			{"mc_unlit_replace",						make_techset_map("mo_unlit_replace_lin", "mo_unlit_replace_lin_ct")},
@@ -306,6 +310,7 @@ namespace zonetool::iw5::converter::iw7
 			{"mc_unlit_blend_lin",                   make_techset_map("mo_unlit_blend_lin_ndw")},
 			{"mc_unlit_screen_lin_ua",              make_techset_map("mo_unlit_blend_lin_ndw_ua")},
 			{"mc_unlit_blend_ua",                   make_techset_map("mo_unlit_blend_lin_ndw_ua")},
+			{"mc_unlit_blend_lin_nofog_ua",         make_techset_map("mo_unlit_blend_lin_ndw_ua")},
 			{"mc_unlit_multiply_lin",               make_techset_map("mopw_unlit_multiply_lin_ndw")},
 			{"mc_tools_r0c0_nocast",                make_techset_map("mo_tools_r0c0_nocast")},
 			{"mc_threed_cinematic",                 make_techset_map("mo_threed_cinematic|_evc")},

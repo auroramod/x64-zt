@@ -378,6 +378,26 @@ namespace zonetool::h1
 					destination.linkTo = allocator.allocate_array<target::ClientEntityLinkToDef*>(count);
 				}
 
+				void convert_client_trigger_blend(const ClientTriggerBlend& source, target::ClientTriggerBlend& destination, utils::memory::allocator& allocator)
+				{
+					if (!source.blendNodes || !source.numClientTriggerBlendNodes)
+					{
+						return;
+					}
+
+					destination.numClientTriggerBlendNodes = source.numClientTriggerBlendNodes;
+					destination.blendNodes = allocator.allocate_array<target::ClientTriggerBlendNode>(source.numClientTriggerBlendNodes);
+					for (auto i = 0u; i < source.numClientTriggerBlendNodes; i++)
+					{
+						const auto& node = source.blendNodes[i];
+						auto& new_node = destination.blendNodes[i];
+						std::memcpy(new_node.pointA, node.pointA, sizeof(new_node.pointA));
+						std::memcpy(new_node.pointB, node.pointB, sizeof(new_node.pointB));
+						new_node.triggerA = node.triggerA;
+						new_node.triggerB = node.triggerB;
+					}
+				}
+
 				void convert_dynents(clipMap_t* clipmap, target::MapEnts* new_asset, utils::memory::allocator& allocator)
 				{
 					new_asset->dynEntCount[0] = clipmap->dynEntCount[0] + reserved_dynents;
@@ -542,10 +562,7 @@ namespace zonetool::h1
 
 					map_ents_builder::audit_trigger_references(new_asset->entityString, new_asset->numEntityChars, new_asset->trigger.count);
 
-					if (asset->clientTriggerBlend.numClientTriggerBlendNodes)
-					{
-						ZONETOOL_WARNING("mapents: %u client trigger blend nodes are not converted", asset->clientTriggerBlend.numClientTriggerBlendNodes);
-					}
+					convert_client_trigger_blend(asset->clientTriggerBlend, new_asset->clientTriggerBlend, allocator);
 					if (asset->splineList.splineCount)
 					{
 						ZONETOOL_WARNING("mapents: %u splines are not converted", asset->splineList.splineCount);

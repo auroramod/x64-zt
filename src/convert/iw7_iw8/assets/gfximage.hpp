@@ -11,6 +11,7 @@ namespace zonetool::iw7::converter::iw8::gfximage
 	zonetool::iw8::GfxImage* dump_layer_mask(const GfxImage* asset);
 	zonetool::iw8::GfxImage* dump_layer_mask(const GfxImage* coverage, const GfxImage* reveal);
 	zonetool::iw8::GfxImage* dump_2d(const GfxImage* asset);
+	zonetool::iw8::GfxImage* dump_distortion(const GfxImage* asset);
 	zonetool::iw8::GfxImage* dump_color_specular(const GfxImage* asset, const std::array<float, 3>& tint = {1.0f, 1.0f, 1.0f});
 	zonetool::iw8::GfxImage* dump_color_specular(const GfxImage* color, const GfxImage* specular_gloss, const std::array<float, 3>& tint,
 		bool premultiply_alpha = false);

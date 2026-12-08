@@ -185,6 +185,13 @@ namespace csv_generator
 				continue;
 			}
 
+			if (!file_exists("xmodel/" + model + ".xmb"))
+			{
+				ZONETOOL_INFO("Skipping xmodel \"%s\": not in the export, the game zones must provide it", model.data());
+				added_models.insert(model);
+				continue;
+			}
+
 			if (!added_models_comment)
 			{
 				added_models_comment = true;
