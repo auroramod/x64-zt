@@ -27,6 +27,8 @@ namespace zonetool::iw7::converter::iw8::techset
 		bool exposure_compensated = false;
 		bool uv_anim = false;
 		bool water = false;
+		bool h1_ocean = false;
+		bool h1_ocean_foam = false;
 		bool effect = false;
 		bool near_fade = false;
 		bool vertex_color = false;
@@ -49,6 +51,14 @@ namespace zonetool::iw7::converter::iw8::techset
 		zonetool::iw8::GfxStateBits state_bits;
 		std::vector<zonetool::iw8::MaterialShaderArgument> args;
 		std::vector<unsigned char> vertex_decls;
+	};
+
+	inline constexpr unsigned char h1_ocean_constant_base = 0xE7;
+	inline constexpr unsigned short h1_ocean_constant_row = 9;
+	inline constexpr std::array<std::uint32_t, 17> h1_ocean_constant_hashes
+	{
+		105790181u, 1033475292u, 1053693182u, 1069609438u, 1192193178u, 1192193179u, 1668524960u, 1668524961u, 2639530239u,
+		2748500635u, 2855173199u, 3044320614u, 3346571058u, 3348684887u, 3379990750u, 3654906817u, 3754247760u,
 	};
 
 	bool uses_world_vertices(generated_techset techset);

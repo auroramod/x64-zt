@@ -472,4 +472,31 @@ namespace zonetool::iw7
 
 		return zone;
 	}
+
+	void apply_patch_zone(loaded_zone& zone, const loaded_zone& patch)
+	{
+		for (const auto& patch_asset : patch.assets)
+		{
+			if (patch_asset.referenced)
+			{
+				continue;
+			}
+
+			const auto name = get_asset_name(patch_asset.type, patch_asset.header);
+			const auto base_asset = std::ranges::find_if(zone.assets, [&](const loaded_asset& entry)
+			{
+				return entry.type == patch_asset.type && entry.header != patch_asset.header
+					&& std::strcmp(get_asset_name(entry.type, entry.header), name) == 0;
+			});
+
+			if (base_asset == zone.assets.end())
+			{
+				zone.assets.emplace_back(patch_asset);
+				continue;
+			}
+
+			std::memcpy(base_asset->header, patch_asset.header, asset_loaders()[patch_asset.type].size); // DB_LinkXAssetEntry (0x140A782B0)
+			db_add_asset(patch_asset.type, name, base_asset->header);
+		}
+	}
 }

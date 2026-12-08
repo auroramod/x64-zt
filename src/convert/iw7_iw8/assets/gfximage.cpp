@@ -985,6 +985,62 @@ namespace zonetool::iw7::converter::iw8::gfximage
 		});
 	}
 
+	target::GfxImage* dump_detail_color(const GfxImage* color, const GfxImage* detail, const bool mask_alpha,
+		const std::function<target::GfxImage*(const GfxImage*)>& dump)
+	{
+		auto pixels = read_pixels(color, DXGI_FORMAT_R8G8B8A8_UNORM);
+		const auto detail_pixels = read_pixels(detail, DXGI_FORMAT_R32G32B32A32_FLOAT);
+		if (!pixels || !detail_pixels || pixels->GetMetadata().dimension != DirectX::TEX_DIMENSION_TEXTURE2D || pixels->GetMetadata().arraySize != 1)
+		{
+			return dump(color);
+		}
+
+		const auto& detail_image = *detail_pixels->GetImage(0, 0, 0);
+		const auto texel_count = static_cast<float>(detail_image.width * detail_image.height);
+		std::array<float, 3> offset{-0.5f, -0.5f, -0.5f};
+		for (auto row = 0u; row < detail_image.height; row++)
+		{
+			const auto* texels = reinterpret_cast<const float*>(detail_image.pixels + row * detail_image.rowPitch);
+			for (auto column = 0u; column < detail_image.width; column++)
+			{
+				for (auto channel = 0u; channel < offset.size(); channel++)
+				{
+					offset[channel] += texels[column * 4 + channel] / texel_count;
+				}
+			}
+		}
+
+		const auto& image = *pixels->GetImage(0, 0, 0);
+		for (auto row = 0u; row < image.height; row++)
+		{
+			auto* texel = image.pixels + row * image.rowPitch;
+			for (auto column = 0u; column < image.width; column++, texel += 4)
+			{
+				const auto mask = mask_alpha ? texel[3] / 255.0f : 1.0f;
+				for (auto channel = 0u; channel < offset.size(); channel++)
+				{
+					texel[channel] = to_byte(texel[channel] / 255.0f + offset[channel] * mask);
+				}
+			}
+		}
+
+		const auto name = std::format("{}_{}", get_output_name(color), get_output_name(detail));
+		GfxImage baked{};
+		baked.name = name.data();
+		baked.imageFormat = DirectX::IsSRGB(static_cast<DXGI_FORMAT>(color->imageFormat)) ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
+		baked.mapType = MAPTYPE_2D;
+		baked.semantic = TS_COLOR_MAP;
+		baked.width = static_cast<unsigned short>(image.width);
+		baked.height = static_cast<unsigned short>(image.height);
+		baked.depth = 1;
+		baked.numElements = 1;
+		baked.levelCount = 1;
+		baked.dataLen1 = static_cast<unsigned int>(image.slicePitch);
+		baked.dataLen2 = baked.dataLen1;
+		baked.pixelData = image.pixels;
+		return dump(&baked);
+	}
+
 	target::GfxImage* dump_color_premultiplied(const GfxImage* asset)
 	{
 		const auto name = get_output_name(asset) + "_premultiplied";

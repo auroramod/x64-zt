@@ -1,12 +1,21 @@
 #pragma once
 
-namespace zonetool::iw7
+namespace zonetool::iw7::converter::h1::material
 {
-	namespace converter::h1
+	struct conversion_stats
 	{
-		namespace material
-		{
-			void dump(zonetool::iw7::Material* asset);
-		}
-	}
+		std::size_t converted;
+		std::size_t source_textures;
+		std::size_t fallback_textures;
+		std::size_t source_constants;
+		std::size_t stock_constants;
+		std::unordered_map<std::string, std::size_t> fallback_names;
+	};
+
+	void dump(Material* asset);
+	void dump_used(const std::string& name);
+	void finish();
+	std::optional<std::string> dump_sky_image(const GfxImage* image);
+	std::optional<std::uint8_t> find_camera_region(const std::string& name);
+	std::uint8_t find_world_vert_format(const std::string& name);
 }

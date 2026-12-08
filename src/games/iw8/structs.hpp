@@ -10669,6 +10669,7 @@ namespace zonetool::iw8
 	enum StaticModelFlags : std::uint8_t
 	{
 		STATIC_MODEL_FLAG_LIGHTPROBE_LIGHTING = 0x1,
+		STATIC_MODEL_FLAG_ANIMATED_VERTS = 0x4,
 		STATIC_MODEL_FLAG_REACTIVEMOTION = 0x8,
 	};
 

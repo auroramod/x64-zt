@@ -22,6 +22,13 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 		float lod_dist[6];
 	};
 
+	struct world_probe_grid
+	{
+		std::vector<std::array<float, 27>> probes;
+		const GfxGpuLightGridProbePosition* positions;
+		std::unordered_map<std::uint64_t, std::vector<unsigned int>> cells;
+	};
+
 	struct light_grid_volume
 	{
 		GfxPackedPlacement placement;

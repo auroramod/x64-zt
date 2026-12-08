@@ -84,6 +84,10 @@ games = {
 			gsc_tool.import_engine("iw7")
 			gsc_tool.import_engine("iw8")
 		end,
+		iw7_h1 = function()
+			gsc_tool.import_engine("iw7")
+			gsc_tool.import_engine("h1")
+		end,
 		iw8_iw7 = function()
 			gsc_tool.import_engine("iw8")
 			gsc_tool.import_engine("iw7")

@@ -1553,6 +1553,12 @@ namespace zonetool::h1
 
 				ordered_json material_images = json::array();
 				std::string ocean_normal_image;
+				const auto* detail_texture = !layered && !packed_images_opt && !has_detail_map && techset.find("r0c0d0") != std::string::npos
+					? find_texture(asset, 3948059469u) : nullptr;
+				const auto* detail_base = detail_texture ? find_texture(asset, 2695565377u) : nullptr;
+				const auto detail_color = detail_base
+					? gfximage::dump_detail_color(detail_base->u.image, detail_texture->u.image, !techset.starts_with("w"))
+					: std::string{};
 				if (packed_images_opt)
 				{
 					const auto add_packed = [&](const std::string& image_name, const unsigned char semantic, const char first, const unsigned int hash)
@@ -1590,6 +1596,10 @@ namespace zonetool::h1
 					{
 						continue;
 					}
+					if (!detail_color.empty() && asset->textureTable[i].nameHash == 3948059469u)
+					{
+						continue;
+					}
 					if (is_custom_ocean)
 					{
 						const auto th = asset->textureTable[i].nameHash;
@@ -1613,7 +1623,11 @@ namespace zonetool::h1
 					}
 
 					ordered_json image;
-					if (asset->textureTable[i].u.image && asset->textureTable[i].u.image->name)
+					if (!detail_color.empty() && asset->textureTable[i].nameHash == 2695565377u)
+					{
+						image["image"] = detail_color;
+					}
+					else if (asset->textureTable[i].u.image && asset->textureTable[i].u.image->name)
 					{
 						image["image"] = asset->textureTable[i].u.image->name;
 					}

@@ -1,391 +1,893 @@
 #include <std_include.hpp>
+
 #include "../include.hpp"
 #include "gfximage.hpp"
 
-#include <h1/assets/gfximage.hpp>
+#include <iw7/assets/gfximage.hpp>
 
-#pragma warning( push )
-#pragma warning( disable : 4459 )
-#include <DirectXTex.h>
-#pragma warning( pop )
-
+#include <formats/image_compress.hpp>
+#include <io/output_cache.hpp>
 #include <utils/io.hpp>
-#include <utils/cryptography.hpp>
-#include <utils/flags.hpp>
-#include <lz4.h>
 
-namespace zonetool::iw7
+namespace zonetool::iw7::converter::h1::gfximage
 {
-	namespace converter::h1
+	namespace
 	{
-		namespace gfximage
+		namespace target = zonetool::h1;
+
+		std::unordered_set<std::string> dumped_images;
+
+		std::string clean_name(std::string name)
 		{
-			namespace
+			std::ranges::replace(name, '*', '_');
+			return name;
+		}
+
+		std::size_t count_levels(const DXGI_FORMAT format, std::size_t width, std::size_t height, const std::size_t size)
+		{
+			std::size_t total = 0;
+			for (std::size_t level = 1;; level++)
 			{
-				std::string clean_name(const std::string& name)
+				std::size_t row_pitch, slice_pitch;
+				if (FAILED(DirectX::ComputePitch(format, width, height, row_pitch, slice_pitch)))
 				{
-					auto new_name = name;
-
-					for (auto i = 0u; i < name.size(); i++)
-					{
-						switch (new_name[i])
-						{
-						case '*':
-							new_name[i] = '_';
-							break;
-						}
-					}
-
-					return new_name;
-				}
-			}
-
-			namespace
-			{
-				size_t align_value(size_t value, unsigned int alignment)
-				{
-					const auto diff = value % alignment;
-					return diff != 0
-						? value + (alignment - diff)
-						: value;
+					return 0;
 				}
 
-				const char* align_value(const char* value, unsigned int alignment)
+				total += slice_pitch;
+				if (total >= size)
 				{
-					return reinterpret_cast<const char*>(
-						align_value(reinterpret_cast<size_t>(value), alignment));
-				}
-			}
-
-			std::vector<std::uint8_t> decompress_lz4_block(const void* data, const size_t size)
-			{
-				std::vector<std::uint8_t> out_buffer;
-
-				auto data_ptr = reinterpret_cast<const char*>(data);
-				auto end_ptr = data_ptr + size;
-
-				const auto write = [&](void* data, const size_t len)
-				{
-					for (auto i = 0ull; i < len; i++)
-					{
-						out_buffer.push_back(reinterpret_cast<char*>(data)[i]);
-					}
-				};
-
-				auto first_block = true;
-
-				XBlockCompressionDataHeader header{};
-
-				while (data_ptr < end_ptr)
-				{
-					if (first_block)
-					{
-						header = *reinterpret_cast<XBlockCompressionDataHeader*>(
-							reinterpret_cast<size_t>(data_ptr));
-
-						data_ptr += sizeof(XBlockCompressionDataHeader);
-					}
-
-					XBlockCompressionBlockHeader block_header{};
-					block_header = *reinterpret_cast<XBlockCompressionBlockHeader*>(reinterpret_cast<size_t>(data_ptr));
-					data_ptr += sizeof(XBlockCompressionBlockHeader);
-
-					if (header.blockSizeAndType.compressionType != 4)
-					{
-						throw std::runtime_error("invalid compression type");
-					}
-
-					std::string buffer;
-					buffer.resize(block_header.uncompressedSize);
-
-					const auto read_count = static_cast<unsigned int>(LZ4_decompress_safe(data_ptr, buffer.data(),
-						block_header.compressedSize, static_cast<unsigned int>(block_header.uncompressedSize)));
-
-					if (read_count != block_header.uncompressedSize)
-					{
-						throw std::runtime_error("bad read");
-					}
-
-					first_block = false;
-
-					data_ptr += block_header.compressedSize;
-					data_ptr = align_value(data_ptr, 4);
-
-					write(buffer.data(), buffer.size());
+					return total == size ? level : 0;
 				}
 
-				return out_buffer;
-			}
-
-			void dump_streamed_image(zonetool::h1::GfxImage* image, bool is_self = false, bool dump_dds = false)
-			{
-				for (auto i = 0u; i < 4; i++)
+				if (width == 1 && height == 1)
 				{
-					const auto stream_file = &get_image_stream_files(image)[i];
-
-					std::string filename = utils::string::va("imagefile%d.pak", stream_file->fileIndex);
-					if (is_self)
-					{
-						filename = utils::string::va("%s.pak", filesystem::get_fastfile().data());
-					}
-					const auto folder = filesystem::get_zone_path(filename);
-
-					const auto imagefile_path = utils::string::va("%s%s", folder.data(), filename.data());
-					std::ifstream imagefile;
-					imagefile.open(imagefile_path, std::ios::binary);
-
-					if (!imagefile.is_open() || stream_file->offset == 0 || stream_file->offsetEnd == 0)
-					{
-						continue;
-					}
-
-					std::string buffer;
-					const auto size = stream_file->offsetEnd - stream_file->offset;
-					buffer.resize(size);
-					imagefile.seekg(stream_file->offset);
-					imagefile.read(buffer.data(), size);
-
-					XFileCompressorHeader compress_header{};
-					compress_header = *(XFileCompressorHeader*)(buffer.data());
-
-					if (compress_header.compressor != DB_COMPRESSOR_BLOCK) __debugbreak();
-
-					try
-					{
-						auto pixel_data = decompress_lz4_block(buffer.data() + sizeof(XFileCompressorHeader), buffer.size() - sizeof(XFileCompressorHeader));
-						const auto name = clean_name(image->name);
-
-						if (dump_dds)
-						{
-							DirectX::Image img = {};
-
-							img.width = image->streams[i].width;
-							img.height = image->streams[i].height;
-							img.pixels = reinterpret_cast<uint8_t*>(pixel_data.data());
-							img.format = DXGI_FORMAT(image->imageFormat);
-
-							size_t row_pitch{};
-							size_t slice_pitch{};
-
-							DirectX::ComputePitch(img.format, img.width, img.height, row_pitch, slice_pitch);
-
-							img.rowPitch = row_pitch;
-							img.slicePitch = slice_pitch;
-
-							const auto parent_path = filesystem::get_dump_path() + "streamed_images\\";
-							const std::string spath = utils::string::va("%s\\%s_stream%i.dds", parent_path.data(),
-								name.data(), i);
-							const std::wstring wpath(spath.begin(), spath.end());
-							if (!std::filesystem::exists(parent_path))
-							{
-								std::filesystem::create_directories(parent_path);
-							}
-
-							auto result = DirectX::SaveToDDSFile(img, DirectX::DDS_FLAGS_NONE, wpath.data());
-							if (FAILED(result))
-							{
-								ZONETOOL_WARNING("Failed to dump image \"%s.dds\"", image->name);
-							}
-						}
-						else
-						{
-							std::string parent_path = filesystem::get_dump_path() + "streamed_images\\";
-							std::string raw_path = utils::string::va("%s%s_stream%i.pixels", parent_path.data(), name.data(), i);
-							std::string pixel_data_str = std::string(pixel_data.begin(), pixel_data.end());
-							utils::io::write_file(raw_path, pixel_data_str, false);
-						}
-					}
-					catch (...)
-					{
-						ZONETOOL_ERROR("Failed to dump streamed image \"%s\"", image->name);
-					}
+					return 0;
 				}
 
-				{
-					const auto path = "streamed_images\\"s + clean_name(image->name) + ".h1Image"s;
-					assetmanager::dumper write;
-					if (!write.open(path))
-					{
-						return;
-					}
-
-					write.dump_single(image);
-					write.dump_string(image->name);
-					write.close();
-				}
-			}
-
-			void dump_image_dds(zonetool::h1::GfxImage* image, zonetool::iw7::MapType maptype)
-			{
-				if (image->streamed)
-				{
-					dump_streamed_image(image, get_image_stream_files(image)[0].fileIndex == 431, true);
-					return;
-				}
-
-				auto* data = image->pixelData;
-				std::size_t data_used = 0;
-
-				const auto sides = maptype == MAPTYPE_CUBE || maptype == MAPTYPE_CUBE_ARRAY ? 6 : 1;
-
-				std::vector<DirectX::Image> images{};
-				for (int idx = 0; idx < image->numElements; idx++)
-				{
-					for (int s = 0; s < sides; s++)
-					{
-						for (int d = 0; d < image->depth; d++)
-						{
-							for (int i = 0; i < image->levelCount; i++)
-							{
-								DirectX::Image img{};
-								img.pixels = data;
-
-								img.width = std::max(1, image->width >> i);
-								img.height = std::max(1, image->height >> i);
-								img.format = DXGI_FORMAT(image->imageFormat);
-
-								size_t rowPitch = 0;
-								size_t slicePitch = 0;
-								DirectX::ComputePitch(img.format, img.width, img.height, rowPitch, slicePitch);
-
-								img.rowPitch = rowPitch;
-								img.slicePitch = slicePitch;
-
-								images.push_back(img);
-
-								data += slicePitch;
-								data_used += slicePitch;
-							}
-						}
-					}
-				}
-
-				if (data_used != image->dataLen1)
-				{
-					ZONETOOL_WARNING("Failed to dump image \"%s.dds\"", image->name);
-					return;
-				}
-
-				DirectX::TexMetadata mdata{};
-				mdata.width = image->width;
-				mdata.height = image->height;
-				mdata.depth = image->depth;
-				mdata.arraySize = image->numElements * sides;
-				mdata.mipLevels = image->levelCount;
-				mdata.format = DXGI_FORMAT(image->imageFormat);
-				mdata.dimension = image->mapType > 4 ? DirectX::TEX_DIMENSION::TEX_DIMENSION_TEXTURE2D : (DirectX::TEX_DIMENSION)image->mapType;
-
-				if (maptype == MAPTYPE_CUBE)
-				{
-					mdata.miscFlags |= DirectX::TEX_MISC_FLAG::TEX_MISC_TEXTURECUBE;
-				}
-
-				std::string parent_path = filesystem::get_dump_path() + "images\\";
-				std::string spath = parent_path + clean_name(image->name) + ".dds";
-				std::wstring wpath(spath.begin(), spath.end());
-
-				if (!std::filesystem::exists(parent_path))
-				{
-					std::filesystem::create_directories(parent_path);
-				}
-
-				auto result = DirectX::SaveToDDSFile(images.data(), images.size(), mdata, DirectX::DDS_FLAGS_NONE, wpath.data());
-				if (FAILED(result))
-				{
-					ZONETOOL_WARNING("Failed to dump image \"%s\"", spath.data());
-				}
-			}
-
-			static std::unordered_map<std::uint8_t, std::uint8_t> mapped_semantic =
-			{
-				{zonetool::iw7::TextureSemantic::TS_2D, zonetool::h1::IMG_TS::TS_2D},
-				{zonetool::iw7::TextureSemantic::TS_FUNCTION, zonetool::h1::IMG_TS::TS_FUNCTION},
-				{zonetool::iw7::TextureSemantic::TS_COLOR_MAP, zonetool::h1::IMG_TS::TS_COLOR_MAP},
-				{zonetool::iw7::TextureSemantic::TS_DETAIL_MAP, zonetool::h1::IMG_TS::TS_DETAIL_MAP},
-				{zonetool::iw7::TextureSemantic::TS_UNUSED_4, zonetool::h1::IMG_TS::TS_UNUSED_2},
-				{zonetool::iw7::TextureSemantic::TS_NORMAL_MAP, zonetool::h1::IMG_TS::TS_NORMAL_MAP},
-				{zonetool::iw7::TextureSemantic::TS_UNUSED_6, zonetool::h1::IMG_TS::TS_UNUSED_3},
-				{zonetool::iw7::TextureSemantic::TS_UNUSED_7, zonetool::h1::IMG_TS::TS_UNUSED_4},
-				{zonetool::iw7::TextureSemantic::TS_SPECULAR_MAP, zonetool::h1::IMG_TS::TS_SPECULAR_MAP},
-				{zonetool::iw7::TextureSemantic::TS_SPECULAR_OCCLUSION_MAP, zonetool::h1::IMG_TS::TS_2D},
-				{zonetool::iw7::TextureSemantic::TS_UNUSED_10, zonetool::h1::IMG_TS::TS_UNUSED_5},
-				{zonetool::iw7::TextureSemantic::TS_THINFILM_MAP, zonetool::h1::IMG_TS::TS_2D},
-				{zonetool::iw7::TextureSemantic::TS_DISPLACEMENT_MAP, zonetool::h1::IMG_TS::TS_DISPLACEMENT_MAP},
-				{zonetool::iw7::TextureSemantic::TS_PARALLAX_MAP, zonetool::h1::IMG_TS::TS_PARALLAX_MAP},
-				{zonetool::iw7::TextureSemantic::TS_COLOR_SPECULAR_MAP, zonetool::h1::IMG_TS::TS_2D},
-				{zonetool::iw7::TextureSemantic::TS_NORMAL_OCCLUSSION_GLOSS_MAP, zonetool::h1::IMG_TS::TS_2D},
-				{zonetool::iw7::TextureSemantic::TS_ALPHA_REVEAL_THICKNESS_MAP, zonetool::h1::IMG_TS::TS_2D},
-			};
-
-			static std::unordered_map<std::uint8_t, std::uint8_t> mapped_category =
-			{
-				{zonetool::iw7::GfxImageCategory::IMG_CATEGORY_UNKNOWN, zonetool::h1::IMG_CATEGORY::IMG_CATEGORY_UNKNOWN},
-				{zonetool::iw7::GfxImageCategory::IMG_CATEGORY_AUTO_GENERATED, zonetool::h1::IMG_CATEGORY::IMG_CATEGORY_AUTO_GENERATED},
-				{zonetool::iw7::GfxImageCategory::IMG_CATEGORY_LIGHTMAP, zonetool::h1::IMG_CATEGORY::IMG_CATEGORY_LIGHTMAP},
-				{zonetool::iw7::GfxImageCategory::IMG_CATEGORY_LOAD_FROM_FILE, zonetool::h1::IMG_CATEGORY::IMG_CATEGORY_LOAD_FROM_FILE},
-				{zonetool::iw7::GfxImageCategory::IMG_CATEGORY_RAW, zonetool::h1::IMG_CATEGORY::IMG_CATEGORY_RAW},
-				{zonetool::iw7::GfxImageCategory::IMG_CATEGORY_FIRST_UNMANAGED, zonetool::h1::IMG_CATEGORY::IMG_CATEGORY_FIRST_UNMANAGED},
-				{zonetool::iw7::GfxImageCategory::IMG_CATEGORY_RENDERTARGET, zonetool::h1::IMG_CATEGORY::IMG_CATEGORY_RENDERTARGET},
-			};
-
-			zonetool::h1::GfxImage* convert(zonetool::iw7::GfxImage* asset, utils::memory::allocator& allocator)
-			{
-				const auto new_asset = allocator.allocate<zonetool::h1::GfxImage>();
-				new_asset->name = asset->name;
-
-				memcpy(&new_asset->texture, &asset->texture, 24);
-				new_asset->imageFormat = asset->imageFormat;
-
-				new_asset->mapType = static_cast<zonetool::h1::MapType>(asset->mapType);
-				if (asset->mapType == MapType::MAPTYPE_CUBE_ARRAY)
-				{
-					new_asset->mapType = zonetool::h1::MapType::MAPTYPE_ARRAY; // fixme
-				}
-
-				new_asset->flags = asset->flags & 0x2;
-				new_asset->semantic = mapped_semantic[asset->semantic];
-				new_asset->category = mapped_category[asset->semantic];
-
-				COPY_VALUE_CAST(picmip);
-				COPY_VALUE_CAST(cardMemory);
-
-				COPY_VALUE(dataLen1);
-				COPY_VALUE(dataLen2);
-
-				COPY_VALUE(width);
-				COPY_VALUE(height);
-				COPY_VALUE(depth);
-
-				COPY_VALUE(numElements);
-				COPY_VALUE(levelCount);
-				new_asset->streamed = asset->streamed ? asset->streamed : 0;
-
-				COPY_VALUE(pixelData);
-				COPY_ARR(streams);
-
-				return new_asset;
-			}
-
-			void dump(zonetool::iw7::GfxImage* asset)
-			{
-				utils::memory::allocator allocator;
-				const auto converted_asset = convert(asset, allocator);
-				set_image_stream_files(converted_asset, get_image_stream_files(asset));
-
-				if (utils::flags::has_flag("dds"))
-				{
-					dump_image_dds(converted_asset, asset->mapType);
-					return;
-				}
-
-				if (asset->streamed)
-				{
-					dump_streamed_image(converted_asset, get_image_stream_files(converted_asset)[0].fileIndex == 431);
-					return;
-				}
-
-				zonetool::h1::gfx_image::dump(converted_asset);
+				width = std::max<std::size_t>(1, width / 2);
+				height = std::max<std::size_t>(1, height / 2);
 			}
 		}
+
+		std::optional<DirectX::ScratchImage> load_pixels(const DXGI_FORMAT format, const std::size_t width, const std::size_t height,
+			const std::size_t level_count, const std::size_t cube_count, const std::string_view pixels)
+		{
+			DirectX::ScratchImage image;
+			const auto result = cube_count
+				? image.InitializeCube(DirectX::MakeLinear(format), width, height, cube_count, level_count)
+				: image.Initialize2D(DirectX::MakeLinear(format), width, height, 1, level_count);
+			if (FAILED(result) || image.GetPixelsSize() != pixels.size())
+			{
+				return {};
+			}
+
+			std::memcpy(image.GetPixels(), pixels.data(), pixels.size());
+			return image;
+		}
+
+		const GfxImage* find_loaded(const GfxImage* asset)
+		{
+			const auto loaded = static_cast<const GfxImage*>(db_find_asset(ASSET_TYPE_IMAGE, asset->name));
+			return loaded ? loaded : asset;
+		}
+
+		bool has_pixels(const GfxImage* asset)
+		{
+			return asset->pixelData || asset->streamed;
+		}
+
+		std::optional<DirectX::ScratchImage> load_source(const GfxImage* asset)
+		{
+			const auto cube = asset->mapType == MAPTYPE_CUBE || asset->mapType == MAPTYPE_CUBE_ARRAY;
+			if ((asset->mapType != MAPTYPE_2D && !cube) || asset->depth > 1 || (!cube && asset->numElements > 1))
+			{
+				return {};
+			}
+
+			const auto cube_count = cube ? std::max<unsigned int>(1, asset->numElements) : 0u;
+			const auto face_count = cube ? 6u * cube_count : 1u;
+			const auto format = static_cast<DXGI_FORMAT>(asset->imageFormat);
+			if (!asset->streamed)
+			{
+				if (!asset->pixelData)
+				{
+					return {};
+				}
+
+				return load_pixels(format, asset->width, asset->height, asset->levelCount, cube_count,
+					{reinterpret_cast<const char*>(asset->pixelData), asset->dataLen1});
+			}
+
+			std::array<unsigned int, 4> streams{0, 1, 2, 3};
+			std::ranges::sort(streams, std::greater{}, [&](const unsigned int i) { return asset->streams[i].width; });
+			for (const auto stream : streams)
+			{
+				const auto& data = asset->streams[stream];
+				if (!data.width)
+				{
+					continue;
+				}
+
+				const auto pixels = read_streamed_image_pixels(asset, stream);
+				const auto levels = pixels && pixels->size() % face_count == 0
+					? count_levels(format, data.width, data.height, pixels->size() / face_count)
+					: 0;
+				if (levels)
+				{
+					return load_pixels(format, data.width, data.height, levels, cube_count, *pixels);
+				}
+			}
+
+			return {};
+		}
+
+		float srgb_to_linear(const float srgb)
+		{
+			return srgb <= 0.04045f ? srgb / 12.92f : std::pow((srgb + 0.055f) / 1.055f, 2.4f);
+		}
+
+		float linear_to_srgb(const float linear)
+		{
+			return linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
+		}
+
+		const float* sample(const DirectX::Image& image, const std::size_t x, const std::size_t y, const std::size_t width, const std::size_t height)
+		{
+			const auto sx = std::min(image.width - 1, x * image.width / width);
+			const auto sy = std::min(image.height - 1, y * image.height / height);
+			return reinterpret_cast<const float*>(image.pixels + sy * image.rowPitch) + sx * 4;
+		}
+
+		std::uint64_t get_fingerprint(const std::string_view kind, const std::initializer_list<const GfxImage*> sources)
+		{
+			fingerprint result;
+			result.add("iw7_h1_image_3").add(kind);
+			for (const auto* source : sources)
+			{
+				if (!source)
+				{
+					result.add_value(0);
+					continue;
+				}
+
+				const auto* image = find_loaded(source);
+				result.add(image->name).add_value(image->imageFormat).add_value(image->flags).add_value(image->mapType).add_value(image->width)
+					.add_value(image->height).add_value(image->depth).add_value(image->numElements).add_value(image->levelCount)
+					.add_value(image->streamed).add_value(image->dataLen1).add_value(image->streams);
+			}
+
+			return result.value();
+		}
+
+		void dump_header(const std::string& path, target::GfxImage* image)
+		{
+			assetmanager::dumper write;
+			if (!write.open(path))
+			{
+				return;
+			}
+
+			write.dump_single(image);
+			write.dump_string(image->name);
+			if (image->pixelData)
+			{
+				write.dump_array(image->pixelData, image->dataLen1);
+			}
+
+			write.close();
+		}
+
+		std::string image_path(const std::string& name, const bool streamed)
+		{
+			return std::format("{}\\{}.h1Image", streamed ? "streamed_images" : "images", clean_name(name));
+		}
+
+		void register_image(const std::string& name)
+		{
+			if (dumped_images.insert(name).second)
+			{
+				add_csv_row("image", name);
+			}
+		}
+
+		std::optional<std::string> dump_cached(const std::string& name, const std::uint64_t fingerprint, const std::function<bool()>& convert)
+		{
+			if (dumped_images.contains(name))
+			{
+				return name;
+			}
+
+			for (const auto streamed : {false, true})
+			{
+				const auto output = filesystem::get_dump_path() + image_path(name, streamed);
+				if (is_dump_current(output, fingerprint))
+				{
+					register_image(name);
+					return name;
+				}
+			}
+
+			if (!convert())
+			{
+				return {};
+			}
+
+			for (const auto streamed : {false, true})
+			{
+				const auto output = filesystem::get_dump_path() + image_path(name, streamed);
+				if (utils::io::file_exists(output))
+				{
+					update_dump_cache(output, fingerprint);
+				}
+			}
+
+			register_image(name);
+			return name;
+		}
+
+		bool write_chain(const std::string& name, const DirectX::ScratchImage& chain, const target::IMG_TS semantic,
+			const target::IMG_CATEGORY category = target::IMG_CATEGORY_LOAD_FROM_FILE)
+		{
+			const auto& metadata = chain.GetMetadata();
+			const auto cube = metadata.IsCubemap();
+
+			target::GfxImage image{};
+			image.imageFormat = metadata.format;
+			image.mapType = cube ? target::MAPTYPE_CUBE : target::MAPTYPE_2D;
+			image.semantic = semantic;
+			image.category = category;
+			image.width = static_cast<unsigned short>(metadata.width);
+			image.height = static_cast<unsigned short>(metadata.height);
+			image.depth = 1;
+			image.numElements = 1;
+			image.levelCount = static_cast<unsigned char>(metadata.mipLevels);
+			image.name = name.data();
+
+			const auto streamed = !cube && category == target::IMG_CATEGORY_LOAD_FROM_FILE && std::max(metadata.width, metadata.height) >= 512
+				&& metadata.mipLevels >= 4;
+			if (!streamed)
+			{
+				image.dataLen1 = static_cast<unsigned int>(chain.GetPixelsSize());
+				image.dataLen2 = image.dataLen1;
+				image.pixelData = chain.GetPixels();
+				dump_header(image_path(name, false), &image);
+				return true;
+			}
+
+			image.streamed = 1;
+			image.width = 1;
+			image.height = 1;
+			image.levelCount = 1;
+			std::size_t tail_size{};
+			for (auto mip = 0u; mip < metadata.mipLevels; mip++)
+			{
+				tail_size += chain.GetImage(mip, 0, 0)->slicePitch;
+			}
+
+			for (auto level = 0u; level < 4; level++)
+			{
+				std::string blob;
+				const auto last_mip = level == 3 ? metadata.mipLevels : level + 1;
+				for (auto mip = level; mip < last_mip; mip++)
+				{
+					const auto* source = chain.GetImage(mip, 0, 0);
+					blob.append(reinterpret_cast<const char*>(source->pixels), source->slicePitch);
+				}
+
+				auto& stream = image.streams[3 - level];
+				stream.width = static_cast<unsigned short>(std::max<std::size_t>(1, metadata.width >> level));
+				stream.height = static_cast<unsigned short>(std::max<std::size_t>(1, metadata.height >> level));
+				stream.levelCountAndSize.pixelSize = static_cast<int>(tail_size);
+				tail_size -= chain.GetImage(level, 0, 0)->slicePitch;
+				stream.levelCountAndSize.levelCount = static_cast<int>(metadata.mipLevels - level);
+				utils::io::write_file(std::format("{}streamed_images\\{}_stream{}.pixels", filesystem::get_dump_path(), clean_name(name), 3 - level), blob, false);
+			}
+
+			image.dataLen2 = image.streams[3].levelCountAndSize.pixelSize;
+			dump_header(image_path(name, true), &image);
+			return true;
+		}
+
+		bool write_rgba(const std::string& name, const DirectX::ScratchImage& rgba, const DXGI_FORMAT format, const target::IMG_TS semantic)
+		{
+			DirectX::ScratchImage mips;
+			const auto& metadata = rgba.GetMetadata();
+			if (metadata.width == 1 && metadata.height == 1)
+			{
+				if (FAILED(mips.InitializeFromImage(*rgba.GetImage(0, 0, 0))))
+				{
+					return false;
+				}
+			}
+			else if (FAILED(DirectX::GenerateMipMaps(rgba.GetImages(), rgba.GetImageCount(), metadata, DirectX::TEX_FILTER_BOX, 0, mips)))
+			{
+				ZONETOOL_WARNING("Cannot make the mip levels of image \"%s\"", name.data());
+				return false;
+			}
+
+			if (!DirectX::IsCompressed(format))
+			{
+				DirectX::ScratchImage result;
+				if (FAILED(DirectX::Convert(mips.GetImages(), mips.GetImageCount(), mips.GetMetadata(), format, DirectX::TEX_FILTER_DEFAULT,
+					DirectX::TEX_THRESHOLD_DEFAULT, result)))
+				{
+					ZONETOOL_WARNING("Cannot convert image \"%s\"", name.data());
+					return false;
+				}
+
+				return write_chain(name, result, semantic);
+			}
+
+			const auto result = image_compress::compress(mips, format, DirectX::TEX_COMPRESS_DEFAULT);
+			if (!result)
+			{
+				ZONETOOL_WARNING("Cannot compress image \"%s\"", name.data());
+				return false;
+			}
+
+			return write_chain(name, *result, semantic);
+		}
+
+		std::optional<DirectX::ScratchImage> make_rgba(const std::size_t width, const std::size_t height,
+			const std::function<void(std::size_t, std::size_t, float*)>& texel)
+		{
+			DirectX::ScratchImage image;
+			if (FAILED(image.Initialize2D(DXGI_FORMAT_R32G32B32A32_FLOAT, width, height, 1, 1)))
+			{
+				return {};
+			}
+
+			const auto& target = *image.GetImage(0, 0, 0);
+			for (auto y = 0u; y < height; y++)
+			{
+				auto* row = reinterpret_cast<float*>(target.pixels + y * target.rowPitch);
+				for (auto x = 0u; x < width; x++)
+				{
+					texel(x, y, row + x * 4);
+				}
+			}
+
+			return image;
+		}
+
+		bool has_alpha(const DirectX::ScratchImage& rgba)
+		{
+			const auto& image = *rgba.GetImage(0, 0, 0);
+			for (auto y = 0u; y < image.height; y++)
+			{
+				const auto* row = reinterpret_cast<const float*>(image.pixels + y * image.rowPitch);
+				for (auto x = 0u; x < image.width; x++)
+				{
+					if (row[x * 4 + 3] < 254.5f / 255.0f)
+					{
+						return true;
+					}
+				}
+			}
+
+			return false;
+		}
+
+		void decode_normal(const float* source, float* normal)
+		{
+			const auto u = source[1] * 2.0f - 1.0f;
+			const auto v = source[3] * 2.0f - 1.0f;
+			const auto x = (u + v) * 0.5f;
+			const auto y = (u - v) * 0.5f;
+			const auto z = std::max(0.0f, 1.0f - std::fabs(x) - std::fabs(y));
+			const auto length = std::max(std::sqrt(x * x + y * y + z * z), 1e-6f);
+			normal[0] = x / length;
+			normal[1] = y / length;
+			normal[2] = z / length;
+		}
+
+		float convert_gloss(const float iw7_gloss)
+		{
+			return std::clamp((1.0f - std::sqrt(std::max(0.0f, 1.0f - iw7_gloss))) / 0.8f, 0.0f, 1.0f);
+		}
+
+		float metalness(const float packed_specular)
+		{
+			return packed_specular >= 0.1f ? std::min((packed_specular - 0.1f) / 0.9f, 1.0f) : 0.0f;
+		}
+
+		bool is_packed(const GfxImage* asset)
+		{
+			return asset->semantic == TS_COLOR_SPECULAR_MAP || asset->semantic == TS_NORMAL_OCCLUSSION_GLOSS_MAP
+				|| asset->semantic == TS_ALPHA_REVEAL_THICKNESS_MAP;
+		}
+
+		target::IMG_TS convert_semantic(const TextureSemantic semantic)
+		{
+			switch (semantic)
+			{
+			case TS_FUNCTION:
+				return target::TS_FUNCTION;
+			case TS_COLOR_MAP:
+				return target::TS_COLOR_MAP;
+			case TS_DETAIL_MAP:
+				return target::TS_DETAIL_MAP;
+			case TS_NORMAL_MAP:
+				return target::TS_NORMAL_MAP;
+			case TS_SPECULAR_MAP:
+				return target::TS_SPECULAR_MAP;
+			case TS_DISPLACEMENT_MAP:
+				return target::TS_DISPLACEMENT_MAP;
+			case TS_PARALLAX_MAP:
+				return target::TS_PARALLAX_MAP;
+			default:
+				return target::TS_2D;
+			}
+		}
+
+		bool copy_image(const GfxImage* asset, const std::string& name)
+		{
+			target::GfxImage image{};
+			image.imageFormat = static_cast<DXGI_FORMAT>(asset->imageFormat);
+			image.mapType = asset->mapType == MAPTYPE_CUBE_ARRAY ? target::MAPTYPE_CUBE : static_cast<target::MapType>(asset->mapType);
+			image.semantic = convert_semantic(asset->semantic);
+			image.category = target::IMG_CATEGORY_LOAD_FROM_FILE;
+			image.width = asset->width;
+			image.height = asset->height;
+			image.depth = asset->depth;
+			image.numElements = asset->numElements;
+			image.levelCount = asset->levelCount;
+			image.name = name.data();
+
+			static_assert(sizeof(image.streams) == sizeof(asset->streams));
+			std::memcpy(image.streams, asset->streams, sizeof(image.streams));
+
+			if (!asset->streamed)
+			{
+				if (!asset->pixelData)
+				{
+					return false;
+				}
+
+				image.dataLen1 = asset->dataLen1;
+				image.dataLen2 = asset->dataLen1;
+				image.pixelData = asset->pixelData;
+				dump_header(image_path(name, false), &image);
+				return true;
+			}
+
+			auto found = false;
+			for (auto i = 0u; i < std::size(asset->streams); i++)
+			{
+				if (!asset->streams[i].width)
+				{
+					continue;
+				}
+
+				const auto pixels = read_streamed_image_pixels(asset, i);
+				if (!pixels)
+				{
+					ZONETOOL_WARNING("Stream %u of image \"%s\" is not in the image files", i, asset->name);
+					image.streams[i] = {};
+					continue;
+				}
+
+				found = true;
+				image.dataLen2 = asset->streams[i].levelCountAndSize.pixelSize;
+				utils::io::write_file(std::format("{}streamed_images\\{}_stream{}.pixels", filesystem::get_dump_path(), clean_name(name), i), *pixels, false);
+			}
+
+			if (!found)
+			{
+				return false;
+			}
+
+			image.streamed = 1;
+			dump_header(image_path(name, true), &image);
+			return true;
+		}
+
+		std::array<float, 3> get_cube_direction(const std::size_t face, const float s, const float t)
+		{
+			switch (face)
+			{
+			case 0:
+				return {1.0f, -t, -s};
+			case 1:
+				return {-1.0f, -t, s};
+			case 2:
+				return {s, 1.0f, t};
+			case 3:
+				return {s, -1.0f, -t};
+			case 4:
+				return {s, -t, 1.0f};
+			default:
+				return {-s, -t, -1.0f};
+			}
+		}
+
+		std::array<float, 3> sample_cube(const DirectX::ScratchImage& cube, const std::array<float, 3>& direction)
+		{
+			const auto [x, y, z] = direction;
+			const auto abs_x = std::abs(x);
+			const auto abs_y = std::abs(y);
+			const auto abs_z = std::abs(z);
+
+			std::size_t face{};
+			float s{}, t{}, major{};
+			if (abs_x >= abs_y && abs_x >= abs_z)
+			{
+				face = x > 0.0f ? 0 : 1;
+				s = x > 0.0f ? -z : z;
+				t = -y;
+				major = abs_x;
+			}
+			else if (abs_y >= abs_z)
+			{
+				face = y > 0.0f ? 2 : 3;
+				s = x;
+				t = y > 0.0f ? z : -z;
+				major = abs_y;
+			}
+			else
+			{
+				face = z > 0.0f ? 4 : 5;
+				s = z > 0.0f ? x : -x;
+				t = -y;
+				major = abs_z;
+			}
+
+			const auto& image = *cube.GetImage(0, face, 0);
+			const auto column = std::clamp((s / major + 1.0f) * 0.5f * image.width - 0.5f, 0.0f, static_cast<float>(image.width - 1));
+			const auto row = std::clamp((t / major + 1.0f) * 0.5f * image.height - 0.5f, 0.0f, static_cast<float>(image.height - 1));
+			const auto column_0 = static_cast<std::size_t>(column);
+			const auto row_0 = static_cast<std::size_t>(row);
+			const auto column_1 = std::min(column_0 + 1, image.width - 1);
+			const auto row_1 = std::min(row_0 + 1, image.height - 1);
+			const auto texel = [&](const std::size_t texel_column, const std::size_t texel_row)
+			{
+				return reinterpret_cast<const float*>(image.pixels + texel_row * image.rowPitch) + texel_column * 4;
+			};
+
+			std::array<float, 3> result{};
+			for (auto channel = 0u; channel < result.size(); channel++)
+			{
+				const auto top = std::lerp(texel(column_0, row_0)[channel], texel(column_1, row_0)[channel], column - column_0);
+				const auto bottom = std::lerp(texel(column_0, row_1)[channel], texel(column_1, row_1)[channel], column - column_0);
+				result[channel] = std::lerp(top, bottom, row - row_0);
+			}
+
+			return result;
+		}
+
+		std::optional<std::string> dump_specular_gloss(const GfxImage* asset)
+		{
+			return dump_cached(asset->name, get_fingerprint("specular_gloss", {asset}), [&]
+			{
+				const auto source = read_rgba(asset);
+				if (!source)
+				{
+					return false;
+				}
+
+				const auto& image = *source->GetImage(0, 0, 0);
+				const auto rgba = make_rgba(image.width, image.height, [&](const std::size_t x, const std::size_t y, float* texel)
+				{
+					const auto* source_texel = sample(image, x, y, image.width, image.height);
+					texel[0] = source_texel[0];
+					texel[1] = source_texel[1];
+					texel[2] = source_texel[2];
+					texel[3] = convert_gloss(source_texel[3]);
+				});
+
+				return rgba && write_rgba(asset->name, *rgba, DXGI_FORMAT_BC3_UNORM, target::TS_SPECULAR_MAP);
+			});
+		}
+	}
+
+	std::optional<DirectX::ScratchImage> read_rgba(const GfxImage* asset)
+	{
+		const auto source = load_source(find_loaded(asset));
+		if (!source)
+		{
+			ZONETOOL_WARNING("Cannot read the pixels of image \"%s\"", asset->name);
+			return {};
+		}
+
+		DirectX::ScratchImage decoded;
+		const auto& metadata = source->GetMetadata();
+		const auto hr = DirectX::IsCompressed(metadata.format)
+			? DirectX::Decompress(source->GetImages(), source->GetImageCount(), metadata, DXGI_FORMAT_R32G32B32A32_FLOAT, decoded)
+			: DirectX::Convert(source->GetImages(), source->GetImageCount(), metadata, DXGI_FORMAT_R32G32B32A32_FLOAT,
+				DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, decoded);
+		if (FAILED(hr))
+		{
+			ZONETOOL_WARNING("Cannot decode image \"%s\"", asset->name);
+			return {};
+		}
+
+		return decoded;
+	}
+
+	std::optional<std::string> dump(const GfxImage* asset)
+	{
+		const auto* loaded = find_loaded(asset);
+		if (!has_pixels(loaded))
+		{
+			return {};
+		}
+
+		if (loaded->semantic == TS_NORMAL_MAP)
+		{
+			return dump_normal(loaded);
+		}
+
+		if (loaded->semantic == TS_SPECULAR_MAP)
+		{
+			return dump_specular_gloss(loaded);
+		}
+
+		if (is_packed(loaded))
+		{
+			ZONETOOL_WARNING("Packed image \"%s\" has no H1 form without its material", loaded->name);
+			return {};
+		}
+
+		return dump_cached(loaded->name, get_fingerprint("copy", {loaded}), [&]
+		{
+			return copy_image(loaded, loaded->name);
+		});
+	}
+
+	std::optional<std::string> dump_sky(const GfxImage* asset, const std::array<float, 3>& rotation_angles, const std::array<float, 3>& color_scale)
+	{
+		const auto* loaded = find_loaded(asset);
+		const auto name = std::format("{}_h1sky", loaded->name);
+		const auto sky_fingerprint = fingerprint().add_value(get_fingerprint("sky", {loaded})).add_value(rotation_angles).add_value(color_scale).value();
+		return dump_cached(name, sky_fingerprint, [&]
+		{
+			const auto source = read_rgba(loaded);
+			if (!source || !source->GetMetadata().IsCubemap())
+			{
+				ZONETOOL_WARNING("Sky image \"%s\" is not a cube map", loaded->name);
+				return false;
+			}
+
+			std::array<std::array<float, 3>, 3> axis{};
+			float right[3]{};
+			AngleVectors(rotation_angles.data(), axis[0].data(), right, axis[2].data());
+			axis[1] = {-right[0], -right[1], -right[2]};
+
+			const auto size = source->GetMetadata().width;
+			DirectX::ScratchImage cube;
+			if (FAILED(cube.InitializeCube(DXGI_FORMAT_R32G32B32A32_FLOAT, size, size, 1, 1)))
+			{
+				return false;
+			}
+
+			for (auto face = 0u; face < 6; face++)
+			{
+				const auto& image = *cube.GetImage(0, face, 0);
+				for (auto row = 0u; row < size; row++)
+				{
+					auto* texel = reinterpret_cast<float*>(image.pixels + row * image.rowPitch);
+					for (auto column = 0u; column < size; column++, texel += 4)
+					{
+						const auto direction = get_cube_direction(face, (column + 0.5f) * 2.0f / size - 1.0f, (row + 0.5f) * 2.0f / size - 1.0f);
+						std::array<float, 3> sky_direction{};
+						for (auto i = 0u; i < 3; i++)
+						{
+							sky_direction[i] = direction[0] * axis[i][0] + direction[1] * axis[i][1] + direction[2] * axis[i][2];
+						}
+
+						const auto color = sample_cube(*source, sky_direction);
+						for (auto channel = 0u; channel < 3; channel++)
+						{
+							texel[channel] = std::max(color[channel] * color_scale[channel], 0.0f);
+						}
+
+						texel[3] = 1.0f;
+					}
+				}
+			}
+
+			const auto compressed = image_compress::compress(cube, DXGI_FORMAT_BC6H_UF16, DirectX::TEX_COMPRESS_DEFAULT);
+			if (!compressed)
+			{
+				ZONETOOL_WARNING("Cannot compress image \"%s\"", name.data());
+				return false;
+			}
+
+			return write_chain(name, *compressed, target::TS_COLOR_MAP);
+		});
+	}
+
+	std::optional<std::string> dump_used(const std::string& name)
+	{
+		if (dumped_images.contains(name))
+		{
+			return name;
+		}
+
+		const auto asset = static_cast<const GfxImage*>(db_find_asset(ASSET_TYPE_IMAGE, name.data()));
+		if (!asset)
+		{
+			return {};
+		}
+
+		return dump(asset);
+	}
+
+	std::optional<std::string> dump_color(const GfxImage* color_specular, const GfxImage* alpha)
+	{
+		const auto name = alpha ? std::format("{}_{}_h1c", color_specular->name, alpha->name) : std::format("{}_h1c", color_specular->name);
+		return dump_cached(name, get_fingerprint("color", {color_specular, alpha}), [&]
+		{
+			const auto color = read_rgba(color_specular);
+			const auto coverage = alpha ? read_rgba(alpha) : std::nullopt;
+			if (!color || (alpha && !coverage))
+			{
+				return false;
+			}
+
+			const auto& color_image = *color->GetImage(0, 0, 0);
+			const auto* coverage_image = coverage ? coverage->GetImage(0, 0, 0) : nullptr;
+			const auto width = std::max(color_image.width, coverage_image ? coverage_image->width : 0);
+			const auto height = std::max(color_image.height, coverage_image ? coverage_image->height : 0);
+			const auto rgba = make_rgba(width, height, [&](const std::size_t x, const std::size_t y, float* texel)
+			{
+				const auto* source = sample(color_image, x, y, width, height);
+				const auto diffuse_scale = 1.0f - metalness(source[3]);
+				for (auto channel = 0u; channel < 3; channel++)
+				{
+					texel[channel] = linear_to_srgb(srgb_to_linear(source[channel]) * diffuse_scale);
+				}
+
+				texel[3] = coverage_image ? sample(*coverage_image, x, y, width, height)[0] : 1.0f;
+			});
+
+			if (!rgba)
+			{
+				return false;
+			}
+
+			const auto format = has_alpha(*rgba) ? DXGI_FORMAT_BC3_UNORM : DXGI_FORMAT_BC1_UNORM;
+			return write_rgba(name, *rgba, format, target::TS_COLOR_MAP);
+		});
+	}
+
+	std::optional<std::string> dump_alpha(const GfxImage* alpha)
+	{
+		const auto name = std::format("{}_h1a", alpha->name);
+		return dump_cached(name, get_fingerprint("alpha", {alpha}), [&]
+		{
+			const auto coverage = read_rgba(alpha);
+			if (!coverage)
+			{
+				return false;
+			}
+
+			const auto& image = *coverage->GetImage(0, 0, 0);
+			const auto rgba = make_rgba(image.width, image.height, [&](const std::size_t x, const std::size_t y, float* texel)
+			{
+				const auto value = sample(image, x, y, image.width, image.height)[0];
+				texel[0] = texel[1] = texel[2] = 1.0f;
+				texel[3] = value;
+			});
+
+			return rgba && write_rgba(name, *rgba, DXGI_FORMAT_BC3_UNORM, target::TS_COLOR_MAP);
+		});
+	}
+
+	std::optional<std::string> dump_normal(const GfxImage* normal_gloss)
+	{
+		const auto name = std::format("{}_h1n", normal_gloss->name);
+		return dump_cached(name, get_fingerprint("normal", {normal_gloss}), [&]
+		{
+			const auto source = read_rgba(normal_gloss);
+			if (!source)
+			{
+				return false;
+			}
+
+			const auto& image = *source->GetImage(0, 0, 0);
+			const auto rgba = make_rgba(image.width, image.height, [&](const std::size_t x, const std::size_t y, float* texel)
+			{
+				decode_normal(sample(image, x, y, image.width, image.height), texel);
+				texel[2] = 0.0f;
+				texel[3] = 1.0f;
+			});
+
+			return rgba && write_rgba(name, *rgba, DXGI_FORMAT_BC5_SNORM, target::TS_NORMAL_MAP);
+		});
+	}
+
+	std::optional<std::string> dump_specular(const GfxImage* color_specular, const GfxImage* normal_gloss)
+	{
+		const auto name = std::format("{}_{}_h1s", color_specular->name, normal_gloss ? normal_gloss->name : "nogloss");
+		return dump_cached(name, get_fingerprint("specular", {color_specular, normal_gloss}), [&]
+		{
+			const auto color = read_rgba(color_specular);
+			const auto gloss = normal_gloss ? read_rgba(normal_gloss) : std::nullopt;
+			if (!color || (normal_gloss && !gloss))
+			{
+				return false;
+			}
+
+			const auto& color_image = *color->GetImage(0, 0, 0);
+			const auto* gloss_image = gloss ? gloss->GetImage(0, 0, 0) : nullptr;
+			const auto width = gloss_image ? gloss_image->width : color_image.width;
+			const auto height = gloss_image ? gloss_image->height : color_image.height;
+			const auto rgba = make_rgba(width, height, [&](const std::size_t x, const std::size_t y, float* texel)
+			{
+				const auto* source = sample(color_image, x, y, width, height);
+				const auto metal = metalness(source[3]);
+				for (auto channel = 0u; channel < 3; channel++)
+				{
+					const auto specular = metal > 0.0f
+						? 0.04f + (srgb_to_linear(source[channel]) - 0.04f) * metal
+						: source[3];
+					texel[channel] = linear_to_srgb(std::clamp(specular, 0.0f, 1.0f));
+				}
+
+				texel[3] = gloss_image ? convert_gloss(sample(*gloss_image, x, y, width, height)[0]) : 0.25f;
+			});
+
+			return rgba && write_rgba(name, *rgba, DXGI_FORMAT_BC3_UNORM, target::TS_SPECULAR_MAP);
+		});
+	}
+
+	std::optional<std::string> dump_rgba(const std::string& name, const std::size_t width, const std::size_t height, const std::vector<float>& texels,
+		const DXGI_FORMAT format, const zonetool::h1::IMG_TS semantic, const bool cube)
+	{
+		DirectX::ScratchImage image;
+		const auto hr = cube
+			? image.InitializeCube(DXGI_FORMAT_R32G32B32A32_FLOAT, width, height, 1, 1)
+			: image.Initialize2D(DXGI_FORMAT_R32G32B32A32_FLOAT, width, height, 1, 1);
+		if (FAILED(hr) || image.GetPixelsSize() != texels.size() * sizeof(float))
+		{
+			return {};
+		}
+
+		std::memcpy(image.GetPixels(), texels.data(), image.GetPixelsSize());
+		if (!write_rgba(name, image, format, semantic))
+		{
+			return {};
+		}
+
+		register_image(name);
+		return name;
+	}
+
+	std::optional<std::string> dump_chain(const std::string& name, const DirectX::ScratchImage& rgba, const DXGI_FORMAT format,
+		const zonetool::h1::IMG_TS semantic, const zonetool::h1::IMG_CATEGORY category)
+	{
+		DirectX::ScratchImage converted;
+		if (DirectX::IsCompressed(format))
+		{
+			auto compressed = image_compress::compress(rgba, format, DirectX::TEX_COMPRESS_DEFAULT);
+			if (!compressed)
+			{
+				ZONETOOL_WARNING("Cannot compress image \"%s\"", name.data());
+				return {};
+			}
+
+			converted = std::move(*compressed);
+		}
+		else if (FAILED(DirectX::Convert(rgba.GetImages(), rgba.GetImageCount(), rgba.GetMetadata(), format, DirectX::TEX_FILTER_DEFAULT,
+			DirectX::TEX_THRESHOLD_DEFAULT, converted)))
+		{
+			ZONETOOL_WARNING("Cannot convert image \"%s\"", name.data());
+			return {};
+		}
+
+		if (!write_chain(name, converted, semantic, category))
+		{
+			return {};
+		}
+
+		register_image(name);
+		return name;
+	}
+
+	bool is_dumped(const std::string& name)
+	{
+		return dumped_images.contains(name);
 	}
 }

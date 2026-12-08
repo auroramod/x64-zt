@@ -348,6 +348,11 @@ namespace zonetool::iw7::converter::iw8::vfx
 						std::memcpy(result.initMaterial.m_materialData.featherParms0, feather->data(),
 							sizeof(result.initMaterial.m_materialData.featherParms0));
 					}
+					if (const auto eye_offset = material::get_eye_offset_parms(mat))
+					{
+						std::memcpy(result.initMaterial.m_materialData.eyeOffsetParms, eye_offset->data(),
+							sizeof(result.initMaterial.m_materialData.eyeOffsetParms));
+					}
 				}
 				return target::PARTICLE_MODULE_INIT_MATERIAL;
 			}

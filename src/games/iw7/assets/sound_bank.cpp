@@ -2650,7 +2650,7 @@ namespace zonetool::iw7
 				return buffer;
 			}
 
-			void dump(SndAssetBankEntry& entry, const std::string& name, uint8_t* data, size_t size)
+			std::string build(const SndAssetBankEntry& entry, const uint8_t* data, size_t size)
 			{
 				std::string buffer{};
 
@@ -2690,7 +2690,12 @@ namespace zonetool::iw7
 				}
 
 				buffer.append(reinterpret_cast<const char*>(data), size);
+				return buffer;
+			}
 
+			void dump(SndAssetBankEntry& entry, const std::string& name, uint8_t* data, size_t size)
+			{
+				const auto buffer = build(entry, data, size);
 				const auto path = sound_path_assets + name + ".flac"s;
 				auto file = filesystem::file(path);
 				file.open("wb");
@@ -3525,6 +3530,78 @@ namespace zonetool::iw7
 			file.write(&header);
 
 			file.close();
+		}
+
+		const std::unordered_map<SndStringHash, streamed_entry_ref>& get_bank_entries()
+		{
+			static std::unordered_map<std::string, std::unordered_map<SndStringHash, streamed_entry_ref>> index;
+			const auto& directory = filesystem::get_zone_folder();
+			if (const auto itr = index.find(directory); itr != index.end())
+			{
+				return itr->second;
+			}
+
+			auto& entries = index[directory];
+			for (const auto& path : utils::io::list_files(directory))
+			{
+				if (!path.ends_with(".sabs") && !path.ends_with(".sabl"))
+				{
+					continue;
+				}
+
+				auto file = filesystem::file(path);
+				file.open("rb", false, false);
+				if (!file.get_fp())
+				{
+					continue;
+				}
+
+				SndAssetBankHeader header{};
+				file.read(&header, sizeof(SndAssetBankHeader));
+				if (header.magic != MAGIC || header.version != VERSION)
+				{
+					continue;
+				}
+
+				std::vector<SndAssetBankEntry> bank_entries(header.entryCount);
+				file.seek(header.entryOffset, SEEK_SET);
+				file.read(bank_entries.data(), sizeof(SndAssetBankEntry), bank_entries.size());
+
+				for (const auto& entry : bank_entries)
+				{
+					const auto itr = entries.find(entry.id);
+					if (itr == entries.end() || itr->second.entry.size < entry.size)
+					{
+						entries[entry.id] = { normalize_path(path), entry };
+					}
+				}
+			}
+
+			return entries;
+		}
+
+		std::optional<std::string> read_flac(SndStringHash id)
+		{
+			const auto& entries = get_bank_entries();
+			const auto itr = entries.find(id);
+			if (itr == entries.end() || itr->second.entry.format != SND_ASSET_FORMAT_FLAC)
+			{
+				return {};
+			}
+
+			const auto& entry = itr->second.entry;
+			auto file = filesystem::file(itr->second.path);
+			file.open("rb", false, false);
+			if (!file.get_fp())
+			{
+				return {};
+			}
+
+			file.seek(entry.offset, SEEK_SET);
+			const auto data = file.read_bytes(entry.size + entry.seekTableSize + entry.hybridPcmSize);
+			file.close();
+
+			return flac::build(entry, data.data(), data.size());
 		}
 
 		namespace loaded

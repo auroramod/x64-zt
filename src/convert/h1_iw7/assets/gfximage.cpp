@@ -1102,6 +1102,73 @@ namespace zonetool::h1
 				}
 			}
 
+			std::string dump_detail_color(GfxImage* color, GfxImage* detail, const bool mask_alpha)
+			{
+				color = find_loaded_image(color);
+				detail = find_loaded_image(detail);
+				if (!color || !detail)
+				{
+					return {};
+				}
+
+				const auto name = std::format("{}_{}", color->name, detail->name);
+				const auto cleaned = clean_name(name);
+				if (!utils::flags::has_flag("no_cache") && (utils::io::file_exists(filesystem::get_dump_path() + "images\\"s + cleaned + ".iw7Image")
+					|| utils::io::file_exists(filesystem::get_dump_path() + "streamed_images\\"s + cleaned + ".iw7Image")))
+				{
+					return name;
+				}
+
+				try
+				{
+					const auto color_pixels = decode_top_level(color);
+					const auto detail_pixels = decode_top_level(detail);
+					if (!color_pixels || !detail_pixels)
+					{
+						return {};
+					}
+
+					const auto& color_image = *color_pixels->GetImage(0, 0, 0);
+					const auto& detail_image = *detail_pixels->GetImage(0, 0, 0);
+					const auto texel_count = static_cast<float>(detail_image.width * detail_image.height);
+					std::array<float, 3> offset{-0.5f, -0.5f, -0.5f};
+					for (auto y = 0u; y < detail_image.height; y++)
+					{
+						for (auto x = 0u; x < detail_image.width; x++)
+						{
+							const auto* texel = sample_nearest(detail_image, x, y, detail_image.width, detail_image.height);
+							for (auto channel = 0u; channel < offset.size(); channel++)
+							{
+								offset[channel] += texel[channel] / texel_count;
+							}
+						}
+					}
+
+					const auto rgba = build_rgba(color_image.width, color_image.height, [&](const std::size_t x, const std::size_t y, std::uint8_t* out)
+					{
+						const auto* source = sample_nearest(color_image, x, y, color_image.width, color_image.height);
+						const auto mask = mask_alpha ? source[3] : 1.0f;
+						for (auto channel = 0u; channel < offset.size(); channel++)
+						{
+							out[channel] = to_unorm8(source[channel] + offset[channel] * mask);
+						}
+						out[3] = to_unorm8(source[3]);
+					});
+
+					if (!write_packed_image(color, name, rgba, static_cast<DXGI_FORMAT>(color->imageFormat), zonetool::iw7::TS_COLOR_MAP, 0,
+						DirectX::TEX_FILTER_DEFAULT))
+					{
+						return {};
+					}
+
+					return name;
+				}
+				catch (const std::exception&)
+				{
+					return {};
+				}
+			}
+
 			void dump_scaled_bc6h_cube(GfxImage* asset, const float scale)
 			{
 				if (!asset || !asset->name)

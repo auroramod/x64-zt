@@ -11,6 +11,8 @@
 #include <iw8/assets/gfxworldtransientzone.hpp>
 
 #include <formats/umbra_tome.hpp>
+#include <formats/lightgrid/probes.hpp>
+#include <formats/lightgrid/sh.hpp>
 
 #include <DirectXPackedVector.h>
 
@@ -740,6 +742,14 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 				auto& model = smodels.models[m];
 				model.model = entry.model ? make_named<target::XModel>(xmodel::dump_static(const_cast<XModel*>(entry.model)).c_str(), allocator) : nullptr;
 				model.flags = target::STATIC_MODEL_FLAG_LIGHTPROBE_LIGHTING;
+				for (auto i = 0; entry.model && entry.model->materialHandles && i < entry.model->numsurfs; i++)
+				{
+					if (material::has_wind(entry.model->materialHandles[i]))
+					{
+						model.flags = static_cast<unsigned char>(model.flags | target::STATIC_MODEL_FLAG_ANIMATED_VERTS);
+						break;
+					}
+				}
 				model.firstStaticModelSurfaceIndex = static_cast<unsigned short>(entry.first_surface);
 
 				auto& expansion = smodels.smodelExpansionData[m];
@@ -1188,6 +1198,156 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 			return image;
 		}
 
+		constexpr auto world_probe_cell_size = 32.0f;
+		constexpr auto baked_probe_reach = 32.0f;
+
+		std::array<int, 3> get_world_probe_cell(const float* point)
+		{
+			return {static_cast<int>(std::floor(point[0] / world_probe_cell_size)), static_cast<int>(std::floor(point[1] / world_probe_cell_size)),
+				static_cast<int>(std::floor(point[2] / world_probe_cell_size))};
+		}
+
+		std::uint64_t get_world_probe_cell_key(const int x, const int y, const int z)
+		{
+			return (static_cast<std::uint64_t>(x & 0x1FFFFF) << 42) | (static_cast<std::uint64_t>(y & 0x1FFFFF) << 21)
+				| static_cast<std::uint64_t>(z & 0x1FFFFF);
+		}
+
+		world_probe_grid make_world_probe_grid(const GfxLightGridProbeData& source)
+		{
+			world_probe_grid grid{};
+			if (!source.probeCount || !source.probes || !source.probePositions)
+			{
+				return grid;
+			}
+
+			grid.positions = source.probePositions;
+			grid.probes.reserve(source.probeCount);
+			for (auto i = 0u; i < source.probeCount; i++)
+			{
+				grid.probes.emplace_back(decode_sh_probe(source.probes[i]));
+				const auto cell = get_world_probe_cell(source.probePositions[i].origin);
+				grid.cells[get_world_probe_cell_key(cell[0], cell[1], cell[2])].emplace_back(i);
+			}
+
+			return grid;
+		}
+
+		bool sample_world_probes(const world_probe_grid& grid, const float* point, sh_probe& result)
+		{
+			std::array<std::pair<float, unsigned int>, 8> nearest;
+			nearest.fill({std::numeric_limits<float>::max(), 0u});
+			const auto cell = get_world_probe_cell(point);
+			for (auto z = cell[2] - 1; z <= cell[2] + 1; z++)
+			{
+				for (auto y = cell[1] - 1; y <= cell[1] + 1; y++)
+				{
+					for (auto x = cell[0] - 1; x <= cell[0] + 1; x++)
+					{
+						const auto found = grid.cells.find(get_world_probe_cell_key(x, y, z));
+						if (found == grid.cells.end())
+						{
+							continue;
+						}
+
+						for (const auto index : found->second)
+						{
+							const auto& origin = grid.positions[index].origin;
+							const auto dx = origin[0] - point[0];
+							const auto dy = origin[1] - point[1];
+							const auto dz = origin[2] - point[2];
+							const auto distance = dx * dx + dy * dy + dz * dz;
+							auto slot = nearest.size() - 1;
+							if (distance >= nearest[slot].first)
+							{
+								continue;
+							}
+
+							nearest[slot] = {distance, index};
+							while (slot > 0 && nearest[slot].first < nearest[slot - 1].first)
+							{
+								std::swap(nearest[slot], nearest[slot - 1]);
+								slot--;
+							}
+						}
+					}
+				}
+			}
+
+			result = {};
+			auto total = 0.0f;
+			for (const auto& [distance, index] : nearest)
+			{
+				if (distance == std::numeric_limits<float>::max())
+				{
+					break;
+				}
+
+				const auto weight = 1.0f / (distance + 1.0f);
+				for (auto i = 0u; i < result.size(); i++)
+				{
+					result[i] += grid.probes[index][i] * weight;
+				}
+
+				total += weight;
+			}
+
+			if (total <= 0.0f)
+			{
+				return false;
+			}
+
+			for (auto& value : result)
+			{
+				value /= total;
+			}
+
+			return true;
+		}
+
+		std::array<float, 9> get_sh_basis(const float* direction)
+		{
+			const auto x = -direction[0];
+			const auto y = -direction[1];
+			const auto z = direction[2];
+			return {0.2820948f, 0.4886025f * y, 0.4886025f * z, 0.4886025f * x, 1.0925484f * x * y, 1.0925484f * y * z,
+				0.3153916f * (3.0f * z * z - 1.0f), 1.0925484f * x * z, 0.5462742f * (x * x - y * y)};
+		}
+
+		sh_probe sample_baked_point(const world_probe_grid& grid, const std::array<float, 3>& point, const sh_probe& fallback)
+		{
+			float samples[56][3]{};
+			for (auto d = 0u; d < 56; d++)
+			{
+				const auto* direction = lightgrid_sh::grid_basis_dirs[d];
+				const float offset[3] =
+				{
+					point[0] + direction[0] * baked_probe_reach,
+					point[1] + direction[1] * baked_probe_reach,
+					point[2] + direction[2] * baked_probe_reach,
+				};
+
+				sh_probe probe{};
+				if (!sample_world_probes(grid, offset, probe))
+				{
+					probe = fallback;
+				}
+
+				const auto basis = get_sh_basis(direction);
+				for (auto channel = 0u; channel < 3; channel++)
+				{
+					for (auto k = 0u; k < 9; k++)
+					{
+						samples[d][channel] += probe[channel * 9 + k] * basis[k];
+					}
+				}
+			}
+
+			sh_probe result{};
+			lightgrid_probes::project_sh(samples, lightgrid_sh::grid_basis_dirs, 56, 1.0f, result.data());
+			return result;
+		}
+
 		void convert_light_grid_volumes(const GfxWorld* asset, target::GfxGpuLightGridTransientData& light_grid,
 			utils::memory::allocator& allocator)
 		{
@@ -1209,11 +1369,18 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 			}
 
 			const auto fallback = decode_sh_probe(source.zones[0].fallbackProbeData);
+			const auto world_grid = make_world_probe_grid(source);
 
 			std::vector<light_grid_volume> volumes(instance_count);
+			std::vector<char> baked(instance_count);
+			auto baked_count = 0u;
 			for (auto i = 0u; i < instance_count; i++)
 			{
-				volumes[i] = make_light_grid_volume(asset->dpvs.smodelDrawInsts[i], asset->dpvs.smodelInsts[i]);
+				const auto& inst = asset->dpvs.smodelDrawInsts[i];
+				volumes[i] = make_light_grid_volume(inst, asset->dpvs.smodelInsts[i]);
+				baked[i] = !world_grid.probes.empty() && inst.unk2 == 0
+					&& (inst.flags & (STATIC_MODEL_FLAG_LIGHTMAP_LIGHTING | STATIC_MODEL_FLAG_VERTEXLIT_LIGHTING)) != 0;
+				baked_count += baked[i] ? 1u : 0u;
 			}
 
 			const auto width = 64u;
@@ -1224,11 +1391,12 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 				for (auto i = 0u; i < instance_count; i++)
 				{
 					auto& volume = volumes[i];
-					const auto single_probe = asset->dpvs.smodelDrawInsts[i].unk2 == 0;
+					const auto single_probe = asset->dpvs.smodelDrawInsts[i].unk2 == 0 && !baked[i];
+					const auto volume_spacing = baked[i] ? spacing * 0.25f : spacing;
 					for (auto a = 0; a < 3; a++)
 					{
 						const auto extent = volume.box_size[a] * volume.placement.scale;
-						volume.dimensions[a] = single_probe ? 1 : std::clamp(static_cast<unsigned int>(std::ceil(extent / spacing)), 1u, 8u);
+						volume.dimensions[a] = single_probe ? 1 : std::clamp(static_cast<unsigned int>(std::ceil(extent / volume_spacing)), 1u, 8u);
 					}
 				}
 
@@ -1270,7 +1438,11 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 						for (auto x = 0u; x < volume.dimensions[0]; x++)
 						{
 							const auto point = light_grid_volume_point(volume, x, y, z);
-							const auto probe = sample_instance_probes(probes, source.gpuVisibleProbePositions, inst, point, fallback);
+							auto probe = sample_instance_probes(probes, source.gpuVisibleProbePositions, inst, point, fallback);
+							if (baked[i])
+							{
+								probe = sample_baked_point(world_grid, point, probe);
+							}
 							write_light_grid_volume_texels(probe, volume.start[0] + x, volume.start[1] + y, volume.start[2] + z, width,
 								l0_pixels, sh_pixels);
 						}
@@ -1301,8 +1473,8 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 				first_probe += probe_count;
 			}
 
-			ZONETOOL_INFO("gfxworld \"%s\": %u light grid volumes, %u volume probes, atlas %ux%ux%u, spacing %.0f", asset->name,
-				instance_count, first_probe, width, width, depth, spacing);
+			ZONETOOL_INFO("gfxworld \"%s\": %u light grid volumes (%u from the world light grid), %u volume probes, atlas %ux%ux%u, spacing %.0f",
+				asset->name, instance_count, baked_count, first_probe, width, width, depth, spacing);
 		}
 
 		void convert_light_grid(const GfxWorld* asset, target::GfxWorldTransientZone* zone, utils::memory::allocator& allocator)

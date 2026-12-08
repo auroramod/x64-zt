@@ -192,6 +192,25 @@ namespace zonetool::iw7
 
 			return zones;
 		}
+
+		std::unique_ptr<loaded_zone> load_patch_zone(const converter* converter, loaded_zone& zone)
+		{
+			if (!converter)
+			{
+				return {};
+			}
+
+			const auto path = game_files::find_zone("patch_" + zone.name);
+			if (!path)
+			{
+				return {};
+			}
+
+			ZONETOOL_INFO("Loading patch zone \"%s\"...", path->stem().string().data());
+			auto patch = load_zone(*path);
+			apply_patch_zone(zone, *patch);
+			return patch;
+		}
 	}
 
 	const char* type_to_string(const XAssetType type)
@@ -237,6 +256,7 @@ namespace zonetool::iw7
 		const auto required_zones = load_required_zones(converter, zone_path);
 		ZONETOOL_INFO("Loading zone \"%s\"...", zone_path.stem().string().data());
 		const auto zone = load_zone(zone_path);
+		const auto patch = load_patch_zone(converter, *zone);
 
 		ZONETOOL_INFO("Dumping %zu assets...", zone->assets.size());
 		for (const auto& asset : zone->assets)

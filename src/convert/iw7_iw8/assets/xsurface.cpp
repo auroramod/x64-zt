@@ -2,6 +2,7 @@
 
 #include "../include.hpp"
 #include "xsurface.hpp"
+#include "material.hpp"
 
 #include <iw8/assets/xsurface.hpp>
 
@@ -243,6 +244,31 @@ namespace zonetool::iw7::converter::iw8::xsurface
 			return false;
 		}
 
+		std::uint32_t get_vertex_color(const XSurface& surface, const int index)
+		{
+			const auto& color = surface.verts0.packedVerts0[index].color;
+			if (surface.flags & SURF_FLAG_REACTIVE_MOTION)
+			{
+				return 0x00FFFFFFu | (static_cast<std::uint32_t>(color.array[2]) * 0x18u / 0xFFu) << 24;
+			}
+
+			return (surface.flags & SURF_FLAG_VERTCOL_NONE) ? 0xFFFFFFFFu : color.packed;
+		}
+
+		bool uses_wind_material(const XModel* model, const XModelSurfs* asset, const int index)
+		{
+			for (auto lod = 0; model && model->materialHandles && lod < model->numLods; lod++)
+			{
+				const auto& info = model->lodInfo[lod];
+				if (info.modelSurfs == asset && info.surfIndex + index < model->numsurfs)
+				{
+					return material::has_wind(model->materialHandles[info.surfIndex + index]);
+				}
+			}
+
+			return false;
+		}
+
 		template <typename T>
 		unsigned int append(std::string& data, const T* values, const std::size_t count)
 		{
@@ -318,7 +344,7 @@ namespace zonetool::iw7::converter::iw8::xsurface
 				std::vector<std::uint32_t> colors(surface.vertCount);
 				for (auto i = 0; i < surface.vertCount; i++)
 				{
-					colors[i] = surface.verts0.packedVerts0[i].color.packed;
+					colors[i] = get_vertex_color(surface, i);
 				}
 				result->sharedColorDataOffset = append(data, colors.data(), colors.size());
 			}
@@ -425,7 +451,7 @@ namespace zonetool::iw7::converter::iw8::xsurface
 			return result;
 		}
 
-		std::uint16_t convert_flags(const XSurface& surface)
+		std::uint16_t convert_flags(const XSurface& surface, const bool wind)
 		{
 			std::uint16_t result = target::SURF_FLAG_SELF_VISIBILITY;
 			if (surface.blendVertSize)
@@ -433,7 +459,7 @@ namespace zonetool::iw7::converter::iw8::xsurface
 				result |= target::SURF_FLAG_SKINNED;
 			}
 
-			if (has_vertex_colors(surface))
+			if (wind || has_vertex_colors(surface))
 			{
 				result |= target::SURF_FLAG_VERTCOL;
 			}
@@ -441,14 +467,15 @@ namespace zonetool::iw7::converter::iw8::xsurface
 			return result;
 		}
 
-		bool convert_surface(const XModel* model, const XSurface& surface, target::XSurface* result, std::string& data, utils::memory::allocator& allocator)
+		bool convert_surface(const XModel* model, const XSurface& surface, const bool wind, target::XSurface* result, std::string& data,
+			utils::memory::allocator& allocator)
 		{
 			if (!surface.verts0.packedVerts0 || !surface.triIndices)
 			{
 				return false;
 			}
 
-			result->flags = convert_flags(surface);
+			result->flags = convert_flags(surface, wind);
 			result->vertCount = surface.vertCount;
 			result->triCount = surface.triCount;
 			result->rigidVertListCount = surface.rigidVertListCount;
@@ -496,12 +523,13 @@ namespace zonetool::iw7::converter::iw8::xsurface
 			for (auto i = 0; i < asset->numsurfs; i++)
 			{
 				const auto& surface = asset->surfs[i];
-				if (surface.flags & (SURF_FLAG_REACTIVE_MOTION | SURF_FLAG_SUBDIV | SURF_FLAG_TENSION))
+				const auto wind = uses_wind_material(model, asset, i);
+				if (surface.flags & (SURF_FLAG_SUBDIV | SURF_FLAG_TENSION | (wind ? 0 : SURF_FLAG_REACTIVE_MOTION)))
 				{
 					ZONETOOL_WARNING("Surface %d of xmodelsurfs \"%s\" has the unsupported flags 0x%X", i, asset->name, surface.flags);
 				}
 
-				if (!convert_surface(model, surface, &result->surfs[i], data, allocator))
+				if (!convert_surface(model, surface, wind, &result->surfs[i], data, allocator))
 				{
 					ZONETOOL_ERROR("Surface %d of xmodelsurfs \"%s\" has no vertex data", i, asset->name);
 					return nullptr;

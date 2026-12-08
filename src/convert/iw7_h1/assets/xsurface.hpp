@@ -1,13 +1,8 @@
 #pragma once
 
-namespace zonetool::iw7
+namespace zonetool::iw7::converter::h1::xsurface
 {
-	namespace converter::h1
-	{
-		namespace xsurface
-		{
-			zonetool::h1::XModelSurfs* convert(XModelSurfs* asset, utils::memory::allocator& allocator);
-			void dump(XModelSurfs* asset);
-		}
-	}
+	zonetool::h1::XModelSurfs* convert(const XModelSurfs* asset, unsigned int vertex_lighting_index, utils::memory::allocator& allocator);
+	void dump(const XModelSurfs* asset, unsigned int vertex_lighting_index);
+	bool is_dumped(const std::string& name);
 }

@@ -1,13 +1,22 @@
 #pragma once
 
-namespace zonetool::iw7
+#include <DirectXTex.h>
+
+namespace zonetool::iw7::converter::h1::gfximage
 {
-	namespace converter::h1
-	{
-		namespace gfximage
-		{
-			zonetool::h1::GfxImage* convert(zonetool::iw7::GfxImage* asset, utils::memory::allocator& allocator);
-			void dump(zonetool::iw7::GfxImage* asset);
-		}
-	}
+	std::optional<std::string> dump(const GfxImage* asset);
+	std::optional<std::string> dump_used(const std::string& name);
+	std::optional<std::string> dump_color(const GfxImage* color_specular, const GfxImage* alpha);
+	std::optional<std::string> dump_normal(const GfxImage* normal_gloss);
+	std::optional<std::string> dump_specular(const GfxImage* color_specular, const GfxImage* normal_gloss);
+	std::optional<std::string> dump_alpha(const GfxImage* alpha);
+	std::optional<std::string> dump_sky(const GfxImage* asset, const std::array<float, 3>& rotation_angles, const std::array<float, 3>& color_scale);
+	std::optional<std::string> dump_rgba(const std::string& name, std::size_t width, std::size_t height, const std::vector<float>& texels,
+		DXGI_FORMAT format, zonetool::h1::IMG_TS semantic, bool cube);
+
+	std::optional<std::string> dump_chain(const std::string& name, const DirectX::ScratchImage& rgba, DXGI_FORMAT format,
+		zonetool::h1::IMG_TS semantic, zonetool::h1::IMG_CATEGORY category);
+
+	std::optional<DirectX::ScratchImage> read_rgba(const GfxImage* asset);
+	bool is_dumped(const std::string& name);
 }

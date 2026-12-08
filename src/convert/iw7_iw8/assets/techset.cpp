@@ -38,7 +38,12 @@ namespace zonetool::iw7::converter::iw8::techset
 		{
 			const auto position = std::ranges::find_if(args, [&](const target::MaterialShaderArgument& other)
 			{
-				return std::tie(other.type, other.dest) > std::tie(arg.type, arg.dest);
+				const auto key = [](const target::MaterialShaderArgument& value)
+				{
+					return std::pair(value.type, value.type == target::MTL_ARG_MATERIAL_TEXTURE ? value.index : value.dest);
+				};
+
+				return key(other) > key(arg);
 			});
 
 			args.insert(position, arg);
@@ -64,6 +69,8 @@ namespace zonetool::iw7::converter::iw8::techset
 		std::vector<target::MaterialShaderArgument> unlit_args(const generated_techset techset)
 		{
 			auto args = transform_args(techset);
+			add_arg(args, {target::MTL_ARG_CODE_CONST, target::MTL_SHADER_STAGE_PS, 6, target::CONST_SRC_CODE_RENDER_TARGET_SIZE});
+			add_arg(args, {target::MTL_ARG_CODE_CONST, target::MTL_SHADER_STAGE_PS, 7, target::CONST_SRC_CODE_RESOLUTION_SCALE});
 			const unsigned short color_map = uses_world_vertices(techset) ? 1 : 0;
 			add_arg(args, {target::MTL_ARG_MATERIAL_TEXTURE, target::MTL_SHADER_STAGE_PS, color_map, 0});
 			add_arg(args, {target::MTL_ARG_CODE_CBUFFER, target::MTL_SHADER_STAGE_PS, 7, 0});
@@ -77,8 +84,39 @@ namespace zonetool::iw7::converter::iw8::techset
 			return args;
 		}
 
+		std::vector<target::MaterialShaderArgument> get_h1_ocean_args(const generated_variant& variant)
+		{
+			auto args = transform_args(variant.techset);
+			add_arg(args, {target::MTL_ARG_CODE_CONST, target::MTL_SHADER_STAGE_PS, 4, target::CONST_SRC_CODE_GAME_TIME});
+			add_arg(args, {target::MTL_ARG_CODE_CONST, target::MTL_SHADER_STAGE_PS, 6, target::CONST_SRC_CODE_RENDER_TARGET_SIZE});
+			add_arg(args, {target::MTL_ARG_CODE_CONST, target::MTL_SHADER_STAGE_PS, 7, target::CONST_SRC_CODE_RESOLUTION_SCALE});
+			add_arg(args, {target::MTL_ARG_CODE_BUFFER, target::MTL_SHADER_STAGE_PS, 5, target::BUFFER_SRC_CODE_SCREEN_TILES});
+			add_arg(args, {target::MTL_ARG_CODE_CBUFFER, target::MTL_SHADER_STAGE_PS, 7, 0});
+			add_arg(args, {target::MTL_ARG_MATERIAL_TEXTURE, target::MTL_SHADER_STAGE_PS, 1, 68});
+			add_arg(args, {target::MTL_ARG_MATERIAL_TEXTURE, target::MTL_SHADER_STAGE_PS, 2, 9});
+			add_arg(args, {target::MTL_ARG_MATERIAL_TEXTURE, target::MTL_SHADER_STAGE_PS, 3, 27});
+			add_arg(args, {target::MTL_ARG_MATERIAL_TEXTURE, target::MTL_SHADER_STAGE_PS, 4, 0});
+			if (variant.h1_ocean_foam)
+			{
+				add_arg(args, {target::MTL_ARG_MATERIAL_TEXTURE, target::MTL_SHADER_STAGE_PS, 6, 18});
+			}
+
+			for (auto i = 0u; i < h1_ocean_constant_hashes.size(); i++)
+			{
+				add_arg(args, {target::MTL_ARG_MATERIAL_CONST, target::MTL_SHADER_STAGE_PS, static_cast<unsigned short>(h1_ocean_constant_row + i),
+					static_cast<unsigned short>(h1_ocean_constant_base + i)});
+			}
+
+			return args;
+		}
+
 		std::vector<target::MaterialShaderArgument> get_lit_args(const generated_variant& variant)
 		{
+			if (variant.h1_ocean)
+			{
+				return get_h1_ocean_args(variant);
+			}
+
 			auto args = variant.lit ? lit_args(variant.techset) : unlit_args(variant.techset);
 			if (variant.blend != GENERATED_BLEND_OPAQUE && !variant.water)
 			{
@@ -119,6 +157,11 @@ namespace zonetool::iw7::converter::iw8::techset
 
 		const char* get_lit_vertex_entry(const generated_variant& variant)
 		{
+			if (variant.h1_ocean)
+			{
+				return "world_h1_ocean_vs";
+			}
+
 			if (variant.effect)
 			{
 				if (uses_world_vertices(variant.techset))
@@ -211,6 +254,11 @@ namespace zonetool::iw7::converter::iw8::techset
 
 		const char* get_lit_pixel_entry(const generated_variant& variant)
 		{
+			if (variant.h1_ocean)
+			{
+				return variant.h1_ocean_foam ? "world_h1_ocean_foam_ps" : "world_h1_ocean_ps";
+			}
+
 			const auto world = uses_world_vertices(variant.techset);
 			if (variant.blend == GENERATED_BLEND_MULTIPLY)
 			{
@@ -483,6 +531,11 @@ namespace zonetool::iw7::converter::iw8::techset
 
 		const auto prefix = variant.techset == GENERATED_TECHSET_STATIC_MODEL ? "tmo" : variant.techset == GENERATED_TECHSET_BRUSH_MODEL ? "tb" : "tw";
 		const auto two_sided = variant.two_sided ? "_2s" : "";
+		if (variant.h1_ocean)
+		{
+			return std::format("{}/iw7_h1_ocean{}{}", prefix, variant.h1_ocean_foam ? "_foam" : "", two_sided);
+		}
+
 		const auto no_cast = variant.visible && !variant.casts_shadow && variant.blend == GENERATED_BLEND_OPAQUE ? "_nocast" : "";
 		const auto uv_anim = variant.visible && variant.uv_anim ? "_ua" : "";
 		const auto evc = variant.visible && variant.exposure_compensated ? "_evc" : "";
@@ -521,7 +574,8 @@ namespace zonetool::iw7::converter::iw8::techset
 
 		const auto definitions = get_definitions(variant);
 		const auto suffix = utils::cryptography::sha1::compute(name, true).substr(0, 16);
-		const auto source = (variant.techset == GENERATED_TECHSET_BRUSH_MODEL ? "#define BRUSH_MODEL\n"s : ""s) + std::string(shaders::source);
+		const auto source = (variant.techset == GENERATED_TECHSET_BRUSH_MODEL ? "#define BRUSH_MODEL\n"s : ""s) + (variant.h1_ocean ? "#define H1_OCEAN\n"s : ""s)
+			+ std::string(shaders::source);
 
 		auto* asset = allocator.allocate<target::MaterialTechniqueSet>();
 		asset->name = allocator.duplicate_string(name);

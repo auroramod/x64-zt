@@ -31,7 +31,16 @@ cbuffer frame_constants : register(b7)
 	float4 sun_color;
 	float4 frame_rows_58[25];
 	float4 sun_shadow_tiles;
-	float4 frame_rows_84[102];
+	float4 frame_rows_84[8];
+	float4 fog_frustum[3];
+	float4 frame_rows_95[37];
+	float4 fog_sun_direction;
+	float4 fog_density;
+	float4 fog_sun_color;
+	float4 fog_color;
+	float4 frame_row_136;
+	float4 fog_sun_fade;
+	float4 frame_rows_138[48];
 	float4 reflection_probe_lerp;
 	float4 frame_rows_187[25];
 	float4 lightmap_atlas;
@@ -48,6 +57,27 @@ cbuffer material_constants : register(b3)
 	float4 falloff_end_color;
 	float4 feather_parms;
 	float4 eye_offset_parms;
+)"
+	R"(
+#ifdef H1_OCEAN
+	float4 ocean_uv_foam;
+	float4 env_map_parms;
+	float4 ocean_spec_parms;
+	float4 ocean_foam_parms;
+	float4 ocean_uv_wave0;
+	float4 ocean_uv_wave1;
+	float4 ocean_uv_detail0;
+	float4 ocean_uv_detail1;
+	float4 ocean_amplitude;
+	float4 ocean_secondary;
+	float4 ocean_misc_parms;
+	float4 ocean_img_size_detail;
+	float4 ocean_vtx_disp;
+	float4 ocean_img_size_wave;
+	float4 hdr_color_parms;
+	float4 ocean_img_size_foam;
+	float4 ocean_foam_weights;
+#endif
 };
 
 #ifdef BRUSH_MODEL
@@ -611,26 +641,68 @@ float4 smodel_lit_ps(lit_vertex input) : SV_TARGET0
 	return float4(smodel_lit_color(input), 1.0);
 }
 
+Texture3D volumetric_scattering : register(t110);
+Texture3D volumetric_transmittance : register(t111);
+
+float4 apply_fog(float4 color, float4 position)
+{
+	const float2 uv = position.xy * resolution_scale.x * render_target_size.zw;
+	const float2 ndc = 1.0 - 2.0 * uv;
+	const float3 view = (fog_frustum[0].xyz * ndc.x + fog_frustum[1].xyz * ndc.y + fog_frustum[2].xyz) * position.w;
+	const float view_distance = length(view);
+	const float sun_amount = saturate(dot(view, fog_sun_direction.xyz) / max(view_distance, 0.0001) * fog_sun_fade.x + fog_sun_fade.y);
+	const float2 extinction = max(exp2(-(view_distance + fog_sun_direction.w) * fog_density.xy), fog_sun_color.w);
+	const float transmittance = saturate(lerp(extinction.x, extinction.y, sun_amount));
+	const float3 inscatter = lerp(fog_color.rgb, fog_sun_color.rgb, sun_amount) * (1.0 - transmittance);
+
+	float4 depths;
+	depths.x = position.z > 0.984375 ? -4.0 : position.w - 4.0;
+	depths.y = depths.x - probe_cluster_depths.x;
+	depths.z = depths.y - probe_cluster_depths.y;
+	depths.w = depths.z - probe_cluster_depths.z;
+	const float3 coord = float3(uv, dot(saturate(depths * probe_cluster_depth_scales), 0.25));
+	const float volume_transmittance = volumetric_transmittance.SampleLevel(lightmap_sampler, coord, 0).x;
+	const float3 volume_inscatter = volumetric_scattering.SampleLevel(lightmap_sampler, coord, 0).rgb * exposure.y;
+
+	const float3 fogged = color.rgb * transmittance * volume_transmittance + color.a * (inscatter * volume_transmittance + volume_inscatter) * exposure.x;
+	return float4(fogged, color.a);
+}
+
+float3 trans_sun_light(float3 normal)
+{
+	return sun_direction.w != 0.0 ? sun_color.rgb * saturate(dot(normalize(normal), sun_direction.xyz)) : 0.0;
+}
+
+float3 world_trans_color(lit_vertex input)
+{
+	return world_albedo(input) * (world_ambient_light(input.lightmap_uv) + trans_sun_light(input.normal)) * exposure.x;
+}
+
+float3 smodel_trans_color(lit_vertex input)
+{
+	return smodel_albedo(input) * (ambient_light() + trans_sun_light(input.normal)) * exposure.x;
+}
+
 float4 world_blend_ps(lit_vertex input) : SV_TARGET0
 {
 	const float alpha = material_alpha(input.uv);
-	return float4(world_lit_color(input) * alpha, alpha);
+	return apply_fog(float4(world_trans_color(input) * alpha, alpha), input.position);
 }
 
 float4 smodel_blend_ps(lit_vertex input) : SV_TARGET0
 {
 	const float alpha = material_alpha(input.uv);
-	return float4(smodel_lit_color(input) * alpha, alpha);
+	return apply_fog(float4(smodel_trans_color(input) * alpha, alpha), input.position);
 }
 
 float4 world_add_ps(lit_vertex input) : SV_TARGET0
 {
-	return float4(world_lit_color(input) * material_alpha(input.uv), 0.0);
+	return apply_fog(float4(world_trans_color(input) * material_alpha(input.uv), 0.0), input.position);
 }
 
 float4 smodel_add_ps(lit_vertex input) : SV_TARGET0
 {
-	return float4(smodel_lit_color(input) * material_alpha(input.uv), 0.0);
+	return apply_fog(float4(smodel_trans_color(input) * material_alpha(input.uv), 0.0), input.position);
 }
 
 float3 unlit_surface(float3 albedo)
@@ -666,45 +738,45 @@ float4 smodel_unlit_evc_ps(lit_vertex input) : SV_TARGET0
 float4 world_unlit_blend_ps(lit_vertex input) : SV_TARGET0
 {
 	const float alpha = material_alpha(input.uv);
-	return float4(unlit_surface(world_albedo(input)) * alpha, alpha);
+	return apply_fog(float4(unlit_surface(world_albedo(input)) * alpha, alpha), input.position);
 }
 
 float4 smodel_unlit_blend_ps(lit_vertex input) : SV_TARGET0
 {
 	const float alpha = material_alpha(input.uv);
-	return float4(unlit_surface(smodel_albedo(input)) * alpha, alpha);
+	return apply_fog(float4(unlit_surface(smodel_albedo(input)) * alpha, alpha), input.position);
 }
 
 float4 world_unlit_blend_evc_ps(lit_vertex input) : SV_TARGET0
 {
 	const float alpha = material_alpha(input.uv);
-	return float4(unlit_evc_surface(world_albedo(input)) * alpha, alpha);
+	return apply_fog(float4(unlit_evc_surface(world_albedo(input)) * alpha, alpha), input.position);
 }
 
 float4 smodel_unlit_blend_evc_ps(lit_vertex input) : SV_TARGET0
 {
 	const float alpha = material_alpha(input.uv);
-	return float4(unlit_evc_surface(smodel_albedo(input)) * alpha, alpha);
+	return apply_fog(float4(unlit_evc_surface(smodel_albedo(input)) * alpha, alpha), input.position);
 }
 
 float4 world_unlit_add_ps(lit_vertex input) : SV_TARGET0
 {
-	return float4(unlit_surface(world_albedo(input)) * material_alpha(input.uv), 0.0);
+	return apply_fog(float4(unlit_surface(world_albedo(input)) * material_alpha(input.uv), 0.0), input.position);
 }
 
 float4 smodel_unlit_add_ps(lit_vertex input) : SV_TARGET0
 {
-	return float4(unlit_surface(smodel_albedo(input)) * material_alpha(input.uv), 0.0);
+	return apply_fog(float4(unlit_surface(smodel_albedo(input)) * material_alpha(input.uv), 0.0), input.position);
 }
 
 float4 world_unlit_add_evc_ps(lit_vertex input) : SV_TARGET0
 {
-	return float4(unlit_evc_surface(world_albedo(input)) * material_alpha(input.uv), 0.0);
+	return apply_fog(float4(unlit_evc_surface(world_albedo(input)) * material_alpha(input.uv), 0.0), input.position);
 }
 
 float4 smodel_unlit_add_evc_ps(lit_vertex input) : SV_TARGET0
 {
-	return float4(unlit_evc_surface(smodel_albedo(input)) * material_alpha(input.uv), 0.0);
+	return apply_fog(float4(unlit_evc_surface(smodel_albedo(input)) * material_alpha(input.uv), 0.0), input.position);
 }
 
 float4 world_multiply_ps(lit_vertex input) : SV_TARGET0
@@ -996,28 +1068,146 @@ float3 world_vertex_albedo(effect_vertex input)
 float4 world_unlit_blend_color_ps(effect_vertex input) : SV_TARGET0
 {
 	const float alpha = material_alpha(input.uv) * input.color.a;
-	return float4(unlit_surface(world_vertex_albedo(input)) * alpha, alpha);
+	return apply_fog(float4(unlit_surface(world_vertex_albedo(input)) * alpha, alpha), input.position);
 }
 
 float4 world_unlit_blend_color_evc_ps(effect_vertex input) : SV_TARGET0
 {
 	const float alpha = material_alpha(input.uv) * input.color.a;
-	return float4(unlit_evc_surface(world_vertex_albedo(input)) * alpha, alpha);
+	return apply_fog(float4(unlit_evc_surface(world_vertex_albedo(input)) * alpha, alpha), input.position);
 }
 
 float4 world_unlit_add_color_ps(effect_vertex input) : SV_TARGET0
 {
-	return float4(unlit_surface(world_vertex_albedo(input)) * material_alpha(input.uv) * input.color.a, 0.0);
+	return apply_fog(float4(unlit_surface(world_vertex_albedo(input)) * material_alpha(input.uv) * input.color.a, 0.0), input.position);
 }
 
 float4 world_unlit_add_color_evc_ps(effect_vertex input) : SV_TARGET0
 {
-	return float4(unlit_evc_surface(world_vertex_albedo(input)) * material_alpha(input.uv) * input.color.a, 0.0);
+	return apply_fog(float4(unlit_evc_surface(world_vertex_albedo(input)) * material_alpha(input.uv) * input.color.a, 0.0), input.position);
 }
 
 float4 world_multiply_color_ps(effect_vertex input) : SV_TARGET0
 {
 	return float4(lerp(1.0, world_vertex_albedo(input), material_alpha(input.uv) * input.color.a), 1.0);
 }
+)"
+	R"(
+#ifdef H1_OCEAN
+Texture2D h1_ocean_sky_map : register(t1);
+Texture2D h1_ocean_detail_map : register(t2);
+Texture2D h1_ocean_wave_map : register(t3);
+Texture2D h1_ocean_color_map : register(t4);
+Texture2D h1_ocean_foam_map : register(t6);
+
+struct h1_ocean_vertex
+{
+	float4 position : SV_POSITION;
+	float3 view : TEXCOORD0;
+	float2 world_xy : TEXCOORD1;
+	float4 color : COLOR;
+};
+
+h1_ocean_vertex world_h1_ocean_vs(uint vertex_id : SV_VertexID)
+{
+	const world_surface surface = world_surfaces[world_draw.x];
+	precise float4 position = clip_position(world_position(surface, vertex_id));
+	const float3 view = world_position(surface, vertex_id);
+
+	h1_ocean_vertex output;
+	output.position = position;
+	output.view = view;
+	output.world_xy = view.xy + float2(camera_offset.xy) / 4096.0;
+	output.color = world_color(surface, vertex_id);
+	return output;
+}
+
+float2 h1_ocean_scroll_uv(float2 position, float4 uv_parms, float4 image_size)
+{
+	const float2 scale = abs(uv_parms.xy) > 1e-6 ? uv_parms.xy : float2(1.0, 1.0);
+	return position * uv_parms.xy + game_time.w * uv_parms.zw * image_size.xy / scale;
+}
+
+float2 h1_ocean_detail_normal(float4 texel)
+{
+	const float g = texel.y * 2.0 - 1.0;
+	const float a = texel.w * 2.0 - 1.0;
+	const float2 xy = float2(a + g, g - a) * 0.5;
+	return normalize(float3(xy, max(1.0 - abs(xy.x) - abs(xy.y), 0.0))).xy;
+}
+
+float3 h1_ocean_sky(float3 direction)
+{
+	return max(h1_ocean_sky_map.SampleLevel(material_sampler, octahedron_uv(direction), 0).rgb * hdr_color_parms.x + hdr_color_parms.y, 0.0) * 10.0;
+}
+
+float4 shade_h1_ocean(h1_ocean_vertex input, bool foam)
+{
+	const float2 xy = input.world_xy;
+	const float2 mask = saturate(1.0 - ocean_vtx_disp.xy) + input.color.z * ocean_vtx_disp.xy;
+
+	const float4 wave0 = (h1_ocean_wave_map.Sample(material_sampler, h1_ocean_scroll_uv(xy, ocean_uv_wave0, ocean_img_size_wave)) * 2.0 - 1.0) * ocean_amplitude.x;
+	const float4 wave1 = (h1_ocean_wave_map.Sample(material_sampler, h1_ocean_scroll_uv(xy, ocean_uv_wave1, ocean_img_size_wave)) * 2.0 - 1.0) * ocean_amplitude.y;
+	const float2 detail0 = h1_ocean_detail_normal(h1_ocean_detail_map.Sample(material_sampler, h1_ocean_scroll_uv(xy, ocean_uv_detail0, ocean_img_size_detail))) * ocean_misc_parms.w;
+	const float2 detail1 = h1_ocean_detail_normal(h1_ocean_detail_map.Sample(material_sampler, h1_ocean_scroll_uv(xy, ocean_uv_detail1, ocean_img_size_detail))) * ocean_misc_parms.z;
+
+	const float4 waves = wave0 * mask.x + wave1 * mask.y;
+	const float3 base_normal = dot(waves.xyz, waves.xyz) > 1e-8 ? normalize(waves.xyz) : float3(0.0, 0.0, 1.0);
+	float detail_fade = saturate(1.0 + waves.w * ocean_misc_parms.y);
+	detail_fade *= detail_fade;
+	const float3 normal = normalize(float3(base_normal.xy + (detail0 + detail1) * 0.25 * detail_fade, max(base_normal.z, 0.05)));
+
+	const float3 to_surface = normalize(input.view);
+	const float3 view = -to_surface;
+	const float3 light = normalize(sun_direction.xyz);
+	const float3 half_vector = normalize(light + view);
+	const float n_dot_l = saturate(dot(normal, light));
+	const float n_dot_v = saturate(dot(normal, view));
+	const float n_dot_h = saturate(dot(normal, half_vector));
+	const float v_dot_h = saturate(dot(view, half_vector));
+	const float grazing = saturate(dot(to_surface, normal) + 1.0);
+
+	float crest = saturate((wave0.w * mask.x * ocean_foam_weights.x + wave1.w * mask.y * ocean_foam_weights.y - ocean_foam_parms.x) * ocean_foam_parms.y);
+	crest *= crest;
+	const float foam_amount = foam ? crest * ocean_foam_parms.w : 0.0;
+
+	uint lut_width, lut_height;
+	h1_ocean_color_map.GetDimensions(lut_width, lut_height);
+	const float lut_border = 0.5 / float(max(lut_width, 1));
+	float3 water = h1_ocean_color_map.Sample(material_sampler, float2(clamp(lerp(grazing * grazing, 1.0, foam_amount), lut_border, 1.0 - lut_border), 0.5)).rgb;
+	water *= water;
+
+	float3 reflected = reflect(to_surface, normal);
+	reflected.z = max(reflected.z, 0.02);
+	const float3 sky = h1_ocean_sky(normalize(reflected));
+	const float3 sky_ambient = h1_ocean_sky(float3(0.0, 0.0, 1.0)) * 0.25;
+
+	const float sun_fresnel = lerp(0.02, max(env_map_parms.y, 0.02), pow(saturate(1.0 - v_dot_h), max(env_map_parms.z, 1.0)));
+	const float env_fresnel = saturate(lerp(0.02, 1.0, pow(1.0 - n_dot_v, max(env_map_parms.z, 1.0))) * max(env_map_parms.x * 0.25, 0.25));
+	const float roughness = 2.0 / (exp2(saturate(ocean_spec_parms.w) * 16.0) + 2.0);
+	const float distribution = n_dot_h * n_dot_h * (roughness - 1.0) + 1.0;
+	const float3 sun = sun_direction.w != 0.0 ? sun_color.rgb * sun_visibility(input.position) : 0.0;
+	const float3 specular = (sky * env_fresnel + sun * (roughness / (3.14159265 * distribution * distribution) * 0.25 * n_dot_l * sun_fresnel)) * ocean_spec_parms.rgb;
+
+	float3 albedo = water;
+	if (foam)
+	{
+		const float4 foam_texel = h1_ocean_foam_map.Sample(material_sampler, h1_ocean_scroll_uv(xy, ocean_uv_foam, ocean_img_size_foam) + wave0.xy * mask.x * ocean_foam_parms.z);
+		albedo = lerp(water, foam_texel.rgb * foam_texel.rgb, saturate(crest * foam_texel.a));
+	}
+
+	return float4(min((albedo * (n_dot_l * sun * 0.35 + sky_ambient) + specular) * exposure.x, 32255.0), 1.0);
+}
+
+float4 world_h1_ocean_ps(h1_ocean_vertex input) : SV_TARGET0
+{
+	return shade_h1_ocean(input, false);
+}
+
+float4 world_h1_ocean_foam_ps(h1_ocean_vertex input) : SV_TARGET0
+{
+	return shade_h1_ocean(input, true);
+}
+#endif
 )";
 }

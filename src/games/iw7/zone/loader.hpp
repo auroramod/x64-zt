@@ -28,4 +28,5 @@ namespace zonetool::iw7
 	const char* get_asset_name(XAssetType type, const void* header);
 
 	std::unique_ptr<loaded_zone> load_zone(const std::filesystem::path& path);
+	void apply_patch_zone(loaded_zone& zone, const loaded_zone& patch);
 }

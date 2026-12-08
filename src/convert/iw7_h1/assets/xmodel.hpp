@@ -1,13 +1,8 @@
 #pragma once
 
-namespace zonetool::iw7
+namespace zonetool::iw7::converter::h1::xmodel
 {
-	namespace converter::h1
-	{
-		namespace xmodel
-		{
-			zonetool::h1::XModel* convert(zonetool::iw7::XModel* asset, utils::memory::allocator& allocator);
-			void dump(zonetool::iw7::XModel* asset);
-		}
-	}
+	void dump(XModel* asset);
+	void dump_used(const std::string& name);
+	bool is_dumped(const std::string& name);
 }

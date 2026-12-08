@@ -434,17 +434,34 @@ namespace zonetool::iw7::converter::iw8::material
 			return tint ? std::array{tint->literal[0], tint->literal[1], tint->literal[2]} : std::array{1.0f, 1.0f, 1.0f};
 		}
 
+		GfxImage* find_unused_detail_image(const Material* asset)
+		{
+			if (!asset->techniqueSet || !asset->techniqueSet->name || std::string_view(asset->techniqueSet->name).contains("d0")
+				|| has_techset_token(asset, "atest"))
+			{
+				return nullptr;
+			}
+
+			return find_layer_image(asset, "detailMap", 0, TS_DETAIL_MAP);
+		}
+
 		target::GfxImage* find_color_image(const Material* asset, const bool bake_tint, const unsigned int layer = 0, const bool premultiply_alpha = false)
 		{
 			const auto tint = bake_tint ? get_color_tint(asset, layer) : std::array{1.0f, 1.0f, 1.0f};
-			const auto dump_unpacked_color = [&](GfxImage* image, const GfxImage* specular_gloss)
+			const auto detail = layer ? nullptr : find_unused_detail_image(asset);
+			const auto dump_unpacked_color = [&](const GfxImage* image, const GfxImage* specular_gloss)
 			{
-				if (!specular_gloss || (specular_gloss->name && !std::strcmp(specular_gloss->name, "$gray")))
+				const auto dump_baked = [&](const GfxImage* baked)
 				{
-					return gfximage::dump_color(image, tint);
-				}
+					if (!specular_gloss || (specular_gloss->name && !std::strcmp(specular_gloss->name, "$gray")))
+					{
+						return gfximage::dump_color(baked, tint);
+					}
 
-				return gfximage::dump_color_specular(image, specular_gloss, tint, premultiply_alpha);
+					return gfximage::dump_color_specular(baked, specular_gloss, tint, premultiply_alpha);
+				};
+
+				return detail ? gfximage::dump_detail_color(image, detail, asset->techniqueSet->name[0] != 'w', dump_baked) : dump_baked(image);
 			};
 
 			if (const auto texture = find_layer_texture(asset, "colorMap", layer))
@@ -675,6 +692,17 @@ namespace zonetool::iw7::converter::iw8::material
 			}
 		}
 
+		bool is_h1_ocean(const Material* asset)
+		{
+			if (!asset->techniqueSet || !asset->techniqueSet->name)
+			{
+				return false;
+			}
+
+			const std::string_view name = asset->techniqueSet->name;
+			return name == "wc_h1_ocean" || name == "wc_h1_ocean_foam";
+		}
+
 		techset::generated_variant get_variant(const Material* asset, const techset::generated_techset techset)
 		{
 			techset::generated_variant variant{.techset = techset};
@@ -686,10 +714,18 @@ namespace zonetool::iw7::converter::iw8::material
 			variant.casts_shadow = !has_techset_token(asset, "nocast");
 
 			const auto alpha_test = has_techset_token(asset, "atest") && find_alpha_texture(asset);
-			if (has_techset_token(asset, "onlycast") || asset->cameraRegion == CAMERA_REGION_NONE_2)
+			if (has_techset_token(asset, "onlycast") || has_techset_token(asset, "tools") || asset->cameraRegion == CAMERA_REGION_NONE_2)
 			{
 				variant.visible = false;
 				variant.alpha_test = alpha_test;
+				return variant;
+			}
+
+			if (techset::uses_world_vertices(techset) && is_h1_ocean(asset))
+			{
+				variant.h1_ocean = true;
+				variant.h1_ocean_foam = has_techset_token(asset, "foam");
+				variant.casts_shadow = false;
 				return variant;
 			}
 
@@ -808,6 +844,91 @@ namespace zonetool::iw7::converter::iw8::material
 			return result;
 		}
 
+		GfxImage* find_hashed_image(const Material* asset, const std::uint32_t hash)
+		{
+			for (auto i = 0; asset->textureTable && i < asset->textureCount; i++)
+			{
+				if (asset->textureTable[i].nameHash == hash && asset->textureTable[i].image)
+				{
+					return asset->textureTable[i].image;
+				}
+			}
+
+			return nullptr;
+		}
+
+		const MaterialConstantDef* find_hashed_constant(const Material* asset, const std::uint32_t hash)
+		{
+			for (auto i = 0; asset->constantTable && i < asset->constantCount; i++)
+			{
+				if (asset->constantTable[i].nameHash == hash)
+				{
+					return &asset->constantTable[i];
+				}
+			}
+
+			return nullptr;
+		}
+
+		target::Material* convert_h1_ocean(const Material* asset, const std::string& name, const techset::generated_variant& variant,
+			utils::memory::allocator& allocator)
+		{
+			const auto result = allocator.allocate<target::Material>();
+			result->name = allocator.duplicate_string(name);
+			result->contents = 1;
+			result->surfaceFlags = 0xB80000;
+			result->materialType = techset::get_material_type(variant.techset);
+			result->cameraRegion = target::CAMERA_REGION_LIT_OPAQUE;
+			result->sortKey = 2;
+			result->flags = 0x10;
+			result->textureAtlasRowCount = 1;
+			result->textureAtlasColumnCount = 1;
+
+			result->techniqueSet = allocator.allocate<target::MaterialTechniqueSet>();
+			result->techniqueSet->name = allocator.duplicate_string(techset::get_techset_name(variant));
+
+			const auto raw =[&](const std::uint32_t hash, const char* fallback)
+			{
+				const auto image = find_hashed_image(asset, hash);
+				return image_or_reference(image ? gfximage::dump_distortion(image) : nullptr, fallback, allocator);
+			};
+
+			const auto sky = find_hashed_image(asset, 2100898151u);
+			std::vector<target::MaterialTextureDef> textures
+			{
+				{0, raw(2695565377u, "$black")},
+				{9, raw(2289643064u, "$identitynormalmap")},
+			};
+
+			if (variant.h1_ocean_foam)
+			{
+				textures.push_back({18, raw(3231078207u, "$black")});
+			}
+
+			textures.push_back({27, raw(2360956214u, "$identitynormalmap")});
+			textures.push_back({68, image_or_reference(sky ? gfximage::dump_sky(sky, {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}) : nullptr, "$black", allocator)});
+
+			result->textureCount = static_cast<unsigned char>(textures.size());
+			result->textureTable = allocator.allocate_array<target::MaterialTextureDef>(textures.size());
+			std::ranges::copy(textures, result->textureTable);
+
+			std::vector<target::MaterialConstantDef> constants(techset::h1_ocean_constant_hashes.size());
+			for (auto i = 0u; i < constants.size(); i++)
+			{
+				constants[i].index = static_cast<unsigned char>(techset::h1_ocean_constant_base + i);
+				if (const auto source = find_hashed_constant(asset, techset::h1_ocean_constant_hashes[i]))
+				{
+					std::memcpy(constants[i].literal, source->literal, sizeof(constants[i].literal));
+				}
+			}
+
+			result->constantTable = allocate_constants(constants, result->constantCount, allocator);
+
+			result->constantBufferIndex = allocator.allocate_array<unsigned char>(target::TECHNIQUE_COUNT);
+			std::memset(result->constantBufferIndex, 0xFF, target::TECHNIQUE_COUNT);
+			return result;
+		}
+
 		target::Material* convert_sky(const std::string& name, const GfxImage* sky_image, const std::array<float, 3>& rotation_angles,
 			utils::memory::allocator& allocator)
 		{
@@ -886,22 +1007,32 @@ namespace zonetool::iw7::converter::iw8::material
 				: "tmo/lit_3_lit_rpl_ta1_800800_1002000000000010_0_1_1_0_0_13810015b_0_0_1_0_0";
 		}
 
-		const char* get_flag_donor_techset(const Material* asset, const techset::generated_variant& variant) // TODO: stock mp_rust techset, convert natively
-		{
-			if (variant.techset != techset::GENERATED_TECHSET_STATIC_MODEL || !variant.visible || !variant.lit || variant.uv_anim
-				|| variant.blend != techset::GENERATED_BLEND_OPAQUE || !has_techset_token(asset, "flagext") || !find_constant(asset, "flagParms"))
-			{
-				return nullptr;
-			}
-
-			return "tmco/lit_3_lit_alt_ta1_808810_1002000000000010_0_1_1_0_0_13830015b_0_0_1_0_0";
-		}
-
 		bool is_foliage_surface(const Material* asset)
 		{
 			constexpr auto mask = SURFACE_TYPE_BIT_FOLIAGE_DRY | SURFACE_TYPE_BIT_GRASS_SHORT
 				| SURFACE_TYPE_BIT_FOLIAGE_WET | SURFACE_TYPE_BIT_GRASS_TALL;
 			return (asset->info.surfaceTypeBits & mask) != 0;
+		}
+
+		std::pair<const char*, donor_kind> get_flag_donor_techset(const Material* asset, const techset::generated_variant& variant)
+		{
+			if (variant.techset != techset::GENERATED_TECHSET_STATIC_MODEL || !variant.visible || !variant.lit || variant.uv_anim
+				|| variant.blend != techset::GENERATED_BLEND_OPAQUE)
+			{
+				return {nullptr, donor_kind::flag_wave};
+			}
+
+			if (has_techset_token(asset, "flagext") && find_constant(asset, "flagParms"))
+			{
+				return {"tmco/lit_3_lit_alt_ta1_808810_1002000000000010_0_1_1_0_0_13830015b_0_0_1_0_0", donor_kind::flag_wave};
+			}
+
+			if (variant.alpha_test && has_techset_token(asset, "reactivemotion") && is_foliage_surface(asset))
+			{
+				return {"tmco/lit_3_lit_alt_ta1_808810_1012000201000011_0_1_1_0_0_138f0035b_0_0_1_0_0", donor_kind::foliage_wave};
+			}
+
+			return {nullptr, donor_kind::flag_wave};
 		}
 
 		const char* get_foliage_donor_techset(const Material* asset, const techset::generated_variant& variant)
@@ -1016,9 +1147,9 @@ namespace zonetool::iw7::converter::iw8::material
 				return {donor, donor_kind::layered};
 			}
 
-			if (const auto donor = get_flag_donor_techset(asset, variant))
+			if (const auto [donor, kind] = get_flag_donor_techset(asset, variant); donor)
 			{
-				return {donor, donor_kind::flag_wave};
+				return {donor, kind};
 			}
 
 			if (const auto donor = get_frosted_glass_donor_techset(asset, variant))
@@ -1286,12 +1417,13 @@ namespace zonetool::iw7::converter::iw8::material
 		target::Material* convert_donor(const Material* asset, const std::string& name, const techset::generated_variant& variant, const char* donor,
 			const donor_kind kind, utils::memory::allocator& allocator)
 		{
-			const auto flag_wave = kind == donor_kind::flag_wave;
+			const auto foliage_wave = kind == donor_kind::foliage_wave;
+			const auto flag_wave = kind == donor_kind::flag_wave || foliage_wave;
 			const auto frosted = kind == donor_kind::frosted_glass;
 			const auto glass = kind == donor_kind::glass || frosted;
 			const auto emissive = kind == donor_kind::emissive;
 			const auto trans = kind == donor_kind::trans;
-			const auto foliage = kind == donor_kind::foliage;
+			const auto foliage = kind == donor_kind::foliage || foliage_wave;
 			const auto world = variant.techset == techset::GENERATED_TECHSET_WORLD;
 			const auto blend = variant.blend != techset::GENERATED_BLEND_OPAQUE;
 			const auto opacity = !glass && (flag_wave || blend || variant.alpha_test || (world && variant.two_sided));
@@ -1431,14 +1563,33 @@ namespace zonetool::iw7::converter::iw8::material
 					{target::MATERIAL_CONSTANT_FLAG_WAVE_2, "flagWave2Par"},
 				}};
 
-				for (const auto& [index, source_name] : waves)
+				const std::array<std::array<std::uint32_t, 4>, 4> defaults
+				{{
+					{0x3DCCCCCD, 0, 0, 0},
+					{0x4067E016, 0x3E81B6E4, 0x40B4F4AB, 0x40F00000},
+					{0x41040141, 0xBFBA354D, 0x4116CBE4, 0x40400000},
+					{0x419C9F27, 0x40A7DDDB, 0x40F1463B, 0x3FD9999A},
+				}};
+
+				for (auto i = 0u; i < waves.size(); i++)
 				{
+					const auto& [index, source_name] = waves[i];
 					auto& wave = constants.emplace_back();
 					wave.index = index;
 					if (const auto source = find_constant(asset, source_name))
 					{
 						std::memcpy(wave.literal, source->literal, sizeof(wave.literal));
 					}
+					else if (foliage_wave)
+					{
+						std::memcpy(wave.literal, defaults[i].data(), sizeof(wave.literal));
+					}
+				}
+
+				if (foliage_wave)
+				{
+					constants.push_back({100, {0.1f, 0.0f, 0.0f, 0.0f}});
+					constants.push_back({105, {0.5f, 0.0f, 0.0f, 0.0f}});
 				}
 			}
 
@@ -2062,7 +2213,12 @@ namespace zonetool::iw7::converter::iw8::material
 
 		utils::memory::allocator allocator;
 		target::Material* converted;
-		if (techset == techset::GENERATED_TECHSET_BRUSH_MODEL) // stock has no BMODEL techset
+		if (variant.h1_ocean)
+		{
+			techset::dump_techset(variant);
+			converted = convert_h1_ocean(asset, name, variant, allocator);
+		}
+		else if (techset == techset::GENERATED_TECHSET_BRUSH_MODEL)
 		{
 			techset::dump_techset(variant);
 			converted = convert_lit(asset, name, variant, allocator);
@@ -2163,12 +2319,23 @@ namespace zonetool::iw7::converter::iw8::material
 			: (back_face ? zonetool::iw8::SMODEL_SURF_CULL_OPAQUE : zonetool::iw8::SMODEL_SURF_CULL_DOUBLE_SIDED);
 
 		const auto variant = get_variant(asset, techset::GENERATED_TECHSET_STATIC_MODEL);
-		if (get_flag_donor_techset(asset, variant))
+		if (get_flag_donor_techset(asset, variant).first)
 		{
 			return static_cast<zonetool::iw8::GfxSModelSurfCullType>(cull_type & ~zonetool::iw8::SMODEL_SURF_CULL_ENABLED);
 		}
 
 		return cull_type;
+	}
+
+	bool has_wind(Material* asset)
+	{
+		if (!asset)
+		{
+			return false;
+		}
+
+		asset = find_loaded(asset);
+		return get_flag_donor_techset(asset, get_variant(asset, techset::GENERATED_TECHSET_STATIC_MODEL)).first != nullptr;
 	}
 
 	bool is_visible(Material* asset)
@@ -2248,6 +2415,23 @@ namespace zonetool::iw7::converter::iw8::material
 		}
 
 		return std::array<float, 4>{1.0f / depth, depth, depth, 1.0f};
+	}
+
+	std::optional<std::array<float, 4>> get_eye_offset_parms(Material* asset)
+	{
+		asset = find_loaded(asset);
+		if (!asset || !has_techset_token(asset, "eyeoffset"))
+		{
+			return {};
+		}
+
+		const auto* offset = find_layer_constant(asset, "eyeOffsetParms", 0);
+		if (!offset || offset->literal[0] == 0.0f)
+		{
+			return {};
+		}
+
+		return std::array<float, 4>{offset->literal[0], 0.0f, 0.0f, 0.0f};
 	}
 
 	void dump_donor_techsets()
