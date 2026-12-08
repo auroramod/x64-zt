@@ -75,7 +75,7 @@ namespace zonetool::iw7::converter::iw8::sound
 			}
 		}
 
-		int convert_flags(const SndAliasFlags& flags)
+		int convert_flags(const SndAliasFlags& flags, const bool force_precached)
 		{
 			target::SndAliasFlags result{};
 			result.looping = flags.looping;
@@ -83,7 +83,36 @@ namespace zonetool::iw7::converter::iw8::sound
 			result.shape = flags.shape;
 			result.type = convert_load_type(flags.type);
 			result.channel = convert_channel(flags.channel);
+			result.unknown = (flags.precached || force_precached) ? 2u : 0u;
 			return std::bit_cast<int>(result);
+		}
+
+		unsigned int convert_vf_curve(const unsigned char index)
+		{
+			static constexpr std::string_view stock_curves[]
+			{
+				"default",
+				"exponential_40db",
+				"sinusoidal",
+				"standard",
+				"voiceover_air_3d",
+			};
+
+			if (index < std::size(vf_curves_s))
+			{
+				const std::string_view name = vf_curves_s[index];
+				if (std::ranges::contains(stock_curves, name))
+				{
+					return snd_hash_name(name.data());
+				}
+
+				if (name == "super_steep" || name == "disc_quick_falloff")
+				{
+					return snd_hash_name("standard_steep");
+				}
+			}
+
+			return snd_hash_name("default");
 		}
 
 		short get_duration_dsec(const target::SndAssetBankEntry* entry)
@@ -193,7 +222,8 @@ namespace zonetool::iw7::converter::iw8::sound
 		return list && list->count && list->head[0].flags.looping;
 	}
 
-	target::SndAlias convert_alias(const SndAlias& alias, const target::SndAssetBankEntry* entry, const SndGlobals* globals)
+	target::SndAlias convert_alias(const SndAlias& alias, const target::SndAssetBankEntry* entry, const SndGlobals* globals,
+		const bool force_precached)
 	{
 		const auto default_hash = snd_hash_name("default");
 
@@ -217,13 +247,13 @@ namespace zonetool::iw7::converter::iw8::sound
 		result.distMin = alias.distMin;
 		result.distMax = alias.distMax;
 		result.velocityMin = alias.velocityMin;
-		result.flags = convert_flags(alias.flags);
+		result.flags = convert_flags(alias.flags, force_precached);
 		result.probability = alias.probability;
 		result.lfePercentage = alias.lfePercentage;
 		result.centerPercentage = alias.centerPercentage;
 		result.startDelay = alias.startDelay;
 		result.startDelayMax = alias.startDelay;
-		result.volumeFalloffCurve = default_hash; // TODO: map IW7 curve names
+		result.volumeFalloffCurve = convert_vf_curve(alias.volumeFalloffCurveIndex);
 		result.lpfCurve = default_hash;
 		result.hpfCurve = default_hash;
 		result.reverbSendCurve = default_hash;

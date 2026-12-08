@@ -13,6 +13,7 @@ namespace zonetool::iw7::converter::iw8::material
 		emissive,
 		layered,
 		trans,
+		foliage,
 	};
 
 	void dump(Material* asset);

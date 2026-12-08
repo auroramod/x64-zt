@@ -332,6 +332,20 @@ namespace zonetool::iw7::converter::iw8::map_sound
 		utils::memory::allocator allocator;
 		sound::asset_bank_builder loaded;
 		sound::asset_bank_builder streamed;
+		auto has_precached = false;
+		for (auto i = 0u; i < asset->aliasCount && !has_precached; i++)
+		{
+			for (auto j = 0; j < asset->alias[i].count; j++)
+			{
+				if (asset->alias[i].head[j].flags.precached)
+				{
+					has_precached = true;
+					break;
+				}
+			}
+		}
+
+		const auto force_precached = !has_precached && asset->aliasCount <= 256;
 		std::vector<target::SndAliasList> lists;
 		for (auto i = 0u; i < asset->aliasCount; i++)
 		{
@@ -359,7 +373,7 @@ namespace zonetool::iw7::converter::iw8::map_sound
 				}
 
 				auto& converted = result.head[result.count++];
-				converted = sound::convert_alias(alias, entry, globals);
+				converted = sound::convert_alias(alias, entry, globals, force_precached);
 				converted.duck = has_duck(asset, alias.duck) ? alias.duck : 0;
 			}
 

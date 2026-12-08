@@ -439,7 +439,12 @@ namespace zonetool::iw7::converter::iw8::material
 			const auto tint = bake_tint ? get_color_tint(asset, layer) : std::array{1.0f, 1.0f, 1.0f};
 			const auto dump_unpacked_color = [&](GfxImage* image, const GfxImage* specular_gloss)
 			{
-				return specular_gloss ? gfximage::dump_color_specular(image, specular_gloss, tint, premultiply_alpha) : gfximage::dump_color(image, tint); // TODO: glass without a specular map is not premultiplied
+				if (!specular_gloss || (specular_gloss->name && !std::strcmp(specular_gloss->name, "$gray")))
+				{
+					return gfximage::dump_color(image, tint);
+				}
+
+				return gfximage::dump_color_specular(image, specular_gloss, tint, premultiply_alpha);
 			};
 
 			if (const auto texture = find_layer_texture(asset, "colorMap", layer))
@@ -892,24 +897,47 @@ namespace zonetool::iw7::converter::iw8::material
 			return "tmco/lit_3_lit_alt_ta1_808810_1002000000000010_0_1_1_0_0_13830015b_0_0_1_0_0";
 		}
 
-		const char* get_model_alpha_test_donor_techset(const techset::generated_variant& variant) // TODO: stock mp_aniyah_tac techset, convert natively
+		bool is_foliage_surface(const Material* asset)
+		{
+			constexpr auto mask = SURFACE_TYPE_BIT_FOLIAGE_DRY | SURFACE_TYPE_BIT_GRASS_SHORT
+				| SURFACE_TYPE_BIT_FOLIAGE_WET | SURFACE_TYPE_BIT_GRASS_TALL;
+			return (asset->info.surfaceTypeBits & mask) != 0;
+		}
+
+		const char* get_foliage_donor_techset(const Material* asset, const techset::generated_variant& variant)
+		{
+			if (variant.techset == techset::GENERATED_TECHSET_WORLD || !variant.visible || !variant.lit || variant.uv_anim
+				|| variant.blend != techset::GENERATED_BLEND_OPAQUE || !variant.alpha_test || !is_foliage_surface(asset))
+			{
+				return nullptr;
+			}
+
+			return "tmo/lit_3_lit_alt_ta1_808800_1002000201000011_0_1_1_0_0_138f0035b_0_0_1_0_0";
+		}
+
+		std::pair<const char*, donor_kind> get_model_alpha_test_donor_techset(const Material* asset, const techset::generated_variant& variant) // TODO: stock mp_aniyah_tac techset, convert natively
 		{
 			if (!variant.visible || !variant.lit || variant.uv_anim)
 			{
-				return nullptr;
+				return {nullptr, donor_kind::lit};
 			}
 
 			if (variant.blend == techset::GENERATED_BLEND_ALPHA)
 			{
-				return "mo/lit_3_lit_bad_ta1_802_1002000000000010_0_1_1_0_0_13810015b_0_0_1_0_0";
+				return {"mo/lit_3_lit_bad_ta1_802_1002000000000010_0_1_1_0_0_13810015b_0_0_1_0_0", donor_kind::lit};
 			}
 
 			if (variant.blend != techset::GENERATED_BLEND_OPAQUE || !variant.alpha_test)
 			{
-				return nullptr;
+				return {nullptr, donor_kind::lit};
 			}
 
-			return "mo/lit_3_lit_alt_ta1_808800_1002000000000010_0_1_1_0_0_13830015b_0_0_1_0_0";
+			if (is_foliage_surface(asset))
+			{
+				return {"mo/lit_3_lit_alt_ta1_808800_1002000201000011_0_1_1_0_0_138f0035b_0_0_1_0_0", donor_kind::foliage};
+			}
+
+			return {"mo/lit_3_lit_alt_ta1_808800_1002000000000010_0_1_1_0_0_13830015b_0_0_1_0_0", donor_kind::lit};
 		}
 
 		const char* get_distortion_donor_techset(const Material* asset, const techset::generated_variant& variant) // TODO: stock mp_rust techset, convert natively
@@ -1006,6 +1034,11 @@ namespace zonetool::iw7::converter::iw8::material
 			if (const auto donor = get_emissive_donor_techset(asset, variant))
 			{
 				return {donor, donor_kind::emissive};
+			}
+
+			if (const auto donor = get_foliage_donor_techset(asset, variant))
+			{
+				return {donor, donor_kind::foliage};
 			}
 
 			const auto donor = get_donor_techset(asset, variant);
@@ -1257,6 +1290,7 @@ namespace zonetool::iw7::converter::iw8::material
 			const auto glass = kind == donor_kind::glass || frosted;
 			const auto emissive = kind == donor_kind::emissive;
 			const auto trans = kind == donor_kind::trans;
+			const auto foliage = kind == donor_kind::foliage;
 			const auto world = variant.techset == techset::GENERATED_TECHSET_WORLD;
 			const auto blend = variant.blend != techset::GENERATED_BLEND_OPAQUE;
 			const auto opacity = !glass && (flag_wave || blend || variant.alpha_test || (world && variant.two_sided));
@@ -1326,6 +1360,10 @@ namespace zonetool::iw7::converter::iw8::material
 			{
 				textures.push_back({68, make_image_reference("$black", allocator)});
 			}
+			else if (foliage)
+			{
+				textures.push_back({68, color ? color : make_image_reference("$white", allocator)});
+			}
 
 			if (frosted)
 			{
@@ -1355,6 +1393,10 @@ namespace zonetool::iw7::converter::iw8::material
 				{
 					literals.push_back({98, {0, 0x3F800000, 0, 0}});
 				}
+			}
+			else if (foliage)
+			{
+				literals.insert(literals.begin() + 2, {target::MATERIAL_CONSTANT_TRANSMISSION_TINT, {0x3F000000, 0x3F000000, 0x3F000000, 0x3F800000}});
 			}
 
 			if (frosted)
@@ -1869,10 +1911,10 @@ namespace zonetool::iw7::converter::iw8::material
 		}
 
 		const auto variant = get_variant(asset, techset::GENERATED_TECHSET_STATIC_MODEL);
-		if (const auto donor = get_model_alpha_test_donor_techset(variant))
+		if (const auto [donor, kind] = get_model_alpha_test_donor_techset(asset, variant); donor)
 		{
 			donor_techsets.emplace(donor);
-			const auto converted = convert_donor(asset, asset->name, variant, donor, donor_kind::lit, allocator);
+			const auto converted = convert_donor(asset, asset->name, variant, donor, kind, allocator);
 			converted->materialType = target::MTL_TYPE_MODEL_SELFVIS;
 			zonetool::iw8::material::dump(converted);
 			add_image_reference_rows(converted);

@@ -569,6 +569,32 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 			return name.empty() ? nullptr : make_named<target::Material>(name.c_str(), allocator);
 		}
 
+		bool is_unlightmapped_water(const Material* handle)
+		{
+			if (!handle || !handle->name)
+			{
+				return false;
+			}
+
+			const auto* loaded = handle->textureTable ? handle
+				: static_cast<const Material*>(db_find_asset(ASSET_TYPE_MATERIAL, handle->name));
+			if (!loaded || loaded->cameraRegion != CAMERA_REGION_LIT_TRANS)
+			{
+				return false;
+			}
+
+			for (auto i = 0; loaded->textureTable && i < loaded->textureCount; i++)
+			{
+				const auto& texture = loaded->textureTable[i];
+				if (texture.semantic == TS_SPECULAR_MAP && texture.image && texture.image->name && !std::strcmp(texture.image->name, "$gray"))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
 		void convert_surfaces(const GfxWorld* asset, const world_geometry& geometry, target::GfxWorld* world,
 			utils::memory::allocator& allocator)
 		{
@@ -613,7 +639,8 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 
 				converted.surfDataIndex = i;
 				converted.transientZone = 0;
-				converted.lightmapIndex = source.lightmapIndex < world->draw.lightmapCount ? source.lightmapIndex : 510;
+				converted.lightmapIndex = source.lightmapIndex < world->draw.lightmapCount && !is_unlightmapped_water(source.material)
+					? source.lightmapIndex : 510;
 				converted.flags = (source.flags & GFX_SURFACE_CASTS_SUN_SHADOW) | ((source.flags & GFX_SURFACE_SUN_SHADOW_OPT_MASK) >> 2);
 				surfaces.surfData[i] = geometry.surf_data[i];
 				surfaces.surfaceBounds[i].bounds = std::bit_cast<target::Bounds>(asset->dpvs.surfacesBounds[i].bounds);

@@ -1347,8 +1347,9 @@ namespace zonetool::iw7::converter::iw8::gfximage
 		}
 
 		name = name.empty() ? "iw7_flat_ng" : name + "ng";
-		return dump_once(name, get_fingerprint("normal_gloss_3", {normal, specular_gloss, occlusion}), {.normalMapScaleBias = 0xFF00FF},
-			[&]() -> target::GfxImage*
+		const auto gray_specular = specular_gloss && specular_gloss->name && !std::strcmp(specular_gloss->name, "$gray");
+		return dump_once(name, get_fingerprint(gray_specular ? "normal_gloss_3_gray" : "normal_gloss_3", {normal, specular_gloss, occlusion}),
+			{.normalMapScaleBias = 0xFF00FF}, [&]() -> target::GfxImage*
 		{
 			const auto identity_normal = normal && normal->name == "$identitynormalmap"sv;
 			const std::array<const GfxImage*, 3> pixel_sources{identity_normal ? nullptr : normal, specular_gloss, occlusion};
@@ -1377,7 +1378,7 @@ namespace zonetool::iw7::converter::iw8::gfximage
 					const auto* occlusion_texel = read_texel(pixels[2], row, column);
 
 					auto* texel = image.pixels + row * image.rowPitch + column * 4;
-					texel[0] = specular_gloss_texel ? specular_gloss_texel[3] : 0;
+					texel[0] = specular_gloss_texel ? (gray_specular ? specular_gloss_texel[0] : specular_gloss_texel[3]) : 0;
 					texel[1] = normal_texel ? normal_texel[1] : 128;
 					texel[2] = occlusion_texel ? to_byte(occlusion_texel[0] / 255.0f * occlusion_texel[0] / 255.0f) : 255;
 					texel[3] = normal_texel ? normal_texel[3] : 128;
