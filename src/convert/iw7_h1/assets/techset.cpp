@@ -505,6 +505,9 @@ namespace zonetool::iw7::converter::h1
 				{"cso", 5.0f},
 				{"hss", 5.0f},
 				{"lcm", 5.0f},
+				{"ct", 25.0f},
+				{"heat", 40.0f},
+				{"iw6", 0.5f},
 			};
 
 			bool is_layer_token(const std::string& token)
@@ -601,7 +604,7 @@ namespace zonetool::iw7::converter::h1
 				{
 					result.prefix = model->second;
 				}
-				else if (prefix == "eq")
+				else if (prefix == "eq" || prefix == "el")
 				{
 					result.prefix = "";
 					if (result.kind == "effectunlit")
@@ -629,7 +632,7 @@ namespace zonetool::iw7::converter::h1
 					{
 						mode = "t";
 					}
-					else if (token.starts_with("blend") || token == "add")
+					else if (!layered && (token.starts_with("blend") || token == "add"))
 					{
 						mode = "b";
 					}
@@ -749,9 +752,18 @@ namespace zonetool::iw7::converter::h1
 				return result;
 			}
 
+			bool has_dynamic_lit_techniques(const stock_techset& techset)
+			{
+				const auto& t = techset.techniques;
+				return std::ranges::binary_search(t, static_cast<std::uint16_t>(target::TECHNIQUE_LIT_DIR_SHADOW_DFOG))
+					&& std::ranges::binary_search(t, static_cast<std::uint16_t>(target::TECHNIQUE_LIT_SPOT_DFOG))
+					&& std::ranges::binary_search(t, static_cast<std::uint16_t>(target::TECHNIQUE_LIT_SUN_DYNAMIC_BRANCHING_DFOG));
+			}
+
 			std::optional<std::string> select_with_prefix(const techset_name& source, const std::string& prefix)
 			{
 				const auto& catalog = get_catalog();
+				const auto require_dynamic_lit = source.kind == "l" && prefix != "m" && prefix != "mc";
 
 				const std::string* best{};
 				auto best_score = std::numeric_limits<float>::lowest();
@@ -768,7 +780,11 @@ namespace zonetool::iw7::converter::h1
 						continue;
 					}
 
-					const auto candidate_score = score(source, candidate);
+					auto candidate_score = score(source, candidate);
+					if (require_dynamic_lit && !has_dynamic_lit_techniques(techset))
+					{
+						candidate_score -= 50.0f;
+					}
 					if (candidate_score > best_score || (candidate_score == best_score && best && name < *best))
 					{
 						best_score = candidate_score;
@@ -799,7 +815,7 @@ namespace zonetool::iw7::converter::h1
 				for (const auto& [feature, layer] : split_layer_token(token))
 				{
 					layers.insert(layer);
-					if (feature == "n")
+					if (feature.starts_with('n'))
 					{
 						normals.insert(layer);
 					}
@@ -847,9 +863,13 @@ namespace zonetool::iw7::converter::h1
 			const auto _ = gsl::finally([&previous_files] { game_files::set(std::move(previous_files)); });
 
 			const auto& catalog = get_catalog();
-			if (catalog.techsets.contains(iw7_techset) && catalog.materials.contains(iw7_techset))
+			if (const auto exact = catalog.techsets.find(iw7_techset); exact != catalog.techsets.end() && catalog.materials.contains(iw7_techset))
 			{
-				return iw7_techset;
+				const auto parsed = parse_h1_name(iw7_techset);
+				if (parsed.kind != "l" || parsed.prefix == "m" || parsed.prefix == "mc" || has_dynamic_lit_techniques(exact->second))
+				{
+					return iw7_techset;
+				}
 			}
 
 			const auto source = parse_iw7_name(iw7_techset);

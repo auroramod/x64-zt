@@ -337,6 +337,13 @@ namespace zonetool::iw7::converter::h1::gfxworld
 		std::uint16_t get_light_env(const target::GfxWorld* world, const Bounds& bounds)
 		{
 			const auto* com_world = comworld::source_world();
+			std::vector<std::uint16_t> lights;
+			if (com_world && world->lastSunPrimaryLightIndex >= 1 && world->primaryLightCount > 1
+				&& com_world->primaryLights[1].type == GFX_LIGHT_TYPE_DIR)
+			{
+				lights.push_back(1);
+			}
+
 			std::vector<std::pair<float, std::uint16_t>> reached;
 			for (auto light = world->lastSunPrimaryLightIndex + 1u; com_world && light < world->primaryLightCount; light++)
 			{
@@ -348,8 +355,7 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			}
 
 			std::ranges::sort(reached);
-			std::vector<std::uint16_t> lights;
-			for (auto i = 0u; i < reached.size() && i < 4; i++)
+			for (auto i = 0u; i < reached.size() && lights.size() < 4; i++)
 			{
 				lights.push_back(reached[i].second);
 			}
@@ -817,7 +823,22 @@ namespace zonetool::iw7::converter::h1::gfxworld
 				probes.push_back(new_probe);
 			}
 
-			const float* center = asset->bounds.midPoint;
+			float center[3]{};
+			if (!probes.empty())
+			{
+				for (const auto& probe : probes)
+				{
+					for (auto axis = 0; axis < 3; axis++)
+					{
+						center[axis] += probe.origin[axis] / static_cast<float>(probes.size());
+					}
+				}
+			}
+			else
+			{
+				std::memcpy(center, asset->bounds.midPoint, sizeof(center));
+			}
+
 			auto center_probe = probes.empty() ? reflection_probe{} : probes[0];
 			for (const auto& probe : probes)
 			{
@@ -835,9 +856,73 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			probes.insert(probes.begin(), center_probe);
 		}
 
+		void fill_missing_probe_mips(DirectX::ScratchImage& image)
+		{
+			const auto& metadata = image.GetMetadata();
+			for (auto face = 0u; face < 6; face++)
+			{
+				for (auto mip = 1u; mip < metadata.mipLevels; mip++)
+				{
+					const auto* level = image.GetImage(mip, face, 0);
+					auto* pixels = reinterpret_cast<float*>(level->pixels);
+					auto max_val = 0.0f;
+					for (auto i = 0u; i < level->width * level->height; i++)
+					{
+						max_val = std::max({max_val, pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2]});
+					}
+
+					if (max_val > 1e-6f)
+					{
+						continue;
+					}
+
+					const auto* prev = image.GetImage(mip - 1, face, 0);
+					const auto* src = reinterpret_cast<const float*>(prev->pixels);
+					for (auto y = 0u; y < level->height; y++)
+					{
+						for (auto x = 0u; x < level->width; x++)
+						{
+							float sum[3]{};
+							auto count = 0u;
+							for (auto dy = 0u; dy < 2 && y * 2 + dy < prev->height; dy++)
+							{
+								for (auto dx = 0u; dx < 2 && x * 2 + dx < prev->width; dx++)
+								{
+									const auto* s = src + ((y * 2 + dy) * prev->width + (x * 2 + dx)) * 4;
+									for (auto c = 0; c < 3; c++) sum[c] += s[c];
+									count++;
+								}
+							}
+
+							auto* dst = pixels + (y * level->width + x) * 4;
+							const auto inv = count ? 1.0f / static_cast<float>(count) : 0.0f;
+							for (auto c = 0; c < 3; c++) dst[c] = sum[c] * inv;
+							dst[3] = 1.0f;
+						}
+					}
+				}
+			}
+		}
+
 		void normalize_reflection_probe(DirectX::ScratchImage& image)
 		{
 			const auto& metadata = image.GetMetadata();
+			for (auto face = 0u; face < 6; face++)
+			{
+				for (auto mip = 0u; mip < metadata.mipLevels; mip++)
+				{
+					const auto* level = image.GetImage(mip, face, 0);
+					auto* pixels = reinterpret_cast<float*>(level->pixels);
+					for (auto i = 0u; i < level->width * level->height; i++)
+					{
+						for (auto c = 0; c < 3; c++)
+						{
+							pixels[i * 4 + c] = std::clamp(pixels[i * 4 + c], 0.0f, 32.0f);
+						}
+					}
+				}
+			}
+
 			auto luminance = 0.0;
 			auto texels = 0u;
 			for (auto face = 0u; face < 6; face++)
@@ -896,6 +981,7 @@ namespace zonetool::iw7::converter::h1::gfxworld
 				}
 			}
 
+			fill_missing_probe_mips(image);
 			normalize_reflection_probe(image);
 			return gfximage::dump_chain(std::format("*reflection_probe{}", index), image, DXGI_FORMAT_R11G11B10_FLOAT, target::TS_FUNCTION,
 				target::IMG_CATEGORY_AUTO_GENERATED);
@@ -1324,6 +1410,41 @@ namespace zonetool::iw7::converter::h1::gfxworld
 
 			const auto new_index = convert_dpvs(asset, world, lightmap_count, allocator);
 			convert_skies(asset, world, new_index, allocator);
+			{
+				float mins[3]{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
+				float maxs[3]{-std::numeric_limits<float>::max(), -std::numeric_limits<float>::max(), -std::numeric_limits<float>::max()};
+				auto has_caster = false;
+				for (auto i = 0u; i < world->dpvs.staticSurfaceCount; i++)
+				{
+					if (!(world->dpvs.surfaces[i].laf.fields.flags & target::GFX_SURFACE_CASTS_SUN_SHADOW))
+					{
+						continue;
+					}
+
+					const auto& b = world->dpvs.surfacesBounds[i].bounds;
+					if (std::max({b.halfSize[0], b.halfSize[1], b.halfSize[2]}) > 16000.0f)
+					{
+						continue;
+					}
+
+					for (auto axis = 0; axis < 3; axis++)
+					{
+						mins[axis] = std::min(mins[axis], b.midPoint[axis] - b.halfSize[axis]);
+						maxs[axis] = std::max(maxs[axis], b.midPoint[axis] + b.halfSize[axis]);
+					}
+
+					has_caster = true;
+				}
+
+				if (has_caster)
+				{
+					for (auto axis = 0; axis < 3; axis++)
+					{
+						world->shadowBounds.midPoint[axis] = (mins[axis] + maxs[axis]) * 0.5f;
+						world->shadowBounds.halfSize[axis] = (maxs[axis] - mins[axis]) * 0.5f;
+					}
+				}
+			}
 			fit_static_model_lighting_budget(world->dpvs);
 			convert_light_grid(asset, world, allocator);
 			disable_empty_light_grid_trees(world->lightGrid);

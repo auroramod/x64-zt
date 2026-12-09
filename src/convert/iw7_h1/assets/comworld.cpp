@@ -48,6 +48,22 @@ namespace zonetool::iw7::converter::h1::comworld
 			new_light.fadeOffset[0] = light.fadeOffsetRt[0];
 			new_light.fadeOffset[1] = light.fadeOffsetRt[1];
 			new_light.bulbRadius = light.bulbRadius;
+			if (new_light.type == target::GFX_LIGHT_TYPE_SPOT || new_light.type == target::GFX_LIGHT_TYPE_OMNI)
+			{
+				if (new_light.exponent == 0)
+				{
+					new_light.exponent = 1;
+				}
+				if (new_light.bulbRadius < 3.0f)
+				{
+					new_light.bulbRadius = 3.0f;
+				}
+				if (new_light.fadeOffset[0] == 0.0f && new_light.fadeOffset[1] == 0.0f)
+				{
+					new_light.fadeOffset[0] = 60.0f;
+					new_light.fadeOffset[1] = 120.0f;
+				}
+			}
 			new_light.radius = light.radius;
 			new_light.cosHalfFovOuter = light.cosHalfFovOuter;
 			new_light.cosHalfFovInner = light.cosHalfFovInner;

@@ -107,7 +107,8 @@ namespace zonetool::iw7::converter::h1::particle_system
 		{
 			switch (type)
 			{
-			case PARTICLE_ELEMENT_TYPE_BILLBOARD_SPRITE: return target::FX_ELEM_TYPE_SPRITE_BILLBOARD;
+			case PARTICLE_ELEMENT_TYPE_BILLBOARD_SPRITE:
+			case PARTICLE_ELEMENT_TYPE_FLARE: return target::FX_ELEM_TYPE_SPRITE_BILLBOARD;
 			case PARTICLE_ELEMENT_TYPE_ORIENTED_SPRITE: return target::FX_ELEM_TYPE_SPRITE_ORIENTED;
 			case PARTICLE_ELEMENT_TYPE_TAIL: return target::FX_ELEM_TYPE_TAIL;
 			case PARTICLE_ELEMENT_TYPE_CLOUD: return target::FX_ELEM_TYPE_CLOUD;
@@ -693,11 +694,19 @@ namespace zonetool::iw7::converter::h1::particle_system
 			{
 				elem->flags = static_cast<target::FxElemDefFlags>(elem->flags | target::FX_ELEM_BLOCK_SIGHT);
 			}
+			elem->shadowDensityScale = 1.0f;
+			elem->volumetricTrailFadeStart = -1.0f;
 			if (source.state->flags & PARTICLE_STATE_DEF_FLAG_GPU_LIGHTING)
 			{
 				elem->elemLitType = target::FX_ELEM_LIT_TYPE_LIGHTGRID_SPAWN_SINGLE;
 				elem->lightingFrac = 255;
 				elem->hdrLightingFrac = 1.0f;
+				elem->emissiveScaleScale = source.find(PARTICLE_MODULE_INTENSITY_GRAPH, &ParticleModuleTypeDef::intensityGraph) ? 1.0f : 0.0f;
+			}
+			else if (is_sprite(elem->elemType))
+			{
+				elem->hdrLightingFrac = 0.0f;
+				elem->emissiveScaleScale = 1.0f;
 			}
 
 			if (const auto rotation = source.find(PARTICLE_MODULE_INIT_ROTATION, &ParticleModuleTypeDef::initRotation))

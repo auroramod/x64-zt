@@ -97,12 +97,45 @@ namespace zonetool::iw7::converter::h1::scriptfile
 			}
 
 			const auto animate = animations.empty() ? ""s : "    thread play_scriptable_anims();\n"s;
-			auto script = std::format("main()\n{{\n{}    maps\\createart\\{}_art::main();\n    maps\\mp\\{}_fx::main();\n    maps\\mp\\_load::main();\n{}{}{}{}}}\n",
-				precache, map, map, minimap, ambience, animate, teams);
+			const auto has_vista_cars = map_source.find("vista_car") != std::string::npos;
+			const auto drive_cars = has_vista_cars ? "    thread setup_vista_driving_cars();\n"s : ""s;
+			auto script = std::format("main()\n{{\n{}    maps\\createart\\{}_art::main();\n    maps\\mp\\{}_fx::main();\n    maps\\mp\\_load::main();\n{}{}{}{}{}}}\n",
+				precache, map, map, minimap, ambience, animate, drive_cars, teams);
 
 			if (!animations.empty())
 			{
 				script += "\nplay_scriptable_anims()\n{\n    foreach ( model in getentarray( \"iw7_scriptable_anim\", \"targetname\" ) )\n        model scriptmodelplayanim( model.script_noteworthy );\n}\n";
+			}
+
+			if (has_vista_cars)
+			{
+				script +=
+					"\nsetup_vista_driving_cars()\n"
+					"{\n"
+					"    foreach ( car in getentarray( \"vista_car\", \"targetname\" ) )\n"
+					"        car thread vista_car_drive();\n"
+					"}\n"
+					"\nvista_car_drive()\n"
+					"{\n"
+					"    level endon( \"game_ended\" );\n"
+					"    if ( !isdefined( self.target ) )\n"
+					"        return;\n"
+					"    node = common_scripts\\utility::getstruct( self.target, \"targetname\" );\n"
+					"    while ( isdefined( node ) )\n"
+					"    {\n"
+					"        dist = distance( self.origin, node.origin );\n"
+					"        if ( dist > 1 )\n"
+					"        {\n"
+					"            self.angles = vectortoangles( node.origin - self.origin );\n"
+					"            self moveto( node.origin, dist / 800 );\n"
+					"            self waittill( \"movedone\" );\n"
+					"        }\n"
+					"        if ( isdefined( node.target ) )\n"
+					"            node = common_scripts\\utility::getstruct( node.target, \"targetname\" );\n"
+					"        else\n"
+					"            break;\n"
+					"    }\n"
+					"}\n";
 			}
 
 			return script;
@@ -122,12 +155,12 @@ namespace zonetool::iw7::converter::h1::scriptfile
 			{"sunfilterradius_time", "0"},
 			{"spotfilterradius", "1.5"},
 			{"spotfilterradius_time", "0"},
-			{"specularcolorscale", "2"},
+			{"specularcolorscale", "1"},
 			{"specularcolorscale_time", "0"},
 			{"diffusecolorscale", "1"},
 			{"diffusecolorscale_time", "0"},
 			{"veil", "1"},
-			{"veilstrength", "0.175"},
+			{"veilstrength", "0.2"},
 			{"veilstrength_time", "0"},
 			{"veilbackgroundstrength", "0.9"},
 			{"veilbackgroundstrength_time", "0"},
@@ -137,11 +170,11 @@ namespace zonetool::iw7::converter::h1::scriptfile
 			{"tonemaplockautoexposureadjust", "0"},
 			{"tonemapautoexposureadjust", "0"},
 			{"tonemapautoexposureadjust_time", "0"},
-			{"tonemapexposure", "10"},
+			{"tonemapexposure", "-10"},
 			{"tonemapexposure_time", "0"},
 			{"tonemapexposureadjust", "0"},
 			{"tonemapexposureadjust_time", "0"},
-			{"tonemapmaxexposure", "10"},
+			{"tonemapmaxexposure", "-10"},
 			{"tonemapmaxexposure_time", "0"},
 			{"tonemapadaptspeed", "0.02"},
 			{"tonemapadaptspeed_time", "0"},
@@ -296,8 +329,24 @@ namespace zonetool::iw7::converter::h1::scriptfile
 			auto csv = std::format("name,{}\n", map);
 			for (const auto& [row, stock_value] : stock_lightset_rows)
 			{
+				if (row == "tonemapexposure" || row == "tonemapmaxexposure" || row == "tonemapexposureadjust" || row == "tonemapcrossover")
+				{
+					csv += std::format("{},{}\n", row, stock_value);
+					continue;
+				}
+
 				const auto key = iw7_keys.find(std::string(row));
-				csv += std::format("{},{}\n", row, vision_value(values, key == iw7_keys.end() ? std::string(row) : key->second, std::string(stock_value)));
+				auto value = vision_value(values, key == iw7_keys.end() ? std::string(row) : key->second, std::string(stock_value));
+				if (row == "veilstrength")
+				{
+					const auto parsed = std::strtof(value.data(), nullptr);
+					if (parsed > 0.0f && parsed < 0.175f)
+					{
+						value = std::string(stock_value);
+					}
+				}
+
+				csv += std::format("{},{}\n", row, value);
 			}
 
 			return csv;
@@ -322,7 +371,10 @@ namespace zonetool::iw7::converter::h1::scriptfile
 			script += std::format("\tent.sunFogEnabled = {};\n", sun_enabled ? 1 : 0);
 			script += std::format("\tent.sunRed = {};\n\tent.sunGreen = {};\n\tent.sunBlue = {};\n", sun_color[0], sun_color[1], sun_color[2]);
 			script += std::format("\tent.HDRSunColorIntensity = {};\n", vision_value(values, "fogSunColorIntensity", "1"));
-			script += std::format("\tent.sunDir = ( {}, {}, {} );\n", sun_dir[0], sun_dir[1], sun_dir[2]);
+			const auto sun_dir_x = -std::strtof(sun_dir[0].data(), nullptr);
+			const auto sun_dir_y = -std::strtof(sun_dir[1].data(), nullptr);
+			const auto sun_dir_z = -std::strtof(sun_dir[2].data(), nullptr);
+			script += std::format("\tent.sunDir = ( {}, {}, {} );\n", sun_dir_x, sun_dir_y, sun_dir_z);
 			script += std::format("\tent.sunBeginFadeAngle = {};\n", vision_value(values, "fogSunBeginFadeAngle", "0"));
 			script += std::format("\tent.sunEndFadeAngle = {};\n", vision_value(values, "fogSunEndFadeAngle", "180"));
 			script += "\tent.normalFogScale = 1;\n";
@@ -518,6 +570,40 @@ namespace zonetool::iw7::converter::h1::scriptfile
 		const auto tint = vision_vector(values, "r_hdrSkyColorTint", "1 1 1");
 		return {intensity * std::strtof(tint[0].data(), nullptr), intensity * std::strtof(tint[1].data(), nullptr),
 			intensity * std::strtof(tint[2].data(), nullptr)};
+	}
+
+	sky_fog_params get_sky_fog()
+	{
+		sky_fog_params result{};
+		const auto* asset = static_cast<const RawFile*>(db_find_asset(ASSET_TYPE_RAWFILE, std::format("vision/{}.vision", filesystem::get_fastfile()).data()));
+		if (!asset)
+		{
+			return result;
+		}
+
+		const auto values = parse_vision(read_rawfile(asset));
+		const auto sky_intensity = std::strtof(vision_value(values, "fogSkyIntensity", "0").data(), nullptr);
+		if (sky_intensity <= 0.0f)
+		{
+			return result;
+		}
+
+		const auto color = vision_vector(values, "fogColor", "1 1 1");
+		const auto sun_color = vision_vector(values, "fogSunColor", "1 1 1");
+		const auto sun_dir = vision_vector(values, "fogSunDir", "1 0 0");
+		result.enabled = true;
+		result.color = {std::strtof(color[0].data(), nullptr), std::strtof(color[1].data(), nullptr), std::strtof(color[2].data(), nullptr)};
+		result.color_intensity = std::strtof(vision_value(values, "fogColorIntensity", "1").data(), nullptr);
+		result.sun_enabled = values.contains("fogSunDensity") && values.contains("fogSunColor");
+		result.sun_color = {std::strtof(sun_color[0].data(), nullptr), std::strtof(sun_color[1].data(), nullptr), std::strtof(sun_color[2].data(), nullptr)};
+		result.sun_color_intensity = std::strtof(vision_value(values, "fogSunColorIntensity", "1").data(), nullptr);
+		result.sun_dir = {std::strtof(sun_dir[0].data(), nullptr), std::strtof(sun_dir[1].data(), nullptr), std::strtof(sun_dir[2].data(), nullptr)};
+		result.sun_begin_angle = std::strtof(vision_value(values, "fogSunBeginFadeAngle", "0").data(), nullptr);
+		result.sun_end_angle = std::strtof(vision_value(values, "fogSunEndFadeAngle", "180").data(), nullptr);
+		result.sky_intensity = sky_intensity;
+		result.sky_min_angle = std::strtof(vision_value(values, "fogSkyMinAngle", "80").data(), nullptr);
+		result.sky_max_angle = std::strtof(vision_value(values, "fogSkyMaxAngle", "90").data(), nullptr);
+		return result;
 	}
 
 	void dump_rawfile(RawFile* asset)

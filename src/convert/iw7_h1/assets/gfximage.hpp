@@ -1,5 +1,6 @@
 #pragma once
 
+#include "scriptfile.hpp"
 #include <DirectXTex.h>
 
 namespace zonetool::iw7::converter::h1::gfximage
@@ -9,8 +10,11 @@ namespace zonetool::iw7::converter::h1::gfximage
 	std::optional<std::string> dump_color(const GfxImage* color_specular, const GfxImage* alpha);
 	std::optional<std::string> dump_normal(const GfxImage* normal_gloss);
 	std::optional<std::string> dump_specular(const GfxImage* color_specular, const GfxImage* normal_gloss);
+	std::optional<std::string> dump_occlusion(const GfxImage* normal_gloss);
+	std::optional<std::string> dump_reveal(const GfxImage* alpha_reveal);
 	std::optional<std::string> dump_alpha(const GfxImage* alpha);
-	std::optional<std::string> dump_sky(const GfxImage* asset, const std::array<float, 3>& rotation_angles, const std::array<float, 3>& color_scale);
+	std::optional<std::string> dump_sky(const GfxImage* asset, const std::array<float, 3>& rotation_angles, const std::array<float, 3>& color_scale,
+		const scriptfile::sky_fog_params& fog);
 	std::optional<std::string> dump_rgba(const std::string& name, std::size_t width, std::size_t height, const std::vector<float>& texels,
 		DXGI_FORMAT format, zonetool::h1::IMG_TS semantic, bool cube);
 

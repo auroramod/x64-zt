@@ -150,12 +150,16 @@ namespace zonetool::iw7::converter::h1::material
 				const auto role = texture_roles().find(texture.nameHash);
 				if (role == texture_roles().end())
 				{
-					if (texture.semantic != TS_ALPHA_REVEAL_THICKNESS_MAP)
+					if (texture.semantic == TS_ALPHA_REVEAL_THICKNESS_MAP)
 					{
-						if (const auto image = gfximage::dump(texture.image))
+						if (texture.nameEnd >= '1' && texture.nameEnd <= '7')
 						{
-							images[texture.nameHash] = *image;
+							set_image(images, std::string("revealMap") + texture.nameEnd, gfximage::dump_reveal(texture.image));
 						}
+					}
+					else if (const auto image = gfximage::dump(texture.image))
+					{
+						images[texture.nameHash] = *image;
 					}
 
 					continue;
@@ -177,6 +181,15 @@ namespace zonetool::iw7::converter::h1::material
 				else if (base == "normalMap" || base == "detailMap" || base == "detailNormalMap")
 				{
 					set_image(images, base + layer, gfximage::dump_normal(texture.image));
+					if (base == "normalMap" && texture.semantic == TS_NORMAL_OCCLUSSION_GLOSS_MAP
+						&& !images.contains(texture_name_hash("occlusionMap" + layer)))
+					{
+						set_image(images, "occlusionMap" + layer, gfximage::dump_occlusion(texture.image));
+					}
+				}
+				else if (base == "revealMap" && texture.semantic == TS_ALPHA_REVEAL_THICKNESS_MAP)
+				{
+					set_image(images, base + layer, gfximage::dump_reveal(texture.image));
 				}
 				else
 				{
@@ -194,7 +207,15 @@ namespace zonetool::iw7::converter::h1::material
 			case target::TS_SPECULAR_MAP:
 				return "$black";
 			default:
-				return texture.u.image && texture.u.image->name && texture.u.image->name[0] == '$' ? texture.u.image->name : "$white";
+			{
+				const std::string_view stock_name = texture.u.image && texture.u.image->name ? texture.u.image->name : "";
+				if (stock_name.starts_with('$') || stock_name.starts_with("~envbrdflut"))
+				{
+					return std::string(stock_name);
+				}
+
+				return "$white";
+			}
 			}
 		}
 
@@ -371,7 +392,7 @@ namespace zonetool::iw7::converter::h1::material
 
 	std::optional<std::string> dump_sky_image(const GfxImage* image)
 	{
-		return gfximage::dump_sky(image, get_sky_rotation_angles(), scriptfile::get_sky_color_scale());
+		return gfximage::dump_sky(image, get_sky_rotation_angles(), scriptfile::get_sky_color_scale(), scriptfile::get_sky_fog());
 	}
 
 	std::optional<std::uint8_t> find_camera_region(const std::string& name)

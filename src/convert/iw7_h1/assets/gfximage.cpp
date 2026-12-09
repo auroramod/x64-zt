@@ -142,7 +142,7 @@ namespace zonetool::iw7::converter::h1::gfximage
 		std::uint64_t get_fingerprint(const std::string_view kind, const std::initializer_list<const GfxImage*> sources)
 		{
 			fingerprint result;
-			result.add("iw7_h1_image_3").add(kind);
+			result.add("iw7_h1_image_4").add(kind);
 			for (const auto* source : sources)
 			{
 				if (!source)
@@ -635,11 +635,13 @@ namespace zonetool::iw7::converter::h1::gfximage
 		});
 	}
 
-	std::optional<std::string> dump_sky(const GfxImage* asset, const std::array<float, 3>& rotation_angles, const std::array<float, 3>& color_scale)
+	std::optional<std::string> dump_sky(const GfxImage* asset, const std::array<float, 3>& rotation_angles, const std::array<float, 3>& color_scale,
+		const scriptfile::sky_fog_params& fog)
 	{
 		const auto* loaded = find_loaded(asset);
 		const auto name = std::format("{}_h1sky", loaded->name);
-		const auto sky_fingerprint = fingerprint().add_value(get_fingerprint("sky", {loaded})).add_value(rotation_angles).add_value(color_scale).value();
+		const auto sky_fingerprint = fingerprint().add_value(get_fingerprint("sky", {loaded})).add_value(rotation_angles).add_value(color_scale)
+			.add_value(fog).value();
 		return dump_cached(name, sky_fingerprint, [&]
 		{
 			const auto source = read_rgba(loaded);
@@ -654,12 +656,35 @@ namespace zonetool::iw7::converter::h1::gfximage
 			AngleVectors(rotation_angles.data(), axis[0].data(), right, axis[2].data());
 			axis[1] = {-right[0], -right[1], -right[2]};
 
+			std::array<float, 3> to_sun{};
+			if (fog.sun_enabled)
+			{
+				const auto len = std::hypot(fog.sun_dir[0], fog.sun_dir[1], fog.sun_dir[2]);
+				if (len > 1e-6f)
+				{
+					to_sun = {-fog.sun_dir[0] / len, -fog.sun_dir[1] / len, -fog.sun_dir[2] / len};
+				}
+			}
+
 			const auto size = source->GetMetadata().width;
 			DirectX::ScratchImage cube;
 			if (FAILED(cube.InitializeCube(DXGI_FORMAT_R32G32B32A32_FLOAT, size, size, 1, 1)))
 			{
 				return false;
 			}
+
+			const auto smoothstep = [](const float edge0, const float edge1, const float x)
+			{
+				if (edge1 <= edge0)
+				{
+					return x >= edge1 ? 1.0f : 0.0f;
+				}
+				const auto t = std::clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
+				return t * t * (3.0f - 2.0f * t);
+			};
+
+			double upper_sum[3]{}, lower_sum[3]{};
+			std::size_t upper_cnt = 0, lower_cnt = 0;
 
 			for (auto face = 0u; face < 6; face++)
 			{
@@ -676,15 +701,63 @@ namespace zonetool::iw7::converter::h1::gfximage
 							sky_direction[i] = direction[0] * axis[i][0] + direction[1] * axis[i][1] + direction[2] * axis[i][2];
 						}
 
-						const auto color = sample_cube(*source, sky_direction);
+						auto color = sample_cube(*source, sky_direction);
 						for (auto channel = 0u; channel < 3; channel++)
 						{
-							texel[channel] = std::max(color[channel] * color_scale[channel], 0.0f);
+							color[channel] = std::max(color[channel] * color_scale[channel], 0.0f);
 						}
 
+						const auto dir_len = std::max(std::hypot(direction[0], direction[1], direction[2]), 1e-6f);
+						const std::array<float, 3> unit_dir{direction[0] / dir_len, direction[1] / dir_len, direction[2] / dir_len};
+						if (unit_dir[2] > 0.25f)
+						{
+							for (auto c = 0; c < 3; c++) upper_sum[c] += color[c];
+							upper_cnt++;
+						}
+						else if (unit_dir[2] < -0.1f)
+						{
+							for (auto c = 0; c < 3; c++) lower_sum[c] += color[c];
+							lower_cnt++;
+						}
+
+						if (fog.enabled && fog.sky_intensity > 0.0f)
+						{
+							const auto zenith_deg = std::acos(std::clamp(unit_dir[2], -1.0f, 1.0f)) * (180.0f / std::numbers::pi_v<float>);
+							const auto fog_t = std::clamp(smoothstep(fog.sky_min_angle, fog.sky_max_angle, zenith_deg) * fog.sky_intensity, 0.0f, 1.0f);
+							if (fog_t > 0.0f)
+							{
+								auto sun_t = 0.0f;
+								if (fog.sun_enabled)
+								{
+									const auto dot_sun = unit_dir[0] * to_sun[0] + unit_dir[1] * to_sun[1] + unit_dir[2] * to_sun[2];
+									const auto sun_deg = std::acos(std::clamp(dot_sun, -1.0f, 1.0f)) * (180.0f / std::numbers::pi_v<float>);
+									sun_t = 1.0f - smoothstep(fog.sun_begin_angle, fog.sun_end_angle, sun_deg);
+								}
+
+								for (auto channel = 0u; channel < 3; channel++)
+								{
+									const auto base_fog = srgb_to_linear(fog.color[channel]) * fog.color_intensity;
+									const auto sun_fog = srgb_to_linear(fog.sun_color[channel]) * fog.sun_color_intensity;
+									const auto fog_radiance = std::lerp(base_fog, sun_fog, sun_t);
+									color[channel] = std::lerp(color[channel], fog_radiance, fog_t);
+								}
+							}
+						}
+
+						texel[0] = color[0];
+						texel[1] = color[1];
+						texel[2] = color[2];
 						texel[3] = 1.0f;
 					}
 				}
+			}
+
+			if (upper_cnt && lower_cnt)
+			{
+				ZONETOOL_INFO("Sky \"%s\": source upper mean=(%.2f,%.2f,%.2f), lower mean=(%.2f,%.2f,%.2f), baked skyFog=%d (%.0f..%.0f deg)",
+					loaded->name, upper_sum[0] / upper_cnt, upper_sum[1] / upper_cnt, upper_sum[2] / upper_cnt,
+					lower_sum[0] / lower_cnt, lower_sum[1] / lower_cnt, lower_sum[2] / lower_cnt,
+					fog.enabled ? 1 : 0, fog.sky_min_angle, fog.sky_max_angle);
 			}
 
 			const auto compressed = image_compress::compress(cube, DXGI_FORMAT_BC6H_UF16, DirectX::TEX_COMPRESS_DEFAULT);
@@ -830,6 +903,54 @@ namespace zonetool::iw7::converter::h1::gfximage
 			});
 
 			return rgba && write_rgba(name, *rgba, DXGI_FORMAT_BC3_UNORM, target::TS_SPECULAR_MAP);
+		});
+	}
+
+	std::optional<std::string> dump_occlusion(const GfxImage* normal_gloss)
+	{
+		const auto name = std::format("{}_h1o", normal_gloss->name);
+		return dump_cached(name, get_fingerprint("occlusion", {normal_gloss}), [&]
+		{
+			const auto source = read_rgba(normal_gloss);
+			if (!source)
+			{
+				return false;
+			}
+
+			const auto& image = *source->GetImage(0, 0, 0);
+			const auto rgba = make_rgba(image.width, image.height, [&](const std::size_t x, const std::size_t y, float* texel)
+			{
+				const auto ao = sample(image, x, y, image.width, image.height)[2];
+				texel[0] = texel[1] = texel[2] = ao;
+				texel[3] = 1.0f;
+			});
+
+			return rgba && write_rgba(name, *rgba, DXGI_FORMAT_BC4_UNORM, static_cast<target::IMG_TS>(16));
+		});
+	}
+
+	std::optional<std::string> dump_reveal(const GfxImage* alpha_reveal)
+	{
+		const auto name = std::format("{}_h1r", alpha_reveal->name);
+		return dump_cached(name, get_fingerprint("reveal", {alpha_reveal}), [&]
+		{
+			const auto* loaded = find_loaded(alpha_reveal);
+			const auto source = read_rgba(loaded);
+			if (!source)
+			{
+				return false;
+			}
+
+			const auto channel = static_cast<DXGI_FORMAT>(loaded->imageFormat) == DXGI_FORMAT_BC4_UNORM ? 0 : 1;
+			const auto& image = *source->GetImage(0, 0, 0);
+			const auto rgba = make_rgba(image.width, image.height, [&](const std::size_t x, const std::size_t y, float* texel)
+			{
+				const auto value = sample(image, x, y, image.width, image.height)[channel];
+				texel[0] = texel[1] = texel[2] = value;
+				texel[3] = 1.0f;
+			});
+
+			return rgba && write_rgba(name, *rgba, DXGI_FORMAT_BC4_UNORM, target::TS_2D);
 		});
 	}
 
