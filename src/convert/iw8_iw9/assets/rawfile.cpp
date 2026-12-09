@@ -311,10 +311,84 @@ namespace zonetool::iw8::converter::iw9::rawfile
 			return text;
 		}
 
+		double vision_number(const std::unordered_map<std::string_view, std::string>& values, const std::string_view field, const double fallback)
+		{
+			const auto entry = values.find(field);
+			if (entry == values.end())
+			{
+				return fallback;
+			}
+
+			const auto& text = entry->second;
+			return std::strtod(text.c_str() + (text.starts_with('"') ? 1 : 0), nullptr);
+		}
+
+		std::string negate_vector(const std::string& value)
+		{
+			std::istringstream stream(value.starts_with('"') ? value.substr(1, value.size() - 2) : value);
+			std::string result;
+			float component{};
+			while (stream >> component)
+			{
+				result += std::format("{}{}", result.empty() ? "" : " ", -component);
+			}
+
+			return std::format("\"{}\"", result);
+		}
+
+		constexpr double stock_inscattering_exposure_offset = 6.0;
+
+		std::string convert_legacy_fog(const char* name, const std::unordered_map<std::string_view, std::string>& values)
+		{
+			if (vision_number(values, "fogAtmosphericScattering", 0.0) != 0.0 || !values.contains("fogDensity"))
+			{
+				return {};
+			}
+
+			const auto half_plane = std::max(vision_number(values, "fogDensity", 10000.0), 1.0);
+			const auto start = std::max(vision_number(values, "fogStartDist", 0.0), 0.0);
+			const auto inscattering_ev = vision_number(values, "fogColorIntensity", 12.8066) + stock_inscattering_exposure_offset;
+			const auto sky_opacity = std::clamp(vision_number(values, "fogSkyIntensity", 1.0) * vision_number(values, "fogMaxOpacity", 1.0), 0.0, 0.999);
+			const auto sky_distance = start + half_plane * std::log2(1.0 / (1.0 - sky_opacity));
+			const auto color_entry = values.find("fogColor");
+			const auto color = color_entry == values.end() ? std::string("\"1 1 1\"") : color_entry->second;
+
+			const std::vector<std::pair<std::string_view, std::string>> fields
+			{
+				{"fogAtmosphericScattering", "\"1\""},
+				{"fogHalfPlaneDistance", std::format("\"{}\"", half_plane)},
+				{"fogInscatteringEv", std::format("\"{}\"", inscattering_ev)},
+				{"fogMaxDistance", "\"9999999\""},
+				{"fogSkyDistance", std::format("\"{}\"", sky_distance)},
+				{"fogRayleighAlbedo", color},
+				{"fogMieAlbedo", color},
+				{"fogMieAnisotropy", "\"0\""},
+				{"fogMieBlendStrength", "\"0\""},
+				{"fogExtinctionDesaturation", "\"0\""},
+				{"fogHeightFogBaseHeight", "\"0\""},
+				{"fogHeightFogHalfPlaneDistance", "\"100000\""},
+				{"fogHeightFogMaximumOffset", "\"0\""},
+				{"fogHeightFogAdditionalFog", "\"0\""},
+			};
+
+			std::string converted;
+			for (const auto& [field, value] : fields)
+			{
+				if (field == "fogAtmosphericScattering" || !values.contains(field))
+				{
+					converted += std::format("{} {}\n", vision_key(field), value);
+				}
+			}
+
+			ZONETOOL_WARNING("rawfile \"%s\": legacy fog (half distance %g, start %g) is converted to atmospheric fog", name, half_plane, start);
+			return converted;
+		}
+
 		std::string convert_vision(const char* name, const std::string& text)
 		{
 			std::string converted;
 			std::vector<std::string> dropped;
+			std::unordered_map<std::string_view, std::string> named;
 			std::unordered_map<std::string_view, std::string> white_balance;
 			auto volumetric_count = 0;
 			std::istringstream stream(text);
@@ -344,7 +418,11 @@ namespace zonetool::iw8::converter::iw9::rawfile
 				}
 				else if (field != vision_field_names.end())
 				{
-					converted += std::format("{}{}\n", vision_key(field->second), line.substr(separator));
+					named[field->second] = line.substr(separator + 1);
+					if (field->second != "fogAtmosphericScattering" && field->second != "fogSunDir")
+					{
+						converted += std::format("{}{}\n", vision_key(field->second), line.substr(separator));
+					}
 				}
 				else
 				{
@@ -352,6 +430,18 @@ namespace zonetool::iw8::converter::iw9::rawfile
 				}
 			}
 
+			const auto legacy_fog = convert_legacy_fog(name, named);
+			if (legacy_fog.empty() && named.contains("fogAtmosphericScattering"))
+			{
+				converted += std::format("{} {}\n", vision_key("fogAtmosphericScattering"), named["fogAtmosphericScattering"]);
+			}
+
+			if (const auto sun_dir = named.find("fogSunDir"); sun_dir != named.end())
+			{
+				converted += std::format("{} {}\n", vision_key("fogSunDir"), legacy_fog.empty() ? sun_dir->second : negate_vector(sun_dir->second));
+			}
+
+			converted += legacy_fog;
 			converted += convert_white_balance(name, std::move(white_balance));
 
 			if (!dropped.empty())

@@ -851,6 +851,29 @@ namespace zonetool::iw8::converter::iw9::vfx
 			}
 		}
 
+		constexpr unsigned char ambient_system_category = 0x10;
+
+		unsigned char get_emitter_draw_class(const target::ParticleEmitterDef& emitter)
+		{
+			if (!emitter.stateDefs || emitter.numStates <= 0)
+			{
+				return 0;
+			}
+
+			switch (emitter.stateDefs[0].elementType)
+			{
+			case target::PARTICLE_ELEMENT_TYPE_DECAL:
+			case target::PARTICLE_ELEMENT_TYPE_LIGHT_OMNI:
+			case target::PARTICLE_ELEMENT_TYPE_LIGHT_SPOT:
+			case target::PARTICLE_ELEMENT_TYPE_MODEL:
+			case target::PARTICLE_ELEMENT_TYPE_RUNNER:
+			case target::PARTICLE_ELEMENT_TYPE_VECTOR_FIELD:
+				return 0;
+			default:
+				return 1;
+			}
+		}
+
 		unsigned int convert_data_flags(const unsigned int flags)
 		{
 			return (flags & 0x1F) | ((flags & 0x1FFFFE0) << 1) | ((flags & 0xFE000000) << 2); // new channels 5, 26 (0xa2c9c08)
@@ -894,6 +917,8 @@ namespace zonetool::iw8::converter::iw9::vfx
 					result.m_dataFlags |= target::USE_UNKNOWN_20;
 				}
 			}
+
+			result.unknown8C[8] = get_emitter_draw_class(result);
 		}
 	}
 
@@ -910,6 +935,7 @@ namespace zonetool::iw8::converter::iw9::vfx
 		result->updateFrustumCullRadius = asset->updateFrustumCullRadius;
 		result->sunDistance = asset->sunDistance;
 		result->preRollMSec = asset->preRollMSec;
+		result->unknown48[0] = ambient_system_category;
 
 		if (asset->numScriptedInputNodes)
 		{

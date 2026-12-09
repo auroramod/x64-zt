@@ -1010,7 +1010,7 @@ namespace zonetool::iw5::converter::iw7
 				name = utils::string::va("%s_%s_packed_cs", colour->name.get(), has_spec ? spec->name.get() : "00000000");
 
 				utils::memory::allocator allocator;
-				iw7_types::gfx_image::dump(gfx_image::build_packed_cs(name.data(), colour_pixels, allocator));
+				iw7_types::gfx_image::dump(gfx_image::build_packed_cs(name.data(), colour_pixels, has_spec ? &spec_pixels : nullptr, allocator));
 				return name;
 			}
 

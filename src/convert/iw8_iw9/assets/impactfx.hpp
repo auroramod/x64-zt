@@ -10,4 +10,5 @@ namespace zonetool::iw8::converter::iw9::impactfx
 	};
 
 	void dump(FxImpactTable* asset);
+	void dump_fallback(const std::string& map_name);
 }

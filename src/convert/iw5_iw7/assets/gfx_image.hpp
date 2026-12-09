@@ -32,7 +32,7 @@ namespace zonetool::iw5::converter::iw7
 		void dump(zonetool::iw5::GfxImage* asset);
 
 		bool decode(zonetool::iw5::GfxImage* asset, decoded_image& out);
-		zonetool::iw7::GfxImage* build_packed_cs(const char* name, const decoded_image& colour, utils::memory::allocator& allocator);
+		zonetool::iw7::GfxImage* build_packed_cs(const char* name, const decoded_image& colour, const decoded_image* spec, utils::memory::allocator& allocator);
 		zonetool::iw7::GfxImage* build_packed_ng(const char* name, const decoded_image& normal, const decoded_image* spec,
 			utils::memory::allocator& allocator);
 		zonetool::iw7::GfxImage* build_packed_a(const char* name, const decoded_image& colour, utils::memory::allocator& allocator);

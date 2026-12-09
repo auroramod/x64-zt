@@ -128,6 +128,7 @@ namespace zonetool::iw8::converter::iw9::material
 			stock.techset_common = common_techsets.contains(stock.techset);
 			stock.material_type = material->unknown10;
 			stock.contents = material->contents;
+			stock.surface_flags = material->surfaceFlags;
 			stock.camera_region = material->cameraRegion;
 			stock.sort_key = material->sortKey;
 			stock.unknown17 = material->unknown17;
@@ -528,6 +529,14 @@ namespace zonetool::iw8::converter::iw9::material
 			return has_techset_substring(asset, "_multiply_");
 		}
 
+		bool is_water_material(const Material* asset)
+		{
+			return (asset->contents & 0x20u) != 0
+				|| (asset->surfaceFlags & 0x0FF00000u) == 0x00AC0000u
+				|| (asset->name && std::string_view(asset->name).find("water_ocean") != std::string_view::npos)
+				|| has_techset_substring(asset, "_ocean");
+		}
+
 		bool is_unlit_additive_material(const Material* asset)
 		{
 			return has_techset_substring(asset, "_unlit_add_");
@@ -573,7 +582,10 @@ namespace zonetool::iw8::converter::iw9::material
 			const auto unlit_add = is_unlit_additive_material(asset);
 			const auto region = (unlit_add || multiply) ? static_cast<unsigned char>(1)
 				: convert_camera_region(asset->cameraRegion);
-			const auto alpha = unlit_add || textures.contains(target::MATERIAL_TEXTURE_LAYER_ALPHA);
+			const auto alpha_it = textures.find(target::MATERIAL_TEXTURE_LAYER_ALPHA);
+			const auto color_it = textures.find(target::MATERIAL_TEXTURE_LAYER_COLOR);
+			const auto alpha = unlit_add || (alpha_it != textures.end()
+				&& (color_it == textures.end() || std::string_view(alpha_it->second->name) != color_it->second->name));
 			const auto alpha_test = has_techset_substring(asset, "_alt_");
 			const auto features = get_techset_features(asset);
 			const auto wind = has_flag_wind(asset, features);
@@ -619,30 +631,33 @@ namespace zonetool::iw8::converter::iw9::material
 				[&](const stock_material& s) { return (s.material_type & 0xFFFF0000) == (type & 0xFFFF0000); },
 			};
 
+			const auto glass = asset->name && std::string_view(asset->name).find("glass") != std::string_view::npos;
 			const auto score = [&](const stock_material& s)
 			{
-				return std::tuple(unlit_add && s.has_glass_parms, !has_fade && s.has_fade, s.sort_key != asset->sortKey,
+				return std::tuple(!textures.empty() && s.textures.empty(), !glass && s.has_glass_parms, s.wind != wind, !has_fade && s.has_fade, s.sort_key != asset->sortKey,
 					count_missing_textures(s, textures), count_foreign_textures(s, textures),
 					std::abs(s.used_layer_count - layers), std::abs(s.layer_count - layers));
 			};
 
-			const auto is_water = (asset->contents & 0x20u) != 0
-				|| (asset->surfaceFlags & 0x0FF00000u) == 0x00AC0000u
-				|| (asset->name && std::string_view(asset->name).find("water_ocean") != std::string_view::npos);
-			if (is_water)
+			if (is_water_material(asset))
 			{
-				const stock_material* best{};
-				for (const auto& stock : stock_materials())
+				for (const auto same_family : {true, false})
 				{
-					if (stock.contents == 0x20u && stock.camera_region == 0 && (!best || score(stock) < score(*best)))
+					const stock_material* best{};
+					for (const auto& stock : stock_materials())
 					{
-						best = &stock;
+						if (stock.contents == 0x20u && stock.camera_region == 0
+							&& (!same_family || (stock.material_type & 0xFFF00000) == (type & 0xFFF00000))
+							&& (!best || score(stock) < score(*best)))
+						{
+							best = &stock;
+						}
 					}
-				}
 
-				if (best)
-				{
-					return best;
+					if (best)
+					{
+						return best;
+					}
 				}
 			}
 
@@ -778,6 +793,19 @@ namespace zonetool::iw8::converter::iw9::material
 			return result;
 		}
 
+		constexpr unsigned int shadow_caster_surface_flags = 0xC0A0;
+
+		bool is_shadow_caster_material(const Material* asset)
+		{
+			return has_techset_substring(asset, "shadowcaster");
+		}
+
+		bool is_compass_material(const Material* asset)
+		{
+			return asset->name && std::string_view(asset->name).starts_with("compass_map_") && asset->textureTable && asset->textureCount
+				&& asset->textureTable[0].image && asset->textureTable[0].image->name;
+		}
+
 		bool is_2d_material(const Material* asset)
 		{
 			return asset->techniqueSet && asset->techniqueSet->name && std::string_view(asset->techniqueSet->name).find("_2d_rpl_") != std::string_view::npos
@@ -847,6 +875,7 @@ namespace zonetool::iw8::converter::iw9::material
 			const auto smodel_effect = is_smodel_unlit_add_effect(asset) && stock.techset == effect_donor_techset;
 			const auto unlit_add = is_unlit_additive_material(asset) && !smodel_effect;
 			const auto unlit_opaque = is_unlit_opaque_material(asset);
+			const auto water = is_water_material(asset) && stock.contents == 0x20u;
 			std::pair<target::GfxImage*, target::GfxImage*> add_images{};
 			if (unlit_add)
 			{
@@ -908,6 +937,17 @@ namespace zonetool::iw8::converter::iw9::material
 				else if (unlit_add && texture.index == target::MATERIAL_TEXTURE_LAYER_EMISSIVE)
 				{
 					result[i].image = add_images.first ? add_images.first : image_reference(builtin_image("$black"), allocator);
+				}
+				else if (water && texture.index == target::MATERIAL_TEXTURE_LAYER_NORMAL)
+				{
+					const auto normal_it = textures.find(target::MATERIAL_TEXTURE_LAYER_NORMAL);
+					const auto normal = normal_it != textures.end() ? gfximage::dump_water_normal(normal_it->second, allocator) : nullptr;
+					result[i].image = normal ? normal : image_reference(builtin_image("$identitynormalmap"), allocator);
+				}
+				else if (water && texture.index != target::MATERIAL_TEXTURE_LAYER_COLOR)
+				{
+					result[i].image = texture.common ? image_reference(texture.image, allocator)
+						: image_reference(builtin_image("$white"), allocator);
 				}
 				else if (unlit_opaque && texture.index == target::MATERIAL_TEXTURE_LAYER_EMISSIVE)
 				{
@@ -1529,6 +1569,15 @@ namespace zonetool::iw8::converter::iw9::material
 			result->name = name(asset->name);
 			result->contents = convert_contents(asset);
 			result->surfaceFlags = (stock.no_cull || smodel_effect) ? (asset->surfaceFlags | 0x10000u) : (asset->surfaceFlags & ~0x10000u);
+			if (is_shadow_caster_material(asset))
+			{
+				result->surfaceFlags |= shadow_caster_surface_flags;
+			}
+			if (is_water_material(asset) && stock.contents == 0x20u)
+			{
+				result->contents = stock.contents;
+				result->surfaceFlags = (result->surfaceFlags & 0x10000u) | (stock.surface_flags & ~0x10000u);
+			}
 			result->unknown10 = static_cast<target::MaterialUnknown10>(stock.material_type);
 			result->cameraRegion = stock.camera_region;
 			result->sortKey = asset->techniqueSet ? asset->sortKey : stock.sort_key;
@@ -1977,7 +2026,7 @@ float4 ps_main(ps_input input) : SV_Target0
 			return convert_decal_volume(asset, allocator);
 		}
 
-		if (is_2d_material(asset))
+		if (is_2d_material(asset) || is_compass_material(asset))
 		{
 			return convert_2d(asset->name, asset->textureTable[0].image, allocator);
 		}

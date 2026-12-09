@@ -8,6 +8,8 @@ namespace zonetool::iw8::converter::iw9::impactfx
 {
 	namespace target = zonetool::iw9;
 
+	constexpr auto fallback_table = "default";
+
 	namespace
 	{
 		const std::array<impact_type, 52> impact_types
@@ -122,7 +124,7 @@ namespace zonetool::iw8::converter::iw9::impactfx
 			return table;
 		}
 
-		void warn_unmapped(const FxImpactTable* asset)
+		void warn_unmapped(const FxImpactTable* asset, const std::string& name)
 		{
 			auto unmapped = 0u;
 			for (auto i = 0u; i < asset->impactTypeCount; i++)
@@ -136,16 +138,16 @@ namespace zonetool::iw8::converter::iw9::impactfx
 
 			if (unmapped)
 			{
-				ZONETOOL_WARNING("impactfx \"%s\": %u IW8 impact types with effects have no proven IW9 impact type and are dropped", asset->name, unmapped);
+				ZONETOOL_WARNING("impactfx \"%s\": %u IW8 impact types with effects have no proven IW9 impact type and are dropped", name.data(), unmapped);
 			}
 		}
 	}
 
-	void dump(FxImpactTable* asset)
+	void dump(FxImpactTable* asset, const std::string& name)
 	{
 		utils::memory::allocator allocator;
 		const auto result = allocator.allocate<target::ImpactTypeToImpactFxTable>();
-		result->name = target::xhash_named(asset->name);
+		result->name = target::xhash_named(name);
 		result->count = static_cast<int>(impact_types.size());
 		result->names = allocator.allocate_array<const char*>(impact_types.size());
 		result->genericToRegistered = allocator.allocate_array<unsigned int>(impact_types.size());
@@ -177,7 +179,7 @@ namespace zonetool::iw8::converter::iw9::impactfx
 				continue;
 			}
 
-			const auto table_name = std::format("{}_{}", asset->name, type.name);
+			const auto table_name = std::format("{}_{}", name, type.name);
 			result->tables[i] = convert_table(entry, table_name, allocator);
 			target::impact_fx_table::dump(result->tables[i]);
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_IMPACTFXTABLE), table_name);
@@ -185,11 +187,40 @@ namespace zonetool::iw8::converter::iw9::impactfx
 
 		if (missing)
 		{
-			ZONETOOL_WARNING("impactfx \"%s\": %u IW9 impact types have no IW8 source and get no effects table", asset->name, missing);
+			ZONETOOL_WARNING("impactfx \"%s\": %u IW9 impact types have no IW8 source and get no effects table", name.data(), missing);
 		}
 
-		warn_unmapped(asset);
+		warn_unmapped(asset, name);
 		target::impact_type_to_impact_fx_table::dump(result);
-		add_csv_row(target::type_to_string(target::ASSET_TYPE_IMPACTTYPETOIMPACTFXTABLE), asset->name);
+		add_csv_row(target::type_to_string(target::ASSET_TYPE_IMPACTTYPETOIMPACTFXTABLE), name);
+	}
+
+	void dump(FxImpactTable* asset)
+	{
+		dump(asset, asset->name);
+	}
+
+	void dump_fallback(const std::string& map_name)
+	{
+		if (has_csv_row(target::type_to_string(target::ASSET_TYPE_IMPACTTYPETOIMPACTFXTABLE), map_name))
+		{
+			return;
+		}
+
+		auto* source = static_cast<FxImpactTable*>(db_find_asset(ASSET_TYPE_IMPACT_FX, fallback_table));
+		FxImpactTable empty{};
+		if (!source)
+		{
+			ZONETOOL_WARNING("impactfx \"%s\": the map has no impactfx and IW8 impactfx \"%s\" is not loaded, writing a table without effects",
+				map_name.data(), fallback_table);
+			empty.name = map_name.data();
+			source = &empty;
+		}
+		else
+		{
+			ZONETOOL_WARNING("impactfx \"%s\": the map has no impactfx, using IW8 impactfx \"%s\"", map_name.data(), fallback_table);
+		}
+
+		dump(source, map_name);
 	}
 }

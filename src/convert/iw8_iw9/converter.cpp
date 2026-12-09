@@ -130,6 +130,7 @@ namespace zonetool::convert::iw8_iw9
 		std::vector<zonetool::iw8::XModel*> dumped_model_list;
 		std::vector<std::string> transient_zones;
 		zonetool::iw8::StreamingInfo* streaming_info = nullptr;
+		bool dumped_world = false;
 
 		template <typename S>
 		S* header_as(void* header)
@@ -324,6 +325,7 @@ namespace zonetool::convert::iw8_iw9
 				break;
 			case source::ASSET_TYPE_GFXWORLD:
 				target::gfxworld::dump(header_as<source::GfxWorld>(header));
+				dumped_world = true;
 				break;
 			case source::ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE:
 				target::gfxworldtransientzone::dump(header_as<source::GfxWorldTransientZone>(header));
@@ -364,6 +366,12 @@ namespace zonetool::convert::iw8_iw9
 			zonetool::iw8::converter::iw9::scriptfile::dump_generated_map_script();
 			zonetool::iw8::converter::iw9::sound::finish(zone_name);
 
+			if (dumped_world)
+			{
+				zonetool::iw8::converter::iw9::impactfx::dump_fallback(zone_name);
+				dumped_world = false;
+			}
+
 			if (streaming_info)
 			{
 				zonetool::iw8::converter::iw9::streaminginfo::dump(streaming_info);
@@ -375,7 +383,7 @@ namespace zonetool::convert::iw8_iw9
 
 		std::vector<std::string> required_zones(const std::string& zone_name)
 		{
-			std::vector<std::string> zones{"global_core_mp", "global_mp", "global_stream_mp", "common", "common_core_mp", "common_base_mp", "common_mp",
+			std::vector<std::string> zones{"global_core_mp", "global_mp", "global_stream_mp", "code_post_gfx", "common", "common_core_mp", "common_base_mp", "common_mp",
 				"common_br_mp", "techsets_common", "techsets_common_core_mp", "techsets_common_base_mp", "techsets_common_mp",
 				"techsets_common_br_mp", "techsets_common_stream_mp", "techsets_global", "techsets_global_core_mp", "techsets_global_mp",
 				"techsets_global_stream_mp"};

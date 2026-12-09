@@ -499,6 +499,14 @@ namespace zonetool::iw8::converter::iw9::mapents
 				dropped_sounds += oneshot.aliasList ? 1 : 0;
 			}
 
+			effects.oneshotEffectsTree = allocator.allocate<target::SpatialPartition_Tree>();
+			effects.oneshotEffectsTree->alwaysListLength = source.oneshotEffectCount;
+			effects.oneshotEffectsTree->alwaysList = allocator.allocate_array<unsigned int>(source.oneshotEffectCount);
+			for (auto i = 0u; i < source.oneshotEffectCount; i++)
+			{
+				effects.oneshotEffectsTree->alwaysList[i] = i;
+			}
+
 			if (dropped_sounds)
 			{
 				ZONETOOL_WARNING("mapents \"%s\": %u oneshot effects lose their sound", asset->name, dropped_sounds);

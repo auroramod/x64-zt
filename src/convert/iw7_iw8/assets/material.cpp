@@ -1022,14 +1022,15 @@ namespace zonetool::iw7::converter::iw8::material
 				return {nullptr, donor_kind::flag_wave};
 			}
 
-			if (has_techset_token(asset, "flagext") && find_constant(asset, "flagParms"))
-			{
-				return {"tmco/lit_3_lit_alt_ta1_808810_1002000000000010_0_1_1_0_0_13830015b_0_0_1_0_0", donor_kind::flag_wave};
-			}
-
-			if (variant.alpha_test && has_techset_token(asset, "reactivemotion") && is_foliage_surface(asset))
+			const auto flag = has_techset_token(asset, "flagext") && find_constant(asset, "flagParms");
+			if (variant.alpha_test && (flag || has_techset_token(asset, "reactivemotion")) && is_foliage_surface(asset))
 			{
 				return {"tmco/lit_3_lit_alt_ta1_808810_1012000201000011_0_1_1_0_0_138f0035b_0_0_1_0_0", donor_kind::foliage_wave};
+			}
+
+			if (flag)
+			{
+				return {"tmco/lit_3_lit_alt_ta1_808810_1002000000000010_0_1_1_0_0_13830015b_0_0_1_0_0", donor_kind::flag_wave};
 			}
 
 			return {nullptr, donor_kind::flag_wave};

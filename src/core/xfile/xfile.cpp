@@ -3,6 +3,8 @@
 
 #include "oodle.hpp"
 
+#include "../log.hpp"
+
 #include <formats/vcdiff.hpp>
 #include <io/game_files.hpp>
 #include <utils/cryptography.hpp>
@@ -750,11 +752,13 @@ namespace zonetool::xfile
 
 			if (std::memcmp(&patch.base, &header, sizeof(header)))
 			{
-				throw std::runtime_error(std::format("patch file {} is for another version of the zone {} "
-					"(patch base: version 0x{:X}, size 0x{:X}, hash 0x{:08X}; zone: version 0x{:X}, size 0x{:X}, hash 0x{:08X})",
-					patch_path.string(), path.string(),
-					patch.base.xfile_version, patch.base.size, patch.base.resident_hash,
-					header.xfile_version, header.size, header.resident_hash));
+				ZONETOOL_WARNING("Ignoring patch file %s, it is for another version of the zone %s "
+					"(patch base: version 0x%X, size 0x%llX, hash 0x%08X; zone: version 0x%X, size 0x%llX, hash 0x%08X)",
+					patch_path.string().data(), path.string().data(),
+					static_cast<std::uint32_t>(patch.base.xfile_version), static_cast<unsigned long long>(patch.base.size),
+					static_cast<std::uint32_t>(patch.base.resident_hash), static_cast<std::uint32_t>(header.xfile_version),
+					static_cast<unsigned long long>(header.size), static_cast<std::uint32_t>(header.resident_hash));
+				return {};
 			}
 
 			if (!patch.resident_diff_compressed_size)

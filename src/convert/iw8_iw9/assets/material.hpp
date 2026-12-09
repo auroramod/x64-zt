@@ -15,6 +15,7 @@ namespace zonetool::iw8::converter::iw9::material
 		bool techset_common;
 		unsigned int material_type;
 		unsigned int contents;
+		unsigned int surface_flags;
 		unsigned char camera_region;
 		unsigned char sort_key;
 		unsigned char unknown17;

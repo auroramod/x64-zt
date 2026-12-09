@@ -323,13 +323,21 @@ namespace zonetool::iw5::converter::iw7
 					float y_float[16];
 					bc1_decode_green(in + 8, y_float);
 
-					std::uint8_t y[16];
+					std::uint8_t sum[16];
+					std::uint8_t difference[16];
 					for (auto t = 0; t < 16; t++)
 					{
-						y[t] = static_cast<std::uint8_t>(std::clamp(y_float[t] + 0.5f, 0.0f, 255.0f));
+						const auto normal_x = x[t] / 127.5f - 1.0f;
+						const auto normal_y = std::clamp(y_float[t], 0.0f, 255.0f) / 127.5f - 1.0f;
+						const auto normal_z = std::sqrt(std::max(0.0f, 1.0f - normal_x * normal_x - normal_y * normal_y));
+						const auto length = std::fabs(normal_x) + std::fabs(normal_y) + normal_z;
+						const auto octahedral_x = length > 1e-6f ? normal_x / length : 0.0f;
+						const auto octahedral_y = length > 1e-6f ? normal_y / length : 0.0f;
+						sum[t] = static_cast<std::uint8_t>(std::clamp(std::lround(((octahedral_x + octahedral_y) * 0.5f + 0.5f) * 255.0f), 0L, 255L));
+						difference[t] = static_cast<std::uint8_t>(std::clamp(std::lround(((octahedral_x - octahedral_y) * 0.5f + 0.5f) * 255.0f), 0L, 255L));
 					}
 
-					bc7_encode_normal_block(y, x, destination + i * 16);
+					bc7_encode_normal_block(sum, difference, destination + i * 16);
 				}
 			}
 
@@ -1341,15 +1349,33 @@ namespace zonetool::iw5::converter::iw7
 			return true;
 		}
 
-		target::GfxImage* build_packed_cs(const char* name, const decoded_image& colour, utils::memory::allocator& allocator)
+		target::GfxImage* build_packed_cs(const char* name, const decoded_image& colour, const decoded_image* spec, utils::memory::allocator& allocator)
 		{
 			std::vector<std::vector<std::uint8_t>> levels;
 			for (std::size_t level = 0; level < colour.mips.size(); level++)
 			{
+				const auto width = level_size(colour.width, level);
+				const auto height = level_size(colour.height, level);
 				auto rgba = colour.mips[level];
-				for (std::size_t i = 3; i < rgba.size(); i += 4)
+				for (auto y = 0u; y < height; y++)
 				{
-					rgba[i] = 10; // dielectric reflectance
+					for (auto x = 0u; x < width; x++)
+					{
+						const auto offset = (static_cast<std::size_t>(y) * width + x) * 4;
+						if (!spec)
+						{
+							rgba[offset + 3] = 10;
+							continue;
+						}
+
+						const auto* source = sample_nearest(*spec, level, x, y, width, height);
+						const auto luminance = srgb_to_linear(source[0]) * 0.2126f + srgb_to_linear(source[1]) * 0.7152f
+							+ srgb_to_linear(source[2]) * 0.0722f;
+						const auto f0 = luminance <= 0.20f
+							? std::clamp(luminance, 0.01f, 0.095f)
+							: std::clamp(0.10f + (luminance - 0.20f) / 0.80f * 0.90f, 0.10f, 1.0f);
+						rgba[offset + 3] = static_cast<std::uint8_t>(std::lround(f0 * 255.0f));
+					}
 				}
 
 				levels.push_back(bc7_encode_level(rgba, level_size(colour.width, level), level_size(colour.height, level)));

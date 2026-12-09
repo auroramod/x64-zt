@@ -2334,7 +2334,9 @@ namespace zonetool::iw8::converter::iw9
 				const auto* material = asset->surfaces.surfaces[i].material;
 				const auto& bounds = asset->surfaces.surfaceBounds[i].bounds;
 				const auto area = bounds.halfSize[0] * bounds.halfSize[1];
-				if (material && (material->contents & PHYSICS_CONTENTS_WATER) && bounds.halfSize[2] <= 1.0f && area > largest_area)
+				const auto ocean = material && material->techniqueSet && material->techniqueSet->name
+					&& std::string_view(material->techniqueSet->name).find("_ocean") != std::string_view::npos;
+				if (material && ((material->contents & PHYSICS_CONTENTS_WATER) || ocean) && bounds.halfSize[2] <= 1.0f && area > largest_area)
 				{
 					largest_area = area;
 					sea_level = bounds.midPoint[2];
