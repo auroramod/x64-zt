@@ -39,6 +39,7 @@ namespace zonetool::h1
 				{
 					switch (type)
 					{
+					case FX_ELEM_TYPE_FLARE: return target::PARTICLE_ELEMENT_TYPE_FLARE;
 					case FX_ELEM_TYPE_SPRITE_ORIENTED: return target::PARTICLE_ELEMENT_TYPE_ORIENTED_SPRITE;
 					case FX_ELEM_TYPE_TAIL:
 					case FX_ELEM_TYPE_LINE: return target::PARTICLE_ELEMENT_TYPE_TAIL;
@@ -102,6 +103,7 @@ namespace zonetool::h1
 					case FX_ELEM_TYPE_DECAL:
 						return elem->visualCount && elem->visuals.markArray;
 					case FX_ELEM_TYPE_FLARE:
+						return elem->visualCount && (elem->visualCount == 1 ? elem->visuals.instance.anonymous != nullptr : elem->visuals.array != nullptr);
 					case FX_ELEM_TYPE_SPRITE_ROTATED:
 					case FX_ELEM_TYPE_LINE:
 						ZONETOOL_WARNING("Effect \"%s\": element type %d is converted to a sprite", asset->name, elem->elemType);
@@ -277,6 +279,75 @@ namespace zonetool::h1
 						data.m_colorMin.v[i] = 1.0f;
 						data.m_colorMax.v[i] = 1.0f;
 					}
+				}
+
+				void add_init_flare_module(emitter_build& build)
+				{
+					const auto elem = build.elem;
+					if (elem->elemType != FX_ELEM_TYPE_FLARE || !elem->extended.flareDef)
+					{
+						return;
+					}
+
+					const auto* flare = elem->extended.flareDef;
+					auto& data = add_module(build, target::PARTICLE_MODULE_INIT_FLARE, &target::ParticleModuleTypeDef::initFlare);
+					data.m_position = flare->position;
+					data.m_direction.v[0] = flare->dir[0];
+					data.m_direction.v[1] = flare->dir[1];
+					data.m_direction.v[2] = flare->dir[2];
+					data.m_direction.v[3] = 0.0f;
+					data.m_angularRotCount = flare->angularRotCount;
+					data.m_flareFlags = static_cast<unsigned int>(flare->flags);
+					data.m_depthScaleRange.min = flare->depthScaleRange.base;
+					data.m_depthScaleRange.max = flare->depthScaleRange.base + flare->depthScaleRange.amplitude;
+					data.m_depthScaleValue.min = flare->depthScaleValue.base;
+					data.m_depthScaleValue.max = flare->depthScaleValue.base + flare->depthScaleValue.amplitude;
+					data.m_radialRot.min = flare->radialRot.base;
+					data.m_radialRot.max = flare->radialRot.base + flare->radialRot.amplitude;
+					data.m_radialScaleX.min = flare->radialScaleX.base;
+					data.m_radialScaleX.max = flare->radialScaleX.base + flare->radialScaleX.amplitude;
+					data.m_radialScaleY.min = flare->radialScaleY.base;
+					data.m_radialScaleY.max = flare->radialScaleY.base + flare->radialScaleY.amplitude;
+
+					const std::array<std::pair<int, const float*>, 4> sources
+					{{
+						{flare->intensityXIntervalCount, flare->intensityX},
+						{flare->intensityYIntervalCount, flare->intensityY},
+						{flare->srcCosIntensityIntervalCount, flare->srcCosIntensity},
+						{flare->srcCosScaleIntervalCount, flare->srcCosScale},
+					}};
+
+					for (std::size_t c = 0; c < sources.size(); c++)
+					{
+						const auto [intervals, samples] = sources[c];
+						auto& curve = data.m_curves[c];
+						if (!samples || intervals <= 0)
+						{
+							set_flat_curve(curve, 1.0f, 1.0f, *build.allocator);
+							continue;
+						}
+
+						const auto count = intervals + 1;
+						auto scale = 0.0f;
+						for (auto i = 0; i < count; i++)
+						{
+							scale = std::max(scale, std::abs(samples[i]));
+						}
+						if (scale <= 0.0f)
+						{
+							set_flat_curve(curve, 0.0f, 1.0f, *build.allocator);
+							continue;
+						}
+
+						allocate_curve(curve, count, scale, *build.allocator);
+						for (auto i = 0; i < count; i++)
+						{
+							curve.controlPoints[i].time = point_time(i, count);
+							curve.controlPoints[i].value = samples[i] / scale;
+						}
+					}
+
+					set_inverse_time_deltas(data.m_curves, 4);
 				}
 
 				void add_init_cloud_module(emitter_build& build)
@@ -703,6 +774,7 @@ namespace zonetool::h1
 					}
 
 					auto& data = add_module(build, target::PARTICLE_MODULE_COLOR_GRAPH, &target::ParticleModuleTypeDef::colorGraph);
+					data.m_modulateColorByAlpha = false;
 
 					const auto count = point_count(elem->visStateIntervalCount);
 					for (auto& curve : data.m_curves)
@@ -1243,6 +1315,7 @@ namespace zonetool::h1
 
 					add_init_spawn_module(build);
 					add_init_attributes_module(build);
+					add_init_flare_module(build);
 					add_init_cloud_module(build);
 					add_init_tail_module(build);
 					add_init_geo_trail_module(build);

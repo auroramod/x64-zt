@@ -249,7 +249,8 @@ namespace zonetool::iw7::converter::iw8::xsurface
 			const auto& color = surface.verts0.packedVerts0[index].color;
 			if (surface.flags & SURF_FLAG_REACTIVE_MOTION)
 			{
-				return 0x00FFFFFFu | (static_cast<std::uint32_t>(color.array[2]) * 0x18u / 0xFFu) << 24;
+				// H1 stores reactive-motion weight in color.b (array[2]); IW8/IW9 foliage_wave reads vertex alpha.
+				return 0x00FFFFFFu | (static_cast<std::uint32_t>(color.array[2]) * 0x80u / 0xFFu) << 24;
 			}
 
 			return (surface.flags & SURF_FLAG_VERTCOL_NONE) ? 0xFFFFFFFFu : color.packed;

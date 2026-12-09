@@ -105,6 +105,24 @@ namespace zonetool::iw8::converter::iw9::sound
 						return file;
 					}
 				}
+
+				if (!wanted->empty())
+				{
+					for (const auto& candidate : {
+						std::filesystem::path("soundbank") / (*wanted + ".sabs"),
+						std::filesystem::path(*wanted + ".sabs"),
+					})
+					{
+						if (std::filesystem::is_regular_file(candidate))
+						{
+							return std::filesystem::absolute(candidate).string();
+						}
+						if (filesystem::file(candidate.string()).exists())
+						{
+							return candidate.string();
+						}
+					}
+				}
 			}
 
 			return {};
@@ -154,7 +172,7 @@ namespace zonetool::iw8::converter::iw9::sound
 			{
 				audio.streamed = open_sab([name = *file](const std::uint64_t offset, const std::size_t size, void* buffer)
 				{
-					return game_files::get().read(name, offset, size, buffer);
+					return game_files::read(std::filesystem::path(name), offset, size, buffer);
 				}, file->data());
 			}
 
@@ -511,7 +529,7 @@ namespace zonetool::iw8::converter::iw9::sound
 				constexpr unsigned char element_flags[8] = {0x1E, 0x1C, 0x1B, 0x1D, 0x1D, 0xE1, 0x00, 0x00};
 				std::memcpy(mod.flagsBytes, element_flags, sizeof(element_flags));
 			}
-			else if (looping || vmod == 7 || vmod == 10)
+			else if (looping)
 			{
 				constexpr unsigned char loop_flags[8] = {0x22, 0x1C, 0x1B, 0x1D, 0x1D, 0xE1, 0x00, 0x00};
 				std::memcpy(mod.flagsBytes, loop_flags, sizeof(loop_flags));
@@ -560,7 +578,7 @@ namespace zonetool::iw8::converter::iw9::sound
 				mod.maxDurationDsec = static_cast<unsigned short>(std::min<unsigned int>(dsec, 0xFFFF));
 			}
 
-			if (vmod == 7)
+			if (vmod == 7 && looping)
 			{
 				constexpr unsigned char amb_tail[0x20] = {
 					0x62, 0x62, 0x00, 0x1E, 0x00, 0x00, 0x00, 0x2E,

@@ -20,7 +20,7 @@ namespace zonetool::h1
 
 				constexpr target::SurfaceFlags surface_types[SURF_TYPE_COUNT] =
 				{
-					target::SURFACE_FLAG_NONE,
+					target::SURFACE_FLAG_DEFAULT,
 					target::SURFACE_FLAG_BARK,
 					target::SURFACE_FLAG_BRICK,
 					target::SURFACE_FLAG_CARPET_SOLID,

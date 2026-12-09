@@ -114,6 +114,17 @@ namespace zonetool::iw7::converter::iw8::material
 
 		unsigned int get_layer_count(const Material* asset)
 		{
+			if (!asset || !asset->techniqueSet || !asset->techniqueSet->name)
+			{
+				return 1u;
+			}
+
+			const std::string_view techset(asset->techniqueSet->name);
+			if (techset.find("_b1") == std::string_view::npos && techset.find("_m1") == std::string_view::npos)
+			{
+				return 1u;
+			}
+
 			auto count = 1u;
 			while (count < 8 && find_layer_texture(asset, "colorMap", count))
 			{
@@ -742,7 +753,7 @@ namespace zonetool::iw7::converter::iw8::material
 				variant.effect = effect && variant.blend == techset::GENERATED_BLEND_ADD && !variant.uv_anim && !variant.exposure_compensated;
 				variant.near_fade = variant.effect && has_techset_token(asset, "zfeather") && find_layer_constant(asset, "featherParms", 0);
 				variant.vertex_color = techset::uses_world_vertices(techset) && !variant.effect && !variant.water && has_vertex_color(asset)
-					&& ((!variant.lit && (variant.blend == techset::GENERATED_BLEND_ADD || variant.blend == techset::GENERATED_BLEND_ALPHA))
+					&& (variant.blend == techset::GENERATED_BLEND_ADD || variant.blend == techset::GENERATED_BLEND_ALPHA
 						|| variant.blend == techset::GENERATED_BLEND_MULTIPLY);
 				return variant;
 			}
@@ -1359,7 +1370,7 @@ namespace zonetool::iw7::converter::iw8::material
 			}
 
 			const auto packed_mask = find_layer_image(asset, "specOcclusionMap", layer, TS_ALPHA_REVEAL_THICKNESS_MAP);
-			if ((packed_mask && has_token({"pa"})) || (!packed_mask && find_layer_coverage_image(asset, layer)))
+			if ((packed_mask && has_token({"pa", "p"})) || (!packed_mask && find_layer_coverage_image(asset, layer)))
 			{
 				flags |= target::MATERIAL_LAYER_BLEND_MASK; // TODO: IW7 t layers use alpha test at 0.5
 			}
@@ -1508,10 +1519,17 @@ namespace zonetool::iw7::converter::iw8::material
 			result->textureTable = allocator.allocate_array<target::MaterialTextureDef>(textures.size());
 			std::ranges::copy(textures, result->textureTable);
 
+			const auto* reveal_params = find_constant(asset, "revealParams");
+			const bool has_reveal = opacity && find_texture(asset, TS_ALPHA_REVEAL_THICKNESS_MAP) != nullptr && reveal_params != nullptr;
+			const auto sharpness = has_reveal
+				? static_cast<std::uint32_t>(std::clamp(std::lround(reveal_params->literal[0] * 255.0f), 0l, 255l))
+				: 255u;
+			const auto tint_x = (sharpness << 24) | 0xFFFFFFu;
+
 			std::vector<std::pair<unsigned char, std::array<std::uint32_t, 4>>> literals
 			{
 				{0, {opacity ? 0xFu : 0x7u, 0x80003C00, 0x3C003C00, 0}},
-				{9, {0xFFFFFFFF, 0x00FF2FAD, 0x0000BC00, 0}},
+				{9, {tint_x, 0x00FF2FAD, 0x0000BC00, 0}},
 				{54, get_scale_bias_literal(color, normal)},
 				{72, {0x3F800000, 0x1, 0x3FD9364E, 0x3FD9364E}},
 			};
@@ -1564,13 +1582,37 @@ namespace zonetool::iw7::converter::iw8::material
 					{target::MATERIAL_CONSTANT_FLAG_WAVE_2, "flagWave2Par"},
 				}};
 
-				const std::array<std::array<std::uint32_t, 4>, 4> defaults
+				const std::array<std::array<std::uint32_t, 4>, 4> flag_defaults
 				{{
 					{0x3DCCCCCD, 0, 0, 0},
 					{0x4067E016, 0x3E81B6E4, 0x40B4F4AB, 0x40F00000},
 					{0x41040141, 0xBFBA354D, 0x4116CBE4, 0x40400000},
 					{0x419C9F27, 0x40A7DDDB, 0x40F1463B, 0x3FD9999A},
 				}};
+
+				/*
+					IW8 808810 (138f0035b, VS dd62fc290e4f269f9ec391e751a188bb) and IW9 hash_6a57d8b67b9d334c
+					foliage_wave vertex shaders apply flagWave[0..2].w directly as world-space displacement (inches)
+					scaled by vertex alpha (color.a), whereas H1 flagext materials store unscaled wave amplitudes
+					(e.g. pine tree flagWave0Par.w = 11.0) attenuated by flagParms.x (0.35).
+					In addition, IW8 138f0035b reads const[105].x (cb3[11].x, L394-399) as a vertex-Z camera-tilt
+					shear factor: pos += r5.z * const[105].x * perp(cb2[5].xyz, up). Setting const[105].x = 0.5
+					shears tall trees by 150+ inches whenever the camera moves (making them look like 2D moving
+					cards); it MUST be 0.0 for trees/foliage. const[100].x (cb3[9].x, L414-418) is spherical normal
+					blend (0.1f). Reactive foliage grasses use gentle foliage_defaults + xsurface color.b -> alpha.
+				*/
+				const std::array<std::array<float, 4>, 4> foliage_defaults
+				{{
+					{0.35f, 0.0f, 0.0f, 0.0f},
+					{1.5f, 0.2f, 2.5f, 1.0f},
+					{2.1f, -0.3f, 3.1f, 0.5f},
+					{3.7f, 0.5f, 1.9f, 0.25f},
+				}};
+
+				const auto* parms_src = find_constant(asset, "flagParms");
+				const float amp_scale = (foliage_wave && parms_src && parms_src->literal[0] > 0.0f && parms_src->literal[0] < 1.0f)
+					? parms_src->literal[0]
+					: 1.0f;
 
 				for (auto i = 0u; i < waves.size(); i++)
 				{
@@ -1580,17 +1622,25 @@ namespace zonetool::iw7::converter::iw8::material
 					if (const auto source = find_constant(asset, source_name))
 					{
 						std::memcpy(wave.literal, source->literal, sizeof(wave.literal));
+						if (foliage_wave && i > 0)
+						{
+							wave.literal[3] = std::min(wave.literal[3] * amp_scale, 1.5f);
+						}
 					}
 					else if (foliage_wave)
 					{
-						std::memcpy(wave.literal, defaults[i].data(), sizeof(wave.literal));
+						std::memcpy(wave.literal, foliage_defaults[i].data(), sizeof(wave.literal));
+					}
+					else
+					{
+						std::memcpy(wave.literal, flag_defaults[i].data(), sizeof(wave.literal));
 					}
 				}
 
 				if (foliage_wave)
 				{
 					constants.push_back({100, {0.1f, 0.0f, 0.0f, 0.0f}});
-					constants.push_back({105, {0.5f, 0.0f, 0.0f, 0.0f}});
+					constants.push_back({105, {0.0f, 0.0f, 0.0f, 0.0f}});
 				}
 			}
 

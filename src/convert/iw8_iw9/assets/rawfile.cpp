@@ -360,13 +360,15 @@ namespace zonetool::iw8::converter::iw9::rawfile
 				{"fogInscatteringEv", std::format("\"{}\"", inscattering_ev)},
 				{"fogMaxDistance", "\"9999999\""},
 				{"fogSkyDistance", std::format("\"{}\"", sky_distance)},
+				{"fogSkyMinAngle", "\"0\""},
+				{"fogSkyMaxAngle", "\"90\""},
 				{"fogRayleighAlbedo", color},
 				{"fogMieAlbedo", color},
 				{"fogMieAnisotropy", "\"0\""},
 				{"fogMieBlendStrength", "\"0\""},
 				{"fogExtinctionDesaturation", "\"0\""},
-				{"fogHeightFogBaseHeight", "\"0\""},
-				{"fogHeightFogHalfPlaneDistance", "\"100000\""},
+				{"fogHeightFogBaseHeight", "\"1500\""},
+				{"fogHeightFogHalfPlaneDistance", "\"3000\""},
 				{"fogHeightFogMaximumOffset", "\"0\""},
 				{"fogHeightFogAdditionalFog", "\"0\""},
 			};
@@ -374,7 +376,7 @@ namespace zonetool::iw8::converter::iw9::rawfile
 			std::string converted;
 			for (const auto& [field, value] : fields)
 			{
-				if (field == "fogAtmosphericScattering" || !values.contains(field))
+				if (field == "fogAtmosphericScattering" || field == "fogSkyMinAngle" || field == "fogSkyMaxAngle" || !values.contains(field))
 				{
 					converted += std::format("{} {}\n", vision_key(field), value);
 				}
@@ -382,6 +384,14 @@ namespace zonetool::iw8::converter::iw9::rawfile
 
 			ZONETOOL_WARNING("rawfile \"%s\": legacy fog (half distance %g, start %g) is converted to atmospheric fog", name, half_plane, start);
 			return converted;
+		}
+
+		bool is_legacy_fog_key(const std::string_view field)
+		{
+			return field == "fogDensity" || field == "fogColorIntensity" || field == "fogMaxOpacity" || field == "fogSkyIntensity"
+				|| field == "fogSunDensity" || field == "fogSunColorIntensity" || field == "fogSunColor"
+				|| field == "fogSunBeginFadeAngle" || field == "fogSunEndFadeAngle"
+				|| field == "fogSkyMinAngle" || field == "fogSkyMaxAngle";
 		}
 
 		std::string convert_vision(const char* name, const std::string& text)
@@ -419,7 +429,7 @@ namespace zonetool::iw8::converter::iw9::rawfile
 				else if (field != vision_field_names.end())
 				{
 					named[field->second] = line.substr(separator + 1);
-					if (field->second != "fogAtmosphericScattering" && field->second != "fogSunDir")
+					if (field->second != "fogAtmosphericScattering" && field->second != "fogSunDir" && !is_legacy_fog_key(field->second))
 					{
 						converted += std::format("{}{}\n", vision_key(field->second), line.substr(separator));
 					}
@@ -431,9 +441,15 @@ namespace zonetool::iw8::converter::iw9::rawfile
 			}
 
 			const auto legacy_fog = convert_legacy_fog(name, named);
-			if (legacy_fog.empty() && named.contains("fogAtmosphericScattering"))
+			if (legacy_fog.empty())
 			{
-				converted += std::format("{} {}\n", vision_key("fogAtmosphericScattering"), named["fogAtmosphericScattering"]);
+				for (const auto& [field, value] : named)
+				{
+					if (field == "fogAtmosphericScattering" || is_legacy_fog_key(field))
+					{
+						converted += std::format("{} {}\n", vision_key(field), value);
+					}
+				}
 			}
 
 			if (const auto sun_dir = named.find("fogSunDir"); sun_dir != named.end())

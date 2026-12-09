@@ -217,7 +217,7 @@ namespace zonetool::iw8::converter::iw9::gfximage
 			}
 		}
 
-		constexpr unsigned char min_full_occlusion = 250;
+		constexpr unsigned char min_mean_occlusion = 48;
 
 		bool has_specular_occlusion(const GfxImage* asset, const std::string_view pixels)
 		{
@@ -246,18 +246,16 @@ namespace zonetool::iw8::converter::iw9::gfximage
 				return false;
 			}
 
+			std::uint64_t sum = 0;
 			for (std::size_t row = 0; row < image->height; row++)
 			{
 				for (std::size_t column = 0; column < image->width; column++)
 				{
-					if (image->pixels[row * image->rowPitch + column * 4 + 2] < min_full_occlusion)
-					{
-						return true;
-					}
+					sum += image->pixels[row * image->rowPitch + column * 4 + 2];
 				}
 			}
 
-			return false;
+			return (sum / (image->width * image->height)) < min_mean_occlusion;
 		}
 
 		std::optional<std::string> fill_normal_occlusion(const GfxImage* asset, const std::string_view pixels)

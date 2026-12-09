@@ -1607,6 +1607,10 @@ namespace zonetool::h1
 					{
 						continue;
 					}
+					if (!layered && !is_custom_ocean && asset->textureTable[i].nameEnd >= '1' && asset->textureTable[i].nameEnd <= '7')
+					{
+						continue;
+					}
 					if (!detail_color.empty() && asset->textureTable[i].nameHash == 3948059469u)
 					{
 						continue;
@@ -1760,7 +1764,8 @@ namespace zonetool::h1
 				}
 
 				ordered_json sub_materials = json::array();
-				for (auto i = 0; i < asset->layerCount; i++)
+				const auto sub_count = layered ? asset->layerCount : std::min<unsigned char>(asset->layerCount, 1);
+				for (auto i = 0; i < sub_count; i++)
 				{
 					if (asset->subMaterials && asset->subMaterials[i])
 					{

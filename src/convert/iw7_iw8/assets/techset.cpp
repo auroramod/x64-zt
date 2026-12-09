@@ -174,6 +174,11 @@ namespace zonetool::iw7::converter::iw8::techset
 
 			if (variant.vertex_color)
 			{
+				if (variant.lit && variant.blend != GENERATED_BLEND_MULTIPLY)
+				{
+					return variant.uv_anim ? "world_lit_color_uv_anim_vs" : "world_lit_color_vs";
+				}
+
 				return variant.uv_anim ? "world_unlit_color_uv_anim_vs" : "world_unlit_color_vs";
 			}
 
@@ -278,9 +283,9 @@ namespace zonetool::iw7::converter::iw8::techset
 			switch (variant.blend)
 			{
 			case GENERATED_BLEND_ALPHA:
-				return world ? "world_blend_ps" : "smodel_blend_ps";
+				return variant.vertex_color ? "world_blend_color_ps" : world ? "world_blend_ps" : "smodel_blend_ps";
 			case GENERATED_BLEND_ADD:
-				return world ? "world_add_ps" : "smodel_add_ps";
+				return variant.vertex_color ? "world_add_color_ps" : world ? "world_add_ps" : "smodel_add_ps";
 			default:
 				return world ? "world_lit_ps" : "smodel_lit_ps";
 			}

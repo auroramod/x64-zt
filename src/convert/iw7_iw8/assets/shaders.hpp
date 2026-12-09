@@ -200,6 +200,15 @@ struct lit_vertex
 	float3 normal : NORMAL;
 };
 
+struct lit_color_vertex
+{
+	float4 position : SV_POSITION;
+	float2 uv : TEXCOORD0;
+	float2 lightmap_uv : TEXCOORD1;
+	float3 normal : NORMAL;
+	float4 color : COLOR;
+};
+
 struct water_vertex
 {
 	float4 position : SV_POSITION;
@@ -473,6 +482,27 @@ lit_vertex world_lit_uv_anim_vs(uint vertex_id : SV_VertexID)
 	return output;
 }
 
+lit_color_vertex world_lit_color_vs(uint vertex_id : SV_VertexID)
+{
+	const world_surface surface = world_surfaces[world_draw.x];
+	precise float4 position = clip_position(world_position(surface, vertex_id));
+
+	lit_color_vertex output;
+	output.position = position;
+	output.uv = world_uv(surface, vertex_id);
+	output.lightmap_uv = world_lightmap_uv(surface, vertex_id);
+	output.normal = world_normal(surface, vertex_id);
+	output.color = world_color(surface, vertex_id);
+	return output;
+}
+
+lit_color_vertex world_lit_color_uv_anim_vs(uint vertex_id : SV_VertexID)
+{
+	lit_color_vertex output = world_lit_color_vs(vertex_id);
+	output.uv = animate_uv(output.uv);
+	return output;
+}
+
 prepass_vertex smodel_prepass_vs(uint vertex_id : SV_VertexID)
 {
 	const smodel_vertex vertex = get_smodel_vertex(vertex_id);
@@ -689,6 +719,14 @@ float4 world_blend_ps(lit_vertex input) : SV_TARGET0
 	return apply_fog(float4(world_trans_color(input) * alpha, alpha), input.position);
 }
 
+float4 world_blend_color_ps(lit_color_vertex input) : SV_TARGET0
+{
+	const float3 albedo = world_color_map.Sample(material_sampler, input.uv).rgb * input.color.rgb * input.color.rgb;
+	const float3 color = albedo * (world_ambient_light(input.lightmap_uv) + trans_sun_light(input.normal)) * exposure.x;
+	const float alpha = material_alpha(input.uv) * input.color.a;
+	return apply_fog(float4(color * alpha, alpha), input.position);
+}
+
 float4 smodel_blend_ps(lit_vertex input) : SV_TARGET0
 {
 	const float alpha = material_alpha(input.uv);
@@ -698,6 +736,13 @@ float4 smodel_blend_ps(lit_vertex input) : SV_TARGET0
 float4 world_add_ps(lit_vertex input) : SV_TARGET0
 {
 	return apply_fog(float4(world_trans_color(input) * material_alpha(input.uv), 0.0), input.position);
+}
+
+float4 world_add_color_ps(lit_color_vertex input) : SV_TARGET0
+{
+	const float3 albedo = world_color_map.Sample(material_sampler, input.uv).rgb * input.color.rgb * input.color.rgb;
+	const float3 color = albedo * (world_ambient_light(input.lightmap_uv) + trans_sun_light(input.normal)) * exposure.x;
+	return apply_fog(float4(color * material_alpha(input.uv) * input.color.a, 0.0), input.position);
 }
 
 float4 smodel_add_ps(lit_vertex input) : SV_TARGET0

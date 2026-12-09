@@ -471,7 +471,7 @@ namespace zonetool::convert::h1_iw7
 				R"re(ent\s*=\s*(?:[\w\\]+::)?create(\w+)\s*\([^)]*\)\s*;|ent\s+set_origin_and_angles\s*\(\s*(\([^)]+\))\s*,\s*\([^)]+\)\s*\)\s*;|ent\.v\s*\[\s*"([^"]+)"\s*\]\s*=\s*([^;]+);)re",
 				std::regex_constants::icase);
 
-			enum class mode_t { none, loop, interval };
+			enum class mode_t { none, loop, interval, oneshot_fx };
 			auto mode = mode_t::none;
 			std::string cur_origin;
 			std::string cur_alias;
@@ -482,7 +482,7 @@ namespace zonetool::convert::h1_iw7
 			{
 				if (!cur_origin.empty() && !cur_alias.empty())
 				{
-					if (mode == mode_t::loop)
+					if (mode == mode_t::loop || mode == mode_t::oneshot_fx)
 					{
 						loop_sounds.push_back({cur_origin, cur_alias});
 					}
@@ -512,6 +512,10 @@ namespace zonetool::convert::h1_iw7
 					else if (kind == "intervalsound")
 					{
 						mode = mode_t::interval;
+					}
+					else if (kind == "oneshoteffect")
+					{
+						mode = mode_t::oneshot_fx;
 					}
 				}
 				else if (match[2].matched && mode != mode_t::none)
@@ -749,7 +753,8 @@ namespace zonetool::convert::h1_iw7
 
 					source::SoundAliasFlags h1_flags{};
 					h1_flags.intValue = src.flags;
-					const bool is_3d = h1_flags.packed.spatializedIs3D != 0;
+					// H1 sound JSON/binary has spatializedIs3D (bit 7) == 1 ONLY on 2D ambient beds (amb_quad/ambience) and 0 on 3D emitters.
+					const bool is_3d = h1_flags.packed.spatializedIs3D == 0;
 					const bool is_loop = h1_flags.packed.looping != 0;
 					const bool is_rand_loop = h1_flags.packed.randomLooping != 0;
 
@@ -972,7 +977,7 @@ namespace zonetool::convert::h1_iw7
 			std::string sound_func;
 			if (!sound_body.empty())
 			{
-				sound_func = std::format("\nzt_play_map_sounds()\n{{{}\n}}\n", sound_body);
+				sound_func = std::format("\nzt_play_map_sounds()\n{{\n    wait( 0.5 );{}\n}}\n", sound_body);
 				if (has_interval)
 				{
 					sound_func += R"(
