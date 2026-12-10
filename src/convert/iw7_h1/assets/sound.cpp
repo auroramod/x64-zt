@@ -104,7 +104,9 @@ namespace zonetool::iw7::converter::h1::sound
 				const auto fields = utils::string::split(line, ',');
 				if (fields.size() >= 2)
 				{
-					h1_volmod_values->try_emplace(fields[0], std::stof(fields[1]));
+					const auto value = std::stof(fields[1]);
+					const auto headroom = fields.size() >= 3 ? std::stof(fields[2]) : 1.0f;
+					h1_volmod_values->try_emplace(fields[0], value * headroom);
 				}
 			}
 
@@ -185,12 +187,16 @@ namespace zonetool::iw7::converter::h1::sound
 		target::SndCurve* convert_curve(const unsigned char index, utils::memory::allocator& allocator)
 		{
 			const auto* globals = source_globals();
-			if (!globals || index >= globals->vfCurveCount || !std::strcmp(globals->vfCurves[index].name, "default"))
+			if (!globals || index >= globals->vfCurveCount)
 			{
 				return make_stub<target::SndCurve>("$default", allocator);
 			}
 
 			const auto& source = globals->vfCurves[index];
+			if (!std::strcmp(source.name, "default") && source.numPoints <= 2)
+			{
+				return make_stub<target::SndCurve>("$default", allocator);
+			}
 			const auto name = std::format("{}_iw7", source.name);
 			if (dumped_curves.insert(name).second)
 			{
@@ -299,8 +305,8 @@ namespace zonetool::iw7::converter::h1::sound
 			result.polyGlobalCount = 174;
 			result.dspBusIndex = convert_dsp_bus(channel);
 			result.priority = channel.starts_with("amb_bed") ? 255 : 5;
-			result.volMin = alias.volMin * scale;
-			result.volMax = alias.volMax * scale;
+			result.volMin = std::min(alias.volMin * scale, 1.0f);
+			result.volMax = std::min(alias.volMax * scale, 1.0f);
 			result.volModIndex = target::sound::get_vol_mod_index_from_name(volmod.data());
 			result.pitchMin = alias.pitchMin;
 			result.pitchMax = alias.pitchMax;

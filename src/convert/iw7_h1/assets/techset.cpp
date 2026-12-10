@@ -787,7 +787,8 @@ namespace zonetool::iw7::converter::h1
 			std::optional<std::string> select_with_prefix(const techset_name& source, const std::string& prefix)
 			{
 				const auto& catalog = get_catalog();
-				const auto require_dynamic_lit = source.kind == "l" && prefix != "m" && prefix != "mc";
+				const auto is_model = prefix == "m" || prefix == "mc";
+				const auto require_dynamic_lit = source.kind == "l" && !is_model;
 
 				const std::string* best{};
 				auto best_score = std::numeric_limits<float>::lowest();
@@ -804,8 +805,17 @@ namespace zonetool::iw7::converter::h1
 						continue;
 					}
 
+					if (is_model && candidate.features.contains("lmpb"))
+					{
+						continue;
+					}
+
 					auto candidate_score = score(source, candidate);
 					if (require_dynamic_lit && !has_dynamic_lit_techniques(techset))
+					{
+						candidate_score -= 50.0f;
+					}
+					if (is_model && source.kind == "l" && !candidate.features.contains("sm"))
 					{
 						candidate_score -= 50.0f;
 					}
@@ -822,6 +832,28 @@ namespace zonetool::iw7::converter::h1
 				}
 
 				return *best;
+			}
+			std::string prefer_dfog_techset(const stock_catalog& catalog, std::string name)
+			{
+				static const std::unordered_map<std::string_view, std::string_view> replacements
+				{
+					{"wc_l_sm_lmpb_ndw_ua_b0c0n0sd0_cltrans_nocast", "wc_l_sm_lmpb_ndw_ua_b0c0n0sd0_cltrans_nocast_frt_aat"},
+					{"wc_l_sm_lmpb_ndw_b0c0n0sd0_cltrans_nocast", "wc_l_sm_lmpb_ndw_b0c0n0sd0_cltrans"},
+					{"wc_unlit_add_lin_ct_ndw_cltrans", "wc_unlit_cso_hss_add_lin_ct_ndw_cltrans"},
+					{"wc_unlit_blend_lin_ct_ndw_cltrans", "wc_unlit_cso_hss_blend_lin_ct_ndw_cltrans"},
+					{"wc_unlit_blend_lin_ct_ndw_ua_cltrans", "wc_unlit_cso_hss_blend_lin_ct_nofog_ndw_ua_cltrans"},
+				};
+
+				if (const auto it = replacements.find(name); it != replacements.end())
+				{
+					std::string target_name(it->second);
+					if (catalog.techsets.contains(target_name) && catalog.materials.contains(target_name))
+					{
+						return target_name;
+					}
+				}
+
+				return name;
 			}
 		}
 
@@ -892,7 +924,7 @@ namespace zonetool::iw7::converter::h1
 				const auto parsed = parse_h1_name(iw7_techset);
 				if (parsed.kind != "l" || parsed.prefix == "m" || parsed.prefix == "mc" || has_dynamic_lit_techniques(exact->second))
 				{
-					return iw7_techset;
+					return prefer_dfog_techset(catalog, iw7_techset);
 				}
 			}
 
@@ -901,7 +933,7 @@ namespace zonetool::iw7::converter::h1
 			{
 				if (const auto result = select_with_prefix(source, prefix))
 				{
-					return result;
+					return prefer_dfog_techset(catalog, *result);
 				}
 			}
 

@@ -21,6 +21,7 @@ namespace zonetool::iw7::converter::h1::gfximage
 
 	std::optional<std::string> dump_chain(const std::string& name, const DirectX::ScratchImage& rgba, DXGI_FORMAT format,
 		zonetool::h1::IMG_TS semantic, zonetool::h1::IMG_CATEGORY category);
+	bool dump_loadscreen(const GfxImage* asset, const std::string& out_name);
 
 	std::optional<DirectX::ScratchImage> read_rgba(const GfxImage* asset);
 	bool is_dumped(const std::string& name);

@@ -478,8 +478,8 @@ namespace zonetool::iw7::converter::h1::particle_system
 
 				const auto low = color[channel].base;
 				const auto high = color[channel].base + color[channel].amplitude;
-				sample.base.color[channel] = low * low;
-				sample.amplitude.color[channel] = high * high;
+				sample.base.color[channel] = low;
+				sample.amplitude.color[channel] = high;
 			}
 		}
 
@@ -698,8 +698,9 @@ namespace zonetool::iw7::converter::h1::particle_system
 			if ((source.state->flags & PARTICLE_STATE_DEF_FLAG_GPU_LIGHTING) && is_sprite(elem->elemType))
 			{
 				elem->elemLitType = target::FX_ELEM_LIT_TYPE_LIGHTGRID_SPAWN_SINGLE;
+				elem->flags = static_cast<target::FxElemDefFlags>(elem->flags | target::FX_ELEM_RECEIVE_DYNAMIC_LIGHT);
 				elem->lightingFrac = 255;
-				elem->hdrLightingFrac = 1.0f;
+				elem->hdrLightingFrac = 2.5f;
 				elem->emissiveScaleScale = source.find(PARTICLE_MODULE_INTENSITY_GRAPH, &ParticleModuleTypeDef::intensityGraph) ? 1.0f : 0.0f;
 			}
 			else if (is_sprite(elem->elemType))

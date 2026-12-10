@@ -6,6 +6,7 @@
 #include "material.hpp"
 #include "particle_system.hpp"
 #include "sound.hpp"
+#include "xanim.hpp"
 
 #include <utils/compression.hpp>
 #include <utils/string.hpp>
@@ -104,7 +105,58 @@ namespace zonetool::iw7::converter::h1::scriptfile
 
 			if (!animations.empty())
 			{
-				script += "\nplay_scriptable_anims()\n{\n    foreach ( model in getentarray( \"iw7_scriptable_anim\", \"targetname\" ) )\n        model scriptmodelplayanim( model.script_noteworthy );\n}\n";
+				std::string dispatch;
+				std::string fx_threads;
+				auto thread_index = 0u;
+				for (const auto& animation : animations)
+				{
+					const auto& entries = xanim::get_notetrack_fx(animation);
+					if (entries.empty())
+					{
+						continue;
+					}
+
+					const auto fn_name = std::format("play_anim_fx_{}", thread_index++);
+					dispatch += std::format("        if ( model.script_noteworthy == \"{}\" )\n            model thread {}();\n", animation, fn_name);
+
+					std::unordered_map<std::string, std::string> fx_vars;
+					std::string loads;
+					std::string loop_body;
+					auto cursor = 0.0f;
+					for (const auto& entry : entries)
+					{
+						auto [it, inserted] = fx_vars.try_emplace(entry.fx, std::format("fx_{}", fx_vars.size()));
+						if (inserted)
+						{
+							loads += std::format("    {} = loadfx( \"{}\" );\n", it->second, entry.fx);
+						}
+
+						if (const auto delta = entry.time - cursor; delta >= 0.05f)
+						{
+							loop_body += std::format("        wait( {:.3f} );\n", delta);
+							cursor = entry.time;
+						}
+
+						loop_body += std::format("        playfxontag( {}, self, \"{}\" );\n", it->second, entry.tag);
+					}
+
+					const auto tail = std::max(entries.front().duration - cursor, 0.05f);
+					loop_body += std::format("        wait( {:.3f} );\n", tail);
+					fx_threads += std::format("\n{}()\n{{\n    level endon( \"game_ended\" );\n{}    for ( ;; )\n    {{\n{}    }}\n}}\n", fn_name, loads, loop_body);
+				}
+
+				script +=
+					"\nplay_scriptable_anims()\n"
+					"{\n"
+					"    foreach ( model in getentarray( \"iw7_scriptable_anim\", \"targetname\" ) )\n"
+					"    {\n"
+					"        model scriptmodelplayanim( model.script_noteworthy );\n"
+					"        if ( isdefined( model.script_sound ) )\n"
+					"            model playloopsound( model.script_sound );\n"
+					+ dispatch +
+					"    }\n"
+					"}\n"
+					+ fx_threads;
 			}
 
 			if (has_vista_cars)
@@ -363,39 +415,48 @@ namespace zonetool::iw7::converter::h1::scriptfile
 			const auto sun_dir = vision_vector(values, "fogSunDir", "1 0 0");
 			const auto sun_enabled = values.contains("fogSunDensity") && values.contains("fogSunColor");
 
-			const auto light_ev = std::strtof(vision_value(values, "tonemapLightEv", "14").data(), nullptr);
-			auto hdr_color = std::strtof(vision_value(values, "fogColorIntensity", "1").data(), nullptr);
-			auto hdr_sun = std::strtof(vision_value(values, "fogSunColorIntensity", "1").data(), nullptr);
-			if (light_ev >= 12.0f && hdr_color > 0.0f && hdr_color < light_ev - 0.5f)
+			const auto intensity_to_ev = [](const float intensity)
 			{
-				hdr_color = light_ev - 0.5f;
-			}
-			if (hdr_sun < hdr_color)
+				return 2.84f + std::log2(1000.0f * std::max(intensity, 0.001f));
+			};
+			const auto raw_color = std::strtof(vision_value(values, "fogColorIntensity", "1").data(), nullptr);
+			const auto raw_sun = std::strtof(vision_value(values, "fogSunColorIntensity", "1").data(), nullptr);
+			const auto hdr_color = intensity_to_ev(raw_color);
+			const auto hdr_sun = intensity_to_ev(raw_sun);
+
+			const auto sun_dir_x = std::strtof(sun_dir[0].data(), nullptr);
+			const auto sun_dir_y = std::strtof(sun_dir[1].data(), nullptr);
+			const auto sun_dir_z = std::fabs(std::strtof(sun_dir[2].data(), nullptr));
+			const auto start_dist = vision_value(values, "fogStartDist", "0");
+			const auto halfway_dist = std::strtof(vision_value(values, "fogDensity", "10000").data(), nullptr);
+
+			auto emit_fog_entry = [&](const std::string_view vision_name)
 			{
-				hdr_sun = hdr_color + 0.5f;
-			}
+				std::string out;
+				out += std::format("\tent = maps\\mp\\_art::create_vision_set_fog( \"{}\" );\n", vision_name);
+				out += std::format("\tent.startDist = {};\n", start_dist);
+				out += std::format("\tent.halfwayDist = {};\n", halfway_dist);
+				out += std::format("\tent.red = {};\n\tent.green = {};\n\tent.blue = {};\n", color[0], color[1], color[2]);
+				out += std::format("\tent.HDRColorIntensity = {};\n", hdr_color);
+				out += std::format("\tent.maxOpacity = {};\n", vision_value(values, "fogMaxOpacity", "1"));
+				out += "\tent.transitionTime = 0;\n";
+				out += std::format("\tent.sunFogEnabled = {};\n", sun_enabled ? 1 : 0);
+				out += std::format("\tent.sunRed = {};\n\tent.sunGreen = {};\n\tent.sunBlue = {};\n", sun_color[0], sun_color[1], sun_color[2]);
+				out += std::format("\tent.HDRSunColorIntensity = {};\n", hdr_sun);
+				out += std::format("\tent.sunDir = ( {}, {}, {} );\n", sun_dir_x, sun_dir_y, sun_dir_z);
+				out += std::format("\tent.sunBeginFadeAngle = {};\n", vision_value(values, "fogSunBeginFadeAngle", "0"));
+				out += std::format("\tent.sunEndFadeAngle = {};\n", vision_value(values, "fogSunEndFadeAngle", "180"));
+				out += "\tent.normalFogScale = 1;\n";
+				out += "\tent.skyFogIntensity = 0;\n";
+				out += "\tent.skyFogMinAngle = 0;\n";
+				out += "\tent.skyFogMaxAngle = 0;\n";
+				return out;
+			};
 
 			std::string script = "main()\n{\n";
-			script += std::format("\tent = maps\\mp\\_art::create_vision_set_fog( \"{}\" );\n", map);
-			script += std::format("\tent.startDist = {};\n", vision_value(values, "fogStartDist", "0"));
-			script += std::format("\tent.halfwayDist = {};\n", vision_value(values, "fogDensity", "10000"));
-			script += std::format("\tent.red = {};\n\tent.green = {};\n\tent.blue = {};\n", color[0], color[1], color[2]);
-			script += std::format("\tent.HDRColorIntensity = {};\n", hdr_color);
-			script += std::format("\tent.maxOpacity = {};\n", vision_value(values, "fogMaxOpacity", "1"));
-			script += "\tent.transitionTime = 0;\n";
-			script += std::format("\tent.sunFogEnabled = {};\n", sun_enabled ? 1 : 0);
-			script += std::format("\tent.sunRed = {};\n\tent.sunGreen = {};\n\tent.sunBlue = {};\n", sun_color[0], sun_color[1], sun_color[2]);
-			script += std::format("\tent.HDRSunColorIntensity = {};\n", hdr_sun);
-			const auto sun_dir_x = -std::strtof(sun_dir[0].data(), nullptr);
-			const auto sun_dir_y = -std::strtof(sun_dir[1].data(), nullptr);
-			const auto sun_dir_z = -std::strtof(sun_dir[2].data(), nullptr);
-			script += std::format("\tent.sunDir = ( {}, {}, {} );\n", sun_dir_x, sun_dir_y, sun_dir_z);
-			script += std::format("\tent.sunBeginFadeAngle = {};\n", vision_value(values, "fogSunBeginFadeAngle", "0"));
-			script += std::format("\tent.sunEndFadeAngle = {};\n", vision_value(values, "fogSunEndFadeAngle", "180"));
-			script += "\tent.normalFogScale = 1;\n";
-			script += "\tent.skyFogIntensity = 0;\n";
-			script += "\tent.skyFogMinAngle = 0;\n";
-			script += "\tent.skyFogMaxAngle = 0;\n";
+			script += emit_fog_entry(map);
+			script += "\n";
+			script += emit_fog_entry("");
 			return script + "}\n";
 		}
 

@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "../include.hpp"
+#include "particle_system.hpp"
 #include "xanim.hpp"
 
 #include <h1/assets/xanim.hpp>
@@ -10,6 +11,59 @@ namespace zonetool::iw7::converter::h1::xanim
 	namespace
 	{
 		std::unordered_set<std::string> dumped_anims;
+		std::unordered_map<std::string, std::vector<notetrack_fx>> anim_notetrack_fx;
+
+		void collect_notetrack_fx(const XAnimParts* asset)
+		{
+			if (!asset->notify || !asset->notifyCount || asset->framerate <= 0.0f || !asset->numframes)
+			{
+				return;
+			}
+
+			const auto duration = static_cast<float>(asset->numframes) / asset->framerate;
+			std::vector<notetrack_fx> entries;
+			for (auto i = 0u; i < asset->notifyCount; i++)
+			{
+				const auto* text = SL_ConvertToString(asset->notify[i].name);
+				if (!text)
+				{
+					continue;
+				}
+
+				const auto parts = utils::string::split(text, ',');
+				if (parts.size() < 3)
+				{
+					continue;
+				}
+
+				auto trim = [](std::string value)
+				{
+					const auto start = value.find_first_not_of(" \t\r\n");
+					const auto end = value.find_last_not_of(" \t\r\n");
+					return start == std::string::npos ? std::string{} : value.substr(start, end - start + 1);
+				};
+
+				if (trim(parts[0]) != "fx_playfxontag")
+				{
+					continue;
+				}
+
+				const auto fx = trim(parts[1]);
+				const auto tag = trim(parts[2]);
+				if (fx.empty() || tag.empty() || !particle_system::dump_used(fx))
+				{
+					continue;
+				}
+
+				entries.push_back({fx, tag, asset->notify[i].time * duration, duration});
+			}
+
+			if (!entries.empty())
+			{
+				std::ranges::sort(entries, {}, &notetrack_fx::time);
+				anim_notetrack_fx.emplace(asset->name, std::move(entries));
+			}
+		}
 
 		zonetool::h1::XAnimParts* convert(XAnimParts* asset, utils::memory::allocator& allocator)
 		{
@@ -58,9 +112,17 @@ namespace zonetool::iw7::converter::h1::xanim
 		}
 
 		utils::memory::allocator allocator;
+		collect_notetrack_fx(asset);
 		zonetool::h1::xanim_parts::dump(convert(asset, allocator));
 		add_csv_row(zonetool::h1::type_to_string(zonetool::h1::ASSET_TYPE_XANIMPARTS), asset->name);
 		dumped_anims.insert(name);
 		return true;
+	}
+
+	const std::vector<notetrack_fx>& get_notetrack_fx(const std::string& name)
+	{
+		static const std::vector<notetrack_fx> empty;
+		const auto it = anim_notetrack_fx.find(name);
+		return it != anim_notetrack_fx.end() ? it->second : empty;
 	}
 }

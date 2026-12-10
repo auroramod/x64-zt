@@ -91,6 +91,27 @@ namespace zonetool::iw7::converter::h1::material
 			return tokens.size() > 1 && tokens[1] == "sky";
 		}
 
+		std::optional<std::string> ocean_techset(const std::string_view mat_name)
+		{
+			if (mat_name == "w/water_dome_01" || mat_name == "wc/water_dome_01"
+				|| mat_name == "wc/water_dome_02" || mat_name == "wc/water_dome_03")
+			{
+				return "wc_l_sm_lmpb_ndw_ua_b0c0n0sd0_cltrans_nocast_frt_aat";
+			}
+
+			if (mat_name == "wc/water_dome_sea_foam")
+			{
+				return "wc_l_sm_lmpb_nofog_ndw_ua_b0c0n0_cltrans_nocast";
+			}
+
+			if (mat_name == "mopw/water_dome_01")
+			{
+				return "mc_l_sm_ndw_ua_b0c0_cltrans";
+			}
+
+			return {};
+		}
+
 		std::array<float, 3> get_sky_rotation_angles()
 		{
 			const auto* clip = static_cast<const clipMap_t*>(db_find_asset(ASSET_TYPE_CLIPMAP,
@@ -375,6 +396,13 @@ namespace zonetool::iw7::converter::h1::material
 				continue;
 			}
 
+			if (const auto ocean_ts = ocean_techset(mat_name))
+			{
+				prepare_textures(asset);
+				techset::use(*ocean_ts, asset->name, {});
+				continue;
+			}
+
 			const std::string iw7_techset = asset->techniqueSet->name;
 			auto [entry, inserted] = selected.try_emplace(iw7_techset);
 			if (inserted)
@@ -408,6 +436,68 @@ namespace zonetool::iw7::converter::h1::material
 		pending_materials.clear();
 		pending_by_name.clear();
 		material_images.clear();
+	}
+
+	void dump_load_zone(const std::string& map_name, const GfxImage* load_image)
+	{
+		pending_materials.clear();
+		pending_by_name.clear();
+		material_images.clear();
+
+		if (!load_image)
+		{
+			return;
+		}
+
+		const auto image_name = "loadscreen_" + map_name;
+		if (!gfximage::dump_loadscreen(load_image, image_name))
+		{
+			ZONETOOL_WARNING("load zone \"%s_load\": cannot convert loadscreen image \"%s\"", map_name.data(), load_image->name);
+			return;
+		}
+
+		add_csv_row("techset", "2d", true);
+		add_csv_row("material", "$victorybackdrop", true);
+		add_csv_row("material", "$defeatbackdrop", true);
+		add_csv_row("image", image_name);
+
+		techset::use("2d", "$levelbriefing", {});
+		techset::use("2d", "$levelbriefingcrossfade", {});
+		techset::dump_used([&](const std::string& name, const target::Material* stock)
+		{
+			utils::memory::allocator allocator;
+			auto* mat = allocator.allocate<target::Material>();
+			*mat = *stock;
+			mat->info.name = allocator.duplicate_string(name);
+			mat->info.gameFlags = 0;
+			mat->info.sortKey = 60;
+			mat->info.textureAtlasRowCount = 1;
+			mat->info.textureAtlasColumnCount = 1;
+			mat->info.textureAtlasFrameBlend = 0;
+			mat->info.textureAtlasAsArray = 0;
+			mat->info.surfaceTypeBits = static_cast<target::SurfaceTypeBits>(0);
+			mat->cameraRegion = 12;
+			mat->materialType = 0;
+			mat->assetFlags = 0;
+			mat->constantCount = 0;
+			mat->constantTable = nullptr;
+			mat->textureCount = 1;
+			mat->textureTable = allocator.allocate_array<target::MaterialTextureDef>(1);
+			auto& tex = mat->textureTable[0];
+			tex.nameHash = 2695565377u;
+			tex.nameStart = 'c';
+			tex.nameEnd = 'p';
+			tex.samplerState = 226;
+			tex.semantic = 0;
+			tex.u.image = allocator.allocate<target::GfxImage>();
+			tex.u.image->name = allocator.duplicate_string(image_name);
+			target::material::dump(mat);
+			add_csv_row("material", name);
+		});
+
+		const auto raw_name = map_name + "_load";
+		write_file(raw_name, "");
+		add_csv_row("rawfile", raw_name);
 	}
 
 	std::optional<std::string> dump_sky_image(const GfxImage* image)

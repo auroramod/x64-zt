@@ -384,7 +384,7 @@ namespace zonetool::iw7::converter::h1::gfximage
 
 		float convert_gloss(const float iw7_gloss)
 		{
-			return std::clamp((1.0f - std::sqrt(std::max(0.0f, 1.0f - iw7_gloss))) / 0.8f, 0.0f, 1.0f);
+			return std::clamp(1.0f - std::sqrt(std::max(0.0f, 1.0f - iw7_gloss)), 0.0f, 1.0f);
 		}
 
 		float metalness(const float packed_specular)
@@ -629,9 +629,10 @@ namespace zonetool::iw7::converter::h1::gfximage
 			return {};
 		}
 
-		return dump_cached(loaded->name, get_fingerprint("copy", {loaded}), [&]
+		const std::string out_name = std::string_view(loaded->name) == "glow_org" ? "iw7_glow_org" : loaded->name;
+		return dump_cached(out_name, get_fingerprint("copy", {loaded}), [&]
 		{
-			return copy_image(loaded, loaded->name);
+			return copy_image(loaded, out_name);
 		});
 	}
 
@@ -874,7 +875,7 @@ namespace zonetool::iw7::converter::h1::gfximage
 	std::optional<std::string> dump_specular(const GfxImage* color_specular, const GfxImage* normal_gloss)
 	{
 		const auto name = std::format("{}_{}_h1s", color_specular->name, normal_gloss ? normal_gloss->name : "nogloss");
-		return dump_cached(name, get_fingerprint("specular", {color_specular, normal_gloss}), [&]
+		return dump_cached(name, get_fingerprint("specular_v2", {color_specular, normal_gloss}), [&]
 		{
 			const auto color = read_rgba(color_specular);
 			const auto gloss = normal_gloss ? read_rgba(normal_gloss) : std::nullopt;
@@ -1022,6 +1023,29 @@ namespace zonetool::iw7::converter::h1::gfximage
 
 		register_image(name);
 		return name;
+	}
+
+	bool dump_loadscreen(const GfxImage* asset, const std::string& out_name)
+	{
+		const auto source = read_rgba(asset);
+		if (!source || !source->GetImage(0, 0, 0))
+		{
+			return false;
+		}
+
+		DirectX::ScratchImage single;
+		if (FAILED(single.InitializeFromImage(*source->GetImage(0, 0, 0))))
+		{
+			return false;
+		}
+
+		auto compressed = image_compress::compress(single, DXGI_FORMAT_BC1_UNORM, DirectX::TEX_COMPRESS_DEFAULT);
+		if (!compressed)
+		{
+			return false;
+		}
+
+		return write_chain(out_name, *compressed, target::TS_2D, target::IMG_CATEGORY_LOAD_FROM_FILE);
 	}
 
 	bool is_dumped(const std::string& name)

@@ -208,8 +208,44 @@ namespace zonetool::convert::iw7_h1
 			target::techset::set_h1_folder(target_game_path);
 		}
 
+		const source::GfxImage* find_load_image(const std::string& map_name)
+		{
+			if (const auto* img = static_cast<const source::GfxImage*>(zonetool::db_find_asset(source::ASSET_TYPE_IMAGE, "loadscreen_" + map_name)))
+			{
+				return img;
+			}
+
+			if (map_name.starts_with("mp_"))
+			{
+				const auto short_name = map_name.substr(3);
+				if (const auto* img = static_cast<const source::GfxImage*>(zonetool::db_find_asset(source::ASSET_TYPE_IMAGE, "image_mp_map_" + short_name)))
+				{
+					return img;
+				}
+				if (short_name.ends_with("_iw"))
+				{
+					const auto base = short_name.substr(0, short_name.size() - 3);
+					if (const auto* img = static_cast<const source::GfxImage*>(zonetool::db_find_asset(source::ASSET_TYPE_IMAGE, "image_mp_map_" + base)))
+					{
+						return img;
+					}
+				}
+			}
+
+			return nullptr;
+		}
+
 		void finish(const std::string& zone_name)
 		{
+			if (zone_name.ends_with("_load"))
+			{
+				const auto map_name = zone_name.substr(0, zone_name.size() - 5);
+				const auto* load_image = find_load_image(map_name);
+				target::material::dump_load_zone(map_name, load_image);
+				target::write_csv(zone_name);
+				return;
+			}
+
 			target::clipmap::finish();
 			target::scriptfile::finish();
 			target::particle_system::finish();
@@ -219,10 +255,28 @@ namespace zonetool::convert::iw7_h1
 			target::gfxworld::finish();
 			target::comworld::finish();
 			target::write_csv(zone_name);
+
+			if (zone_name.starts_with("mp_"))
+			{
+				if (const auto* load_image = find_load_image(zone_name))
+				{
+					const auto load_zone = zone_name + "_load";
+					filesystem::set_fastfile(load_zone);
+					target::material::dump_load_zone(zone_name, load_image);
+					target::write_csv(load_zone);
+					filesystem::set_fastfile(zone_name);
+					ZONETOOL_INFO("load zone: dumped \"%s\" from \"%s\"", load_zone.data(), load_image->name);
+				}
+			}
 		}
 
 		std::vector<std::string> required_zones(const std::string& zone_name)
 		{
+			if (zone_name.ends_with("_load"))
+			{
+				return {};
+			}
+
 			std::vector<std::string> zones{"code_post_gfx", "global_core_mp", "techsets_global_core_mp", "techsets_common", "common",
 				"common_core_mp", "techsets_common_core_mp", "common_mp"};
 			if (!zone_name.starts_with("techsets_"))
@@ -230,9 +284,10 @@ namespace zonetool::convert::iw7_h1
 				zones.emplace_back("techsets_" + zone_name);
 			}
 
-			if (zone_name.starts_with("mp_") && !zone_name.ends_with("_load"))
+			if (zone_name.starts_with("mp_"))
 			{
 				zones.emplace_back(zone_name + "_load");
+				zones.emplace_back("ui");
 			}
 
 			return zones;

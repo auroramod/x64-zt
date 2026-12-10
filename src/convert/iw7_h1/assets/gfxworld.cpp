@@ -364,12 +364,19 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			return comworld::get_light_env(std::move(lights));
 		}
 
+		constexpr auto sky_ocean_probe_cube = std::numeric_limits<unsigned int>::max();
+		unsigned char ocean_probe_index = 0;
+
 		unsigned char find_reflection_probe(const float* origin)
 		{
 			auto best = 0u;
 			auto best_distance = std::numeric_limits<float>::max();
 			for (auto i = 1u; i < probes.size(); i++)
 			{
+				if (probes[i].cube == sky_ocean_probe_cube)
+				{
+					continue;
+				}
 				const auto& probe = probes[i].origin;
 				const auto distance = std::pow(probe[0] - origin[0], 2.0f) + std::pow(probe[1] - origin[1], 2.0f) + std::pow(probe[2] - origin[2], 2.0f);
 				if (distance < best_distance)
@@ -453,7 +460,10 @@ namespace zonetool::iw7::converter::h1::gfxworld
 				new_surface.tris.maxEdgeLength = get_max_edge_length(world, new_surface.tris);
 				new_surface.material = make_stub<target::Material>(surface.material ? surface.material->name : "$default", allocator);
 				new_surface.laf.fields.lightmapIndex = surface.lightmapIndex < lightmap_count ? surface.lightmapIndex : 0x1F;
-				new_surface.laf.fields.reflectionProbeIndex = find_reflection_probe(bounds[i].bounds.midPoint);
+				const auto is_ocean_surf = surface.material && surface.material->name
+					&& std::string_view(surface.material->name).find("water_dome") != std::string_view::npos;
+				new_surface.laf.fields.reflectionProbeIndex = is_ocean_surf && ocean_probe_index
+					? ocean_probe_index : find_reflection_probe(bounds[i].bounds.midPoint);
 				const auto is_unlit = surface.material && surface.material->techniqueSet && surface.material->techniqueSet->name
 					&& std::string_view(surface.material->techniqueSet->name).find("_unlit_") != std::string_view::npos;
 				new_surface.laf.fields.primaryLightEnvIndex = is_unlit ? 0 : get_light_env(world, bounds[i].bounds);
@@ -736,9 +746,13 @@ namespace zonetool::iw7::converter::h1::gfxworld
 				}
 
 				new_inst.staticModelId = static_cast<unsigned short>(i);
-				new_inst.reflectionProbeIndex = find_reflection_probe(insts[i].lightingOrigin);
+				const auto is_ocean_model = inst.model && inst.model->name
+					&& std::string_view(inst.model->name).find("periph_ocean") != std::string_view::npos;
+				new_inst.reflectionProbeIndex = is_ocean_model && ocean_probe_index
+					? ocean_probe_index : find_reflection_probe(insts[i].lightingOrigin);
 				new_inst.firstMtlSkinIndex = inst.firstMtlSkinIndex;
-				new_inst.primaryLightEnvIndex = inst.primaryLightEnvIndex < source_env_count ? inst.primaryLightEnvIndex : get_light_env(world, insts[i].bounds);
+				new_inst.primaryLightEnvIndex = inst.primaryLightEnvIndex > 0 && inst.primaryLightEnvIndex < source_env_count
+					? inst.primaryLightEnvIndex : get_light_env(world, insts[i].bounds);
 				new_inst.sunShadowFlags = (new_inst.flags & target::STATIC_MODEL_FLAG_NO_CAST_SHADOW) || !inst.sunShadowFlags ? 0 : 1;
 			}
 
@@ -856,6 +870,15 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			}
 
 			probes.insert(probes.begin(), center_probe);
+			ocean_probe_index = 0;
+			if (probes.size() < 254)
+			{
+				reflection_probe sky_probe{};
+				std::memcpy(sky_probe.origin, center_probe.origin, sizeof(sky_probe.origin));
+				sky_probe.cube = sky_ocean_probe_cube;
+				ocean_probe_index = static_cast<unsigned char>(probes.size());
+				probes.push_back(sky_probe);
+			}
 		}
 
 		void fill_missing_probe_mips(DirectX::ScratchImage& image)
@@ -942,7 +965,7 @@ namespace zonetool::iw7::converter::h1::gfxworld
 				return;
 			}
 
-			const auto scale = static_cast<float>(0.65 * texels / luminance);
+			const auto scale = static_cast<float>(0.38 * texels / luminance);
 			for (auto face = 0u; face < 6; face++)
 			{
 				for (auto mip = 0u; mip < metadata.mipLevels; mip++)
@@ -959,8 +982,45 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			}
 		}
 
+		std::optional<std::string> dump_sky_ocean_probe(const unsigned int index)
+		{
+			DirectX::ScratchImage base;
+			if (FAILED(base.InitializeCube(DXGI_FORMAT_R32G32B32A32_FLOAT, 128, 128, 1, 1)))
+			{
+				return {};
+			}
+
+			for (auto face = 0u; face < 6; face++)
+			{
+				const auto* level = base.GetImage(0, face, 0);
+				auto* pixels = reinterpret_cast<float*>(level->pixels);
+				const auto is_down = (face == 5);
+				const auto rgb = is_down ? std::array{1.2f, 1.8f, 2.4f} : std::array{2.8f, 3.8f, 4.8f};
+				for (auto i = 0u; i < level->width * level->height; i++)
+				{
+					pixels[i * 4] = rgb[0];
+					pixels[i * 4 + 1] = rgb[1];
+					pixels[i * 4 + 2] = rgb[2];
+					pixels[i * 4 + 3] = 1.0f;
+				}
+			}
+
+			DirectX::ScratchImage mips;
+			if (FAILED(DirectX::GenerateMipMaps(base.GetImages(), base.GetImageCount(), base.GetMetadata(), DirectX::TEX_FILTER_BOX, 0, mips)))
+			{
+				return {};
+			}
+
+			return gfximage::dump_chain(std::format("*reflection_probe{}", index), mips, DXGI_FORMAT_R11G11B10_FLOAT, target::TS_FUNCTION,
+				target::IMG_CATEGORY_AUTO_GENERATED);
+		}
+
 		std::optional<std::string> dump_reflection_probe(const DirectX::ScratchImage& cubes, const unsigned int cube, const unsigned int index)
 		{
+			if (cube == sky_ocean_probe_cube)
+			{
+				return dump_sky_ocean_probe(index);
+			}
 			const auto& metadata = cubes.GetMetadata();
 			if ((cube + 1) * 6 > metadata.arraySize)
 			{

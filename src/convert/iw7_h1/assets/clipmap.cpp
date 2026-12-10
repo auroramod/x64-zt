@@ -3,6 +3,7 @@
 #include "../include.hpp"
 #include "clipmap.hpp"
 #include "fxworld.hpp"
+#include "sound.hpp"
 #include "xanim.hpp"
 #include "xmodel.hpp"
 
@@ -1300,6 +1301,7 @@ namespace zonetool::iw7::converter::h1::clipmap
 		{
 			XModel* model;
 			XAnimParts* animation;
+			const char* sound;
 		};
 
 		scriptable_visual find_scriptable_visual(const ScriptableDef* def)
@@ -1324,6 +1326,10 @@ namespace zonetool::iw7::converter::h1::clipmap
 					else if (event.type == Scriptable_EventType_Animation && !result.animation)
 					{
 						result.animation = event.data.animation.animation;
+					}
+					else if (event.type == Scriptable_EventType_Sound && !result.sound && event.data.sound.soundAlias && *event.data.sound.soundAlias)
+					{
+						result.sound = event.data.sound.soundAlias;
 					}
 				}
 			}
@@ -1363,6 +1369,10 @@ namespace zonetool::iw7::converter::h1::clipmap
 				{
 					model_entity.emplace_back("targetname", "iw7_scriptable_anim");
 					model_entity.emplace_back("script_noteworthy", visual.animation->name);
+					if (visual.sound && sound::dump_used(visual.sound))
+					{
+						model_entity.emplace_back("script_sound", visual.sound);
+					}
 					animations.insert(visual.animation->name);
 					animated++;
 				}

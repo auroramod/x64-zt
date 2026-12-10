@@ -58,11 +58,6 @@ namespace zonetool::iw7::converter::h1::comworld
 				{
 					new_light.bulbRadius = 3.0f;
 				}
-				if (new_light.fadeOffset[0] == 0.0f && new_light.fadeOffset[1] == 0.0f)
-				{
-					new_light.fadeOffset[0] = 60.0f;
-					new_light.fadeOffset[1] = 120.0f;
-				}
 			}
 			new_light.radius = light.radius;
 			new_light.cosHalfFovOuter = light.cosHalfFovOuter;
