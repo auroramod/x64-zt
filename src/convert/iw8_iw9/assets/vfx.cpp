@@ -835,6 +835,118 @@ namespace zonetool::iw8::converter::iw9::vfx
 			result.moduleDefs = result.numModules ? modules : nullptr;
 		}
 
+		target::ParticleCurveDef make_constant_curve(const float value, const float scale, utils::memory::allocator& allocator)
+		{
+			target::ParticleCurveDef curve{};
+			curve.numControlPoints = 2;
+			curve.scale = scale;
+			curve.controlPoints = allocator.allocate_array<target::ParticleCurveControlPointDef>(2);
+			curve.controlPoints[0] = {0.0f, value, 1.0f, {0}};
+			curve.controlPoints[1] = {1.0f, value, 0.0f, {0}};
+			return curve;
+		}
+
+		target::ParticleCurveDef clone_curve(const target::ParticleCurveDef& source, utils::memory::allocator& allocator)
+		{
+			target::ParticleCurveDef result{};
+			result.numControlPoints = source.numControlPoints;
+			result.scale = source.scale;
+			if (source.controlPoints && source.numControlPoints > 0)
+			{
+				result.controlPoints = allocator.allocate_array<target::ParticleCurveControlPointDef>(source.numControlPoints);
+				std::memcpy(result.controlPoints, source.controlPoints, sizeof(target::ParticleCurveControlPointDef) * source.numControlPoints);
+			}
+			return result;
+		}
+
+		void convert_intensity_to_emissive(target::ParticleStateDef& state, utils::memory::allocator& allocator)
+		{
+			if (!state.moduleGroupDefs)
+			{
+				return;
+			}
+
+			auto& init_group = state.moduleGroupDefs[0];
+			auto& update_group = state.moduleGroupDefs[1];
+			if (!update_group.moduleDefs || update_group.numModules <= 0)
+			{
+				return;
+			}
+
+			int intensity_idx = -1;
+			const target::ParticleModuleColorGraph* color_graph{};
+			for (auto i = 0; i < update_group.numModules; i++)
+			{
+				const auto type = update_group.moduleDefs[i].moduleType;
+				if (type == target::PARTICLE_MODULE_EMISSIVE_GRAPH)
+				{
+					return;
+				}
+				if (type == target::PARTICLE_MODULE_INTENSITY_GRAPH)
+				{
+					intensity_idx = i;
+				}
+				else if (type == target::PARTICLE_MODULE_COLOR_GRAPH)
+				{
+					color_graph = &update_group.moduleDefs[i].moduleData.typed.colorGraph;
+				}
+			}
+
+			if (intensity_idx < 0)
+			{
+				return;
+			}
+
+			const target::ParticleModuleInitAttributes* init_attr{};
+			for (auto i = 0; init_group.moduleDefs && i < init_group.numModules; i++)
+			{
+				if (init_group.moduleDefs[i].moduleType == target::PARTICLE_MODULE_INIT_ATTRIBUTES)
+				{
+					init_attr = &init_group.moduleDefs[i].moduleData.typed.initAttributes;
+					break;
+				}
+			}
+
+			constexpr float iw8_to_iw9_emissive_scale = 1.0f / 12.0f;
+			const auto intensity = update_group.moduleDefs[intensity_idx].moduleData.typed.intensityGraph;
+
+			auto& mod = update_group.moduleDefs[intensity_idx];
+			std::memset(&mod.moduleData, 0, sizeof(mod.moduleData));
+			mod.moduleType = target::PARTICLE_MODULE_EMISSIVE_GRAPH;
+
+			auto& emissive = mod.moduleData.typed.emissiveGraph;
+			emissive.m_flags = 0;
+			emissive.firstCurve = true;
+			for (auto c = 0; c < 3; c++)
+			{
+				if (color_graph)
+				{
+					emissive.m_curves[c] = clone_curve(color_graph->m_curves[c], allocator);
+					emissive.m_curves[5 + c] = clone_curve(color_graph->m_curves[4 + c], allocator);
+				}
+				else if (init_attr)
+				{
+					emissive.m_curves[c] = make_constant_curve(init_attr->m_colorMin.v[c], 1.0f, allocator);
+					emissive.m_curves[5 + c] = make_constant_curve(init_attr->m_colorMax.v[c], 1.0f, allocator);
+				}
+				else
+				{
+					emissive.m_curves[c] = make_constant_curve(1.0f, 1.0f, allocator);
+					emissive.m_curves[5 + c] = make_constant_curve(1.0f, 1.0f, allocator);
+				}
+			}
+
+			emissive.m_curves[3] = clone_curve(intensity.m_curves[0], allocator);
+			emissive.m_curves[3].scale *= iw8_to_iw9_emissive_scale;
+			emissive.m_curves[8] = clone_curve(intensity.m_curves[1], allocator);
+			emissive.m_curves[8].scale *= iw8_to_iw9_emissive_scale;
+			emissive.m_curves[4] = make_constant_curve(0.0f, 0.0f, allocator);
+			emissive.m_curves[9] = make_constant_curve(0.0f, 0.0f, allocator);
+
+			state.flags &= ~target::PARTICLE_STATE_DEF_FLAG_HAS_INTENSITY;
+			state.flags |= target::PARTICLE_STATE_DEF_FLAG_HAS_EMISSIVE;
+		}
+
 		void convert_state(const source::ParticleStateDef& state, target::ParticleStateDef& result, const char* name, utils::memory::allocator& allocator)
 		{
 			result.elementType = state.elementType;
@@ -849,6 +961,8 @@ namespace zonetool::iw8::converter::iw9::vfx
 			{
 				convert_group(state.moduleGroupDefs[i], result.moduleGroupDefs[i], name, allocator);
 			}
+
+			convert_intensity_to_emissive(result, allocator);
 		}
 
 		constexpr unsigned char ambient_system_category = 0x10;
@@ -915,6 +1029,10 @@ namespace zonetool::iw8::converter::iw9::vfx
 				if (result.stateDefs[i].flags & target::PARTICLE_STATE_DEF_FLAG_UNKNOWN_80000000000)
 				{
 					result.m_dataFlags |= target::USE_UNKNOWN_20;
+				}
+				if (result.stateDefs[i].flags & target::PARTICLE_STATE_DEF_FLAG_HAS_EMISSIVE)
+				{
+					result.m_dataFlags |= target::USE_EMISSIVE;
 				}
 			}
 

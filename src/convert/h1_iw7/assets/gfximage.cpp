@@ -561,6 +561,71 @@ namespace zonetool::h1
 					return 0;
 				}
 
+				std::optional<std::string> remap_rgba(const DXGI_FORMAT format, const std::size_t width, const std::size_t height,
+					const std::string_view pixels, const std::array<std::uint8_t, 256>& rgb_table,
+					const std::array<std::uint8_t, 256>& alpha_table)
+				{
+					const auto linear_format = DirectX::MakeLinear(format);
+					const auto level_count = get_level_count(linear_format, width, height, pixels.size());
+					DirectX::ScratchImage source;
+					if (FAILED(source.Initialize2D(linear_format, width, height, 1, level_count)) || source.GetPixelsSize() != pixels.size())
+					{
+						return {};
+					}
+
+					std::memcpy(source.GetPixels(), pixels.data(), pixels.size());
+
+					DirectX::ScratchImage decoded;
+					const auto decode_result = DirectX::IsCompressed(linear_format)
+						? DirectX::Decompress(source.GetImages(), source.GetImageCount(), source.GetMetadata(), DXGI_FORMAT_R8G8B8A8_UNORM, decoded)
+						: DirectX::Convert(source.GetImages(), source.GetImageCount(), source.GetMetadata(), DXGI_FORMAT_R8G8B8A8_UNORM,
+							DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, decoded);
+					if (FAILED(decode_result))
+					{
+						return {};
+					}
+
+					for (auto i = 0u; i < decoded.GetImageCount(); i++)
+					{
+						const auto& image = decoded.GetImages()[i];
+						for (auto row = 0u; row < image.height; row++)
+						{
+							auto* texel = image.pixels + row * image.rowPitch;
+							for (auto column = 0u; column < image.width; column++, texel += 4)
+							{
+								texel[0] = rgb_table[texel[0]];
+								texel[1] = rgb_table[texel[1]];
+								texel[2] = rgb_table[texel[2]];
+								texel[3] = alpha_table[texel[3]];
+							}
+						}
+					}
+
+					DirectX::ScratchImage encoded;
+					if (DirectX::IsCompressed(linear_format))
+					{
+						auto compressed = image_compress::compress(decoded, linear_format, DirectX::TEX_COMPRESS_DEFAULT);
+						if (!compressed)
+						{
+							return {};
+						}
+
+						encoded = std::move(*compressed);
+					}
+					else if (FAILED(DirectX::Convert(decoded.GetImages(), decoded.GetImageCount(), decoded.GetMetadata(), linear_format,
+						DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, encoded)))
+					{
+						return {};
+					}
+
+					if (encoded.GetPixelsSize() != pixels.size())
+					{
+						return {};
+					}
+
+					return std::string(reinterpret_cast<const char*>(encoded.GetPixels()), encoded.GetPixelsSize());
+				}
+
 				std::optional<std::string> remap_red(const DXGI_FORMAT format, const std::size_t width, const std::size_t height,
 					const std::string_view pixels, const std::array<std::uint8_t, 256>& table)
 				{
@@ -1022,6 +1087,137 @@ namespace zonetool::h1
 					if (!resident)
 					{
 						ZONETOOL_WARNING("Cannot remap reveal image \"%s\"", asset->name);
+						return asset->name;
+					}
+
+					new_asset->pixelData = reinterpret_cast<unsigned char*>(resident->data());
+				}
+
+				limit_streams(new_asset);
+				assetmanager::dumper write;
+				if (!write.open(header_path))
+				{
+					return asset->name;
+				}
+
+				write.dump_single(new_asset);
+				write.dump_string(new_asset->name);
+				if (resident)
+				{
+					write.dump_array(new_asset->pixelData, new_asset->dataLen1);
+				}
+
+				write.close();
+				return name;
+			}
+
+			std::string dump_legacy_specular(GfxImage* asset, const float env_map_min)
+			{
+				if (!asset || !asset->name || !*asset->name || asset->name == "$black"sv || asset->name == "$zero"sv)
+				{
+					return asset && asset->name ? asset->name : "$zero";
+				}
+
+				if (auto* loaded = db_find_x_asset_header_safe(ASSET_TYPE_IMAGE, asset->name).image)
+				{
+					asset = loaded;
+				}
+
+				const auto clamped_min = std::clamp(env_map_min, 0.0f, 1.0f);
+				const auto rgb_scale = std::sqrt(clamped_min);
+				std::array<std::uint8_t, 256> rgb_table{};
+				std::array<std::uint8_t, 256> alpha_table{};
+				for (auto i = 0; i < 256; i++)
+				{
+					rgb_table[i] = static_cast<std::uint8_t>(std::clamp(std::lround(i * rgb_scale), 0l, 255l));
+					const auto gloss = std::log2(std::exp2(9.377518 * (i / 255.0)) + 5.0) / 16.0;
+					alpha_table[i] = static_cast<std::uint8_t>(std::clamp(std::lround(255.0 * gloss), 0l, 255l));
+				}
+
+				const auto base_name = asset->name[0] == '$' ? ("h1_"s + (asset->name + 1)) : std::string(asset->name);
+				const auto name = std::format("{}~ls{}", base_name, std::lround(clamped_min * 100.0f));
+				const auto folder = asset->streamed ? "streamed_images\\"s : "images\\"s;
+				const auto header_path = folder + clean_name(name) + ".iw7Image";
+				if (!utils::flags::has_flag("no_cache") && utils::io::file_exists(filesystem::get_dump_path() + header_path))
+				{
+					return name;
+				}
+
+				utils::memory::allocator allocator;
+				auto* new_asset = convert(asset, allocator);
+				new_asset->name = name.data();
+
+				if (!asset->streamed && !asset->pixelData)
+				{
+					const auto solid = asset->name == "$gray"sv ? 128 : 255;
+					std::array<unsigned char, 4 * 4 * 4> pixels{};
+					for (auto i = 0u; i < pixels.size(); i += 4)
+					{
+						pixels[i + 0] = rgb_table[solid];
+						pixels[i + 1] = rgb_table[solid];
+						pixels[i + 2] = rgb_table[solid];
+						pixels[i + 3] = alpha_table[solid];
+					}
+
+					new_asset->imageFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+					new_asset->width = 4;
+					new_asset->height = 4;
+					new_asset->depth = 1;
+					new_asset->numElements = 1;
+					new_asset->levelCount = 1;
+					new_asset->streamed = false;
+					new_asset->dataLen1 = static_cast<int>(pixels.size());
+					new_asset->dataLen2 = new_asset->dataLen1;
+					new_asset->pixelData = pixels.data();
+
+					assetmanager::dumper write;
+					if (!write.open("images\\"s + clean_name(name) + ".iw7Image"))
+					{
+						return asset->name;
+					}
+
+					write.dump_single(new_asset);
+					write.dump_string(new_asset->name);
+					write.dump_array(new_asset->pixelData, new_asset->dataLen1);
+					write.close();
+					return name;
+				}
+
+				const auto format = static_cast<DXGI_FORMAT>(asset->imageFormat);
+				std::optional<std::string> resident;
+				for (auto i = 0u; asset->streamed && i < 4; i++)
+				{
+					if (!asset->streams[i].levelCountAndSize.levelCount)
+					{
+						continue;
+					}
+
+					std::optional<std::string> remapped;
+					try
+					{
+						const auto pixels = read_stream_pixels(asset, i);
+						remapped = pixels ? remap_rgba(format, asset->streams[i].width, asset->streams[i].height, *pixels, rgb_table, alpha_table) : std::nullopt;
+					}
+					catch (const std::exception&)
+					{
+					}
+
+					if (!remapped)
+					{
+						ZONETOOL_WARNING("Cannot remap legacy specular image \"%s\" stream %u", asset->name, i);
+						return asset->name;
+					}
+
+					utils::io::write_file(std::format("{}streamed_images\\{}_stream{}.pixels", filesystem::get_dump_path(), clean_name(name), i), *remapped, false);
+				}
+
+				if (!asset->streamed)
+				{
+					resident = asset->pixelData ? remap_rgba(format, asset->width, asset->height,
+						{reinterpret_cast<const char*>(asset->pixelData), asset->dataLen1}, rgb_table, alpha_table) : std::nullopt;
+					if (!resident)
+					{
+						ZONETOOL_WARNING("Cannot remap legacy specular image \"%s\"", asset->name);
 						return asset->name;
 					}
 

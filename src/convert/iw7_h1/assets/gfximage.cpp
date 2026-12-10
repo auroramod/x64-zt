@@ -142,7 +142,7 @@ namespace zonetool::iw7::converter::h1::gfximage
 		std::uint64_t get_fingerprint(const std::string_view kind, const std::initializer_list<const GfxImage*> sources)
 		{
 			fingerprint result;
-			result.add("iw7_h1_image_4").add(kind);
+			result.add("iw7_h1_image_5").add(kind);
 			for (const auto* source : sources)
 			{
 				if (!source)
@@ -896,10 +896,27 @@ namespace zonetool::iw7::converter::h1::gfximage
 					const auto specular = metal > 0.0f
 						? 0.04f + (srgb_to_linear(source[channel]) - 0.04f) * metal
 						: source[3];
-					texel[channel] = linear_to_srgb(std::clamp(specular, 0.0f, 1.0f));
+					texel[channel] = std::sqrt(std::clamp(specular, 0.0f, 1.0f));
 				}
 
 				texel[3] = gloss_image ? convert_gloss(sample(*gloss_image, x, y, width, height)[0]) : 0.25f;
+			});
+
+			return rgba && write_rgba(name, *rgba, DXGI_FORMAT_BC3_UNORM, target::TS_SPECULAR_MAP);
+		});
+	}
+
+	std::optional<std::string> dump_matte_specular()
+	{
+		const std::string name = "iw7_default_matte_spec";
+		return dump_cached(name, get_fingerprint("matte_specular", {}), [&]
+		{
+			const auto rgba = make_rgba(4, 4, [](const std::size_t, const std::size_t, float* texel)
+			{
+				texel[0] = 0.0f;
+				texel[1] = 0.0f;
+				texel[2] = 0.0f;
+				texel[3] = 0.0f;
 			});
 
 			return rgba && write_rgba(name, *rgba, DXGI_FORMAT_BC3_UNORM, target::TS_SPECULAR_MAP);

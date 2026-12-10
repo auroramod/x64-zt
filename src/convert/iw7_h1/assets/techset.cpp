@@ -626,13 +626,22 @@ namespace zonetool::iw7::converter::h1
 				}
 
 				auto mode = "r"s;
+				const auto is_effect = prefix == "eq" || prefix == "el";
+				const auto is_model_unlit_ct = result.kind == "unlit" && (result.prefix == "m" || result.prefix == "mc")
+					&& std::ranges::find(tokens, "ct") != tokens.end()
+					&& std::ranges::find(tokens, "nofog") == tokens.end()
+					&& std::ranges::find(tokens, "evc") == tokens.end();
+				if (is_effect && result.kind == "distortion")
+				{
+					result.features.insert("legacydst");
+				}
 				for (const auto& token : tokens)
 				{
 					if (token == "atest")
 					{
 						mode = "t";
 					}
-					else if (!layered && (token.starts_with("blend") || token == "add"))
+					else if (!layered && !is_model_unlit_ct && (token.starts_with("blend") || token == "add"))
 					{
 						mode = "b";
 					}
@@ -640,6 +649,16 @@ namespace zonetool::iw7::converter::h1
 
 				for (const auto& token : tokens)
 				{
+					if (is_effect && token == "tab")
+					{
+						continue;
+					}
+
+					if (is_model_unlit_ct && (token == "add" || token == "blend" || token == "ndw"))
+					{
+						continue;
+					}
+
 					if (!is_layer_token(token))
 					{
 						if (token.starts_with("blendadd"))
@@ -678,6 +697,11 @@ namespace zonetool::iw7::converter::h1
 							result.features.insert(std::format("L:{}{}", converted, layer));
 						}
 					}
+				}
+
+				if (is_model_unlit_ct)
+				{
+					result.features.insert("replace");
 				}
 
 				result.features.insert(mode == "b" ? "cltrans" : "nfwpf");

@@ -160,9 +160,9 @@ namespace zonetool::iw7::converter::h1::scriptfile
 			{"diffusecolorscale", "1"},
 			{"diffusecolorscale_time", "0"},
 			{"veil", "1"},
-			{"veilstrength", "0.2"},
+			{"veilstrength", "0.05"},
 			{"veilstrength_time", "0"},
-			{"veilbackgroundstrength", "0.9"},
+			{"veilbackgroundstrength", "0.665"},
 			{"veilbackgroundstrength_time", "0"},
 			{"tonemap", "2"},
 			{"tonemapauto", "1"},
@@ -178,15 +178,15 @@ namespace zonetool::iw7::converter::h1::scriptfile
 			{"tonemapmaxexposure_time", "0"},
 			{"tonemapadaptspeed", "0.02"},
 			{"tonemapadaptspeed_time", "0"},
-			{"tonemapdarkev", "2.84"},
+			{"tonemapdarkev", "5.66"},
 			{"tonemapdarkev_time", "0"},
-			{"tonemapmidev", "7.823"},
+			{"tonemapmidev", "11.62"},
 			{"tonemapmidev_time", "0"},
-			{"tonemaplightev", "12.81"},
+			{"tonemaplightev", "15.08"},
 			{"tonemaplightev_time", "0"},
-			{"tonemapdarkexposureadjust", "-3.17"},
+			{"tonemapdarkexposureadjust", "-2.7"},
 			{"tonemapdarkexposureadjust_time", "0"},
-			{"tonemapmidexposureadjust", "-0.0651"},
+			{"tonemapmidexposureadjust", "-0.21"},
 			{"tonemapmidexposureadjust_time", "0"},
 			{"tonemaplightexposureadjust", "1.47"},
 			{"tonemaplightexposureadjust_time", "0"},
@@ -329,7 +329,10 @@ namespace zonetool::iw7::converter::h1::scriptfile
 			auto csv = std::format("name,{}\n", map);
 			for (const auto& [row, stock_value] : stock_lightset_rows)
 			{
-				if (row == "tonemapexposure" || row == "tonemapmaxexposure" || row == "tonemapexposureadjust" || row == "tonemapcrossover")
+				if (row == "tonemapexposure" || row == "tonemapmaxexposure" || row == "tonemapexposureadjust" || row == "tonemapcrossover"
+					|| row == "tonemapdarkev" || row == "tonemapmidev" || row == "tonemaplightev"
+					|| row == "tonemapdarkexposureadjust" || row == "tonemapmidexposureadjust" || row == "tonemaplightexposureadjust"
+					|| row == "tonemapminexposureadjust" || row == "tonemapmaxexposureadjust" || row == "tonemapwhite")
 				{
 					csv += std::format("{},{}\n", row, stock_value);
 					continue;
@@ -340,7 +343,7 @@ namespace zonetool::iw7::converter::h1::scriptfile
 				if (row == "veilstrength")
 				{
 					const auto parsed = std::strtof(value.data(), nullptr);
-					if (parsed > 0.0f && parsed < 0.175f)
+					if (parsed > 0.08f)
 					{
 						value = std::string(stock_value);
 					}
@@ -360,17 +363,29 @@ namespace zonetool::iw7::converter::h1::scriptfile
 			const auto sun_dir = vision_vector(values, "fogSunDir", "1 0 0");
 			const auto sun_enabled = values.contains("fogSunDensity") && values.contains("fogSunColor");
 
+			const auto light_ev = std::strtof(vision_value(values, "tonemapLightEv", "14").data(), nullptr);
+			auto hdr_color = std::strtof(vision_value(values, "fogColorIntensity", "1").data(), nullptr);
+			auto hdr_sun = std::strtof(vision_value(values, "fogSunColorIntensity", "1").data(), nullptr);
+			if (light_ev >= 12.0f && hdr_color > 0.0f && hdr_color < light_ev - 0.5f)
+			{
+				hdr_color = light_ev - 0.5f;
+			}
+			if (hdr_sun < hdr_color)
+			{
+				hdr_sun = hdr_color + 0.5f;
+			}
+
 			std::string script = "main()\n{\n";
 			script += std::format("\tent = maps\\mp\\_art::create_vision_set_fog( \"{}\" );\n", map);
 			script += std::format("\tent.startDist = {};\n", vision_value(values, "fogStartDist", "0"));
 			script += std::format("\tent.halfwayDist = {};\n", vision_value(values, "fogDensity", "10000"));
 			script += std::format("\tent.red = {};\n\tent.green = {};\n\tent.blue = {};\n", color[0], color[1], color[2]);
-			script += std::format("\tent.HDRColorIntensity = {};\n", vision_value(values, "fogColorIntensity", "1"));
+			script += std::format("\tent.HDRColorIntensity = {};\n", hdr_color);
 			script += std::format("\tent.maxOpacity = {};\n", vision_value(values, "fogMaxOpacity", "1"));
 			script += "\tent.transitionTime = 0;\n";
 			script += std::format("\tent.sunFogEnabled = {};\n", sun_enabled ? 1 : 0);
 			script += std::format("\tent.sunRed = {};\n\tent.sunGreen = {};\n\tent.sunBlue = {};\n", sun_color[0], sun_color[1], sun_color[2]);
-			script += std::format("\tent.HDRSunColorIntensity = {};\n", vision_value(values, "fogSunColorIntensity", "1"));
+			script += std::format("\tent.HDRSunColorIntensity = {};\n", hdr_sun);
 			const auto sun_dir_x = -std::strtof(sun_dir[0].data(), nullptr);
 			const auto sun_dir_y = -std::strtof(sun_dir[1].data(), nullptr);
 			const auto sun_dir_z = -std::strtof(sun_dir[2].data(), nullptr);
@@ -378,9 +393,9 @@ namespace zonetool::iw7::converter::h1::scriptfile
 			script += std::format("\tent.sunBeginFadeAngle = {};\n", vision_value(values, "fogSunBeginFadeAngle", "0"));
 			script += std::format("\tent.sunEndFadeAngle = {};\n", vision_value(values, "fogSunEndFadeAngle", "180"));
 			script += "\tent.normalFogScale = 1;\n";
-			script += std::format("\tent.skyFogIntensity = {};\n", vision_value(values, "fogSkyIntensity", "0"));
-			script += std::format("\tent.skyFogMinAngle = {};\n", vision_value(values, "fogSkyMinAngle", "0"));
-			script += std::format("\tent.skyFogMaxAngle = {};\n", vision_value(values, "fogSkyMaxAngle", "0"));
+			script += "\tent.skyFogIntensity = 0;\n";
+			script += "\tent.skyFogMinAngle = 0;\n";
+			script += "\tent.skyFogMaxAngle = 0;\n";
 			return script + "}\n";
 		}
 

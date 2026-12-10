@@ -40,6 +40,8 @@ namespace zonetool::iw8::converter::iw9::material
 		const std::uint64_t identity_normal_image = 0x5C2D1C3E952CB190;
 		constexpr std::uint64_t effect_donor_techset = 0x0E918D0B921DDBDD;
 		constexpr std::uint64_t h1_ocean_donor_techset = 0x401193ED2EA6EDC1;
+		constexpr std::uint64_t world_blend_vc_donor_techset = 0x638D04C8B8BC19CA;
+		constexpr std::uint64_t world_color_vs_hash = 0x5CCEA9D68177E139;
 		constexpr std::uint64_t flare_techset = 0x62F3C14E916AD3E0;
 		constexpr std::uint64_t masked_flare_techset = 0x649DA555B5E9BAB2;
 
@@ -47,6 +49,7 @@ namespace zonetool::iw8::converter::iw9::material
 		bool needs_smodel_effect_techset = false;
 		bool needs_h1_ocean_techset = false;
 		bool needs_h1_ocean_foam_techset = false;
+		bool needs_world_blend_vc_techset = false;
 		std::unordered_set<std::uint64_t> common_techsets;
 		std::unordered_set<std::uint64_t> alpha_test_techsets;
 		std::unordered_set<std::uint64_t> wind_techsets;
@@ -566,6 +569,11 @@ namespace zonetool::iw8::converter::iw9::material
 			return has_techset_substring(asset, "iw7_h1_ocean_foam");
 		}
 
+		bool is_world_lit_blend_vc_material(const Material* asset)
+		{
+			return has_techset_substring(asset, "iw7_lit_blend_vc");
+		}
+
 		bool has_distance_fade(const Material* asset)
 		{
 			for (auto i = 0; asset->constantTable && i < asset->constantCount; i++)
@@ -593,9 +601,19 @@ namespace zonetool::iw8::converter::iw9::material
 			return hash_value(target::xhash(foam ? "iw8_iw9_h1_ocean_foam" : "iw8_iw9_h1_ocean"));
 		}
 
-		std::uint64_t h1_ocean_ps_hash(const bool foam)
+		std::uint64_t h1_ocean_ps_hash(const bool foam, const std::size_t slot)
 		{
-			return hash_value(target::xhash(foam ? "iw8_iw9_h1_ocean_foam_ps" : "iw8_iw9_h1_ocean_ps"));
+			return hash_value(target::xhash((foam ? "iw8_iw9_h1_ocean_foam_ps_"s : "iw8_iw9_h1_ocean_ps_"s) + std::to_string(slot)));
+		}
+
+		std::uint64_t world_blend_vc_techset_hash()
+		{
+			return hash_value(target::xhash("iw8_iw9_world_blend_vc"));
+		}
+
+		std::uint64_t world_blend_vc_ps_hash(const std::size_t slot)
+		{
+			return hash_value(target::xhash("iw8_iw9_world_blend_vc_ps_" + std::to_string(slot)));
 		}
 
 		const stock_material* find_stock_material(const Material* asset, const std::map<int, const GfxImage*>& textures)
@@ -617,6 +635,17 @@ namespace zonetool::iw8::converter::iw9::material
 				for (const auto& stock : stock_materials())
 				{
 					if (stock.techset == h1_ocean_donor_techset && stock.constants.size() == 21 && stock.textures.size() == 28)
+					{
+						return &stock;
+					}
+				}
+			}
+
+			if (is_world_lit_blend_vc_material(asset))
+			{
+				for (const auto& stock : stock_materials())
+				{
+					if (stock.techset == world_blend_vc_donor_techset && stock.constants.size() == 9 && stock.textures.size() == 9)
 					{
 						return &stock;
 					}
@@ -1657,12 +1686,49 @@ namespace zonetool::iw8::converter::iw9::material
 			}
 		}
 
+		void apply_world_blend_vc_constants(const Material* asset, target::Material* material)
+		{
+			if (material->constantCount <= 1)
+			{
+				return;
+			}
+			if (const auto source = find_constant<vec4_t>(asset, MATERIAL_CONSTANT_UV_ANIM))
+			{
+				std::memcpy(material->constantTable[1].literal, *source, sizeof(vec4_t));
+			}
+			else
+			{
+				std::memset(material->constantTable[1].literal, 0, sizeof(vec4_t));
+			}
+		}
+
+		void apply_world_blend_vc_textures(const Material* asset, target::Material* material, utils::memory::allocator& allocator)
+		{
+			if (!material->textureCount)
+			{
+				return;
+			}
+			const GfxImage* color{};
+			for (auto i = 0; asset->textureTable && i < asset->textureCount; i++)
+			{
+				if (asset->textureTable[i].index == 0)
+				{
+					color = asset->textureTable[i].image;
+					break;
+				}
+			}
+			material->textureTable[0].image = color && color->name
+				? convert_image(color, allocator)
+				: image_reference(builtin_image("$white"), allocator);
+		}
+
 		target::Material* convert(const Material* asset, const stock_material& stock, const std::map<int, const GfxImage*>& textures,
 			utils::memory::allocator& allocator)
 		{
 			const auto smodel_effect = is_smodel_unlit_add_effect(asset) && stock.techset == effect_donor_techset;
 			const auto h1_ocean = is_h1_ocean_material(asset) && stock.techset == h1_ocean_donor_techset;
 			const auto h1_ocean_foam = h1_ocean && is_h1_ocean_foam_material(asset);
+			const auto world_blend_vc = is_world_lit_blend_vc_material(asset) && stock.techset == world_blend_vc_donor_techset;
 			const auto result = allocator.allocate<target::Material>();
 			result->name = name(asset->name);
 			result->contents = convert_contents(asset);
@@ -1678,7 +1744,8 @@ namespace zonetool::iw8::converter::iw9::material
 			}
 			result->unknown10 = static_cast<target::MaterialUnknown10>(stock.material_type);
 			result->cameraRegion = stock.camera_region;
-			result->sortKey = asset->techniqueSet ? asset->sortKey : stock.sort_key;
+			result->sortKey = (world_blend_vc || (stock.material_type & 0xFFFF0000) == 0x400000 || !asset->techniqueSet)
+				? stock.sort_key : asset->sortKey;
 			result->unknown16 = asset->flags & 0x10 ? 2 : 0;
 			result->unknown17 = stock.unknown17;
 			result->unknown1A = stock.unknown1A;
@@ -1687,12 +1754,17 @@ namespace zonetool::iw8::converter::iw9::material
 			result->techniqueSet = allocator.allocate<target::MaterialTechniqueSet>();
 			result->techniqueSet->name.value = smodel_effect ? smodel_effect_techset_hash()
 				: h1_ocean ? h1_ocean_techset_hash(h1_ocean_foam)
+				: world_blend_vc ? world_blend_vc_techset_hash()
 				: stock.techset;
 			result->textureCount = static_cast<unsigned char>(stock.textures.size());
 			result->textureTable = convert_textures(asset, stock, textures, allocator);
 			if (h1_ocean)
 			{
 				apply_h1_ocean_textures(asset, result, allocator);
+			}
+			else if (world_blend_vc)
+			{
+				apply_world_blend_vc_textures(asset, result, allocator);
 			}
 			result->constantCount = static_cast<unsigned char>(stock.constants.size());
 			result->constantTable = convert_constants(asset, stock, allocator);
@@ -1703,6 +1775,10 @@ namespace zonetool::iw8::converter::iw9::material
 			else if (h1_ocean)
 			{
 				apply_h1_ocean_constants(asset, result);
+			}
+			else if (world_blend_vc)
+			{
+				apply_world_blend_vc_constants(asset, result);
 			}
 			else
 			{
@@ -2011,7 +2087,7 @@ float4 ps_main(ps_input input) : SV_Target0
 			custom_ps->prog.shader = nullptr;
 			custom_ps->prog.loadDef.program = reinterpret_cast<char*>(const_cast<std::uint8_t*>(dxil.data()));
 			custom_ps->prog.loadDef.programSize = static_cast<unsigned int>(dxil.size());
-			std::memcpy(custom_ps->prog.unknown18 + 12, &dxil_hash, sizeof(dxil_hash)); // offset +0x24
+			std::memcpy(reinterpret_cast<unsigned char*>(&custom_ps->prog.loadDef) + 12, &dxil_hash, sizeof(dxil_hash));
 			target::pixel_shader::dump(custom_ps);
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_PIXELSHADER), target::xhash_name(custom_ps->name));
 
@@ -2090,7 +2166,9 @@ struct ps_input
 struct ps_output
 {
 	float4 target0 : SV_Target0;
+#ifdef TWO_RT
 	float4 target1 : SV_Target1;
+#endif
 };
 
 float2 h1_ocean_scroll_uv(float2 position, float4 uv_parms, float4 image_size, float game_time_w)
@@ -2155,8 +2233,8 @@ ps_output ps_main(ps_input input)
 	const float2 xy = view.xy + stable_data[5].xy;
 	const float game_time_w = scene_data[360].w;
 	const float exposure_x = scene_data[15].x;
-	const float3 sun_dir = normalize(scene_data[159].xyz);
-	const float3 sun_col = scene_data[161].x > 0.0 ? scene_data[160].xyz : float3(0.0, 0.0, 0.0);
+	const float3 sun_dir = normalize(scene_data[54].xyz);
+	const float3 sun_col = scene_data[54].w != 0.0 ? scene_data[55].xyz : float3(0.0, 0.0, 0.0);
 
 	const float2 mask = saturate(1.0 - ocean_vtx_disp.xy) + input.color.z * ocean_vtx_disp.xy;
 	const float4 wave0 = (bindless_textures[NonUniformResourceIndex(wave_tex)].Sample(material_samplers[1], h1_ocean_scroll_uv(xy, ocean_uv_wave0, ocean_img_size_wave, game_time_w)) * 2.0 - 1.0) * ocean_amplitude.x;
@@ -2212,12 +2290,71 @@ ps_output ps_main(ps_input input)
 
 	ps_output output;
 	output.target0 = float4(min((albedo * (n_dot_l * sun_col * 0.35 + sky_ambient) + specular) * exposure_x, 32255.0), 0.0);
+#ifdef TWO_RT
 	output.target1 = float4(0.0, 0.0, 0.0, 0.0);
+#endif
 	return output;
 }
 )";
 
-		std::vector<std::uint8_t> compile_hlsl_ps_dxil(const char* source_text, const bool define_foam)
+		const char* const world_blend_vc_ps_hlsl = R"(
+cbuffer SceneConsts : register(b3)
+{
+	float4 scene_data[364];
+};
+
+SamplerState material_samplers[4] : register(s7);
+Texture2D<float4> bindless_textures[] : register(t0, space3);
+ByteAddressBuffer material_data : register(t37, space1);
+
+struct ps_input
+{
+	float4 position : SV_Position;
+	float4 color : COLOR0;
+	float4 texcoords0 : TEXCOORDS0;
+	float4 texcoords1 : TEXCOORDS1;
+	float3 lmapcoords : LMAPCOORDS0;
+	float3 normal : NORMAL0;
+	float4 tangent : TANGENT0;
+	float4 normal_transform1 : NORMAL_TRANSFORM1;
+	float4 normal_transform2 : NORMAL_TRANSFORM2;
+	float4 normal_transform3 : NORMAL_TRANSFORM3;
+	nointerpolation uint material_data_offset : MATERIAL_DATA_OFFSET0;
+	nointerpolation uint transient_index : TRANSIENT_INDEX0;
+};
+
+float4 ps_main(ps_input input) : SV_Target0
+{
+	const uint base = input.material_data_offset;
+	const float4 uv_anim = asfloat(material_data.Load4(base + 40));
+	const uint color_tex = material_data.Load(base + 168);
+
+	const float t = scene_data[360].w;
+	float s, c;
+	sincos(t * uv_anim.z, s, c);
+	const float2 offset = input.texcoords0.xy - 0.5;
+	const float2 uv = float2(c * offset.x - s * offset.y, c * offset.y + s * offset.x) + 0.5 + uv_anim.xy * t;
+
+	const float4 texel = bindless_textures[NonUniformResourceIndex(color_tex)].Sample(material_samplers[1], uv);
+	const float alpha = saturate(texel.a * input.color.a);
+	if (alpha <= 0.000061)
+	{
+		discard;
+	}
+
+	const float3 base_color = texel.rgb * input.color.rgb;
+	const float3 albedo = base_color * base_color;
+	const float3 normal = dot(input.normal, input.normal) > 1e-8 ? normalize(input.normal) : float3(0.0, 0.0, 1.0);
+	const float3 sun_dir = normalize(scene_data[54].xyz);
+	const float3 sun_col = scene_data[54].w != 0.0 ? scene_data[55].xyz : float3(0.0, 0.0, 0.0);
+	const float n_dot_l = saturate(dot(normal, sun_dir)) * 0.5 + 0.5;
+	const float3 lighting = sun_col * (n_dot_l * 0.25) + scene_data[4].x * 0.35;
+	const float3 color = albedo * lighting * scene_data[15].x;
+	return float4(min(color * alpha, 32255.0), alpha);
+}
+)";
+
+		std::vector<std::uint8_t> compile_hlsl_ps_dxil(const char* source_text, const std::initializer_list<const wchar_t*> extra_args)
 		{
 			const auto module = load_dxcompiler();
 			if (!module)
@@ -2246,10 +2383,7 @@ ps_output ps_main(ps_input input)
 			source.Encoding = DXC_CP_UTF8;
 
 			std::vector<const wchar_t*> args{L"-E", L"ps_main", L"-T", L"ps_6_1", L"-O3"};
-			if (define_foam)
-			{
-				args.push_back(L"-DFOAM=1");
-			}
+			args.insert(args.end(), extra_args.begin(), extra_args.end());
 			IDxcResult* result{};
 			const auto hr = compiler->Compile(&source, args.data(), static_cast<UINT32>(args.size()), nullptr, IID_PPV_ARGS(&result));
 			compiler->Release();
@@ -2297,11 +2431,23 @@ ps_output ps_main(ps_input input)
 			return out;
 		}
 
-		const std::vector<std::uint8_t>& compile_h1_ocean_ps_dxil(const bool foam)
+		const std::vector<std::uint8_t>& compile_h1_ocean_ps_dxil(const bool foam, const bool two_rt)
 		{
-			static const auto base_bytecode = compile_hlsl_ps_dxil(h1_ocean_ps_hlsl, false);
-			static const auto foam_bytecode = compile_hlsl_ps_dxil(h1_ocean_ps_hlsl, true);
-			return foam ? foam_bytecode : base_bytecode;
+			static const auto base_1rt = compile_hlsl_ps_dxil(h1_ocean_ps_hlsl, {});
+			static const auto base_2rt = compile_hlsl_ps_dxil(h1_ocean_ps_hlsl, {L"-DTWO_RT=1"});
+			static const auto foam_1rt = compile_hlsl_ps_dxil(h1_ocean_ps_hlsl, {L"-DFOAM=1"});
+			static const auto foam_2rt = compile_hlsl_ps_dxil(h1_ocean_ps_hlsl, {L"-DFOAM=1", L"-DTWO_RT=1"});
+			if (foam)
+			{
+				return two_rt ? foam_2rt : foam_1rt;
+			}
+			return two_rt ? base_2rt : base_1rt;
+		}
+
+		const std::vector<std::uint8_t>& compile_world_blend_vc_ps_dxil()
+		{
+			static const auto bytecode = compile_hlsl_ps_dxil(world_blend_vc_ps_hlsl, {});
+			return bytecode;
 		}
 
 		void dump_h1_ocean_techset(const target::loaded_zone& zone, std::unordered_set<std::string>& shaders, const bool foam)
@@ -2334,36 +2480,13 @@ ps_output ps_main(ps_input input)
 				return h == 0x573B7D9BDB28778Bull || h == 0x071F37D8FC92D5E0ull || h == 0x40E9E3F9374D1306ull;
 			};
 
-			const auto& dxil = compile_h1_ocean_ps_dxil(foam);
-			const auto dxil_hash = fnv1a_32(dxil.data(), dxil.size());
+			const auto is_two_rt_ps = [](const target::MaterialPixelShader* ps)
+			{
+				return ps && hash_value(ps->name) == 0x573B7D9BDB28778Bull;
+			};
 
 			utils::memory::allocator allocator;
-			auto* custom_ps = allocator.allocate<target::MaterialPixelShader>();
-			const target::MaterialPixelShader* donor_ps{};
 			const auto count = target::get_technique_count(donor_ts);
-			for (std::size_t i = 0; i < count; i++)
-			{
-				if (donor_ts->maskedTechniques[i] && is_shade_ps(donor_ts->maskedTechniques[i]->pixelShader))
-				{
-					donor_ps = donor_ts->maskedTechniques[i]->pixelShader;
-					break;
-				}
-			}
-
-			if (donor_ps)
-			{
-				std::memcpy(custom_ps, donor_ps, sizeof(target::MaterialPixelShader));
-			}
-
-			custom_ps->name.value = h1_ocean_ps_hash(foam);
-			custom_ps->debugName = const_cast<char*>("");
-			custom_ps->prog.shader = nullptr;
-			custom_ps->prog.loadDef.program = reinterpret_cast<char*>(const_cast<std::uint8_t*>(dxil.data()));
-			custom_ps->prog.loadDef.programSize = static_cast<unsigned int>(dxil.size());
-			std::memcpy(custom_ps->prog.unknown18 + 12, &dxil_hash, sizeof(dxil_hash));
-			target::pixel_shader::dump(custom_ps);
-			add_csv_row(target::type_to_string(target::ASSET_TYPE_PIXELSHADER), target::xhash_name(custom_ps->name));
-
 			const std::string tag = foam ? "iw8_iw9_h1_ocean_foam" : "iw8_iw9_h1_ocean";
 			auto* custom_ts = allocator.allocate<target::MaterialTechniqueSet>();
 			*custom_ts = *donor_ts;
@@ -2392,6 +2515,19 @@ ps_output ps_main(ps_input input)
 					continue;
 				}
 
+				const auto& dxil = compile_h1_ocean_ps_dxil(foam, is_two_rt_ps(src_tech->pixelShader));
+				const auto dxil_hash = fnv1a_32(dxil.data(), dxil.size());
+				auto* custom_ps = allocator.allocate<target::MaterialPixelShader>();
+				std::memcpy(custom_ps, src_tech->pixelShader, sizeof(target::MaterialPixelShader));
+				custom_ps->name.value = h1_ocean_ps_hash(foam, i);
+				custom_ps->debugName = const_cast<char*>("");
+				custom_ps->prog.shader = nullptr;
+				custom_ps->prog.loadDef.program = reinterpret_cast<char*>(const_cast<std::uint8_t*>(dxil.data()));
+				custom_ps->prog.loadDef.programSize = static_cast<unsigned int>(dxil.size());
+				std::memcpy(reinterpret_cast<unsigned char*>(&custom_ps->prog.loadDef) + 12, &dxil_hash, sizeof(dxil_hash));
+				target::pixel_shader::dump(custom_ps);
+				add_csv_row(target::type_to_string(target::ASSET_TYPE_PIXELSHADER), target::xhash_name(custom_ps->name));
+
 				auto* dst_tech = allocator.allocate<target::MaterialTechnique>();
 				*dst_tech = *src_tech;
 				dst_tech->name.value = hash_value(target::xhash(tag + "_t" + std::to_string(i)));
@@ -2404,6 +2540,85 @@ ps_output ps_main(ps_input input)
 					for (std::size_t p = 0; p < pso_count; p++)
 					{
 						dst_tech->pipelineStates[p].p0 = hash_value(target::xhash(tag + "_pso_" + std::to_string(i) + "_" + std::to_string(p)));
+						dst_tech->pipelineStates[p].p1 = 0;
+					}
+				}
+
+				custom_ts->maskedTechniques[i] = dst_tech;
+			}
+
+			target::technique_set::dump(custom_ts);
+			add_csv_row(target::type_to_string(target::ASSET_TYPE_TECHNIQUE_SET), target::xhash_name(custom_ts->name));
+		}
+
+		void dump_world_blend_vc_techset(const target::loaded_zone& zone, std::unordered_set<std::string>& shaders)
+		{
+			const target::MaterialTechniqueSet* donor_ts{};
+			const target::MaterialVertexShader* color_vs{};
+			for (const auto& asset : zone.assets)
+			{
+				if (!asset.referenced && asset.type == target::ASSET_TYPE_TECHNIQUE_SET
+					&& hash_value(static_cast<const target::MaterialTechniqueSet*>(asset.header)->name) == world_blend_vc_donor_techset)
+				{
+					donor_ts = static_cast<const target::MaterialTechniqueSet*>(asset.header);
+				}
+				else if (!asset.referenced && asset.type == target::ASSET_TYPE_VERTEXSHADER
+					&& hash_value(static_cast<const target::MaterialVertexShader*>(asset.header)->name) == world_color_vs_hash)
+				{
+					color_vs = static_cast<const target::MaterialVertexShader*>(asset.header);
+				}
+			}
+
+			if (!donor_ts || !donor_ts->maskedTechniques || !color_vs)
+			{
+				ZONETOOL_WARNING("IW9 world_blend_vc donor techset \"%s\" or VS \"%s\" is missing from \"%s\"",
+					target::xhash_name({world_blend_vc_donor_techset}).data(),
+					target::xhash_name({world_color_vs_hash}).data(), stock_techset_zone);
+				return;
+			}
+
+			const auto& dxil = compile_world_blend_vc_ps_dxil();
+			const auto dxil_hash = fnv1a_32(dxil.data(), dxil.size());
+			shaders.emplace(target::get_asset_name(target::ASSET_TYPE_VERTEXSHADER, color_vs));
+
+			utils::memory::allocator allocator;
+			const auto count = target::get_technique_count(donor_ts);
+			auto* custom_ts = allocator.allocate<target::MaterialTechniqueSet>();
+			*custom_ts = *donor_ts;
+			custom_ts->name.value = world_blend_vc_techset_hash();
+			custom_ts->maskedTechniques = allocator.allocate_array<target::MaterialTechnique*>(count);
+			for (std::size_t i = 0; i < count; i++)
+			{
+				const auto* src_tech = donor_ts->maskedTechniques[i];
+				if (!src_tech || !src_tech->pixelShader)
+				{
+					continue;
+				}
+
+				auto* custom_ps = allocator.allocate<target::MaterialPixelShader>();
+				std::memcpy(custom_ps, src_tech->pixelShader, sizeof(target::MaterialPixelShader));
+				custom_ps->name.value = world_blend_vc_ps_hash(i);
+				custom_ps->debugName = const_cast<char*>("");
+				custom_ps->prog.shader = nullptr;
+				custom_ps->prog.loadDef.program = reinterpret_cast<char*>(const_cast<std::uint8_t*>(dxil.data()));
+				custom_ps->prog.loadDef.programSize = static_cast<unsigned int>(dxil.size());
+				std::memcpy(reinterpret_cast<unsigned char*>(&custom_ps->prog.loadDef) + 12, &dxil_hash, sizeof(dxil_hash));
+				target::pixel_shader::dump(custom_ps);
+				add_csv_row(target::type_to_string(target::ASSET_TYPE_PIXELSHADER), target::xhash_name(custom_ps->name));
+
+				auto* dst_tech = allocator.allocate<target::MaterialTechnique>();
+				*dst_tech = *src_tech;
+				dst_tech->name.value = hash_value(target::xhash("iw8_iw9_world_blend_vc_t" + std::to_string(i)));
+				dst_tech->vertexShader = const_cast<target::MaterialVertexShader*>(color_vs);
+				dst_tech->pixelShader = custom_ps;
+
+				const auto pso_count = static_cast<std::size_t>(dst_tech->pipelineStateInputLayoutCount) * dst_tech->renderTargetFormatCount;
+				if (pso_count)
+				{
+					dst_tech->pipelineStates = allocator.allocate_array<target::Packed128>(pso_count);
+					for (std::size_t p = 0; p < pso_count; p++)
+					{
+						dst_tech->pipelineStates[p].p0 = hash_value(target::xhash("iw8_iw9_world_blend_vc_pso_" + std::to_string(i) + "_" + std::to_string(p)));
 						dst_tech->pipelineStates[p].p1 = 0;
 					}
 				}
@@ -2432,6 +2647,11 @@ ps_output ps_main(ps_input input)
 			{
 				dump_h1_ocean_techset(zone, shaders, true);
 				needs_h1_ocean_foam_techset = false;
+			}
+			if (needs_world_blend_vc_techset)
+			{
+				dump_world_blend_vc_techset(zone, shaders);
+				needs_world_blend_vc_techset = false;
 			}
 
 			for (const auto& asset : zone.assets)
@@ -2552,6 +2772,10 @@ ps_output ps_main(ps_input input)
 				needs_h1_ocean_techset = true;
 			}
 		}
+		else if (is_world_lit_blend_vc_material(asset) && stock->techset == world_blend_vc_donor_techset)
+		{
+			needs_world_blend_vc_techset = true;
+		}
 		else if (stock->techset_common)
 		{
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_TECHNIQUE_SET), ","s + target::xhash_name({stock->techset}));
@@ -2667,7 +2891,8 @@ ps_output ps_main(ps_input input)
 
 	void dump_donor_techsets()
 	{
-		if (donor_techsets.empty() && !needs_smodel_effect_techset && !needs_h1_ocean_techset && !needs_h1_ocean_foam_techset)
+		if (donor_techsets.empty() && !needs_smodel_effect_techset && !needs_h1_ocean_techset
+			&& !needs_h1_ocean_foam_techset && !needs_world_blend_vc_techset)
 		{
 			return;
 		}

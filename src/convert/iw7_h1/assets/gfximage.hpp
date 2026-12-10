@@ -10,6 +10,7 @@ namespace zonetool::iw7::converter::h1::gfximage
 	std::optional<std::string> dump_color(const GfxImage* color_specular, const GfxImage* alpha);
 	std::optional<std::string> dump_normal(const GfxImage* normal_gloss);
 	std::optional<std::string> dump_specular(const GfxImage* color_specular, const GfxImage* normal_gloss);
+	std::optional<std::string> dump_matte_specular();
 	std::optional<std::string> dump_occlusion(const GfxImage* normal_gloss);
 	std::optional<std::string> dump_reveal(const GfxImage* alpha_reveal);
 	std::optional<std::string> dump_alpha(const GfxImage* alpha);

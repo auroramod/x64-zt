@@ -205,7 +205,7 @@ namespace zonetool::iw7::converter::h1::material
 			case target::TS_NORMAL_MAP:
 				return "$identitynormalmap";
 			case target::TS_SPECULAR_MAP:
-				return "$black";
+				return gfximage::dump_matte_specular().value_or("$black");
 			default:
 			{
 				const std::string_view stock_name = texture.u.image && texture.u.image->name ? texture.u.image->name : "";
@@ -251,7 +251,9 @@ namespace zonetool::iw7::converter::h1::material
 			material->info.surfaceTypeBits = static_cast<target::SurfaceTypeBits>(convert_surface_type_bits(asset->info.surfaceTypeBits));
 			material->info.textureAtlasRowCount = asset->info.textureAtlasRowCount;
 			material->info.textureAtlasColumnCount = asset->info.textureAtlasColumnCount;
-			material->info.textureAtlasFrameBlend = asset->info.textureAtlasFrameBlend;
+			const std::string_view stock_techset = stock->techniqueSet && stock->techniqueSet->name ? stock->techniqueSet->name : "";
+			const auto is_privacy_blur = stock_techset == "distortion_shade_legacydst_blurdst_dat";
+			material->info.textureAtlasFrameBlend = stock_techset.find("_tab") != std::string_view::npos ? asset->info.textureAtlasFrameBlend : 0;
 			material->info.textureAtlasAsArray = asset->info.textureAtlasAsArray;
 
 			material->textureTable = allocator.allocate_array<target::MaterialTextureDef>(stock->textureCount);
@@ -260,6 +262,14 @@ namespace zonetool::iw7::converter::h1::material
 				auto& texture = material->textureTable[i];
 				texture = stock->textureTable[i];
 				texture.u.image = allocator.allocate<target::GfxImage>();
+
+				if (is_privacy_blur && stock->textureTable[i].u.image && stock->textureTable[i].u.image->name)
+				{
+					texture.u.image->name = allocator.duplicate_string(stock->textureTable[i].u.image->name);
+					add_csv_row("image", stock->textureTable[i].u.image->name, true);
+					stats.fallback_textures++;
+					continue;
+				}
 
 				const auto& images = material_images[asset->name];
 				if (const auto image = images.find(texture.nameHash); image != images.end())
@@ -276,7 +286,10 @@ namespace zonetool::iw7::converter::h1::material
 
 				const auto fallback = fallback_image(stock->textureTable[i]);
 				texture.u.image->name = allocator.duplicate_string(fallback);
-				add_csv_row("image", fallback, true);
+				if (fallback.starts_with('$') || fallback.starts_with('~'))
+				{
+					add_csv_row("image", fallback, true);
+				}
 				stats.fallback_textures++;
 				stats.fallback_names[std::format("{}:{:08X}", stock->techniqueSet->name, stock->textureTable[i].nameHash)]++;
 			}
@@ -352,6 +365,13 @@ namespace zonetool::iw7::converter::h1::material
 			if (!asset->techniqueSet || !asset->techniqueSet->name)
 			{
 				ZONETOOL_WARNING("Material \"%s\" has no techset", asset->name);
+				continue;
+			}
+
+			const std::string_view mat_name = asset->name ? asset->name : "";
+			if (mat_name.find("greenhouse_glass_refractive") != std::string_view::npos && mat_name.find("privacy") != std::string_view::npos)
+			{
+				techset::use("distortion_shade_legacydst_blurdst_dat", asset->name, {});
 				continue;
 			}
 

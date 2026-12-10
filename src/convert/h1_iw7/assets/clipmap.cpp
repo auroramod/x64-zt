@@ -550,7 +550,8 @@ namespace zonetool::h1
 						cmodel_bounds.push_back(cmodel.bounds);
 					}
 
-					auto entity_string = decode_entity_keys(std::string{asset->entityString, static_cast<std::size_t>(asset->numEntityChars)});
+					const auto entity_length = strnlen(asset->entityString, static_cast<std::size_t>(asset->numEntityChars));
+					auto entity_string = decode_entity_keys(std::string{asset->entityString, entity_length});
 					entity_string.append(append_spawn_list(asset->spawnList));
 					entity_string = map_ents_builder::fix_entity_model_references(entity_string, cmodel_bounds, new_asset->trigger);
 					entity_string = map_ents_builder::add_default_entities(entity_string, cmodel_bounds.empty() ? nullptr : &cmodel_bounds[0]);

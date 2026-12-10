@@ -15,6 +15,72 @@ namespace zonetool::iw7::converter::h1::fxworld
 	{
 		namespace target = zonetool::h1;
 
+		std::vector<glass_piece_bounds> dumped_glass_pieces;
+
+		void record_glass_pieces(const FxGlassSystem& source)
+		{
+			dumped_glass_pieces.clear();
+			if (!source.initPieceStates || !source.initGeoData || !source.defs)
+			{
+				return;
+			}
+
+			auto geo_cursor = 0u;
+			for (auto i = 0u; i < source.initPieceCount; i++)
+			{
+				const auto& state = source.initPieceStates[i];
+				const auto vert_count = static_cast<unsigned int>(state.vertCount);
+				if (geo_cursor + vert_count > source.initGeoDataCount || state.defIndex >= source.defCount)
+				{
+					break;
+				}
+
+				const auto qx = state.frame.quat[0];
+				const auto qy = state.frame.quat[1];
+				const auto qz = state.frame.quat[2];
+				const auto qw = state.frame.quat[3];
+				const float axis[3][3]
+				{
+					{1.0f - 2.0f * (qy * qy + qz * qz), 2.0f * (qx * qy + qz * qw), 2.0f * (qx * qz - qy * qw)},
+					{2.0f * (qx * qy - qz * qw), 1.0f - 2.0f * (qx * qx + qz * qz), 2.0f * (qy * qz + qx * qw)},
+					{2.0f * (qx * qz + qy * qw), 2.0f * (qy * qz - qx * qw), 1.0f - 2.0f * (qx * qx + qy * qy)},
+				};
+
+				const auto half_thickness = std::max(source.defs[state.defIndex].halfThickness, 0.5f);
+				float mins[3]{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
+				float maxs[3]{-std::numeric_limits<float>::max(), -std::numeric_limits<float>::max(), -std::numeric_limits<float>::max()};
+				for (auto v = 0u; v < vert_count; v++)
+				{
+					const auto lx = static_cast<float>(source.initGeoData[geo_cursor + v].vert.x) * (1.0f / 32.0f);
+					const auto ly = static_cast<float>(source.initGeoData[geo_cursor + v].vert.y) * (1.0f / 32.0f);
+					for (const auto lz : {-half_thickness, half_thickness})
+					{
+						for (auto c = 0; c < 3; c++)
+						{
+							const auto p = state.frame.origin[c] + axis[0][c] * lx + axis[1][c] * ly + axis[2][c] * lz;
+							mins[c] = std::min(mins[c], p);
+							maxs[c] = std::max(maxs[c], p);
+						}
+					}
+				}
+
+				geo_cursor += vert_count + state.fanDataCount;
+
+				if (mins[0] <= maxs[0])
+				{
+					glass_piece_bounds entry{};
+					entry.piece_index = static_cast<unsigned short>(i);
+					for (auto c = 0; c < 3; c++)
+					{
+						entry.mid_point[c] = (mins[c] + maxs[c]) * 0.5f;
+						entry.half_size[c] = std::max((maxs[c] - mins[c]) * 0.5f, 0.5f);
+					}
+
+					dumped_glass_pieces.push_back(entry);
+				}
+			}
+		}
+
 		template <typename T>
 		T* make_stub(const char* name, utils::memory::allocator& allocator)
 		{
@@ -100,6 +166,7 @@ namespace zonetool::iw7::converter::h1::fxworld
 	{
 		utils::memory::allocator allocator;
 		const auto& source = asset->glassSys;
+		record_glass_pieces(source);
 
 		target::FxWorld world{};
 		world.name = asset->name;
@@ -174,5 +241,10 @@ namespace zonetool::iw7::converter::h1::fxworld
 
 		target::glass_world::dump(&world);
 		add_csv_row("glass_map", asset->name);
+	}
+
+	const std::vector<glass_piece_bounds>& glass_pieces()
+	{
+		return dumped_glass_pieces;
 	}
 }

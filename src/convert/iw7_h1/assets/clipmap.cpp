@@ -2,6 +2,7 @@
 
 #include "../include.hpp"
 #include "clipmap.hpp"
+#include "fxworld.hpp"
 #include "xanim.hpp"
 #include "xmodel.hpp"
 
@@ -810,6 +811,29 @@ namespace zonetool::iw7::converter::h1::clipmap
 			return result;
 		}
 
+		bool inside_glass_piece(const collision_triangle& tri, const std::vector<fxworld::glass_piece_bounds>& pieces)
+		{
+			constexpr auto margin = 4.0f;
+			const vec3 centroid
+			{
+				(tri.verts[0][0] + tri.verts[1][0] + tri.verts[2][0]) / 3.0f,
+				(tri.verts[0][1] + tri.verts[1][1] + tri.verts[2][1]) / 3.0f,
+				(tri.verts[0][2] + tri.verts[1][2] + tri.verts[2][2]) / 3.0f,
+			};
+
+			for (const auto& piece : pieces)
+			{
+				if (std::abs(centroid[0] - piece.mid_point[0]) <= piece.half_size[0] + margin
+					&& std::abs(centroid[1] - piece.mid_point[1]) <= piece.half_size[1] + margin
+					&& std::abs(centroid[2] - piece.mid_point[2]) <= piece.half_size[2] + margin)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
 		target::clipMap_t* convert(clipMap_t* asset, MapEnts* ents, utils::memory::allocator& allocator)
 		{
 			auto* new_asset = allocator.allocate<target::clipMap_t>();
@@ -817,7 +841,29 @@ namespace zonetool::iw7::converter::h1::clipmap
 			new_asset->isInUse = 1;
 
 			collision_builder builder;
-			const auto world_triangles = read_world_triangles(builder, asset);
+			auto world_triangles = read_world_triangles(builder, asset);
+			const auto& glass_pieces = fxworld::glass_pieces();
+			if (!glass_pieces.empty())
+			{
+				std::erase_if(world_triangles, [&](const collision_triangle& tri)
+				{
+					return (builder.materials[tri.material].contents & target::CONTENTS_GLASS) != 0
+						&& inside_glass_piece(tri, glass_pieces);
+				});
+			}
+
+			std::uint16_t glass_material_index = 0;
+			if (!glass_pieces.empty())
+			{
+				const collision_material glass_mat
+				{
+					.contents = static_cast<int>(target::CONTENTS_GLASS),
+					.surface_flags = static_cast<int>(target::SURF_TYPE_GLASS << 20),
+				};
+				glass_material_index = static_cast<std::uint16_t>(builder.materials.size());
+				builder.materials.push_back(glass_mat);
+			}
+
 			const auto entity_triangles = read_entity_triangles(builder, ents);
 
 			collision_output output;
@@ -856,8 +902,66 @@ namespace zonetool::iw7::converter::h1::clipmap
 				info.materials[i].surfaceFlags = builder.materials[i].surface_flags;
 			}
 
-			info.bCollisionTree.leafbrushNodesCount = 1;
-			info.bCollisionTree.leafbrushNodes = allocator.allocate_array<target::cLeafBrushNode_s>(1);
+			if (glass_pieces.empty())
+			{
+				info.bCollisionTree.leafbrushNodesCount = 1;
+				info.bCollisionTree.leafbrushNodes = allocator.allocate_array<target::cLeafBrushNode_s>(1);
+			}
+			else
+			{
+				constexpr unsigned char box_adjacent_sides[24]
+				{
+					2, 4, 3, 5,
+					2, 5, 3, 4,
+					0, 5, 1, 4,
+					0, 4, 1, 5,
+					0, 2, 1, 3,
+					0, 3, 1, 2,
+				};
+
+				const auto brush_count = static_cast<unsigned int>(glass_pieces.size());
+				info.bCollisionData.numBrushes = brush_count;
+				info.bCollisionData.brushes = allocator.allocate_array<target::cbrush_t>(brush_count);
+				info.bCollisionData.brushBounds = allocator.allocate_array<target::Bounds>(brush_count);
+				info.bCollisionData.brushContents = allocator.allocate_array<int>(brush_count);
+				info.bCollisionData.numBrushEdges = brush_count * 24u;
+				info.bCollisionData.brushEdges = allocator.allocate_array<target::cbrushedge_t>(info.bCollisionData.numBrushEdges);
+
+				info.bCollisionTree.numLeafBrushes = brush_count;
+				info.bCollisionTree.leafbrushes = allocator.allocate_array<target::LeafBrush>(brush_count);
+				info.bCollisionTree.leafbrushNodesCount = 2;
+				info.bCollisionTree.leafbrushNodes = allocator.allocate_array<target::cLeafBrushNode_s>(2);
+				info.bCollisionTree.leafbrushNodes[1].axis = 0;
+				info.bCollisionTree.leafbrushNodes[1].leafBrushCount = static_cast<short>(brush_count);
+				info.bCollisionTree.leafbrushNodes[1].contents = static_cast<int>(target::CONTENTS_GLASS);
+				info.bCollisionTree.leafbrushNodes[1].data.leaf.brushes = info.bCollisionTree.leafbrushes;
+
+				for (auto i = 0u; i < brush_count; i++)
+				{
+					const auto& piece = glass_pieces[i];
+					auto* edges = info.bCollisionData.brushEdges + i * 24u;
+					std::memcpy(edges, box_adjacent_sides, sizeof(box_adjacent_sides));
+
+					auto& brush = info.bCollisionData.brushes[i];
+					brush.numsides = 0;
+					brush.glassPieceIndex = static_cast<unsigned short>(piece.piece_index + 1);
+					brush.sides = nullptr;
+					brush.baseAdjacentSide = edges;
+					for (auto side = 0; side < 6; side++)
+					{
+						brush.axialMaterialNum[side & 1][side >> 1] = static_cast<short>(glass_material_index);
+						brush.firstAdjacentSideOffsets[side & 1][side >> 1] = static_cast<unsigned char>(side * 4);
+						brush.edgeCount[side & 1][side >> 1] = 4;
+					}
+
+					std::memcpy(info.bCollisionData.brushBounds[i].midPoint, piece.mid_point, sizeof(piece.mid_point));
+					std::memcpy(info.bCollisionData.brushBounds[i].halfSize, piece.half_size, sizeof(piece.half_size));
+					info.bCollisionData.brushContents[i] = static_cast<int>(target::CONTENTS_GLASS);
+					info.bCollisionTree.leafbrushes[i] = static_cast<target::LeafBrush>(i);
+				}
+
+				ZONETOOL_INFO("clipmap: generated %u breakable glass brushes", brush_count);
+			}
 
 			info.pCollisionTree.aabbTreeCount = static_cast<int>(output.aabb_trees.size());
 			info.pCollisionTree.aabbTrees = copy_vector(output.aabb_trees, allocator);
@@ -882,6 +986,11 @@ namespace zonetool::iw7::converter::h1::clipmap
 			new_asset->numLeafs = 2;
 			new_asset->leafs = allocator.allocate_array<target::cLeaf_t>(2);
 			set_leaf(new_asset->leafs[1], world_roots);
+			if (!glass_pieces.empty())
+			{
+				new_asset->leafs[1].leafBrushNode = 1;
+				new_asset->leafs[1].brushContents = static_cast<int>(target::CONTENTS_GLASS);
+			}
 
 			new_asset->numSubModels = std::max(1u, ents ? ents->numSubModels : 1u);
 			new_asset->cmodels = allocator.allocate_array<target::cmodel_t>(new_asset->numSubModels);

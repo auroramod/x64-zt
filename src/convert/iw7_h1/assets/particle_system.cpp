@@ -107,8 +107,7 @@ namespace zonetool::iw7::converter::h1::particle_system
 		{
 			switch (type)
 			{
-			case PARTICLE_ELEMENT_TYPE_BILLBOARD_SPRITE:
-			case PARTICLE_ELEMENT_TYPE_FLARE: return target::FX_ELEM_TYPE_SPRITE_BILLBOARD;
+			case PARTICLE_ELEMENT_TYPE_BILLBOARD_SPRITE: return target::FX_ELEM_TYPE_SPRITE_BILLBOARD;
 			case PARTICLE_ELEMENT_TYPE_ORIENTED_SPRITE: return target::FX_ELEM_TYPE_SPRITE_ORIENTED;
 			case PARTICLE_ELEMENT_TYPE_TAIL: return target::FX_ELEM_TYPE_TAIL;
 			case PARTICLE_ELEMENT_TYPE_CLOUD: return target::FX_ELEM_TYPE_CLOUD;
@@ -696,7 +695,7 @@ namespace zonetool::iw7::converter::h1::particle_system
 			}
 			elem->shadowDensityScale = 1.0f;
 			elem->volumetricTrailFadeStart = -1.0f;
-			if (source.state->flags & PARTICLE_STATE_DEF_FLAG_GPU_LIGHTING)
+			if ((source.state->flags & PARTICLE_STATE_DEF_FLAG_GPU_LIGHTING) && is_sprite(elem->elemType))
 			{
 				elem->elemLitType = target::FX_ELEM_LIT_TYPE_LIGHTGRID_SPAWN_SINGLE;
 				elem->lightingFrac = 255;

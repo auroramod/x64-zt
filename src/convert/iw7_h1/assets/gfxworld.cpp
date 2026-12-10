@@ -454,7 +454,9 @@ namespace zonetool::iw7::converter::h1::gfxworld
 				new_surface.material = make_stub<target::Material>(surface.material ? surface.material->name : "$default", allocator);
 				new_surface.laf.fields.lightmapIndex = surface.lightmapIndex < lightmap_count ? surface.lightmapIndex : 0x1F;
 				new_surface.laf.fields.reflectionProbeIndex = find_reflection_probe(bounds[i].bounds.midPoint);
-				new_surface.laf.fields.primaryLightEnvIndex = get_light_env(world, bounds[i].bounds);
+				const auto is_unlit = surface.material && surface.material->techniqueSet && surface.material->techniqueSet->name
+					&& std::string_view(surface.material->techniqueSet->name).find("_unlit_") != std::string_view::npos;
+				new_surface.laf.fields.primaryLightEnvIndex = is_unlit ? 0 : get_light_env(world, bounds[i].bounds);
 				new_surface.laf.fields.flags = convert_surface_flags(surface.flags);
 
 				static_assert(sizeof(target::GfxSurfaceBounds) == sizeof(GfxSurfaceBounds));
@@ -940,7 +942,7 @@ namespace zonetool::iw7::converter::h1::gfxworld
 				return;
 			}
 
-			const auto scale = static_cast<float>(texels / luminance);
+			const auto scale = static_cast<float>(0.65 * texels / luminance);
 			for (auto face = 0u; face < 6; face++)
 			{
 				for (auto mip = 0u; mip < metadata.mipLevels; mip++)
@@ -1140,9 +1142,10 @@ namespace zonetool::iw7::converter::h1::gfxworld
 				{
 					const auto* color = texel(color_image, x, y);
 					const auto [nx, ny] = decode_direction(texel(direction_image, x * direction_image.width / image.width, direction_y));
-					dest[0] = std::max(0.0f, color[0]);
-					dest[1] = std::max(0.0f, color[1]);
-					dest[2] = std::max(0.0f, color[2]);
+					constexpr auto inv_pi = 1.0f / std::numbers::pi_v<float>;
+					dest[0] = std::max(0.0f, color[0]) * inv_pi;
+					dest[1] = std::max(0.0f, color[1]) * inv_pi;
+					dest[2] = std::max(0.0f, color[2]) * inv_pi;
 					dest[3] = y < half_height ? nx : ny;
 				}
 			}

@@ -948,6 +948,17 @@ namespace zonetool::h1
 					return nullptr;
 				}
 
+				bool is_legacy_specular_material(const Material* asset, const std::string_view techset)
+				{
+					return techset.find("lmpb") == std::string_view::npos && !find_texture(asset, 3447584578u);
+				}
+
+				float get_env_map_min(const Material* asset)
+				{
+					const auto* env_parms = find_constant(asset, 1033475292u);
+					return env_parms ? std::clamp(env_parms[0], 0.0f, 1.0f) : 0.04f;
+				}
+
 				float get_h1_reveal_sharpness(const Material* asset, const std::size_t layer)
 				{
 					const std::array<unsigned int, 4> reveal_hashes{2355617493u, 425965892u, 425965895u, 425965894u};
@@ -1089,7 +1100,11 @@ namespace zonetool::h1
 						add(normal_hashes[i], zonetool::iw7::TS_NORMAL_MAP, 'n', i, layer.normal ? source_image(normal_hashes[i], "$identitynormalmap") : "$identitynormalmap");
 						if (layer.specular)
 						{
-							add(specular_hashes[i], zonetool::iw7::TS_SPECULAR_MAP, 's', i, source_image(specular_hashes[i], "$zero"));
+							const auto* spec = find_texture(asset, specular_hashes[i]);
+							const auto spec_name = spec && asset->techniqueSet && asset->techniqueSet->name && is_legacy_specular_material(asset, asset->techniqueSet->name)
+								? gfximage::dump_legacy_specular(spec->u.image, get_env_map_min(asset))
+								: source_image(specular_hashes[i], "$zero");
+							add(specular_hashes[i], zonetool::iw7::TS_SPECULAR_MAP, 's', i, spec_name);
 						}
 						if (layer.reveal)
 						{
@@ -1641,6 +1656,12 @@ namespace zonetool::h1
 					if (!detail_color.empty() && asset->textureTable[i].nameHash == 2695565377u)
 					{
 						image["image"] = detail_color;
+					}
+					else if (is_lit_techset && !is_custom_ocean && !is_ocean && asset->textureTable[i].nameHash == 887934131u
+						&& asset->textureTable[i].u.image && asset->textureTable[i].u.image->name
+						&& is_legacy_specular_material(asset, techset))
+					{
+						image["image"] = gfximage::dump_legacy_specular(asset->textureTable[i].u.image, get_env_map_min(asset));
 					}
 					else if (asset->textureTable[i].u.image && asset->textureTable[i].u.image->name)
 					{

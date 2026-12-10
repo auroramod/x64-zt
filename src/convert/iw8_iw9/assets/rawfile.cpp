@@ -336,8 +336,6 @@ namespace zonetool::iw8::converter::iw9::rawfile
 			return std::format("\"{}\"", result);
 		}
 
-		constexpr double stock_inscattering_exposure_offset = 6.0;
-
 		std::string convert_legacy_fog(const char* name, const std::unordered_map<std::string_view, std::string>& values)
 		{
 			if (vision_number(values, "fogAtmosphericScattering", 0.0) != 0.0 || !values.contains("fogDensity"))
@@ -347,7 +345,8 @@ namespace zonetool::iw8::converter::iw9::rawfile
 
 			const auto half_plane = std::max(vision_number(values, "fogDensity", 10000.0), 1.0);
 			const auto start = std::max(vision_number(values, "fogStartDist", 0.0), 0.0);
-			const auto inscattering_ev = vision_number(values, "fogColorIntensity", 12.8066) + stock_inscattering_exposure_offset;
+			const auto color_intensity = std::max(vision_number(values, "fogColorIntensity", 1.0), 1e-4);
+			const auto inscattering_ev = 2.84 + std::log2(color_intensity * 4000.0);
 			const auto sky_opacity = std::clamp(vision_number(values, "fogSkyIntensity", 1.0) * vision_number(values, "fogMaxOpacity", 1.0), 0.0, 0.999);
 			const auto sky_distance = start + half_plane * std::log2(1.0 / (1.0 - sky_opacity));
 			const auto color_entry = values.find("fogColor");
@@ -367,8 +366,8 @@ namespace zonetool::iw8::converter::iw9::rawfile
 				{"fogMieAnisotropy", "\"0\""},
 				{"fogMieBlendStrength", "\"0\""},
 				{"fogExtinctionDesaturation", "\"0\""},
-				{"fogHeightFogBaseHeight", "\"1500\""},
-				{"fogHeightFogHalfPlaneDistance", "\"3000\""},
+				{"fogHeightFogBaseHeight", "\"0\""},
+				{"fogHeightFogHalfPlaneDistance", "\"100000\""},
 				{"fogHeightFogMaximumOffset", "\"0\""},
 				{"fogHeightFogAdditionalFog", "\"0\""},
 			};
@@ -376,7 +375,7 @@ namespace zonetool::iw8::converter::iw9::rawfile
 			std::string converted;
 			for (const auto& [field, value] : fields)
 			{
-				if (field == "fogAtmosphericScattering" || field == "fogSkyMinAngle" || field == "fogSkyMaxAngle" || !values.contains(field))
+				if (field == "fogAtmosphericScattering" || !values.contains(field))
 				{
 					converted += std::format("{} {}\n", vision_key(field), value);
 				}
@@ -390,8 +389,7 @@ namespace zonetool::iw8::converter::iw9::rawfile
 		{
 			return field == "fogDensity" || field == "fogColorIntensity" || field == "fogMaxOpacity" || field == "fogSkyIntensity"
 				|| field == "fogSunDensity" || field == "fogSunColorIntensity" || field == "fogSunColor"
-				|| field == "fogSunBeginFadeAngle" || field == "fogSunEndFadeAngle"
-				|| field == "fogSkyMinAngle" || field == "fogSkyMaxAngle";
+				|| field == "fogSunBeginFadeAngle" || field == "fogSunEndFadeAngle";
 		}
 
 		std::string convert_vision(const char* name, const std::string& text)
