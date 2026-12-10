@@ -1215,18 +1215,18 @@ namespace zonetool::iw7::converter::h1::gfxworld
 
 		std::optional<std::string> convert_lightmap_primary(const GfxImage* primary, const std::string& name)
 		{
-			const auto decoded = gfximage::read_rgba(primary);
-			if (!decoded)
+			if (!primary || !primary->width || !primary->height)
 			{
 				return {};
 			}
 
 			DirectX::ScratchImage image;
-			if (FAILED(image.InitializeFromImage(*decoded->GetImage(0, 0, 0))))
+			if (FAILED(image.Initialize2D(DXGI_FORMAT_R8G8B8A8_UNORM, primary->width, primary->height, 1, 1)))
 			{
 				return {};
 			}
 
+			std::memset(image.GetPixels(), 0xFF, image.GetPixelsSize());
 			return gfximage::dump_chain(name, image, DXGI_FORMAT_BC4_UNORM, target::TS_FUNCTION, target::IMG_CATEGORY_LIGHTMAP);
 		}
 

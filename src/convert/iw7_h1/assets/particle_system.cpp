@@ -360,6 +360,18 @@ namespace zonetool::iw7::converter::h1::particle_system
 					break;
 				}
 			}
+			else if (elem->elemType == target::FX_ELEM_TYPE_SPRITE_ORIENTED)
+			{
+				if (const auto oriented = source.find(PARTICLE_MODULE_INIT_ORIENTED_SPRITE, &ParticleModuleTypeDef::initOrientedSprite))
+				{
+					const auto& q = oriented->m_orientationQuat.v;
+					const auto normal_x = 2.0f * (q[0] * q[2] + q[3] * q[1]);
+					if (normal_x > 0.5f)
+					{
+						run = target::FX_ELEM_RUN_RELATIVE_TO_EFFECT;
+					}
+				}
+			}
 
 			elem->flags = static_cast<target::FxElemDefFlags>(elem->flags | run);
 		}

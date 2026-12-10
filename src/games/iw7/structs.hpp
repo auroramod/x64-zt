@@ -5664,9 +5664,12 @@ namespace zonetool::iw7
 		GfxReflectionProbeObb volumeObb;
 		float priority;
 		vec3_t feather;
+		int volumeFlags;
 		vec3_t expandProjectionNeg;
 		vec3_t expandProjectionPos;
 	}; assert_sizeof(GfxReflectionProbeInstance, 152);
+	assert_offsetof(GfxReflectionProbeInstance, volumeFlags, 124);
+	assert_offsetof(GfxReflectionProbeInstance, expandProjectionPos, 140);
 
 	struct GfxRawTexture : GfxTexture
 	{

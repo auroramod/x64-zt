@@ -65,6 +65,8 @@ namespace zonetool::iw7::converter::h1::comworld
 			new_light.cosHalfFovExpanded = light.cosHalfFovOuter;
 			new_light.rotationLimit = light.rotationLimit;
 			new_light.translationLimit = light.translationLimit;
+			new_light.cucScaleVector[0] = 1.0f;
+			new_light.cucScaleVector[1] = 1.0f;
 			new_light.defName = light.defName;
 		}
 

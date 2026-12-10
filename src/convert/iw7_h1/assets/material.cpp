@@ -390,7 +390,7 @@ namespace zonetool::iw7::converter::h1::material
 			}
 
 			const std::string_view mat_name = asset->name ? asset->name : "";
-			if (mat_name.find("greenhouse_glass_refractive") != std::string_view::npos && mat_name.find("privacy") != std::string_view::npos)
+			if (mat_name == "w/greenhouse_glass_refractive_fn_01_privacy")
 			{
 				techset::use("distortion_shade_legacydst_blurdst_dat", asset->name, {});
 				continue;
