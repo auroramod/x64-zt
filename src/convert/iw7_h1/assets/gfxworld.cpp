@@ -11,6 +11,8 @@
 
 #include <h1/assets/gfxworld.hpp>
 
+#include <utils/umbra/tome.hpp>
+
 #include <bit>
 
 namespace zonetool::iw7::converter::h1::gfxworld
@@ -757,7 +759,7 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			}
 
 			dpvs.lodData = allocator.allocate_array<unsigned int>(dpvs.smodelCount + 1);
-			std::iota(dpvs.lodData, dpvs.lodData + dpvs.smodelCount + 1, 0u);
+			std::iota(dpvs.lodData + 1, dpvs.lodData + dpvs.smodelCount + 1, 0u); // umbra smodel id -> index (0x14009BF08)
 		}
 
 		void allocate_vis_data(target::GfxWorldDpvsStatic& dpvs, utils::memory::allocator& allocator)
@@ -798,6 +800,277 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			}
 		}
 
+		using world_triangle = std::array<float, 9>;
+
+		template <typename F>
+		void for_each_surface_triangle(const target::GfxWorld* world, const target::GfxSurface& surface, F&& callback)
+		{
+			const auto& tris = surface.tris;
+			if (tris.baseIndex + tris.triCount * 3u > world->draw.indexCount)
+			{
+				return;
+			}
+
+			for (auto tri = 0u; tri < tris.triCount; tri++)
+			{
+				world_triangle triangle{};
+				auto valid = true;
+				for (auto corner = 0u; corner < 3 && valid; corner++)
+				{
+					const auto vertex = tris.firstVertex + world->draw.indices[tris.baseIndex + tri * 3 + corner];
+					valid = vertex < world->draw.vertexCount;
+					if (valid)
+					{
+						std::memcpy(&triangle[corner * 3], world->draw.vd.vertices[vertex].xyz, sizeof(float[3]));
+					}
+				}
+
+				if (valid && std::ranges::all_of(triangle, [](const float v) { return std::isfinite(v); }))
+				{
+					callback(triangle);
+				}
+			}
+		}
+
+		bool segment_hits_triangle(const float* start, const float* end, const world_triangle& triangle)
+		{
+			const float direction[3]{end[0] - start[0], end[1] - start[1], end[2] - start[2]};
+			const float edge1[3]{triangle[3] - triangle[0], triangle[4] - triangle[1], triangle[5] - triangle[2]};
+			const float edge2[3]{triangle[6] - triangle[0], triangle[7] - triangle[1], triangle[8] - triangle[2]};
+			const float p[3]{direction[1] * edge2[2] - direction[2] * edge2[1], direction[2] * edge2[0] - direction[0] * edge2[2],
+				direction[0] * edge2[1] - direction[1] * edge2[0]};
+			const auto det = edge1[0] * p[0] + edge1[1] * p[1] + edge1[2] * p[2];
+			if (std::abs(det) < 1e-6f)
+			{
+				return false;
+			}
+
+			const auto inverse = 1.0f / det;
+			const float offset[3]{start[0] - triangle[0], start[1] - triangle[1], start[2] - triangle[2]};
+			const auto u = (offset[0] * p[0] + offset[1] * p[1] + offset[2] * p[2]) * inverse;
+			if (u < 0.0f || u > 1.0f)
+			{
+				return false;
+			}
+
+			const float q[3]{offset[1] * edge1[2] - offset[2] * edge1[1], offset[2] * edge1[0] - offset[0] * edge1[2],
+				offset[0] * edge1[1] - offset[1] * edge1[0]};
+			const auto v = (direction[0] * q[0] + direction[1] * q[1] + direction[2] * q[2]) * inverse;
+			if (v < 0.0f || u + v > 1.0f)
+			{
+				return false;
+			}
+
+			const auto t = (edge2[0] * q[0] + edge2[1] * q[1] + edge2[2] * q[2]) * inverse;
+			return t > 1e-4f && t < 0.995f;
+		}
+
+		bool overlaps(const float* mins_a, const float* maxs_a, const float* mins_b, const float* maxs_b)
+		{
+			for (auto axis = 0; axis < 3; axis++)
+			{
+				if (mins_a[axis] > maxs_b[axis] || maxs_a[axis] < mins_b[axis])
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		void get_triangle_bounds(const world_triangle& triangle, float* mins, float* maxs)
+		{
+			for (auto axis = 0; axis < 3; axis++)
+			{
+				mins[axis] = std::min({triangle[axis], triangle[3 + axis], triangle[6 + axis]});
+				maxs[axis] = std::max({triangle[axis], triangle[3 + axis], triangle[6 + axis]});
+			}
+		}
+
+		void add_triangle_samples(const world_triangle& triangle, std::vector<std::array<float, 3>>& samples)
+		{
+			auto max_edge = 0.0f;
+			for (auto edge = 0u; edge < 3; edge++)
+			{
+				const auto* a = &triangle[edge * 3];
+				const auto* b = &triangle[(edge + 1) % 3 * 3];
+				max_edge = std::max(max_edge, std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
+			}
+
+			const auto steps = std::clamp(static_cast<unsigned int>(std::ceil(max_edge / 16.0f)), 1u, 32u);
+			for (auto i = 0u; i <= steps; i++)
+			{
+				for (auto j = 0u; i + j <= steps; j++)
+				{
+					const auto u = static_cast<float>(i) / steps;
+					const auto v = static_cast<float>(j) / steps;
+					const auto w = 1.0f - u - v;
+					auto& sample = samples.emplace_back();
+					for (auto axis = 0; axis < 3; axis++)
+					{
+						sample[axis] = triangle[axis] * w + triangle[3 + axis] * u + triangle[6 + axis] * v;
+					}
+				}
+			}
+		}
+
+		bool is_lit_by(const ComPrimaryLight& light, const float* point)
+		{
+			const float offset[3]{point[0] - light.origin[0], point[1] - light.origin[1], point[2] - light.origin[2]};
+			const auto distance = std::hypot(offset[0], offset[1], offset[2]);
+			if (distance >= light.radius)
+			{
+				return false;
+			}
+
+			return light.type == GFX_LIGHT_TYPE_OMNI
+				|| -(offset[0] * light.dir[0] + offset[1] * light.dir[1] + offset[2] * light.dir[2]) >= light.cosHalfFovOuter * distance;
+		}
+
+		bool is_light_occluded(const ComPrimaryLight& light, const std::vector<std::array<float, 3>>& samples,
+			const std::vector<world_triangle>& occluders)
+		{
+			std::vector<std::array<float, 3>> lit_samples;
+			float mins[3]{light.origin[0], light.origin[1], light.origin[2]};
+			float maxs[3]{light.origin[0], light.origin[1], light.origin[2]};
+			for (const auto& sample : samples)
+			{
+				if (!is_lit_by(light, sample.data()))
+				{
+					continue;
+				}
+
+				const float to_light[3]{light.origin[0] - sample[0], light.origin[1] - sample[1], light.origin[2] - sample[2]};
+				const auto length = std::max(std::hypot(to_light[0], to_light[1], to_light[2]), 1e-3f);
+				auto& point = lit_samples.emplace_back();
+				for (auto axis = 0; axis < 3; axis++)
+				{
+					point[axis] = sample[axis] + to_light[axis] / length;
+					mins[axis] = std::min(mins[axis], point[axis]);
+					maxs[axis] = std::max(maxs[axis], point[axis]);
+				}
+			}
+
+			if (lit_samples.empty())
+			{
+				return false;
+			}
+
+			std::vector<const world_triangle*> blockers;
+			for (const auto& triangle : occluders)
+			{
+				float triangle_mins[3], triangle_maxs[3];
+				get_triangle_bounds(triangle, triangle_mins, triangle_maxs);
+				if (overlaps(mins, maxs, triangle_mins, triangle_maxs))
+				{
+					blockers.emplace_back(&triangle);
+				}
+			}
+
+			auto last_hit = blockers.begin();
+			return std::ranges::all_of(lit_samples, [&](const std::array<float, 3>& point)
+			{
+				if (last_hit != blockers.end() && segment_hits_triangle(light.origin, point.data(), **last_hit))
+				{
+					return true;
+				}
+
+				last_hit = std::ranges::find_if(blockers, [&](const world_triangle* triangle)
+				{
+					return segment_hits_triangle(light.origin, point.data(), *triangle);
+				});
+				return last_hit != blockers.end();
+			});
+		}
+
+		void remove_occluded_lights(target::GfxWorld* world)
+		{
+			const auto* com_world = comworld::source_world();
+			if (!com_world || !world->draw.vd.vertices || !world->draw.indices)
+			{
+				return;
+			}
+
+			const auto& dpvs = world->dpvs;
+			std::vector<world_triangle> occluders;
+			for (auto i = 0u; i < dpvs.staticSurfaceCount; i++)
+			{
+				const auto* material = dpvs.surfaces[i].material;
+				if (material && material->name && material::is_occluder(material->name))
+				{
+					for_each_surface_triangle(world, dpvs.surfaces[i], [&](const world_triangle& triangle)
+					{
+						occluders.emplace_back(triangle);
+					});
+				}
+			}
+
+			std::vector<std::vector<world_triangle>> light_occluders(world->primaryLightCount);
+			for (auto light = world->lastSunPrimaryLightIndex + 1u; light < world->primaryLightCount; light++)
+			{
+				const auto& source = com_world->primaryLights[light];
+				if (source.type != GFX_LIGHT_TYPE_SPOT && source.type != GFX_LIGHT_TYPE_OMNI)
+				{
+					continue;
+				}
+
+				const float mins[3]{source.origin[0] - source.radius, source.origin[1] - source.radius, source.origin[2] - source.radius};
+				const float maxs[3]{source.origin[0] + source.radius, source.origin[1] + source.radius, source.origin[2] + source.radius};
+				for (const auto& triangle : occluders)
+				{
+					float triangle_mins[3], triangle_maxs[3];
+					get_triangle_bounds(triangle, triangle_mins, triangle_maxs);
+					if (overlaps(mins, maxs, triangle_mins, triangle_maxs))
+					{
+						light_occluders[light].emplace_back(triangle);
+					}
+				}
+			}
+
+			auto removed_lights = 0u;
+			auto changed_surfaces = 0u;
+			for (auto i = 0u; i < dpvs.staticSurfaceCount; i++)
+			{
+				auto& surface = dpvs.surfaces[i];
+				const auto lights = comworld::get_light_env_lights(surface.laf.fields.primaryLightEnvIndex);
+				std::vector<std::array<float, 3>> samples;
+				std::vector<std::uint16_t> kept;
+				for (const auto light : lights)
+				{
+					if (light <= world->lastSunPrimaryLightIndex || light >= world->primaryLightCount || light_occluders[light].empty())
+					{
+						kept.emplace_back(light);
+						continue;
+					}
+
+					if (samples.empty())
+					{
+						for_each_surface_triangle(world, surface, [&](const world_triangle& triangle)
+						{
+							add_triangle_samples(triangle, samples);
+						});
+					}
+
+					if (is_light_occluded(com_world->primaryLights[light], samples, light_occluders[light]))
+					{
+						removed_lights++;
+						continue;
+					}
+
+					kept.emplace_back(light);
+				}
+
+				if (kept.size() != lights.size())
+				{
+					surface.laf.fields.primaryLightEnvIndex = comworld::get_light_env(std::move(kept));
+					changed_surfaces++;
+				}
+			}
+
+			ZONETOOL_INFO("GfxWorld light envs: %u occluded lights removed from %u surfaces (%zu occluder triangles)",
+				removed_lights, changed_surfaces, occluders.size());
+		}
+
 		std::vector<unsigned int> convert_dpvs(const GfxWorld* asset, target::GfxWorld* world, const unsigned int lightmap_count, utils::memory::allocator& allocator)
 		{
 			auto& dpvs = world->dpvs;
@@ -809,6 +1082,7 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			dpvs.sunSurfVisDataCount = (dpvs.surfaceVisDataCount + 31) & ~31u;
 
 			const auto new_index = convert_surfaces(asset, world, lightmap_count, allocator);
+			remove_occluded_lights(world);
 			world->shadowGeomOptimized = convert_shadow_geometry(asset->shadowGeomOptimized, world->primaryLightCount, new_index, allocator);
 
 			convert_static_models(asset, world, allocator);
@@ -1433,6 +1707,214 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			*grid.stageLightingContrastGain = 0.3f;
 		}
 
+		bool is_finite(const float* v)
+		{
+			return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
+		}
+
+		std::optional<utils::umbra::tome_model> make_umbra_model(const target::GfxWorld* world, const target::srfTriangles_t& tris)
+		{
+			const auto& draw = world->draw;
+			if (!tris.triCount || !tris.vertexCount || !draw.vd.vertices || !draw.indices
+				|| tris.firstVertex + tris.vertexCount > draw.vertexCount || tris.baseIndex + tris.triCount * 3u > draw.indexCount)
+			{
+				return {};
+			}
+
+			utils::umbra::tome_model model;
+			std::vector<int> remap(tris.vertexCount, -1);
+			model.indices.reserve(tris.triCount * 3u);
+			for (auto i = 0u; i < tris.triCount * 3u; i++)
+			{
+				const auto index = draw.indices[tris.baseIndex + i];
+				if (index >= tris.vertexCount)
+				{
+					return {};
+				}
+
+				if (remap[index] == -1)
+				{
+					const auto* xyz = draw.vd.vertices[tris.firstVertex + index].xyz;
+					if (!is_finite(xyz))
+					{
+						return {};
+					}
+
+					remap[index] = static_cast<int>(model.vertices.size() / 3);
+					model.vertices.insert(model.vertices.end(), xyz, xyz + 3);
+				}
+
+				model.indices.push_back(static_cast<std::uint32_t>(remap[index]));
+			}
+
+			return model;
+		}
+
+		utils::umbra::scene_view_volume get_view_volume(const GfxWorld* asset)
+		{
+			const auto& probe_data = asset->lightGrid.probeData;
+			utils::umbra::scene_view_volume result{};
+			for (auto axis = 0; axis < 3; axis++)
+			{
+				result.mins[axis] = std::numeric_limits<float>::max();
+				result.maxs[axis] = -std::numeric_limits<float>::max();
+			}
+
+			for (auto i = 0u; probe_data.probePositions && i < probe_data.probeCount; i++)
+			{
+				const auto* origin = probe_data.probePositions[i].origin;
+				if (!is_finite(origin))
+				{
+					continue;
+				}
+
+				for (auto axis = 0; axis < 3; axis++)
+				{
+					result.mins[axis] = std::min(result.mins[axis], origin[axis]);
+					result.maxs[axis] = std::max(result.maxs[axis], origin[axis]);
+				}
+			}
+
+			if (result.mins[0] > result.maxs[0])
+			{
+				for (auto axis = 0; axis < 3; axis++)
+				{
+					result.mins[axis] = -262144.0f;
+					result.maxs[axis] = 262144.0f;
+				}
+			}
+
+			return result;
+		}
+
+		void generate_umbra_tome(target::GfxWorld* world, const utils::umbra::scene_view_volume& view_volume, utils::memory::allocator& allocator)
+		{
+			namespace umbra = utils::umbra;
+			constexpr auto box_target = umbra::SCENE_OBJECT_TARGET | umbra::SCENE_OBJECT_VOLUME;
+
+			const auto& dpvs = world->dpvs;
+			if (umbra::find_generator().empty())
+			{
+				ZONETOOL_WARNING("umbra: umbra-tomegen.exe not found, GfxWorld \"%s\" has no tome", world->name);
+				return;
+			}
+
+			umbra::tome_input input;
+			input.name = world->baseName ? world->baseName : "world";
+
+			input.view_volumes.push_back(view_volume);
+
+			const float scene_mins[3]{-262144.0f, -262144.0f, -262144.0f};
+			const float scene_maxs[3]{262144.0f, 262144.0f, 262144.0f};
+			const auto view_box_model = input.add_box_model(scene_mins, scene_maxs);
+
+			std::unordered_set<unsigned int> sky_surfaces;
+			for (auto i = 0; i < world->skyCount; i++)
+			{
+				const auto& sky = world->skies[i];
+				for (auto j = 0; j < sky.skySurfCount; j++)
+				{
+					sky_surfaces.insert(static_cast<unsigned int>(sky.skyStartSurfs[j]));
+				}
+			}
+
+			auto surfaces = 0u, occluders = 0u;
+			for (auto sorted = 0u; sorted < dpvs.staticSurfaceCount; sorted++)
+			{
+				const auto surface_index = dpvs.sortedSurfIndex[sorted];
+				const auto user_id = umbra::USER_ID_SURFACE | sorted;
+				const auto& surface = dpvs.surfaces[surface_index];
+				const auto is_sky = sky_surfaces.contains(surface_index) || sky_surfaces.contains(sorted);
+				auto model = is_sky ? std::nullopt : make_umbra_model(world, surface.tris);
+				if (!model)
+				{
+					input.objects.push_back({view_box_model, user_id, box_target});
+					continue;
+				}
+
+				input.models.emplace_back(std::move(*model));
+				auto flags = static_cast<std::uint32_t>(umbra::SCENE_OBJECT_TARGET);
+				if (surface.material && surface.material->name && material::is_occluder(surface.material->name))
+				{
+					flags |= umbra::SCENE_OBJECT_OCCLUDER;
+					occluders++;
+				}
+
+				input.objects.push_back({static_cast<std::uint32_t>(input.models.size() - 1), user_id, flags});
+				surfaces++;
+			}
+
+			for (auto i = 0u; i < dpvs.smodelCount; i++)
+			{
+				const auto& bounds = dpvs.smodelInsts[i].bounds;
+				float mins[3]{}, maxs[3]{};
+				for (auto axis = 0; axis < 3; axis++)
+				{
+					mins[axis] = bounds.midPoint[axis] - bounds.halfSize[axis];
+					maxs[axis] = bounds.midPoint[axis] + bounds.halfSize[axis];
+				}
+
+				const auto model = is_finite(mins) && is_finite(maxs) ? input.add_box_model(mins, maxs) : view_box_model;
+				input.objects.push_back({model, umbra::USER_ID_SMODEL | (i + 1), box_target});
+			}
+
+			const auto log = [](const std::string& line)
+			{
+				ZONETOOL_INFO("umbra: %s", line.data());
+			};
+
+			umbra::tome_result result;
+			for (auto attempt = 0; attempt < 2; attempt++)
+			{
+				if (!umbra::generate_tome(input, result, log))
+				{
+					ZONETOOL_WARNING("umbra: %s, GfxWorld \"%s\" has no tome", result.error.data(), world->name);
+					return;
+				}
+
+				const auto ids = umbra::read_user_ids(result.data.data(), result.data.size());
+				const std::unordered_set<std::uint32_t> present(ids.begin(), ids.end());
+				auto dropped = 0u;
+				for (auto& object : input.objects)
+				{
+					if (!present.contains(object.user_id))
+					{
+						object.model = view_box_model;
+						object.flags = box_target;
+						dropped++;
+					}
+				}
+
+				if (!dropped)
+				{
+					break;
+				}
+
+				ZONETOOL_WARNING("umbra: optimizer dropped %u of %zu targets", dropped, input.objects.size());
+				if (attempt)
+				{
+					ZONETOOL_WARNING("umbra: targets still missing after retry, GfxWorld \"%s\" has no tome", world->name);
+					return;
+				}
+			}
+
+			const auto& stats = result.stats;
+			if (stats.version != 0x12 || stats.object_count <= 0)
+			{
+				ZONETOOL_WARNING("umbra: tome version 0x%X with %d objects is not usable in h1", stats.version, stats.object_count);
+				return;
+			}
+
+			ZONETOOL_INFO("umbra: tome 0x%X, %u bytes, %d objects, %d tiles, %u cells, %u portals, %u surfaces (%u occluders), %u smodels, "
+				"view volume (%g %g %g) - (%g %g %g) in %.1fs", stats.version, stats.size, stats.object_count, stats.tile_count, stats.cell_count,
+				stats.portal_count, surfaces, occluders, dpvs.smodelCount, view_volume.mins[0], view_volume.mins[1], view_volume.mins[2],
+				view_volume.maxs[0], view_volume.maxs[1], view_volume.maxs[2], result.generation_seconds);
+
+			world->umbraTomeSize = static_cast<unsigned int>(result.data.size());
+			world->umbraTomeData = allocator.allocate_array<char>(result.data.size());
+			std::memcpy(world->umbraTomeData, result.data.data(), result.data.size());
+		}
+
 		target::GfxWorld* convert(GfxWorld* asset, utils::memory::allocator& allocator)
 		{
 			const auto world = allocator.allocate<target::GfxWorld>();
@@ -1513,6 +1995,7 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			disable_empty_light_grid_trees(world->lightGrid);
 			world->primaryLightEnvCount = comworld::get_light_env_count();
 			allocate_runtime_data(world, allocator);
+			generate_umbra_tome(world, get_view_volume(asset), allocator);
 
 			world->mapVtxChecksum = asset->mapVtxChecksum;
 			if (asset->heroOnlyLightCount)

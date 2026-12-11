@@ -26,7 +26,6 @@ namespace zonetool::iw5::converter::h1
 				{
 					"code_post_gfx_mp",
 					"techsets_common_core_mp",
-					"techsets_common_depot_mp",
 					"techsets_common_mp",
 					"techsets_ui_mp",
 				};
@@ -182,7 +181,7 @@ namespace zonetool::iw5::converter::h1
 
 			std::string catalog_signature(const std::vector<std::string>& zones)
 			{
-				auto result = std::format("h1 techsets 3\nfolder {}\n", h1_folder.string());
+				auto result = std::format("h1 techsets 4\nfolder {}\n", h1_folder.string());
 				for (const auto& zone : zones)
 				{
 					result += std::format("zone {}\n", zone);

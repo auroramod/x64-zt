@@ -19,4 +19,5 @@ namespace zonetool::iw7::converter::h1::material
 	std::optional<std::string> dump_sky_image(const GfxImage* image);
 	std::optional<std::uint8_t> find_camera_region(const std::string& name);
 	std::uint8_t find_world_vert_format(const std::string& name);
+	bool is_occluder(const std::string& name);
 }

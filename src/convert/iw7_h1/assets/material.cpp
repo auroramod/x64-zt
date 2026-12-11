@@ -262,6 +262,24 @@ namespace zonetool::iw7::converter::h1::material
 		conversion_stats stats{};
 		std::unordered_map<std::string, std::uint8_t> camera_regions;
 		std::unordered_map<std::string, std::uint8_t> world_vert_formats;
+		std::unordered_set<std::string> occluder_materials;
+
+		bool is_opaque_occluder(const target::Material* material)
+		{
+			if (!material->stateBitsTable || !material->stateBitsCount || material->cameraRegion != target::CAMERA_REGION_LIT_OPAQUE)
+			{
+				return false;
+			}
+
+			const auto entry = material->stateBitsEntry[target::TECHNIQUE_ZPREPASS];
+			if (entry == 0xFF || entry >= material->stateBitsCount)
+			{
+				return false;
+			}
+
+			const auto& bits = material->stateBitsTable[entry].loadBits;
+			return (bits[0] & target::GFXS0_ATEST_DISABLE) && (bits[1] & target::GFXS1_DEPTHWRITE) && !(bits[1] & target::GFXS1_POLYGON_OFFSET_MASK);
+		}
 
 		void convert(const Material* asset, const target::Material* stock)
 		{
@@ -343,6 +361,10 @@ namespace zonetool::iw7::converter::h1::material
 			target::material::dump(material);
 			camera_regions[asset->name] = material->cameraRegion;
 			world_vert_formats[asset->name] = stock->techniqueSet ? stock->techniqueSet->worldVertFormat : 0;
+			if (is_opaque_occluder(material) && std::string_view(asset->name).find("non_occluder") == std::string_view::npos)
+			{
+				occluder_materials.insert(asset->name);
+			}
 			add_csv_row("material", asset->name);
 			stats.converted++;
 		}
@@ -520,5 +542,10 @@ namespace zonetool::iw7::converter::h1::material
 	{
 		const auto format = world_vert_formats.find(name);
 		return format == world_vert_formats.end() ? 0 : format->second;
+	}
+
+	bool is_occluder(const std::string& name)
+	{
+		return occluder_materials.contains(name);
 	}
 }
