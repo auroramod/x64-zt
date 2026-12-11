@@ -53,7 +53,7 @@ namespace zonetool::iw5::converter::iw7
 			{"mc_l_b0c0s0",                 {"mo_l_sm_ndw_blend_i0c0s0"}},
 			{"mc_l_flag_t0c0",              {"mo_l_sm_atest_i0c0"}},
 			{"mc_l_flag_t0c0n0",            {"mo_l_sm_atest_i0c0s0n0"}},
-			{"mc_l_flag_t0c0n0s0",          {"mo_l_sm_atest_i0c0s0n0", "", "", "mo_l_sm_atest_i0c0s0n0pa0"}},
+			{"mc_l_flag_t0c0n0s0",          {"mo_l_sm_atest_i0c0s0n0", "", "", "mcopw_l_sm_flag_atest_i0c0s0n0pa0"}},
 			{"mc_l_flag_t0c0s0",            {"mo_l_sm_atest_i0c0s0"}},
 			{"mc_l_r0c0",                   {"mo_l_sm_replace_i0c0"}},
 			{"mc_l_r0c0d0",                 {"mo_l_sm_replace_i0c0"}},
@@ -107,7 +107,7 @@ namespace zonetool::iw5::converter::iw7
 			{"mc_l_sm_b0c0s0",              {"mo_l_sm_ndw_blend_i0c0s0"}},
 			{"mc_l_sm_flag_t0c0",           {"mo_l_sm_atest_i0c0"}},
 			{"mc_l_sm_flag_t0c0n0",         {"mo_l_sm_atest_i0c0s0n0"}},
-			{"mc_l_sm_flag_t0c0n0s0",       {"mo_l_sm_atest_i0c0s0n0", "", "", "mo_l_sm_atest_i0c0s0n0pa0"}},
+			{"mc_l_sm_flag_t0c0n0s0",       {"mo_l_sm_atest_i0c0s0n0", "", "", "mcopw_l_sm_flag_atest_i0c0s0n0pa0"}},
 			{"mc_l_sm_flag_t0c0s0",         {"mo_l_sm_atest_i0c0s0"}},
 			{"mc_l_sm_r0c0",                {"mo_l_sm_replace_i0c0"}},
 			{"mc_l_sm_r0c0d0",              {"mo_l_sm_replace_i0c0"}},
@@ -1227,7 +1227,7 @@ namespace zonetool::iw5::converter::iw7
 				|| is_lit_model_atest(it->second.techset[techset_map_type_e::packed_alpha]);
 		}
 
-		void dump(zonetool::iw5::Material* asset)
+		void dump(zonetool::iw5::Material* asset, const bool coplanar_decal)
 		{
 			if (!asset)
 			{
@@ -1262,7 +1262,7 @@ namespace zonetool::iw5::converter::iw7
 				{
 					iw7_techset = alpha_tested->second;
 				}
-				if (asset->cameraRegion != 0)
+				if (asset->cameraRegion != 0 || coplanar_decal)
 				{
 					if (iw7_techset == "wc_l_sm_atest_i0c0")
 					{
@@ -1429,9 +1429,17 @@ namespace zonetool::iw5::converter::iw7
 			const auto has_detail_map = iw7_techset.find("d0") != std::string::npos;
 			const auto has_falloff = iw7_techset.find("falloff") != std::string::npos;
 			const auto has_ua = iw7_techset.find("_ua") != std::string::npos;
+			const auto has_flag = iw7_techset.find("_flag_") != std::string::npos;
 			for (auto i = 0; i < asset->constantCount && techset != "2d"; i++)
 			{
 				std::string constant_name(constants[i].name, strnlen(constants[i].name, sizeof(constants[i].name)));
+				if (has_flag && constant_name == "flagParms")
+				{
+					add_constant(constant_table, "flagParms", constants[i].nameHash,
+						constants[i].literal[0], constants[i].literal[1], constants[i].literal[2], constants[i].literal[3]);
+					continue;
+				}
+
 				if (constants[i].nameHash == 1033475292
 					|| (is_lit_techset && constant_name != "colorTint" && !(has_detail_map && constant_name == "detailScale"))
 					|| (is_unlit_techset && !has_falloff && (constant_name == "falloffBegin" || constant_name == "falloffEndCo" || constant_name == "falloffParms"))
@@ -1462,6 +1470,11 @@ namespace zonetool::iw5::converter::iw7
 			if (iw7_techset.find("s0") != std::string::npos)
 			{
 				add_constant(constant_table, "reflectionRa", 3344177073u, 8096.0f, 0.0f, 0.0f, 0.0f);
+			}
+			if (has_flag)
+			{
+				add_constant(constant_table, "flagParms", 2292903761u, 1.0f, 0.0f, 0.0f, 0.0f);
+				add_constant(constant_table, "colorTint", 3054254906u, 1.0f, 1.0f, 1.0f, 1.0f);
 			}
 			if (iw7_techset.find("_lin") != std::string::npos && !iw7_techset.starts_with("particle_cloud_"))
 			{

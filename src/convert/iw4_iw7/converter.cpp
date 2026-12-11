@@ -242,6 +242,14 @@ namespace zonetool::convert::iw4_iw7
 				const auto world = stage::gfxworld::convert(header_as<source::GfxWorld>(header), allocator);
 				target::gfxworld::dump(world);
 				dump_level(world->name.get());
+
+				for (const auto& name : target::gfxworld::find_coplanar_alpha_test_materials(world))
+				{
+					if (const auto material = static_cast<source::Material*>(zonetool::db_find_asset(source::ASSET_TYPE_MATERIAL, name)))
+					{
+						target::material::dump(stage::material::convert(material, allocator), true);
+					}
+				}
 				break;
 			}
 			case source::ASSET_TYPE_GAMEWORLD_MP:

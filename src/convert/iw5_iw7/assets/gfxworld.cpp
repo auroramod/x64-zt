@@ -2339,6 +2339,182 @@ namespace zonetool::iw5::converter::iw7
 				std::memcpy(tree.lightListArray, volume.light_list.data(), sizeof(unsigned short) * volume.light_list.size());
 				tree.voxelInternalNodeDynamicLightList = allocator.allocate_array<unsigned int>(2 * tree.voxelInternalNodeCount);
 			}
+
+			bool lit_state_bits(const source::Material* material, unsigned int& bits0, unsigned int& bits1)
+			{
+				if (!material || material->cameraRegion != source::CAMERA_REGION_LIT_OPAQUE)
+				{
+					return false;
+				}
+
+				const auto state_bits = material->stateBitsTable.get();
+				const auto entry = static_cast<unsigned char>(material->stateBitsEntry[source::TECHNIQUE_LIT]);
+				if (!state_bits || entry == 0xFF || entry >= material->stateBitsCount)
+				{
+					return false;
+				}
+
+				bits0 = state_bits[entry].loadBits[0];
+				bits1 = state_bits[entry].loadBits[1];
+				return true;
+			}
+
+			bool make_plane_triangle(const source::GfxWorld* asset, const source::GfxSurface& surface, const unsigned int triangle, plane_triangle& result)
+			{
+				const auto vertices = asset->draw.vd.vertices.get();
+				const auto indices = asset->draw.indices.get();
+				const auto base = surface.tris.baseIndex + triangle * 3;
+				if (!vertices || !indices || base + 3 > asset->draw.indexCount)
+				{
+					return false;
+				}
+
+				float points[3][3];
+				for (auto i = 0; i < 3; i++)
+				{
+					const auto index = indices[base + i];
+					if (index >= surface.tris.vertexCount || surface.tris.firstVertex + index >= asset->draw.vertexCount)
+					{
+						return false;
+					}
+
+					std::memcpy(points[i], vertices[surface.tris.firstVertex + index].xyz, sizeof(float[3]));
+				}
+
+				const float edge0[3]{points[1][0] - points[0][0], points[1][1] - points[0][1], points[1][2] - points[0][2]};
+				const float edge1[3]{points[2][0] - points[0][0], points[2][1] - points[0][1], points[2][2] - points[0][2]};
+				float normal[3]{edge0[1] * edge1[2] - edge0[2] * edge1[1], edge0[2] * edge1[0] - edge0[0] * edge1[2], edge0[0] * edge1[1] - edge0[1] * edge1[0]};
+				const auto length = std::sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+				if (!std::isfinite(length) || length < 0.0001f)
+				{
+					return false;
+				}
+
+				for (auto i = 0; i < 3; i++)
+				{
+					result.normal[i] = normal[i] / length;
+					result.mins[i] = std::min({points[0][i], points[1][i], points[2][i]});
+					result.maxs[i] = std::max({points[0][i], points[1][i], points[2][i]});
+				}
+
+				result.distance = result.normal[0] * points[0][0] + result.normal[1] * points[0][1] + result.normal[2] * points[0][2];
+				return true;
+			}
+
+			int plane_cell(const float value)
+			{
+				return static_cast<int>(std::floor(value / 128.0f));
+			}
+
+			std::int64_t plane_cell_key(const int x, const int y, const int z)
+			{
+				return (static_cast<std::int64_t>(x & 0x1FFFFF) << 42) | (static_cast<std::int64_t>(y & 0x1FFFFF) << 21) | (z & 0x1FFFFF);
+			}
+		}
+
+		std::vector<std::string> find_coplanar_alpha_test_materials(source::GfxWorld* asset)
+		{
+			std::vector<plane_triangle> opaque;
+			std::unordered_map<std::int64_t, std::vector<unsigned int>> cells;
+			std::unordered_map<const source::Material*, std::pair<unsigned int, unsigned int>> alpha_tested;
+
+			for (auto pass = 0; pass < 2; pass++)
+			{
+				for (auto i = 0u; i < asset->surfaceCount; i++)
+				{
+					const auto& surface = asset->dpvs.surfaces[i];
+					const auto material = surface.material.get();
+					unsigned int bits0 = 0, bits1 = 0;
+					if (!lit_state_bits(material, bits0, bits1))
+					{
+						continue;
+					}
+
+					const auto is_alpha_tested = !(bits0 & source::GFXS0_ATEST_DISABLE) && (bits0 & source::GFXS0_ATEST_MASK);
+					const auto is_opaque = (bits0 & source::GFXS0_ATEST_DISABLE) && (bits1 & source::GFXS1_DEPTHWRITE);
+					if ((pass == 0 && !is_opaque) || (pass == 1 && !is_alpha_tested))
+					{
+						continue;
+					}
+
+					for (auto t = 0u; t < surface.tris.triCount; t++)
+					{
+						plane_triangle triangle{};
+						if (!make_plane_triangle(asset, surface, t, triangle))
+						{
+							continue;
+						}
+
+						if (pass == 0)
+						{
+							const int low[3]{plane_cell(triangle.mins[0] - 1.0f), plane_cell(triangle.mins[1] - 1.0f), plane_cell(triangle.mins[2] - 1.0f)};
+							const int high[3]{plane_cell(triangle.maxs[0] + 1.0f), plane_cell(triangle.maxs[1] + 1.0f), plane_cell(triangle.maxs[2] + 1.0f)};
+							if (static_cast<std::int64_t>(high[0] - low[0] + 1) * (high[1] - low[1] + 1) * (high[2] - low[2] + 1) > 65536)
+							{
+								continue;
+							}
+
+							const auto index = static_cast<unsigned int>(opaque.size());
+							opaque.push_back(triangle);
+							for (auto x = low[0]; x <= high[0]; x++)
+							{
+								for (auto y = low[1]; y <= high[1]; y++)
+								{
+									for (auto z = low[2]; z <= high[2]; z++)
+									{
+										cells[plane_cell_key(x, y, z)].push_back(index);
+									}
+								}
+							}
+							continue;
+						}
+
+						float center[3];
+						for (auto axis = 0; axis < 3; axis++)
+						{
+							center[axis] = (triangle.mins[axis] + triangle.maxs[axis]) * 0.5f;
+						}
+
+						auto& counts = alpha_tested[material];
+						counts.second++;
+
+						const auto cell = cells.find(plane_cell_key(plane_cell(center[0]), plane_cell(center[1]), plane_cell(center[2])));
+						if (cell == cells.end())
+						{
+							continue;
+						}
+
+						for (const auto index : cell->second)
+						{
+							const auto& other = opaque[index];
+							const auto facing = triangle.normal[0] * other.normal[0] + triangle.normal[1] * other.normal[1] + triangle.normal[2] * other.normal[2];
+							const auto offset = other.normal[0] * center[0] + other.normal[1] * center[1] + other.normal[2] * center[2] - other.distance;
+							if (facing > 0.999f && std::abs(offset) < 0.5f
+								&& center[0] >= other.mins[0] - 0.5f && center[0] <= other.maxs[0] + 0.5f
+								&& center[1] >= other.mins[1] - 0.5f && center[1] <= other.maxs[1] + 0.5f
+								&& center[2] >= other.mins[2] - 0.5f && center[2] <= other.maxs[2] + 0.5f)
+							{
+								counts.first++;
+								break;
+							}
+						}
+					}
+				}
+			}
+
+			std::vector<std::string> names;
+			for (const auto& [material, counts] : alpha_tested)
+			{
+				if (counts.first * 2 >= counts.second && counts.first)
+				{
+					ZONETOOL_INFO("world material \"%s\": %u of %u alpha tested triangles lie on opaque world triangles",
+						material->info.name.get(), counts.first, counts.second);
+					names.emplace_back(material->info.name.get());
+				}
+			}
+
+			std::sort(names.begin(), names.end());
+			return names;
 		}
 
 		target::GfxWorld* convert(source::GfxWorld* asset, utils::memory::allocator& allocator)

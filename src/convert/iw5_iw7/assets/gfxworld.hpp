@@ -22,7 +22,16 @@ namespace zonetool::iw5::converter::iw7
 			}
 		};
 
+		struct plane_triangle
+		{
+			float normal[3];
+			float distance;
+			float mins[3];
+			float maxs[3];
+		};
+
 		zonetool::iw7::GfxWorld* convert(zonetool::iw5::GfxWorld* asset, utils::memory::allocator& allocator);
 		void dump(zonetool::iw5::GfxWorld* asset);
+		std::vector<std::string> find_coplanar_alpha_test_materials(zonetool::iw5::GfxWorld* asset);
 	}
 }
