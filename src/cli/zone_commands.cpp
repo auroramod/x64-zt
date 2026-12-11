@@ -173,6 +173,12 @@ namespace zonetool::cli
 
 	void dump_zone(const settings& settings, const std::span<const std::string> args)
 	{
+		if (!settings.game->dump_zone)
+		{
+			std::cout << std::format("dumpzone is not supported for {}\n", settings.game->name);
+			return;
+		}
+
 		constexpr std::string_view usage = "dumpzone <zone> [--target <game>]";
 
 		const auto target = target_argument(args, 1);
@@ -242,6 +248,12 @@ namespace zonetool::cli
 
 	void dump_asset(const settings& settings, const std::span<const std::string> args)
 	{
+		if (!settings.game->dump_asset)
+		{
+			std::cout << std::format("dumpasset is not supported for {}\n", settings.game->name);
+			return;
+		}
+
 		constexpr std::string_view usage = "dumpasset <type> <name|*> <zone> [--target <game>]";
 
 		const auto target = target_argument(args, 3);
@@ -268,6 +280,12 @@ namespace zonetool::cli
 
 	void verify_zone(const settings& settings, const std::span<const std::string> args)
 	{
+		if (!settings.game->verify_zone)
+		{
+			std::cout << std::format("verifyzone is not supported for {}\n", settings.game->name);
+			return;
+		}
+
 		if (!args.empty() && args.front() == "--all")
 		{
 			verify_all(settings);

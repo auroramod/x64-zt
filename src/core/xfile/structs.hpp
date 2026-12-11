@@ -350,6 +350,27 @@ namespace zonetool
 		std::string data;
 	};
 
+	constexpr std::size_t t7_block_count = 10;
+
+#pragma pack(push, 1)
+	struct t7_file_header
+	{
+		char magic[8];
+		std::uint32_t version;
+		t9_platform_data platform;
+		std::uint64_t unknown10;
+		std::uint32_t unknown18;
+		std::uint32_t archive_checksum[4];
+		char unknown2C[0x5C];
+		std::uint64_t unknown88;
+		t9_size_data size;
+		std::uint64_t block_sizes[t7_block_count];
+		t9_fastfile_info info;
+	};
+#pragma pack(pop)
+
+	static_assert(sizeof(t7_file_header) == 0x248);
+
 	struct t9_file_header
 	{
 		std::uint32_t version;

@@ -319,6 +319,7 @@ namespace zonetool::iw7
 				std::string token;
 				while (std::getline(stream, token, ','))
 				{
+					std::erase_if(token, [](const char c) { return c == '(' || c == ')'; });
 					char* end = nullptr;
 					const auto value = std::strtof(token.data(), &end);
 					if (end == token.data())
@@ -333,7 +334,14 @@ namespace zonetool::iw7
 					return std::nullopt;
 				}
 
-				return art_fog{args[0], args[1], args[2], args[3], args[4], args.size() >= 7 ? args[5] : 1.0f, std::nullopt};
+				std::optional<art_sun_fog> sun;
+				if (args.size() >= 15)
+				{
+					sun = art_sun_fog{std::format("{} {} {}", args[7], args[8], args[9]), std::format("{} {} {}", args[10], args[11], args[12]),
+						args[13], args[14]};
+				}
+
+				return art_fog{args[0], args[1], args[2], args[3], args[4], args.size() >= 7 ? args[5] : 1.0f, sun};
 			}
 
 			std::optional<float> vision_set_fog_number(const std::string& clean, const char* field)
@@ -417,7 +425,7 @@ namespace zonetool::iw7
 				}
 
 				std::smatch match;
-				const std::regex exp_fog(R"(setExpFog\s*\(([^)]+)\))", std::regex_constants::icase);
+				const std::regex exp_fog(R"(setExpFog\s*\(([^;]+)\)\s*;)", std::regex_constants::icase);
 				const auto fog = std::regex_search(clean, match, exp_fog) ? parse_exp_fog(match[1].str()) : parse_vision_set_fog(clean);
 				if (!fog || fog->half_dist <= 0.0f || fog->max_opacity <= 0.0f)
 				{

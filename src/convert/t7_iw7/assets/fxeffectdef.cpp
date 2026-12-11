@@ -1,0 +1,324 @@
+#include <std_include.hpp>
+#include "../include.hpp"
+#include "../probe.hpp"
+#include "fxeffectdef.hpp"
+#include "material.hpp"
+
+#include <iw7/assets/fxeffectdef.hpp>
+
+namespace zonetool::t7
+{
+	namespace converter::iw7
+	{
+		namespace fxeffectdef
+		{
+			namespace
+			{
+				bool is_readable(const void* ptr, std::size_t size)
+				{
+					return probe::readable(ptr, size);
+				}
+
+				const char* safe_name(const char* name)
+				{
+					return probe::name(name);
+				}
+
+				const char* asset_name(const void* asset)
+				{
+					if (!is_readable(asset, sizeof(void*)))
+					{
+						return nullptr;
+					}
+
+					return safe_name(*static_cast<const char* const*>(asset));
+				}
+
+
+				const char* convert_material_name(const char* name, utils::memory::allocator& allocator)
+				{
+					std::string clean = name;
+
+					const auto pos = clean.find_last_of("/\\");
+					const auto effect = clean.starts_with("ei/") || clean.starts_with("ec/") ||
+						clean.starts_with("el/") || clean.starts_with("vd/") ||
+						clean.starts_with("vdd/") || clean.starts_with("gfx_");
+
+					if (pos != std::string::npos)
+					{
+						clean = clean.substr(pos + 1);
+					}
+
+					for (auto i = 0u; i < clean.size(); i++)
+					{
+						switch (clean[i])
+						{
+						case '*':
+						case '|':
+						case ':':
+						case '?':
+						case '<':
+						case '>':
+						case '\"':
+							clean[i] = '_';
+							break;
+						}
+					}
+
+					return allocator.duplicate_string(effect ? "el/"s + clean : material::model_material_name(name));
+				}
+
+				template <typename T>
+				T* alias_asset(const void* asset, const char* name, utils::memory::allocator& allocator)
+				{
+					if (!asset || !name)
+					{
+						return nullptr;
+					}
+
+					const auto stub = allocator.allocate<T>();
+					stub->name = name;
+
+					return stub;
+				}
+
+				void convert_visuals(FxElemDef* def, FxElemVisuals* visuals,
+					zonetool::iw7::FxElemVisuals* new_visuals, utils::memory::allocator& allocator)
+				{
+					switch (def->elemType)
+					{
+					case FX_ELEM_TYPE_MODEL:
+					{
+						new_visuals->model = alias_asset<zonetool::iw7::XModel>(
+							visuals->model, asset_name(visuals->model), allocator);
+						break;
+					}
+					case FX_ELEM_TYPE_RUNNER:
+					{
+						new_visuals->effectDef.handle = alias_asset<zonetool::iw7::FxEffectDef>(
+							visuals->effectDef.name, safe_name(visuals->effectDef.name), allocator);
+						break;
+					}
+					case FX_ELEM_TYPE_SOUND:
+						new_visuals->soundName = safe_name(visuals->soundName.sound);
+						break;
+					case FX_ELEM_TYPE_OMNI_LIGHT:
+					case FX_ELEM_TYPE_UNKNOWN_9:
+					case FX_ELEM_TYPE_SPOT_LIGHT:
+					case FX_ELEM_TYPE_LENS_FLARE:
+					case FX_ELEM_TYPE_UNKNOWN_15:
+					case FX_ELEM_TYPE_UNKNOWN_16:
+						break;
+					default:
+					{
+						const auto* material = asset_name(visuals->material);
+						new_visuals->material = alias_asset<zonetool::iw7::Material>(visuals->material,
+							material ? convert_material_name(material, allocator) : nullptr, allocator);
+						break;
+					}
+					}
+				}
+
+				zonetool::iw7::FxElemDef convert_elem(FxElemDef* def, utils::memory::allocator& allocator)
+				{
+					zonetool::iw7::FxElemDef new_def{};
+
+					new_def.flags = def->flags;
+					new_def.flags2 = def->extraFlags;
+
+					std::memcpy(&new_def.spawn, &def->spawn, sizeof(new_def.spawn));
+					std::memcpy(&new_def.spawnRange, &def->spawnRange, sizeof(new_def.spawnRange));
+					std::memcpy(&new_def.fadeInRange, &def->fadeInRange, sizeof(new_def.fadeInRange));
+					std::memcpy(&new_def.fadeOutRange, &def->fadeOutRange, sizeof(new_def.fadeOutRange));
+					std::memcpy(&new_def.spawnDelayMsec, &def->spawnDelayMsec, sizeof(new_def.spawnDelayMsec));
+					std::memcpy(&new_def.lifeSpanMsec, &def->lifeSpanMsec, sizeof(new_def.lifeSpanMsec));
+					std::memcpy(new_def.spawnOrigin, def->spawnOrigin, sizeof(new_def.spawnOrigin));
+					std::memcpy(&new_def.spawnOffsetRadius, &def->spawnOffsetRadius, sizeof(new_def.spawnOffsetRadius));
+					std::memcpy(&new_def.spawnOffsetHeight, &def->spawnOffsetHeight, sizeof(new_def.spawnOffsetHeight));
+					std::memcpy(new_def.spawnAngles, def->spawnAngles, sizeof(new_def.spawnAngles));
+					std::memcpy(new_def.angularVelocity, def->angularVelocity, sizeof(new_def.angularVelocity));
+					std::memcpy(&new_def.initialRotation, &def->initialRotation, sizeof(new_def.initialRotation));
+					std::memcpy(&new_def.gravity, &def->gravity, sizeof(new_def.gravity));
+					std::memcpy(&new_def.reflectionFactor, &def->reflectionFactor, sizeof(new_def.reflectionFactor));
+					std::memcpy(&new_def.emitDist, &def->emitDist, sizeof(new_def.emitDist));
+					std::memcpy(&new_def.emitDistVariance, &def->emitDistVariance, sizeof(new_def.emitDistVariance));
+
+					new_def.spawnFrustumCullRadius = def->spawnFrustumCullRadius;
+
+					new_def.atlas.behavior = def->atlas.behavior;
+					new_def.atlas.index = def->atlas.index;
+					new_def.atlas.fps = def->atlas.fps;
+					new_def.atlas.loopCount = def->atlas.loopCount;
+					new_def.atlas.colIndexBits = def->atlas.colIndexBits;
+					new_def.atlas.rowIndexBits = def->atlas.rowIndexBits;
+					new_def.atlas.entryCount = def->atlas.indexRange;
+
+					new_def.elemType = static_cast<zonetool::iw7::FxElemType>(def->elemType);
+					new_def.visualCount = def->visualCount;
+					new_def.velIntervalCount = def->velIntervalCount;
+					new_def.visStateIntervalCount = def->visStateIntervalCount;
+
+					const auto vel_count = def->velIntervalCount + 1;
+					if (is_readable(def->velSamples, sizeof(zonetool::iw7::FxElemVelStateSample) * vel_count))
+					{
+						new_def.velSamples = reinterpret_cast<zonetool::iw7::FxElemVelStateSample*>(def->velSamples);
+					}
+					else
+					{
+						new_def.velIntervalCount = 0;
+						new_def.velSamples = allocator.allocate_array<zonetool::iw7::FxElemVelStateSample>(1);
+					}
+
+					const auto vis_count = def->visStateIntervalCount + 1;
+					if (is_readable(def->visSamples, sizeof(zonetool::iw7::FxElemVisStateSample) * vis_count))
+					{
+						new_def.visSamples = reinterpret_cast<zonetool::iw7::FxElemVisStateSample*>(def->visSamples);
+					}
+					else
+					{
+						new_def.visStateIntervalCount = 0;
+						new_def.visSamples = allocator.allocate_array<zonetool::iw7::FxElemVisStateSample>(1);
+					}
+
+					for (auto i = 0; i < 3; i++)
+					{
+						new_def.collBounds.midPoint[i] = (def->collMins[i] + def->collMaxs[i]) * 0.5f;
+						new_def.collBounds.halfSize[i] = (def->collMaxs[i] - def->collMins[i]) * 0.5f;
+					}
+
+					new_def.effectOnImpact.handle = alias_asset<zonetool::iw7::FxEffectDef>(
+						def->effectOnImpact.name, safe_name(def->effectOnImpact.name), allocator);
+					new_def.effectOnDeath.handle = alias_asset<zonetool::iw7::FxEffectDef>(
+						def->effectOnDeath.name, safe_name(def->effectOnDeath.name), allocator);
+					new_def.effectEmitted.handle = alias_asset<zonetool::iw7::FxEffectDef>(
+						def->effectEmitted.name, safe_name(def->effectEmitted.name), allocator);
+
+					new_def.sortOrder = def->displacement;
+					new_def.lightingFrac = def->lightingFrac;
+					new_def.litUnlitBlendFactor = 1.0f;
+
+					if (def->elemType == FX_ELEM_TYPE_DECAL)
+					{
+						if (def->visuals.markArray)
+						{
+							const auto marks = allocator.allocate_array<zonetool::iw7::FxElemMarkVisuals>(
+								def->visualCount);
+
+							for (auto i = 0; i < def->visualCount; i++)
+							{
+								for (auto m = 0; m < 2; m++)
+								{
+									auto* material = def->visuals.markArray[i].materials[m];
+									const auto* mat_name = asset_name(material);
+									marks[i].materials[m] = alias_asset<zonetool::iw7::Material>(material,
+										mat_name ? convert_material_name(mat_name, allocator) : nullptr,
+										allocator);
+								}
+							}
+
+							new_def.visuals.markArray = marks;
+						}
+					}
+					else if (def->visualCount > 1 && is_readable(def->visuals.array,
+						sizeof(FxElemVisuals) * def->visualCount))
+					{
+						const auto array = allocator.allocate_array<zonetool::iw7::FxElemVisuals>(
+							def->visualCount);
+
+						for (auto i = 0; i < def->visualCount; i++)
+						{
+							convert_visuals(def, &def->visuals.array[i], &array[i], allocator);
+						}
+
+						new_def.visuals.array = array;
+					}
+					else
+					{
+						new_def.visualCount = 1;
+						convert_visuals(def, &def->visuals.instance, &new_def.visuals.instance, allocator);
+					}
+
+					new_def.extended.unknownDef = nullptr;
+
+					return new_def;
+				}
+			}
+
+			zonetool::iw7::FxEffectDef* convert(FxEffectDef* asset, utils::memory::allocator& allocator)
+			{
+				const auto new_asset = allocator.allocate<zonetool::iw7::FxEffectDef>();
+
+				new_asset->name = safe_name(asset->name);
+
+				COPY_VALUE(flags);
+				COPY_VALUE(totalSize);
+				COPY_VALUE(msecLoopingLife);
+				COPY_VALUE(occlusionQueryDepthBias);
+				COPY_VALUE(occlusionQueryFadeIn);
+				COPY_VALUE(occlusionQueryFadeOut);
+
+				std::memcpy(&new_asset->occlusionQueryScaleRange, &asset->occlusionQueryScaleRange,
+					sizeof(new_asset->occlusionQueryScaleRange));
+
+				new_asset->elemDefCountLooping = asset->elemDefCountLooping;
+				new_asset->elemDefCountOneShot = asset->elemDefCountOneShot;
+				new_asset->elemDefCountEmission = asset->elemDefCountEmission;
+
+				new_asset->elemMaxRadius = std::max({ asset->boundingBoxDim[0],
+					asset->boundingBoxDim[1], asset->boundingBoxDim[2] }) * 0.5f;
+
+				const auto count = new_asset->elemDefCountLooping + new_asset->elemDefCountOneShot +
+					new_asset->elemDefCountEmission;
+
+				if (count <= 0 || !is_readable(asset->elemDefs, sizeof(FxElemDef)))
+				{
+					new_asset->elemDefs = nullptr;
+					new_asset->elemDefCountLooping = 0;
+					new_asset->elemDefCountOneShot = 0;
+					new_asset->elemDefCountEmission = 0;
+					return new_asset;
+				}
+
+				new_asset->elemDefs = allocator.allocate_array<zonetool::iw7::FxElemDef>(count);
+
+				auto converted = 0;
+				for (auto i = 0; i < count; i++)
+				{
+					if (!is_readable(&asset->elemDefs[i], sizeof(FxElemDef)))
+					{
+						break;
+					}
+
+					new_asset->elemDefs[converted++] = convert_elem(&asset->elemDefs[i], allocator);
+				}
+
+				if (converted < count)
+				{
+					ZONETOOL_WARNING("fx \"%s\" only had %i of its %i elements loaded",
+						new_asset->name, converted, count);
+
+					auto left = converted;
+					new_asset->elemDefCountLooping = std::min(new_asset->elemDefCountLooping, left);
+					left -= new_asset->elemDefCountLooping;
+					new_asset->elemDefCountOneShot = std::min(new_asset->elemDefCountOneShot, left);
+					left -= new_asset->elemDefCountOneShot;
+					new_asset->elemDefCountEmission = std::min(new_asset->elemDefCountEmission, left);
+				}
+
+				return new_asset;
+			}
+
+			void dump(FxEffectDef* asset)
+			{
+				if (!is_readable(asset, sizeof(FxEffectDef)) || !safe_name(asset->name))
+				{
+					return;
+				}
+
+				utils::memory::allocator allocator;
+				const auto converted_asset = convert(asset, allocator);
+				zonetool::iw7::fx_effect_def::dump(converted_asset);
+			}
+		}
+	}
+}

@@ -22,6 +22,7 @@ DUMPS = {
 	"s2": "s2/ship",
 	"s4": "s4/ship",
 	"s4_1.10": "s4/1.10",
+	"t7": "t7/ship",
 	"t9": "t9/ship",
 }
 FUNC_LINE = re.compile(r"^(\d+):; FUNC ([0-9a-fA-F]+) ([0-9a-fA-F]+) (.*)$")

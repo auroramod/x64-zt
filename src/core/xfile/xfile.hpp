@@ -16,6 +16,7 @@ namespace zonetool::xfile
 		t9,
 		iw9,
 		jup,
+		t7,
 	};
 
 	struct format
@@ -47,6 +48,7 @@ namespace zonetool::xfile
 		jup_file_header jup_header;
 		std::string jup_sections;
 		t9_file_header t9_header;
+		t7_file_header t7_header;
 		bool is_compressed = true;
 	};
 
@@ -129,6 +131,8 @@ namespace zonetool::xfile
 	void write_iw8(const std::filesystem::path& path, const format& format, const fastfile& file, std::string_view payload);
 
 	void write_t9(const std::filesystem::path& path, const format& format, const fastfile& file, std::string_view payload);
+
+	void write_t7(const std::filesystem::path& path, const format& format, const fastfile& file, std::string_view payload);
 
 	std::vector<stream_location> write_s2_pak(const std::filesystem::path& path, std::string_view header,
 		std::span<const std::filesystem::path> streams);

@@ -1,5 +1,5 @@
 games = {
-	known = {"h1", "h2", "iw3", "iw4", "iw5", "iw6", "iw7", "iw8", "s1", "s2", "s4", "t9", "iw9", "jup"},
+	known = {"h1", "h2", "iw3", "iw4", "iw5", "iw6", "iw7", "iw8", "s1", "s2", "s4", "t7", "t9", "iw9", "jup"},
 	enabled = {},
 	dependencies = {
 		h1 = function()
@@ -41,6 +41,9 @@ games = {
 		end,
 		s4 = function()
 			dependencies.use(directxtex)
+		end,
+		t7 = function()
+			dependencies.use(zlib, lz4)
 		end,
 		t9 = function()
 			dependencies.use(directxtex)
@@ -125,6 +128,11 @@ games = {
 		iw5_iw7 = function()
 			dependencies.use(flac)
 			gsc_tool.import_engine("iw5")
+			gsc_tool.import_engine("iw7")
+		end,
+		t7_iw7 = function()
+			dependencies.use(shader_tool, directxtex)
+			includedirs {directxtex.shaders}
 			gsc_tool.import_engine("iw7")
 		end,
 		t9_iw8 = function()

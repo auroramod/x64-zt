@@ -8,6 +8,7 @@
 #include <formats/vcdiff.hpp>
 #include <io/game_files.hpp>
 #include <utils/cryptography.hpp>
+#include <utils/compression.hpp>
 #include <utils/flags.hpp>
 #include <utils/io.hpp>
 
@@ -897,12 +898,12 @@ namespace zonetool::xfile
 			throw std::runtime_error(std::format("unknown zone compression {}", static_cast<int>(compression)));
 		}
 
-		std::string read_t9_blocks(byte_reader& reader, const t9_file_header& header)
+		std::string read_t9_blocks(byte_reader& reader, const t9_platform_data& platform, const t9_size_data& size)
 		{
-			const auto codec = t9_block_codec(header.platform.compression);
+			const auto codec = t9_block_codec(platform.compression);
 
 			std::string result;
-			result.reserve(header.size.size);
+			result.reserve(size.size);
 
 			while (true)
 			{
@@ -1003,7 +1004,7 @@ namespace zonetool::xfile
 				throw std::runtime_error("encrypted zones are not supported");
 			}
 
-			auto zone = read_t9_blocks(reader, header);
+			auto zone = read_t9_blocks(reader, header.platform, header.size);
 			if (zone.size() != header.size.size)
 			{
 				throw std::runtime_error(std::format("zone size 0x{:X} does not match data size 0x{:X}", header.size.size, zone.size()));
@@ -1018,6 +1019,47 @@ namespace zonetool::xfile
 			file.block_sizes.assign(std::begin(header.block_sizes), std::end(header.block_sizes));
 			file.payload = std::move(zone);
 			file.t9_header = header;
+			return file;
+		}
+
+		fastfile read_t7(const std::string_view data, const format& format)
+		{
+			if (format.block_count != t7_block_count)
+			{
+				throw std::runtime_error(std::format("T7 zones have {} blocks", t7_block_count));
+			}
+
+			byte_reader reader(data);
+			const auto header = reader.read<t7_file_header>();
+			const auto magic = std::string(header.magic, sizeof(header.magic));
+			if (magic != format.unsigned_magic)
+			{
+				throw std::runtime_error(std::format("unknown magic \"{}\"", magic));
+			}
+
+			if (header.version != format.version)
+			{
+				throw std::runtime_error(std::format("version {} is not {}", header.version, format.version));
+			}
+
+			if (header.platform.encrypted)
+			{
+				throw std::runtime_error("encrypted zones are not supported");
+			}
+
+			auto zone = read_t9_blocks(reader, header.platform, header.size);
+			if (zone.size() != header.size.size)
+			{
+				throw std::runtime_error(std::format("zone size 0x{:X} does not match data size 0x{:X}", header.size.size, zone.size()));
+			}
+
+			fastfile file{};
+			file.magic = magic;
+			file.version = header.version;
+			file.is_signed = false;
+			file.block_sizes.assign(std::begin(header.block_sizes), std::end(header.block_sizes));
+			file.payload = std::move(zone);
+			file.t7_header = header;
 			return file;
 		}
 	}
@@ -1060,6 +1102,11 @@ namespace zonetool::xfile
 		if (format.container == container::t9)
 		{
 			return read_t9(path, data, format);
+		}
+
+		if (format.container == container::t7)
+		{
+			return read_t7(data, format);
 		}
 
 		struct
@@ -1494,6 +1541,60 @@ namespace zonetool::xfile
 
 		append(output, t9_stream_header{});
 		output.resize((output.size() + 0x3F) & ~std::size_t(0x3F));
+
+		std::filesystem::create_directories(path.parent_path());
+		if (!utils::io::write_file(path.string(), output))
+		{
+			throw std::runtime_error(std::format("cannot write \"{}\"", path.string()));
+		}
+	}
+
+	void write_t7(const std::filesystem::path& path, const format& format, const fastfile& file, const std::string_view payload)
+	{
+		if (format.container != container::t7)
+		{
+			throw std::runtime_error("write_t7 needs the t7 container");
+		}
+
+		auto header = file.t7_header;
+		std::memcpy(header.magic, format.unsigned_magic.data(), sizeof(header.magic));
+		header.version = format.version;
+		header.platform.compression = t9_compression::zlib;
+		header.platform.encrypted = 0;
+		header.size.size = payload.size();
+		std::memset(header.info.signature, 0, sizeof(header.info.signature));
+		for (std::size_t i = 0; i < t7_block_count; i++)
+		{
+			header.block_sizes[i] = i < file.block_sizes.size() ? file.block_sizes[i] : 0;
+		}
+
+		const auto block_count = (payload.size() + t9_block_size - 1) / t9_block_size;
+		std::vector<std::string> blocks(block_count);
+		run_parallel(block_count, [&](const std::size_t index)
+		{
+			blocks[index] = utils::compression::zlib::compress(std::string(payload.substr(index * t9_block_size, t9_block_size)));
+		});
+
+		if (std::ranges::any_of(blocks, [](const std::string& block) { return block.empty(); }))
+		{
+			throw std::runtime_error("zlib compression failed");
+		}
+
+		std::string output;
+		append(output, header);
+		for (std::size_t i = 0; i < block_count; i++)
+		{
+			t9_stream_header stream{};
+			stream.compressed_size = static_cast<std::uint32_t>(blocks[i].size());
+			stream.decompressed_size = static_cast<std::uint32_t>(std::min(t9_block_size, payload.size() - i * t9_block_size));
+			stream.aligned_size = (stream.compressed_size + 3) & ~3u;
+			stream.offset = static_cast<std::uint32_t>(output.size());
+			append(output, stream);
+			output.append(blocks[i]);
+			output.append(stream.aligned_size - stream.compressed_size, '\0');
+		}
+
+		append(output, t9_stream_header{});
 
 		std::filesystem::create_directories(path.parent_path());
 		if (!utils::io::write_file(path.string(), output))

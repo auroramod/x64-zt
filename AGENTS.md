@@ -383,7 +383,7 @@ Address forms of the dumps:
 | Dumps | Addresses |
 |---|---|
 | `h1` (1.15), `iw8`, `iw9`, `s4`, `s4_1.10` | RVAs (image base 0). `asm_slice.py` accepts an RVA or a `0x140...` address |
-| `h1_1.4`, `h2`, `iw6`, `iw7`, `s1`, `s2` | Full addresses with image base `0x140000000` |
+| `h1_1.4`, `h2`, `iw6`, `iw7`, `s1`, `s2`, `t7` | Full addresses with image base `0x140000000` |
 | `t9` | Full addresses with image base `0x7ff6d7c90000`. Always give a full address, never an RVA |
 
 - `asm_slice.py` needs `ship_asm.txt` and `func_index.txt`. Search the other files with `grep`.
@@ -1022,7 +1022,7 @@ grep -n "struct GfxStateBits" -A12 src/games/h1/structs.hpp
 grep -n "r_smodelInstancedRenderer" re_reference/iw7/ship/strings.txt
 ```
 
-- Dump names: `h1` (1.15, RVAs), `h1_1.4` (full addresses), `h2`, `iw6`, `iw7`, `iw8` (1.20), `iw8_1.67` (full addresses `0x7ff7...`), `iw9`, `s1`, `s2`, `s4` (1.14), `s4_1.10`, `t9`.
+- Dump names: `h1` (1.15, RVAs), `h1_1.4` (full addresses), `h2`, `iw6`, `iw7`, `iw8` (1.20), `iw8_1.67` (full addresses `0x7ff7...`), `iw9`, `s1`, `s2`, `s4` (1.14), `s4_1.10`, `t7`, `t9`.
 - `-l` maps a call stack to function names. `-a` prints the lines around an address. `-c` lists every call site of a function.
 - `-r` searches the text of each line with a regex, not an address. Use it for a string label, a global or a field offset.
 - The build log names each asset that it parses. Search the log for the asset name.

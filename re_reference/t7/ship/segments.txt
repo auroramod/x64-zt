@@ -1,0 +1,12 @@
+; input BlackOps3_unpacked.exe imagebase 140000000
+140001000 142f7d000 .text type=2 perm=5
+142f7d000 142f87000 .interpr type=2 perm=5
+142f87000 1432d1000 .rdata type=3 perm=4
+1432d1000 15a8a8000 .data type=3 perm=6
+15a8a8000 15a972000 .pdata type=3 perm=4
+15a972000 15a973000 .tls type=3 perm=6
+15a973000 15a977000 _RDATA type=3 perm=4
+15aae6000 15aae88cc .idata type=3 perm=6
+15aae88cc 15aae9504 .idata type=1 perm=6
+15aae9504 15aaea000 .idata type=3 perm=6
+15aaea000 15fab7000 .text type=2 perm=5
