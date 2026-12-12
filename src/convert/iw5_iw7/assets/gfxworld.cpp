@@ -1099,6 +1099,44 @@ namespace zonetool::iw5::converter::iw7
 				return false;
 			}
 
+			float drawn_geometry_top(source::GfxWorld* asset)
+			{
+				std::unordered_set<unsigned int> sky_surfaces;
+				for (auto i = 0; i < asset->skyCount; i++)
+				{
+					const auto& sky = asset->skies[i];
+					for (auto j = 0; j < sky.skySurfCount; j++)
+					{
+						const auto sorted = sky.skyStartSurfs[j];
+						if (sorted >= 0 && static_cast<unsigned int>(sorted) < asset->dpvs.staticSurfaceCount)
+						{
+							sky_surfaces.insert(asset->dpvs.sortedSurfIndex[sorted]);
+						}
+					}
+				}
+
+				auto top = -FLT_MAX;
+				for (auto i = 0u; asset->dpvs.surfacesBounds && i < asset->surfaceCount; i++)
+				{
+					if (!sky_surfaces.contains(i))
+					{
+						const auto& bounds = asset->dpvs.surfacesBounds[i].bounds;
+						top = std::max(top, bounds.midPoint[2] + bounds.halfSize[2]);
+					}
+				}
+
+				for (auto i = 0u; i < asset->dpvs.smodelCount; i++)
+				{
+					if (asset->dpvs.smodelDrawInsts[i].model.value)
+					{
+						const auto& bounds = asset->dpvs.smodelInsts[i].bounds;
+						top = std::max(top, bounds.midPoint[2] + bounds.halfSize[2]);
+					}
+				}
+
+				return top;
+			}
+
 			std::unordered_set<std::uint64_t> collect_static_model_cells(source::GfxWorld* asset)
 			{
 				std::unordered_set<std::uint64_t> cells;
@@ -2144,16 +2182,27 @@ namespace zonetool::iw5::converter::iw7
 				// Occupied sample cells bucketed 8 to a side, so the probe builder can reject empty space
 				// without a lookup per sample cell.
 				std::unordered_set<std::uint64_t> coarse_samples;
+				std::unordered_map<std::uint32_t, int> column_floors;
+				const auto geometry_top = drawn_geometry_top(asset);
+				auto fill_ceiling = geometry_top > -FLT_MAX ? static_cast<int>(std::floor(geometry_top / 64.0f)) + 2048 + 1 : 0;
 				for (const auto& cell : grid_samples)
 				{
 					const auto key = cell.first;
-					coarse_samples.insert(grid_key(static_cast<int>(key >> 32) >> 3,
-						static_cast<int>((key >> 16) & 0xFFFF) >> 3, static_cast<int>(key & 0xFFFF) >> 3));
+					const auto x = static_cast<int>(key >> 32);
+					const auto y = static_cast<int>((key >> 16) & 0xFFFF);
+					const auto z = static_cast<int>(key & 0xFFFF);
+					coarse_samples.insert(grid_key(x >> 3, y >> 3, z >> 3));
+
+					auto& column_floor = column_floors.try_emplace((static_cast<std::uint32_t>(x >> 3) << 16) | static_cast<std::uint32_t>(y >> 3), z).first->second;
+					column_floor = std::min(column_floor, z);
+					fill_ceiling = std::max(fill_ceiling, z);
 				}
+
+				ZONETOOL_INFO("GfxWorld \"%s\": probe columns filled up to z %d (drawn geometry top %.0f)", asset->name.get(), (fill_ceiling - 2048 + 1) * 64, geometry_top);
 
 				if (!grid_samples.empty())
 				{
-					params.cell_occupied = [&grid_samples, &coarse_samples](const float* low, const float size)
+					params.cell_occupied = [&grid_samples, &coarse_samples, &column_floors, fill_ceiling](const float* low, const float size)
 					{
 						const auto low_x = static_cast<int>(std::floor(low[0] / 32.0f)) + 4096 - 1;
 						const auto high_x = static_cast<int>(std::floor((low[0] + size) / 32.0f)) + 4096 + 1;
@@ -2161,6 +2210,21 @@ namespace zonetool::iw5::converter::iw7
 						const auto high_y = static_cast<int>(std::floor((low[1] + size) / 32.0f)) + 4096 + 1;
 						const auto low_z = static_cast<int>(std::floor(low[2] / 64.0f)) + 2048 - 1;
 						const auto high_z = static_cast<int>(std::floor((low[2] + size) / 64.0f)) + 2048 + 1;
+
+						if (low_z <= fill_ceiling)
+						{
+							for (auto y = std::max(low_y, 0) >> 3; y <= std::min(high_y, 0xFFFF) >> 3; y++)
+							{
+								for (auto x = std::max(low_x, 0) >> 3; x <= std::min(high_x, 0xFFFF) >> 3; x++)
+								{
+									const auto column_floor = column_floors.find((static_cast<std::uint32_t>(x) << 16) | static_cast<std::uint32_t>(y));
+									if (column_floor != column_floors.end() && column_floor->second <= high_z)
+									{
+										return true;
+									}
+								}
+							}
+						}
 
 						auto near_samples = false;
 						for (auto z = std::max(low_z, 0) >> 3; !near_samples && z <= std::min(high_z, 0xFFFF) >> 3; z++)

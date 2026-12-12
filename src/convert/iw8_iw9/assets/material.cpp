@@ -13,6 +13,7 @@
 #include <DirectXPackedVector.h>
 #include <objidl.h>
 #include <dxcapi.h>
+#include <wrl/client.h>
 
 #include <bit>
 #include <filesystem>
@@ -42,6 +43,8 @@ namespace zonetool::iw8::converter::iw9::material
 		constexpr std::uint64_t h1_ocean_donor_techset = 0x401193ED2EA6EDC1;
 		constexpr std::uint64_t world_blend_vc_donor_techset = 0x638D04C8B8BC19CA;
 		constexpr std::uint64_t world_color_vs_hash = 0x5CCEA9D68177E139;
+		constexpr std::uint64_t world_vertex_alpha_donor_techset = 0x59C5334F86F88AB4;
+		constexpr std::uint64_t world_decal_color_vs_hash = 0x71251378B4FE35CA;
 		constexpr std::uint64_t flare_techset = 0x62F3C14E916AD3E0;
 		constexpr std::uint64_t masked_flare_techset = 0x649DA555B5E9BAB2;
 
@@ -50,6 +53,7 @@ namespace zonetool::iw8::converter::iw9::material
 		bool needs_h1_ocean_techset = false;
 		bool needs_h1_ocean_foam_techset = false;
 		bool needs_world_blend_vc_techset = false;
+		bool needs_world_vertex_alpha_techset = false;
 		std::unordered_set<std::uint64_t> common_techsets;
 		std::unordered_set<std::uint64_t> alpha_test_techsets;
 		std::unordered_set<std::uint64_t> wind_techsets;
@@ -574,6 +578,25 @@ namespace zonetool::iw8::converter::iw9::material
 			return has_techset_substring(asset, "iw7_lit_blend_vc");
 		}
 
+		bool is_world_lit_vertex_alpha_material(const Material* asset)
+		{
+			if (!asset || !asset->techniqueSet || !asset->techniqueSet->name || is_water_material(asset))
+			{
+				return false;
+			}
+
+			const std::string_view name = asset->techniqueSet->name;
+			const auto slash = name.find('/');
+			if (slash == std::string_view::npos)
+			{
+				return false;
+			}
+
+			const auto prefix = name.substr(0, slash);
+			return prefix.find('w') != std::string_view::npos && prefix.find('c') != std::string_view::npos
+				&& name.substr(slash + 1).starts_with("lit_") && name.find("_bad_") != std::string_view::npos;
+		}
+
 		bool has_distance_fade(const Material* asset)
 		{
 			for (auto i = 0; asset->constantTable && i < asset->constantCount; i++)
@@ -611,9 +634,9 @@ namespace zonetool::iw8::converter::iw9::material
 			return hash_value(target::xhash("iw8_iw9_world_blend_vc"));
 		}
 
-		std::uint64_t world_blend_vc_ps_hash(const std::size_t slot)
+		std::uint64_t world_vertex_alpha_techset_hash()
 		{
-			return hash_value(target::xhash("iw8_iw9_world_blend_vc_ps_" + std::to_string(slot)));
+			return hash_value(target::xhash("iw8_iw9_world_vertex_alpha"));
 		}
 
 		const stock_material* find_stock_material(const Material* asset, const std::map<int, const GfxImage*>& textures)
@@ -646,6 +669,17 @@ namespace zonetool::iw8::converter::iw9::material
 				for (const auto& stock : stock_materials())
 				{
 					if (stock.techset == world_blend_vc_donor_techset && stock.constants.size() == 9 && stock.textures.size() == 9)
+					{
+						return &stock;
+					}
+				}
+			}
+
+			if (is_world_lit_vertex_alpha_material(asset))
+			{
+				for (const auto& stock : stock_materials())
+				{
+					if (stock.techset == world_vertex_alpha_donor_techset && stock.constants.size() == 6 && stock.textures.size() == 9)
 					{
 						return &stock;
 					}
@@ -1729,6 +1763,7 @@ namespace zonetool::iw8::converter::iw9::material
 			const auto h1_ocean = is_h1_ocean_material(asset) && stock.techset == h1_ocean_donor_techset;
 			const auto h1_ocean_foam = h1_ocean && is_h1_ocean_foam_material(asset);
 			const auto world_blend_vc = is_world_lit_blend_vc_material(asset) && stock.techset == world_blend_vc_donor_techset;
+			const auto world_vertex_alpha = is_world_lit_vertex_alpha_material(asset) && stock.techset == world_vertex_alpha_donor_techset;
 			const auto result = allocator.allocate<target::Material>();
 			result->name = name(asset->name);
 			result->contents = convert_contents(asset);
@@ -1755,6 +1790,7 @@ namespace zonetool::iw8::converter::iw9::material
 			result->techniqueSet->name.value = smodel_effect ? smodel_effect_techset_hash()
 				: h1_ocean ? h1_ocean_techset_hash(h1_ocean_foam)
 				: world_blend_vc ? world_blend_vc_techset_hash()
+				: world_vertex_alpha ? world_vertex_alpha_techset_hash()
 				: stock.techset;
 			result->textureCount = static_cast<unsigned char>(stock.textures.size());
 			result->textureTable = convert_textures(asset, stock, textures, allocator);
@@ -2551,41 +2587,320 @@ float4 ps_main(ps_input input) : SV_Target0
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_TECHNIQUE_SET), target::xhash_name(custom_ts->name));
 		}
 
-		void dump_world_blend_vc_techset(const target::loaded_zone& zone, std::unordered_set<std::string>& shaders)
+		std::vector<std::string> metadata_refs(const std::string& line)
 		{
-			const target::MaterialTechniqueSet* donor_ts{};
-			const target::MaterialVertexShader* color_vs{};
-			for (const auto& asset : zone.assets)
+			std::vector<std::string> refs;
+			auto pos = line.find('{');
+			while (pos != std::string::npos && (pos = line.find('!', pos)) != std::string::npos)
 			{
-				if (!asset.referenced && asset.type == target::ASSET_TYPE_TECHNIQUE_SET
-					&& hash_value(static_cast<const target::MaterialTechniqueSet*>(asset.header)->name) == world_blend_vc_donor_techset)
+				auto end = pos + 1;
+				while (end < line.size() && std::isdigit(static_cast<unsigned char>(line[end])))
 				{
-					donor_ts = static_cast<const target::MaterialTechniqueSet*>(asset.header);
+					end++;
 				}
-				else if (!asset.referenced && asset.type == target::ASSET_TYPE_VERTEXSHADER
-					&& hash_value(static_cast<const target::MaterialVertexShader*>(asset.header)->name) == world_color_vs_hash)
+
+				if (end > pos + 1)
 				{
-					color_vs = static_cast<const target::MaterialVertexShader*>(asset.header);
+					refs.emplace_back(line.substr(pos, end - pos));
+				}
+				pos = end;
+			}
+
+			return refs;
+		}
+
+		std::vector<std::string> metadata_fields(const std::string& line)
+		{
+			const auto begin = line.find("!{") + 2;
+			std::vector<std::string> fields;
+			for (auto& field : utils::string::split(line.substr(begin, line.rfind('}') - begin), ','))
+			{
+				fields.emplace_back(field.substr(field.find_first_not_of(' ')));
+			}
+
+			return fields;
+		}
+
+		std::string join_fields(const std::vector<std::string>& fields)
+		{
+			std::string result;
+			for (const auto& field : fields)
+			{
+				result += (result.empty() ? "" : ", ") + field;
+			}
+
+			return result;
+		}
+
+		std::string add_vertex_alpha_input_ir(const std::string& ir)
+		{
+			auto lines = utils::string::split(ir, '\n');
+			std::unordered_map<std::string, std::size_t> metadata;
+			auto next_id = 0;
+			for (std::size_t i = 0; i < lines.size(); i++)
+			{
+				if (lines[i].size() > 1 && lines[i][0] == '!' && std::isdigit(static_cast<unsigned char>(lines[i][1])))
+				{
+					const auto id = lines[i].substr(0, lines[i].find(' '));
+					metadata[id] = i;
+					next_id = std::max(next_id, std::stoi(id.substr(1)) + 1);
 				}
 			}
 
+			const auto node = [&](const std::string& id) -> std::string&
+			{
+				const auto found = metadata.find(id);
+				if (found == metadata.end())
+				{
+					throw std::runtime_error("DXIL metadata " + id + " is missing");
+				}
+				return lines[found->second];
+			};
+
+			const auto named_node = [&](const std::string& name) -> std::string&
+			{
+				for (const auto& line : lines)
+				{
+					if (line.starts_with("!" + name + " = !{!"))
+					{
+						return node(metadata_refs(line).at(0));
+					}
+				}
+				throw std::runtime_error("DXIL metadata " + name + " is missing");
+			};
+
+			const auto signatures = metadata_refs(node(metadata_refs(named_node("dx.entryPoints")).at(0)));
+			const auto inputs = signatures.at(0);
+			const auto elements = metadata_refs(node(inputs));
+			std::string semantic_index;
+			for (const auto& element : elements)
+			{
+				auto fields = metadata_fields(node(element));
+				if (fields.size() < 11)
+				{
+					throw std::runtime_error("DXIL signature element " + element + " has an unknown layout");
+				}
+
+				const auto row = std::stoi(fields[8].substr(4));
+				if (row >= 1)
+				{
+					fields[8] = "i32 " + std::to_string(row + 1);
+				}
+
+				semantic_index = semantic_index.empty() ? fields[4] : semantic_index;
+				node(element) = element + " = !{" + join_fields(fields) + "}";
+			}
+
+			const auto color_id = std::to_string(elements.size());
+			const auto usage = "!" + std::to_string(next_id);
+			const auto color = "!" + std::to_string(next_id + 1);
+			auto& input_list = node(inputs);
+			input_list.insert(input_list.rfind('}'), ", " + color);
+			lines.emplace_back(usage + " = !{i32 3, i32 1}");
+			lines.emplace_back(color + " = !{i32 " + color_id + ", !\"COLOR\", i8 9, i8 0, " + semantic_index + ", i8 2, i32 1, i8 4, i32 1, i8 0, " + usage + "}");
+
+			auto& view_state = named_node("dx.viewIdState");
+			std::vector<std::int64_t> values;
+			for (auto pos = view_state.find("i32 ", view_state.find("[i32 ")); pos != std::string::npos; pos = view_state.find("i32 ", pos + 4))
+			{
+				values.emplace_back(std::stoll(view_state.substr(pos + 4)));
+			}
+
+			const auto input_count = values.at(0);
+			const auto output_count = values.at(1);
+			const auto words = (output_count + 31) / 32;
+			if (static_cast<std::int64_t>(values.size()) != 2 + input_count * words)
+			{
+				throw std::runtime_error("DXIL view id state has an unknown layout");
+			}
+
+			std::vector<std::int64_t> color_row(4 * words);
+			for (auto word = 0; word < words; word++)
+			{
+				const auto bits = std::min<std::int64_t>(32, output_count - 32 * word);
+				color_row[word] = static_cast<std::int32_t>(bits == 32 ? 0xFFFFFFFFu : (1u << bits) - 1);
+			}
+
+			values.insert(values.begin() + 2 + 4 * words, color_row.begin(), color_row.end());
+			values[0] += 4;
+			std::vector<std::string> value_fields;
+			for (const auto value : values)
+			{
+				value_fields.emplace_back("i32 " + std::to_string(value));
+			}
+			view_state = view_state.substr(0, view_state.find(" = ")) + " = !{[" + std::to_string(values.size()) + " x i32] [" + join_fields(value_fields) + "]}";
+
+			std::unordered_set<std::string> targets;
+			for (const auto& element : metadata_refs(node(signatures.at(1))))
+			{
+				const auto fields = metadata_fields(node(element));
+				if (fields.size() > 1 && fields[1] == "!\"SV_Target\"")
+				{
+					targets.emplace(fields[0].substr(4));
+				}
+			}
+
+			if (ir.find("declare float @dx.op.loadInput.f32(") == std::string::npos)
+			{
+				throw std::runtime_error("DXIL pixel shader reads no inputs");
+			}
+
+			const std::string store = "call void @dx.op.storeOutput.f32(i32 5, i32 ";
+			std::string result;
+			auto stores = 0;
+			auto entry_found = false;
+			for (const auto& line : lines)
+			{
+				const auto pos = line.find(store);
+				if (pos == std::string::npos)
+				{
+					result += line + "\n";
+					if (line.starts_with("define void @"))
+					{
+						result += "  %zt.vertex_alpha = call float @dx.op.loadInput.f32(i32 4, i32 " + color_id + ", i32 0, i8 0, i32 undef)\n";
+						entry_found = true;
+					}
+					continue;
+				}
+
+				const auto element_end = line.find(',', pos + store.size());
+				const auto value_begin = line.find(", float ", element_end) + 8;
+				const auto value_end = line.find(')', value_begin);
+				if (!targets.contains(line.substr(pos + store.size(), element_end - pos - store.size())))
+				{
+					result += line + "\n";
+					continue;
+				}
+
+				const auto scaled = "%zt.vertex_alpha." + std::to_string(stores++);
+				result += line.substr(0, pos) + scaled + " = fmul fast float " + line.substr(value_begin, value_end - value_begin) + ", %zt.vertex_alpha\n";
+				result += line.substr(0, value_begin) + scaled + line.substr(value_end) + "\n";
+			}
+
+			if (!entry_found || !stores)
+			{
+				throw std::runtime_error("DXIL pixel shader has no entry point or no render target output");
+			}
+
+			return result;
+		}
+
+		std::string dxc_errors(IDxcOperationResult* result)
+		{
+			Microsoft::WRL::ComPtr<IDxcBlobEncoding> errors;
+			if (FAILED(result->GetErrorBuffer(&errors)) || !errors)
+			{
+				return {};
+			}
+
+			return {static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize()};
+		}
+
+		std::vector<std::uint8_t> add_vertex_alpha_input(const target::MaterialPixelShader* shader)
+		{
+			const auto compiler_module = load_dxcompiler();
+			const auto validator_module = GetModuleHandleW(L"dxil.dll");
+			if (!compiler_module || !validator_module)
+			{
+				throw std::runtime_error("cannot load dxcompiler.dll and dxil.dll for the IW9 vertex alpha shader");
+			}
+
+			const auto create_instance = reinterpret_cast<DxcCreateInstanceProc>(GetProcAddress(compiler_module, "DxcCreateInstance"));
+			const auto create_validator = reinterpret_cast<DxcCreateInstanceProc>(GetProcAddress(validator_module, "DxcCreateInstance"));
+			Microsoft::WRL::ComPtr<IDxcUtils> dxc_utils;
+			Microsoft::WRL::ComPtr<IDxcCompiler3> compiler;
+			Microsoft::WRL::ComPtr<IDxcOptimizer> optimizer;
+			Microsoft::WRL::ComPtr<IDxcAssembler> assembler;
+			Microsoft::WRL::ComPtr<IDxcValidator> validator;
+			if (!create_instance || !create_validator
+				|| FAILED(create_instance(CLSID_DxcUtils, IID_PPV_ARGS(&dxc_utils)))
+				|| FAILED(create_instance(CLSID_DxcCompiler, IID_PPV_ARGS(&compiler)))
+				|| FAILED(create_instance(CLSID_DxcOptimizer, IID_PPV_ARGS(&optimizer)))
+				|| FAILED(create_instance(CLSID_DxcAssembler, IID_PPV_ARGS(&assembler)))
+				|| FAILED(create_validator(CLSID_DxcValidator, IID_PPV_ARGS(&validator))))
+			{
+				throw std::runtime_error("cannot create the DXC instances for the IW9 vertex alpha shader");
+			}
+
+			const DxcBuffer program{shader->prog.loadDef.program, shader->prog.loadDef.programSize, 0};
+			Microsoft::WRL::ComPtr<IDxcResult> disassembly;
+			Microsoft::WRL::ComPtr<IDxcBlobUtf8> text;
+			if (FAILED(compiler->Disassemble(&program, IID_PPV_ARGS(&disassembly)))
+				|| FAILED(disassembly->GetOutput(DXC_OUT_DISASSEMBLY, IID_PPV_ARGS(&text), nullptr)) || !text)
+			{
+				throw std::runtime_error("cannot disassemble IW9 pixel shader \"" + std::string(target::xhash_name(shader->name)) + "\"");
+			}
+
+			const auto patched = add_vertex_alpha_input_ir(std::string(text->GetStringPointer(), text->GetStringLength()));
+			Microsoft::WRL::ComPtr<IDxcBlobEncoding> source;
+			Microsoft::WRL::ComPtr<IDxcBlob> bitcode;
+			Microsoft::WRL::ComPtr<IDxcBlobEncoding> optimizer_text;
+			if (FAILED(dxc_utils->CreateBlob(patched.data(), static_cast<UINT32>(patched.size()), DXC_CP_UTF8, &source))
+				|| FAILED(optimizer->RunOptimizer(source.Get(), nullptr, 0, &bitcode, &optimizer_text)) || !bitcode)
+			{
+				throw std::runtime_error("cannot parse the vertex alpha DXIL of \"" + std::string(target::xhash_name(shader->name)) + "\"");
+			}
+
+			Microsoft::WRL::ComPtr<IDxcOperationResult> assembled;
+			Microsoft::WRL::ComPtr<IDxcBlob> container;
+			HRESULT status = E_FAIL;
+			if (FAILED(assembler->AssembleToContainer(bitcode.Get(), &assembled)) || FAILED(assembled->GetStatus(&status)) || FAILED(status)
+				|| FAILED(assembled->GetResult(&container)) || !container)
+			{
+				throw std::runtime_error("cannot assemble the vertex alpha DXIL of \"" + std::string(target::xhash_name(shader->name)) + "\": "
+					+ (assembled ? dxc_errors(assembled.Get()) : ""));
+			}
+
+			Microsoft::WRL::ComPtr<IDxcOperationResult> validation;
+			if (FAILED(validator->Validate(container.Get(), DxcValidatorFlags_InPlaceEdit, &validation)) || FAILED(validation->GetStatus(&status)) || FAILED(status))
+			{
+				throw std::runtime_error("the vertex alpha DXIL of \"" + std::string(target::xhash_name(shader->name)) + "\" is not valid: "
+					+ (validation ? dxc_errors(validation.Get()) : ""));
+			}
+
+			const auto* bytes = static_cast<const std::uint8_t*>(container->GetBufferPointer());
+			std::vector<std::uint8_t> result(bytes, bytes + container->GetBufferSize());
+			if (result.size() < 20 || std::all_of(result.begin() + 4, result.begin() + 20, [](const std::uint8_t b) { return b == 0; }))
+			{
+				throw std::runtime_error("the vertex alpha DXIL of \"" + std::string(target::xhash_name(shader->name)) + "\" is unsigned");
+			}
+
+			return result;
+		}
+
+		template <typename T>
+		const T* find_stock_asset(const target::loaded_zone& zone, const target::XAssetType type, const std::uint64_t hash)
+		{
+			for (const auto& asset : zone.assets)
+			{
+				if (!asset.referenced && asset.type == type && hash_value(static_cast<const T*>(asset.header)->name) == hash)
+				{
+					return static_cast<const T*>(asset.header);
+				}
+			}
+
+			return nullptr;
+		}
+
+		void dump_color_techset(const target::loaded_zone& zone, std::unordered_set<std::string>& shaders, const std::uint64_t donor_techset,
+			const std::uint64_t color_vs_hash, const std::string& name, const std::function<std::vector<std::uint8_t>(const target::MaterialPixelShader*)>& make_ps)
+		{
+			const auto* donor_ts = find_stock_asset<target::MaterialTechniqueSet>(zone, target::ASSET_TYPE_TECHNIQUE_SET, donor_techset);
+			const auto* color_vs = find_stock_asset<target::MaterialVertexShader>(zone, target::ASSET_TYPE_VERTEXSHADER, color_vs_hash);
 			if (!donor_ts || !donor_ts->maskedTechniques || !color_vs)
 			{
-				ZONETOOL_WARNING("IW9 world_blend_vc donor techset \"%s\" or VS \"%s\" is missing from \"%s\"",
-					target::xhash_name({world_blend_vc_donor_techset}).data(),
-					target::xhash_name({world_color_vs_hash}).data(), stock_techset_zone);
+				ZONETOOL_WARNING("IW9 %s donor techset \"%s\" or VS \"%s\" is missing from \"%s\"", name.data(),
+					target::xhash_name({donor_techset}).data(), target::xhash_name({color_vs_hash}).data(), stock_techset_zone);
 				return;
 			}
 
-			const auto& dxil = compile_world_blend_vc_ps_dxil();
-			const auto dxil_hash = fnv1a_32(dxil.data(), dxil.size());
 			shaders.emplace(target::get_asset_name(target::ASSET_TYPE_VERTEXSHADER, color_vs));
 
 			utils::memory::allocator allocator;
 			const auto count = target::get_technique_count(donor_ts);
 			auto* custom_ts = allocator.allocate<target::MaterialTechniqueSet>();
 			*custom_ts = *donor_ts;
-			custom_ts->name.value = world_blend_vc_techset_hash();
+			custom_ts->name.value = hash_value(target::xhash(name));
 			custom_ts->maskedTechniques = allocator.allocate_array<target::MaterialTechnique*>(count);
 			for (std::size_t i = 0; i < count; i++)
 			{
@@ -2595,12 +2910,17 @@ float4 ps_main(ps_input input) : SV_Target0
 					continue;
 				}
 
+				const auto dxil = make_ps(src_tech->pixelShader);
+				const auto dxil_hash = fnv1a_32(dxil.data(), dxil.size());
+				auto* program = allocator.allocate_array<char>(dxil.size());
+				std::memcpy(program, dxil.data(), dxil.size());
+
 				auto* custom_ps = allocator.allocate<target::MaterialPixelShader>();
 				std::memcpy(custom_ps, src_tech->pixelShader, sizeof(target::MaterialPixelShader));
-				custom_ps->name.value = world_blend_vc_ps_hash(i);
+				custom_ps->name.value = hash_value(target::xhash(name + "_ps_" + std::to_string(i)));
 				custom_ps->debugName = const_cast<char*>("");
 				custom_ps->prog.shader = nullptr;
-				custom_ps->prog.loadDef.program = reinterpret_cast<char*>(const_cast<std::uint8_t*>(dxil.data()));
+				custom_ps->prog.loadDef.program = program;
 				custom_ps->prog.loadDef.programSize = static_cast<unsigned int>(dxil.size());
 				std::memcpy(reinterpret_cast<unsigned char*>(&custom_ps->prog.loadDef) + 12, &dxil_hash, sizeof(dxil_hash));
 				target::pixel_shader::dump(custom_ps);
@@ -2608,7 +2928,7 @@ float4 ps_main(ps_input input) : SV_Target0
 
 				auto* dst_tech = allocator.allocate<target::MaterialTechnique>();
 				*dst_tech = *src_tech;
-				dst_tech->name.value = hash_value(target::xhash("iw8_iw9_world_blend_vc_t" + std::to_string(i)));
+				dst_tech->name.value = hash_value(target::xhash(name + "_t" + std::to_string(i)));
 				dst_tech->vertexShader = const_cast<target::MaterialVertexShader*>(color_vs);
 				dst_tech->pixelShader = custom_ps;
 
@@ -2618,7 +2938,7 @@ float4 ps_main(ps_input input) : SV_Target0
 					dst_tech->pipelineStates = allocator.allocate_array<target::Packed128>(pso_count);
 					for (std::size_t p = 0; p < pso_count; p++)
 					{
-						dst_tech->pipelineStates[p].p0 = hash_value(target::xhash("iw8_iw9_world_blend_vc_pso_" + std::to_string(i) + "_" + std::to_string(p)));
+						dst_tech->pipelineStates[p].p0 = hash_value(target::xhash(name + "_pso_" + std::to_string(i) + "_" + std::to_string(p)));
 						dst_tech->pipelineStates[p].p1 = 0;
 					}
 				}
@@ -2650,8 +2970,15 @@ float4 ps_main(ps_input input) : SV_Target0
 			}
 			if (needs_world_blend_vc_techset)
 			{
-				dump_world_blend_vc_techset(zone, shaders);
+				dump_color_techset(zone, shaders, world_blend_vc_donor_techset, world_color_vs_hash, "iw8_iw9_world_blend_vc",
+					[](const target::MaterialPixelShader*) { return compile_world_blend_vc_ps_dxil(); });
 				needs_world_blend_vc_techset = false;
+			}
+			if (needs_world_vertex_alpha_techset)
+			{
+				dump_color_techset(zone, shaders, world_vertex_alpha_donor_techset, world_decal_color_vs_hash, "iw8_iw9_world_vertex_alpha",
+					add_vertex_alpha_input);
+				needs_world_vertex_alpha_techset = false;
 			}
 
 			for (const auto& asset : zone.assets)
@@ -2776,6 +3103,10 @@ float4 ps_main(ps_input input) : SV_Target0
 		{
 			needs_world_blend_vc_techset = true;
 		}
+		else if (is_world_lit_vertex_alpha_material(asset) && stock->techset == world_vertex_alpha_donor_techset)
+		{
+			needs_world_vertex_alpha_techset = true;
+		}
 		else if (stock->techset_common)
 		{
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_TECHNIQUE_SET), ","s + target::xhash_name({stock->techset}));
@@ -2892,7 +3223,7 @@ float4 ps_main(ps_input input) : SV_Target0
 	void dump_donor_techsets()
 	{
 		if (donor_techsets.empty() && !needs_smodel_effect_techset && !needs_h1_ocean_techset
-			&& !needs_h1_ocean_foam_techset && !needs_world_blend_vc_techset)
+			&& !needs_h1_ocean_foam_techset && !needs_world_blend_vc_techset && !needs_world_vertex_alpha_techset)
 		{
 			return;
 		}
