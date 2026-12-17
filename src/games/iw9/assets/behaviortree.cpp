@@ -1,0 +1,165 @@
+#include <std_include.hpp>
+#include "behaviortree.hpp"
+
+namespace zonetool::iw9
+{
+	template <typename Walk>
+	void behavior_tree::walk(Walk walk, BehaviorTree& asset)
+	{
+		if (const auto nodes = walk.array(asset.nodes, asset.nodeCount, 7))
+		{
+			for (auto i = 0u; i < asset.nodeCount; i++)
+			{
+				walk.string(nodes[i].name);
+			}
+		}
+		walk.array(asset.funcIDs, asset.numFuncIDs, 3);
+		walk.array(asset.decorators, asset.decoratorCount, 1);
+	}
+
+	namespace
+	{
+		template <typename Walk>
+		void walk_values(Walk& walk, BehaviorSequencerValue*& values, const int count)
+		{
+			if (const auto entries = walk.array(values, count, 3))
+			{
+				for (auto i = 0; i < count; i++)
+				{
+					if (entries[i].type == 1)
+					{
+						walk.script_string(entries[i].value);
+					}
+				}
+			}
+		}
+
+		template <typename Walk>
+		void walk_value_list(Walk& walk, BehaviorSequencerValueList& list)
+		{
+			walk.script_string(list.name);
+			walk_values(walk, list.values, list.valueCount);
+		}
+	}
+
+	template <typename Walk>
+	void behavior_sequencer::walk(Walk walk, BehaviorSequencer& asset)
+	{
+		walk.script_string(asset.unknown8);
+
+		if (const auto entries = walk.array(asset.unknown10, asset.numUnknown10, 3))
+		{
+			for (auto i = 0; i < asset.numUnknown10; i++)
+			{
+				walk.script_string(entries[i].unknown0);
+				if (entries[i].hasUnknown8 == 1)
+				{
+					walk.script_string(entries[i].unknown8);
+				}
+			}
+		}
+
+		walk.script_strings(asset.unknown20, asset.numUnknown20);
+
+		if (const auto steps = walk.array(asset.steps, asset.stepCount, 7))
+		{
+			for (auto i = 0; i < asset.stepCount; i++)
+			{
+				auto& step = steps[i];
+				walk.array(step.unknown8, step.numUnknown8, 3);
+				walk.array(step.unknown18, step.numUnknown18, 3);
+
+				if (step.dataType == 1)
+				{
+					for (auto& list : step.data.params.lists)
+					{
+						walk_value_list(walk, list);
+					}
+				}
+				else if (step.dataType == 2)
+				{
+					walk_values(walk, step.data.branch.unknown8, step.data.branch.numUnknown8);
+					walk.script_string(step.data.branch.unknown18);
+					walk_values(walk, step.data.branch.unknown28, step.data.branch.numUnknown28);
+					walk.script_string(step.data.branch.unknown38);
+				}
+
+				walk.script_string(step.unknownB8);
+				walk.script_string(step.unknownBC);
+				walk.script_string(step.unknownC0);
+				walk.script_string(step.unknownC4);
+			}
+		}
+
+		walk.array(asset.unknown40, asset.numUnknown40, 3);
+
+		if (const auto entries = walk.array(asset.unknown50, asset.numUnknown50, 3))
+		{
+			for (auto i = 0; i < asset.numUnknown50; i++)
+			{
+				if (entries[i].type == 2)
+				{
+					walk.script_string(entries[i].unknown0);
+					if (entries[i].hasUnknown8 == 1)
+					{
+						walk.script_string(entries[i].unknown8);
+					}
+				}
+			}
+		}
+
+		if (const auto entries = walk.array(asset.unknown60, asset.numUnknown60, 7))
+		{
+			for (auto i = 0; i < asset.numUnknown60; i++)
+			{
+				const auto type = entries[i].type;
+				if (type < 3 || type == 4)
+				{
+					walk.script_string(entries[i].list.name);
+				}
+				else if (type == 9)
+				{
+					walk_value_list(walk, entries[i].list);
+				}
+			}
+		}
+
+		walk.script_string(asset.unknown68);
+		walk.script_string(asset.unknown6C);
+		walk.script_string(asset.unknown70);
+	}
+
+	template <typename Walk>
+	void ai_event_list::walk(Walk walk, AIEventList& asset)
+	{
+		walk.array(asset.events, asset.eventCount, 7);
+	}
+
+	template <typename Walk>
+	void ai_interaction::walk(Walk walk, AIInteraction& asset)
+	{
+		walk.script_string(asset.unknown8);
+		walk.script_strings(asset.unknown10, asset.numUnknown10);
+		walk.script_strings(asset.unknown20, asset.numUnknown20);
+		walk.script_strings(asset.unknown30, asset.numUnknown30);
+		if (const auto entries = walk.array(asset.entries, asset.numEntries, 7))
+		{
+			for (auto i = 0; i < asset.numEntries; i++)
+			{
+				auto& anims = entries[i].anims;
+				walk.script_string(entries[i].unknown0);
+				walk.asset(ASSET_TYPE_AI_ASM, anims.aiAsm);
+				walk_asset_array(walk, ASSET_TYPE_AI_ANIM_SET, anims.animsets, anims.numAnimsets);
+				walk.script_string(anims.unknown18);
+				walk.script_string(anims.unknown1C);
+				walk.script_string(anims.unknown20);
+			}
+		}
+		walk.asset(ASSET_TYPE_BEHAVIORSEQUENCER, asset.behaviorSequencer);
+	}
+
+	template class walked_asset<ai_event_list, AIEventList, ASSET_TYPE_AI_EVENTLIST>;
+	template class walked_asset<ai_interaction, AIInteraction, ASSET_TYPE_AI_INTERACTION>;
+	template class walked_asset<behavior_sequencer, BehaviorSequencer, ASSET_TYPE_BEHAVIORSEQUENCER>;
+	template class walked_asset<behavior_tree, BehaviorTree, ASSET_TYPE_BEHAVIOR_TREE>;
+}

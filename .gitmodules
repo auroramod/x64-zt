@@ -1,0 +1,48 @@
+[submodule "deps/GSL"]
+	path = deps/GSL
+	url = https://github.com/Microsoft/GSL.git
+[submodule "deps/libtommath"]
+	path = deps/libtommath
+	url = https://github.com/libtom/libtommath.git
+	branch = develop
+[submodule "deps/libtomcrypt"]
+	path = deps/libtomcrypt
+	url = https://github.com/libtom/libtomcrypt.git
+	branch = develop
+[submodule "deps/zlib"]
+	path = deps/zlib
+	url = https://github.com/madler/zlib.git
+	branch = develop
+[submodule "deps/zstd"]
+	path = deps/zstd
+	url = https://github.com/facebook/zstd.git
+[submodule "deps/lz4"]
+	path = deps/lz4
+	url = https://github.com/lz4/lz4
+[submodule "deps/DirectXTex"]
+	path = deps/DirectXTex
+	url = https://github.com/microsoft/DirectXTex
+[submodule "deps/gsc-tool"]
+	path = deps/gsc-tool
+	url = https://github.com/Joelrau/gsc-tool.git
+[submodule "deps/json"]
+	path = deps/json
+	url = https://github.com/nlohmann/json.git
+[submodule "deps/shader-tool"]
+	path = deps/shader-tool
+	url = https://github.com/alicealys/shader-tool.git
+[submodule "deps/stb"]
+	path = deps/stb
+	url = https://github.com/nothings/stb
+[submodule "deps/CascLib"]
+	path = deps/CascLib
+	url = https://github.com/ladislav-zezula/CascLib
+[submodule "deps/glaze"]
+	path = deps/glaze
+	url = https://github.com/stephenberry/glaze.git
+[submodule "deps/opus"]
+	path = deps/opus
+	url = https://github.com/xiph/opus.git
+[submodule "deps/flac"]
+	path = deps/flac
+	url = https://github.com/xiph/flac.git

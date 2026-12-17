@@ -1,0 +1,551 @@
+#include <std_include.hpp>
+
+#include "../include.hpp"
+#include "material.hpp"
+#include "gfximage.hpp"
+#include "techset.hpp"
+#include "scriptfile.hpp"
+
+#include <utils/string.hpp>
+
+namespace zonetool::iw7::converter::h1::material
+{
+	namespace
+	{
+		namespace target = zonetool::h1;
+
+		std::vector<Material*> pending_materials;
+		std::unordered_map<std::string, Material*> pending_by_name;
+
+		std::uint32_t texture_name_hash(const std::string_view name)
+		{
+			std::uint32_t hash = 0;
+			for (const auto c : name)
+			{
+				hash = (static_cast<std::uint8_t>(c) | 0x20) ^ (hash * 33);
+			}
+
+			return hash;
+		}
+
+		struct texture_role
+		{
+			std::string base;
+			std::string layer;
+		};
+
+		const std::unordered_map<std::uint32_t, texture_role>& texture_roles()
+		{
+			static const auto roles = []
+			{
+				std::unordered_map<std::uint32_t, texture_role> result;
+				for (const auto* base : {"colorMap", "normalMap", "specularMap", "detailMap", "detailNormalMap", "occlusionMap", "emissiveMap",
+					"revealMap", "maskMap", "parallaxMap", "displacementMap", "thicknessMap"})
+				{
+					for (const auto* layer : {"", "0", "1", "2", "3", "4", "5", "6", "7"})
+					{
+						result.try_emplace(texture_name_hash(std::string(base) + layer), texture_role{base, layer});
+					}
+				}
+
+				return result;
+			}();
+
+			return roles;
+		}
+
+		const MaterialTextureDef* find_texture(const Material* asset, const std::string& name)
+		{
+			const auto hash = texture_name_hash(name);
+			for (auto i = 0; i < asset->textureCount; i++)
+			{
+				if (asset->textureTable[i].nameHash == hash && asset->textureTable[i].image)
+				{
+					return &asset->textureTable[i];
+				}
+			}
+
+			return nullptr;
+		}
+
+		const MaterialTextureDef* find_alpha(const Material* asset, const std::string& layer)
+		{
+			const auto end = layer.empty() ? 'p' : layer.back();
+			for (auto i = 0; i < asset->textureCount; i++)
+			{
+				const auto& texture = asset->textureTable[i];
+				if (texture.semantic == TS_ALPHA_REVEAL_THICKNESS_MAP && texture.nameEnd == end && texture.image)
+				{
+					return &texture;
+				}
+			}
+
+			return nullptr;
+		}
+
+		std::unordered_map<std::string, std::unordered_map<std::uint32_t, std::string>> material_images;
+
+		bool is_sky(const Material* asset)
+		{
+			const auto tokens = utils::string::split(asset->techniqueSet->name, '_');
+			return tokens.size() > 1 && tokens[1] == "sky";
+		}
+
+		std::optional<std::string> ocean_techset(const std::string_view mat_name)
+		{
+			if (mat_name == "w/water_dome_01" || mat_name == "wc/water_dome_01"
+				|| mat_name == "wc/water_dome_02" || mat_name == "wc/water_dome_03")
+			{
+				return "wc_l_sm_lmpb_ndw_ua_b0c0n0sd0_cltrans_nocast_frt_aat";
+			}
+
+			if (mat_name == "wc/water_dome_sea_foam")
+			{
+				return "wc_l_sm_lmpb_nofog_ndw_ua_b0c0n0_cltrans_nocast";
+			}
+
+			if (mat_name == "mopw/water_dome_01")
+			{
+				return "mc_l_sm_ndw_ua_b0c0_cltrans";
+			}
+
+			return {};
+		}
+
+		std::array<float, 3> get_sky_rotation_angles()
+		{
+			const auto* clip = static_cast<const clipMap_t*>(db_find_asset(ASSET_TYPE_CLIPMAP,
+				std::format("maps/mp/{}.d3dbsp", filesystem::get_fastfile()).data()));
+			if (!clip || !clip->stages || !clip->stageCount)
+			{
+				return {};
+			}
+
+			const auto& angles = clip->stages[0].skyRotationAngles;
+			for (auto i = 1; i < clip->stageCount; i++)
+			{
+				if (std::memcmp(clip->stages[i].skyRotationAngles, angles, sizeof(vec3_t)))
+				{
+					ZONETOOL_WARNING("clipmap \"%s\": stage %d has a different sky rotation, the sky uses stage 0", clip->name, i);
+				}
+			}
+
+			return {angles[0], angles[1], angles[2]};
+		}
+
+		void set_image(std::unordered_map<std::uint32_t, std::string>& images, const std::string& name, const std::optional<std::string>& image)
+		{
+			if (image)
+			{
+				images[texture_name_hash(name)] = *image;
+			}
+		}
+
+		void prepare_textures(const Material* asset)
+		{
+			auto& images = material_images[asset->name];
+			for (auto i = 0; i < asset->textureCount; i++)
+			{
+				const auto& texture = asset->textureTable[i];
+				if (!texture.image)
+				{
+					continue;
+				}
+
+				if (is_sky(asset) && texture.image->name[0] != '$')
+				{
+					if (const auto image = dump_sky_image(texture.image))
+					{
+						images[texture.nameHash] = *image;
+					}
+
+					continue;
+				}
+
+				if (texture.image->name[0] == '$')
+				{
+					images[texture.nameHash] = texture.image->name;
+					continue;
+				}
+
+				const auto role = texture_roles().find(texture.nameHash);
+				if (role == texture_roles().end())
+				{
+					if (texture.semantic == TS_ALPHA_REVEAL_THICKNESS_MAP)
+					{
+						if (texture.nameEnd >= '1' && texture.nameEnd <= '7')
+						{
+							set_image(images, std::string("revealMap") + texture.nameEnd, gfximage::dump_reveal(texture.image));
+						}
+					}
+					else if (const auto image = gfximage::dump(texture.image))
+					{
+						images[texture.nameHash] = *image;
+					}
+
+					continue;
+				}
+
+				const auto& [base, layer] = role->second;
+				if (base == "colorMap" && texture.semantic == TS_COLOR_SPECULAR_MAP)
+				{
+					const auto* alpha = find_alpha(asset, layer);
+					set_image(images, "colorMap" + layer, gfximage::dump_color(texture.image, alpha ? alpha->image : nullptr));
+
+					const auto* normal = find_texture(asset, "normalMap" + layer);
+					const auto* gloss = normal && normal->semantic == TS_NORMAL_OCCLUSSION_GLOSS_MAP ? normal->image : nullptr;
+					if (!images.contains(texture_name_hash("specularMap" + layer)))
+					{
+						set_image(images, "specularMap" + layer, gfximage::dump_specular(texture.image, gloss));
+					}
+				}
+				else if (base == "normalMap" || base == "detailMap" || base == "detailNormalMap")
+				{
+					set_image(images, base + layer, gfximage::dump_normal(texture.image));
+					if (base == "normalMap" && texture.semantic == TS_NORMAL_OCCLUSSION_GLOSS_MAP
+						&& !images.contains(texture_name_hash("occlusionMap" + layer)))
+					{
+						set_image(images, "occlusionMap" + layer, gfximage::dump_occlusion(texture.image));
+					}
+				}
+				else if (base == "revealMap" && texture.semantic == TS_ALPHA_REVEAL_THICKNESS_MAP)
+				{
+					set_image(images, base + layer, gfximage::dump_reveal(texture.image));
+				}
+				else
+				{
+					set_image(images, base + layer, gfximage::dump(texture.image));
+				}
+			}
+		}
+
+		std::string fallback_image(const target::MaterialTextureDef& texture)
+		{
+			switch (texture.semantic)
+			{
+			case target::TS_NORMAL_MAP:
+				return "$identitynormalmap";
+			case target::TS_SPECULAR_MAP:
+				return gfximage::dump_matte_specular().value_or("$black");
+			default:
+			{
+				const std::string_view stock_name = texture.u.image && texture.u.image->name ? texture.u.image->name : "";
+				if (stock_name.starts_with('$') || stock_name.starts_with("~envbrdflut"))
+				{
+					return std::string(stock_name);
+				}
+
+				return "$white";
+			}
+			}
+		}
+
+		std::uint64_t convert_surface_type_bits(const std::uint64_t iw7_bits)
+		{
+			std::uint64_t result{};
+			for (auto i = 0u; i < 63; i++)
+			{
+				if (!(iw7_bits & (1ull << i)))
+				{
+					continue;
+				}
+
+				if (const auto type = convert_surface_type(i + 1))
+				{
+					result |= 1ull << (type - 1);
+				}
+			}
+
+			return result;
+		}
+
+		conversion_stats stats{};
+		std::unordered_map<std::string, std::uint8_t> camera_regions;
+		std::unordered_map<std::string, std::uint8_t> world_vert_formats;
+		std::unordered_set<std::string> occluder_materials;
+
+		bool is_opaque_occluder(const target::Material* material)
+		{
+			if (!material->stateBitsTable || !material->stateBitsCount || material->cameraRegion != target::CAMERA_REGION_LIT_OPAQUE)
+			{
+				return false;
+			}
+
+			const auto entry = material->stateBitsEntry[target::TECHNIQUE_ZPREPASS];
+			if (entry == 0xFF || entry >= material->stateBitsCount)
+			{
+				return false;
+			}
+
+			const auto& bits = material->stateBitsTable[entry].loadBits;
+			return (bits[0] & target::GFXS0_ATEST_DISABLE) && (bits[1] & target::GFXS1_DEPTHWRITE) && !(bits[1] & target::GFXS1_POLYGON_OFFSET_MASK);
+		}
+
+		void convert(const Material* asset, const target::Material* stock)
+		{
+			utils::memory::allocator allocator;
+			auto* material = allocator.allocate<target::Material>();
+			*material = *stock;
+			material->info.name = asset->name;
+			material->info.surfaceTypeBits = static_cast<target::SurfaceTypeBits>(convert_surface_type_bits(asset->info.surfaceTypeBits));
+			material->info.textureAtlasRowCount = asset->info.textureAtlasRowCount;
+			material->info.textureAtlasColumnCount = asset->info.textureAtlasColumnCount;
+			const std::string_view stock_techset = stock->techniqueSet && stock->techniqueSet->name ? stock->techniqueSet->name : "";
+			const auto is_privacy_blur = stock_techset == "distortion_shade_legacydst_blurdst_dat";
+			material->info.textureAtlasFrameBlend = stock_techset.find("_tab") != std::string_view::npos ? asset->info.textureAtlasFrameBlend : 0;
+			material->info.textureAtlasAsArray = asset->info.textureAtlasAsArray;
+
+			material->textureTable = allocator.allocate_array<target::MaterialTextureDef>(stock->textureCount);
+			for (auto i = 0; i < stock->textureCount; i++)
+			{
+				auto& texture = material->textureTable[i];
+				texture = stock->textureTable[i];
+				texture.u.image = allocator.allocate<target::GfxImage>();
+
+				if (is_privacy_blur && stock->textureTable[i].u.image && stock->textureTable[i].u.image->name)
+				{
+					texture.u.image->name = allocator.duplicate_string(stock->textureTable[i].u.image->name);
+					add_csv_row("image", stock->textureTable[i].u.image->name, true);
+					stats.fallback_textures++;
+					continue;
+				}
+
+				const auto& images = material_images[asset->name];
+				if (const auto image = images.find(texture.nameHash); image != images.end())
+				{
+					texture.u.image->name = allocator.duplicate_string(image->second);
+					if (image->second[0] == '$')
+					{
+						add_csv_row("image", image->second, true);
+					}
+
+					stats.source_textures++;
+					continue;
+				}
+
+				const auto fallback = fallback_image(stock->textureTable[i]);
+				texture.u.image->name = allocator.duplicate_string(fallback);
+				if (fallback.starts_with('$') || fallback.starts_with('~'))
+				{
+					add_csv_row("image", fallback, true);
+				}
+				stats.fallback_textures++;
+				stats.fallback_names[std::format("{}:{:08X}", stock->techniqueSet->name, stock->textureTable[i].nameHash)]++;
+			}
+
+			material->constantTable = allocator.allocate_array<target::MaterialConstantDef>(stock->constantCount);
+			for (auto i = 0; i < stock->constantCount; i++)
+			{
+				auto& constant = material->constantTable[i];
+				constant = stock->constantTable[i];
+
+				const auto source = std::find_if(asset->constantTable, asset->constantTable + asset->constantCount,
+					[&](const MaterialConstantDef& value) { return value.nameHash == constant.nameHash; });
+				if (source != asset->constantTable + asset->constantCount)
+				{
+					std::memcpy(constant.literal, source->literal, sizeof(constant.literal));
+					stats.source_constants++;
+				}
+				else if (is_sky(asset) && constant.nameHash == 3379990750u) // hdrColorParm
+				{
+					constant.literal[0] = 1.0f;
+					constant.literal[1] = 0.0f;
+					stats.source_constants++;
+				}
+				else
+				{
+					stats.stock_constants++;
+				}
+			}
+
+			target::material::dump(material);
+			camera_regions[asset->name] = material->cameraRegion;
+			world_vert_formats[asset->name] = stock->techniqueSet ? stock->techniqueSet->worldVertFormat : 0;
+			if (is_opaque_occluder(material) && std::string_view(asset->name).find("non_occluder") == std::string_view::npos)
+			{
+				occluder_materials.insert(asset->name);
+			}
+			add_csv_row("material", asset->name);
+			stats.converted++;
+		}
+	}
+
+	void dump(Material* asset)
+	{
+		if (pending_by_name.try_emplace(asset->name, asset).second)
+		{
+			pending_materials.emplace_back(asset);
+		}
+	}
+
+	void dump_used(const std::string& name)
+	{
+		if (pending_by_name.contains(name))
+		{
+			return;
+		}
+
+		const auto asset = static_cast<Material*>(db_find_asset(ASSET_TYPE_MATERIAL, name));
+		if (!asset)
+		{
+			ZONETOOL_WARNING("Material \"%s\" is not loaded", name.data());
+			return;
+		}
+
+		dump(asset);
+	}
+
+	void finish()
+	{
+		if (pending_materials.empty())
+		{
+			return;
+		}
+
+		std::unordered_map<std::string, std::optional<std::string>> selected;
+		for (const auto* asset : pending_materials)
+		{
+			if (!asset->techniqueSet || !asset->techniqueSet->name)
+			{
+				ZONETOOL_WARNING("Material \"%s\" has no techset", asset->name);
+				continue;
+			}
+
+			const std::string_view mat_name = asset->name ? asset->name : "";
+			if (mat_name == "w/greenhouse_glass_refractive_fn_01_privacy")
+			{
+				techset::use("distortion_shade_legacydst_blurdst_dat", asset->name, {});
+				continue;
+			}
+
+			if (const auto ocean_ts = ocean_techset(mat_name))
+			{
+				prepare_textures(asset);
+				techset::use(*ocean_ts, asset->name, {});
+				continue;
+			}
+
+			const std::string iw7_techset = asset->techniqueSet->name;
+			auto [entry, inserted] = selected.try_emplace(iw7_techset);
+			if (inserted)
+			{
+				entry->second = techset::select(iw7_techset);
+				ZONETOOL_INFO("techset %s -> %s", iw7_techset.data(), entry->second ? entry->second->data() : "(none)");
+			}
+
+			if (!entry->second)
+			{
+				ZONETOOL_WARNING("Material \"%s\" has no H1 techset for \"%s\"", asset->name, iw7_techset.data());
+				continue;
+			}
+
+			prepare_textures(asset);
+			techset::use(*entry->second, asset->name, {});
+		}
+
+		techset::dump_used([](const std::string& name, const target::Material* stock)
+		{
+			convert(pending_by_name.at(name), stock);
+		});
+
+		ZONETOOL_INFO("Materials: %zu converted; textures: %zu from IW7, %zu fallback; constants: %zu from IW7, %zu stock",
+			stats.converted, stats.source_textures, stats.fallback_textures, stats.source_constants, stats.stock_constants);
+		for (const auto& [texture, count] : stats.fallback_names)
+		{
+			ZONETOOL_INFO("fallback texture %s x%zu", texture.data(), count);
+		}
+
+		pending_materials.clear();
+		pending_by_name.clear();
+		material_images.clear();
+	}
+
+	void dump_load_zone(const std::string& map_name, const GfxImage* load_image)
+	{
+		pending_materials.clear();
+		pending_by_name.clear();
+		material_images.clear();
+
+		if (!load_image)
+		{
+			return;
+		}
+
+		const auto image_name = "loadscreen_" + map_name;
+		if (!gfximage::dump_loadscreen(load_image, image_name))
+		{
+			ZONETOOL_WARNING("load zone \"%s_load\": cannot convert loadscreen image \"%s\"", map_name.data(), load_image->name);
+			return;
+		}
+
+		add_csv_row("techset", "2d", true);
+		add_csv_row("material", "$victorybackdrop", true);
+		add_csv_row("material", "$defeatbackdrop", true);
+		add_csv_row("image", image_name);
+
+		techset::use("2d", "$levelbriefing", {});
+		techset::use("2d", "$levelbriefingcrossfade", {});
+		techset::dump_used([&](const std::string& name, const target::Material* stock)
+		{
+			utils::memory::allocator allocator;
+			auto* mat = allocator.allocate<target::Material>();
+			*mat = *stock;
+			mat->info.name = allocator.duplicate_string(name);
+			mat->info.gameFlags = 0;
+			mat->info.sortKey = 60;
+			mat->info.textureAtlasRowCount = 1;
+			mat->info.textureAtlasColumnCount = 1;
+			mat->info.textureAtlasFrameBlend = 0;
+			mat->info.textureAtlasAsArray = 0;
+			mat->info.surfaceTypeBits = static_cast<target::SurfaceTypeBits>(0);
+			mat->cameraRegion = 12;
+			mat->materialType = 0;
+			mat->assetFlags = 0;
+			mat->constantCount = 0;
+			mat->constantTable = nullptr;
+			mat->textureCount = 1;
+			mat->textureTable = allocator.allocate_array<target::MaterialTextureDef>(1);
+			auto& tex = mat->textureTable[0];
+			tex.nameHash = 2695565377u;
+			tex.nameStart = 'c';
+			tex.nameEnd = 'p';
+			tex.samplerState = 226;
+			tex.semantic = 0;
+			tex.u.image = allocator.allocate<target::GfxImage>();
+			tex.u.image->name = allocator.duplicate_string(image_name);
+			target::material::dump(mat);
+			add_csv_row("material", name);
+		});
+
+		const auto raw_name = map_name + "_load";
+		write_file(raw_name, "");
+		add_csv_row("rawfile", raw_name);
+	}
+
+	std::optional<std::string> dump_sky_image(const GfxImage* image)
+	{
+		return gfximage::dump_sky(image, get_sky_rotation_angles(), scriptfile::get_sky_color_scale(), scriptfile::get_sky_fog());
+	}
+
+	std::optional<std::uint8_t> find_camera_region(const std::string& name)
+	{
+		const auto region = camera_regions.find(name);
+		if (region == camera_regions.end())
+		{
+			return {};
+		}
+
+		return region->second;
+	}
+
+	std::uint8_t find_world_vert_format(const std::string& name)
+	{
+		const auto format = world_vert_formats.find(name);
+		return format == world_vert_formats.end() ? 0 : format->second;
+	}
+
+	bool is_occluder(const std::string& name)
+	{
+		return occluder_materials.contains(name);
+	}
+}

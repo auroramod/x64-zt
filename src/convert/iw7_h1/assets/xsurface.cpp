@@ -1,0 +1,232 @@
+#include <std_include.hpp>
+
+#include "../include.hpp"
+#include "xsurface.hpp"
+
+#include <h1/assets/xsurface.hpp>
+
+namespace zonetool::iw7::converter::h1::xsurface
+{
+	namespace
+	{
+		namespace target = zonetool::h1;
+
+		std::unordered_set<std::string> dumped_surfs;
+
+		float binormal_sign(const std::uint32_t tangent)
+		{
+			return (tangent >> 30) >= 2 ? -1.0f : 1.0f;
+		}
+
+		unsigned short convert_flags(const unsigned short flags)
+		{
+			auto result = flags & (SURF_FLAG_VERTCOL_GREY | SURF_FLAG_VERTCOL_NONE | SURF_FLAG_SKINNED | SURF_FLAG_REACTIVE_MOTION | SURF_FLAG_LIGHTMAP_COORDS);
+			return static_cast<unsigned short>(result);
+		}
+
+		void convert_vertices(const XSurface* surface, target::XSurface* new_surface, utils::memory::allocator& allocator)
+		{
+			new_surface->unknown0 = allocator.allocate_array<target::UnknownXSurface0>(surface->vertCount);
+			if (surface->flags & SURF_FLAG_REACTIVE_MOTION)
+			{
+				new_surface->verts0.packedMotionVerts0 = allocator.allocate_array<target::GfxPackedMotionVertex>(surface->vertCount);
+				for (auto i = 0; i < surface->vertCount; i++)
+				{
+					const auto& vertex = surface->verts0.packedMotionVerts0[i];
+					auto& new_vertex = new_surface->verts0.packedMotionVerts0[i];
+					std::memcpy(new_vertex.xyz, vertex.xyz, sizeof(new_vertex.xyz));
+					new_vertex.binormalSignAndHeight = binormal_sign(vertex.tangent.packed) * std::max(0.001f, vertex.pieceIndex.array[2] / 255.0f);
+					new_vertex.pieceIndex.packed = vertex.pieceIndex.packed;
+					new_vertex.texCoord.packed = vertex.texCoord.packed;
+					new_vertex.normal.packed = vertex.normal.packed;
+					new_vertex.tangent.packed = vertex.tangent.packed;
+
+					std::memcpy(new_surface->unknown0[i].xyz, vertex.xyz, sizeof(vertex.xyz));
+					new_surface->unknown0[i].normal.packed = vertex.normal.packed;
+				}
+
+				return;
+			}
+
+			new_surface->verts0.packedVerts0 = allocator.allocate_array<target::GfxPackedVertex>(surface->vertCount);
+			for (auto i = 0; i < surface->vertCount; i++)
+			{
+				const auto& vertex = surface->verts0.packedVerts0[i];
+				auto& new_vertex = new_surface->verts0.packedVerts0[i];
+				std::memcpy(new_vertex.xyz, vertex.xyz, sizeof(new_vertex.xyz));
+				new_vertex.binormalSign = binormal_sign(vertex.tangent.packed);
+				new_vertex.color.packed = (surface->flags & SURF_FLAG_VERTCOL_NONE) ? 0xFFFFFFFF : vertex.color.packed;
+				new_vertex.texCoord.packed = vertex.texCoord.packed;
+				new_vertex.normal.packed = vertex.normal.packed;
+				new_vertex.tangent.packed = vertex.tangent.packed;
+
+				std::memcpy(new_surface->unknown0[i].xyz, vertex.xyz, sizeof(vertex.xyz));
+				new_surface->unknown0[i].normal.packed = vertex.normal.packed;
+			}
+		}
+
+		void generate_blend_verts_table(target::XSurface* surface)
+		{
+			auto blend_index = 0u;
+			auto table_index = 0u;
+			for (auto bone_count = 1u; bone_count <= 8; bone_count++)
+			{
+				for (auto i = 0; i < surface->blendVertCounts[bone_count - 1]; i++)
+				{
+					auto& entry = surface->blendVertsTable[table_index++];
+					const auto* blend = &surface->blendVerts[blend_index];
+
+					entry.b[0] = blend[0] / 64;
+					for (auto bone = 1u; bone < bone_count; bone++)
+					{
+						entry.b[bone] = blend[bone * 2 - 1] / 64;
+						entry.b[7 + bone] = blend[bone * 2];
+					}
+
+					entry.blendVertCountIndex = static_cast<unsigned short>(bone_count);
+					blend_index += bone_count * 2 - 1;
+				}
+			}
+		}
+
+		void convert_blend_verts(const XSurface* surface, target::XSurface* new_surface, utils::memory::allocator& allocator)
+		{
+			new_surface->blendVertsTable = allocator.allocate_array<target::BlendVertsUnknown>(surface->vertCount);
+
+			std::size_t blend_size = 0;
+			for (auto bone_count = 1u; bone_count <= 8; bone_count++)
+			{
+				new_surface->blendVertCounts[bone_count - 1] = static_cast<short>(surface->blendVertCounts[bone_count - 1]);
+				blend_size += surface->blendVertCounts[bone_count - 1] * (bone_count * 2 - 1);
+			}
+
+			if (!blend_size || !surface->blendVerts)
+			{
+				return;
+			}
+
+			new_surface->blendVerts = allocator.allocate_array<unsigned short>(blend_size);
+			const auto* in = surface->blendVerts;
+			auto* out = new_surface->blendVerts;
+			for (auto bone_count = 1u; bone_count <= 8; bone_count++)
+			{
+				for (auto i = 0; i < surface->blendVertCounts[bone_count - 1]; i++)
+				{
+					*out++ = static_cast<unsigned short>(*in++ * 64);
+					for (auto bone = 1u; bone < bone_count; bone++)
+					{
+						*out++ = static_cast<unsigned short>(*in++ * 64);
+						*out++ = *in++;
+					}
+
+					in++;
+				}
+			}
+
+			generate_blend_verts_table(new_surface);
+		}
+
+		void convert_rigid_vert_lists(const XSurface* surface, target::XSurface* new_surface, utils::memory::allocator& allocator)
+		{
+			if (!surface->rigidVertLists || !surface->rigidVertListCount)
+			{
+				return;
+			}
+
+			new_surface->rigidVertListCount = surface->rigidVertListCount;
+			new_surface->rigidVertLists = allocator.allocate_array<target::XRigidVertList>(surface->rigidVertListCount);
+			for (auto i = 0; i < surface->rigidVertListCount; i++)
+			{
+				const auto& list = surface->rigidVertLists[i];
+				auto& new_list = new_surface->rigidVertLists[i];
+				new_list.boneOffset = static_cast<unsigned short>(list.boneOffsetIndex * 64);
+				new_list.vertCount = list.vertCount;
+				new_list.triOffset = list.triOffset;
+				new_list.triCount = list.triCount;
+				if (list.collisionTree)
+				{
+					const auto* tree = list.collisionTree;
+					auto* new_tree = allocator.allocate<target::XSurfaceCollisionTree>();
+					std::memcpy(new_tree->trans, tree->trans, sizeof(new_tree->trans));
+					std::memcpy(new_tree->scale, tree->scale, sizeof(new_tree->scale));
+					new_tree->nodeCount = tree->nodeCount;
+					new_tree->nodes = reinterpret_cast<target::XSurfaceCollisionNode*>(tree->nodes);
+					new_tree->leafCount = tree->leafCount;
+					new_tree->leafs = reinterpret_cast<target::XSurfaceCollisionLeaf*>(tree->leafs);
+					new_list.collisionTree = new_tree;
+				}
+			}
+		}
+
+		void convert_surface(const XSurface* surface, target::XSurface* new_surface, const unsigned int vertex_lighting_index,
+			utils::memory::allocator& allocator)
+		{
+			new_surface->flags = convert_flags(surface->flags);
+			new_surface->vertCount = surface->vertCount;
+			new_surface->triCount = surface->triCount;
+
+			new_surface->triIndices = reinterpret_cast<target::Face*>(surface->triIndices);
+			new_surface->triIndices2 = allocator.allocate_array<target::Face>(surface->triCount);
+			std::memcpy(new_surface->triIndices2, surface->triIndices, surface->triCount * sizeof(target::Face));
+
+			convert_vertices(surface, new_surface, allocator);
+			convert_rigid_vert_lists(surface, new_surface, allocator);
+			convert_blend_verts(surface, new_surface, allocator);
+
+			if (surface->lmapUnwrap && (surface->flags & SURF_FLAG_LIGHTMAP_COORDS))
+			{
+				new_surface->lmapUnwrap = allocator.allocate_array<target::alignVertBufFloat16Vec2_t>(surface->vertCount);
+				for (auto i = 0; i < surface->vertCount; i++)
+				{
+					new_surface->lmapUnwrap[i][0] = half_float::float_to_half(surface->lmapUnwrap[i][0]);
+					new_surface->lmapUnwrap[i][1] = half_float::float_to_half(surface->lmapUnwrap[i][1]);
+				}
+			}
+			else
+			{
+				new_surface->flags &= ~SURF_FLAG_LIGHTMAP_COORDS;
+			}
+
+			new_surface->vertexLightingIndex = vertex_lighting_index;
+			std::memcpy(new_surface->partBits, surface->partBits, sizeof(new_surface->partBits));
+		}
+	}
+
+	target::XModelSurfs* convert(const XModelSurfs* asset, unsigned int vertex_lighting_index, utils::memory::allocator& allocator)
+	{
+		static_assert(sizeof(target::XSurfaceCollisionNode) == sizeof(XSurfaceCollisionNode));
+		static_assert(sizeof(target::XSurfaceCollisionLeaf) == sizeof(XSurfaceCollisionLeaf));
+		static_assert(sizeof(target::Face) == sizeof(Face));
+
+		const auto new_asset = allocator.allocate<target::XModelSurfs>();
+		new_asset->name = asset->name;
+		new_asset->numsurfs = asset->numsurfs;
+		new_asset->surfs = allocator.allocate_array<target::XSurface>(asset->numsurfs);
+		std::memcpy(new_asset->partBits, asset->partBits, sizeof(new_asset->partBits));
+
+		for (auto i = 0; i < asset->numsurfs; i++)
+		{
+			convert_surface(&asset->surfs[i], &new_asset->surfs[i], vertex_lighting_index, allocator);
+			vertex_lighting_index += asset->surfs[i].vertCount;
+		}
+
+		return new_asset;
+	}
+
+	void dump(const XModelSurfs* asset, const unsigned int vertex_lighting_index)
+	{
+		if (!asset || !asset->surfs || dumped_surfs.contains(asset->name))
+		{
+			return;
+		}
+
+		utils::memory::allocator allocator;
+		target::xsurface::dump(convert(asset, vertex_lighting_index, allocator));
+		dumped_surfs.insert(asset->name);
+	}
+
+	bool is_dumped(const std::string& name)
+	{
+		return dumped_surfs.contains(name);
+	}
+}
