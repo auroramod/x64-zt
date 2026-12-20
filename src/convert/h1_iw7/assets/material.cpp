@@ -317,6 +317,7 @@ namespace zonetool::h1
 					{zonetool::h1::MaterialType::MTL_TYPE_MODEL_VERTLIT_VERTCOL, MaterialType_::MTL_TYPE_MODEL_VERTLIT_VERTCOL_SELFVIS},
 					{zonetool::h1::MaterialType::MTL_TYPE_MODEL_LMAP, MaterialType_::MTL_TYPE_MODEL_LMAP},
 					{zonetool::h1::MaterialType::MTL_TYPE_MODEL_LMAP_VERTCOL, MaterialType_::MTL_TYPE_MODEL_LMAP_VERTCOL},
+					{zonetool::h1::MaterialType::MTL_TYPE_MODEL_UNK25, MaterialType_::MTL_TYPE_MODEL_SELFVIS},
 
 					{zonetool::h1::MaterialType::MTL_TYPE_WORLD, MaterialType_::MTL_TYPE_WORLD},
 					{zonetool::h1::MaterialType::MTL_TYPE_WORLD_VERTCOL, MaterialType_::MTL_TYPE_WORLD_VERTCOL},
@@ -523,7 +524,8 @@ namespace zonetool::h1
 					const bool is_world = techset.starts_with("w_") || techset.starts_with("wc_") || techset.starts_with("l_sm_");
 					const bool is_model = techset.starts_with("m_") || techset.starts_with("mc_") ||
 						techset.starts_with("mv_") || techset.starts_with("mvc_") ||
-						techset.starts_with("ml_") || techset.starts_with("mlc_") || techset.starts_with("me_");
+						techset.starts_with("ml_") || techset.starts_with("mlc_") || techset.starts_with("me_") ||
+						techset.starts_with("mce_") || techset.starts_with("ms_");
 					if (!is_world && !is_model)
 					{
 						return {};
@@ -636,7 +638,7 @@ namespace zonetool::h1
 
 					if (is_blend)
 					{
-						const bool has_vcol = techset.starts_with("mc_") || techset.starts_with("mv");
+						const bool has_vcol = techset.starts_with("mc_") || techset.starts_with("mce_") || techset.starts_with("mv");
 						if (is_blendadd)
 						{
 							if (has_vcol && has_s0 && !has_n0)
@@ -1321,6 +1323,7 @@ namespace zonetool::h1
 				bool is_packed_pa0 = false;
 				bool is_packed_v0p0 = false;
 				bool is_packed_p0 = false;
+				bool is_native_ocean = false;
 				if (asset->techniqueSet)
 				{
 					techset = source_techset_name(asset);
@@ -1395,8 +1398,18 @@ namespace zonetool::h1
 						}
 					}
 
+					if (iw7_techset == "wc_h1_ocean")
+					{
+						const auto native_name = techset::native_ocean_techset_name(techset);
+						is_native_ocean = techset::dump_native_ocean_techset(asset->techniqueSet, native_name);
+						if (is_native_ocean)
+						{
+							iw7_techset = native_name;
+						}
+					}
+
 					const bool is_effect_ts = iw7_techset.starts_with("eq_") || iw7_techset.starts_with("particle_cloud_");
-					const bool is_ocean_ts = iw7_techset == "wc_h1_ocean" || iw7_techset == "wc_h1_ocean_foam";
+					const bool is_ocean_ts = is_native_ocean || iw7_techset == "wc_h1_ocean" || iw7_techset == "wc_h1_ocean_foam";
 					is_packed_pa0 = !layered && !is_ocean_ts && !is_effect_ts && iw7_techset.find("pa0") != std::string::npos;
 					is_packed_v0p0 = !layered && !is_ocean_ts && !is_effect_ts && iw7_techset.find("v0p0") != std::string::npos;
 					is_packed_p0 = !layered && !is_ocean_ts && !is_effect_ts && !is_packed_pa0 && !is_packed_v0p0 && iw7_techset.find("p0") != std::string::npos;
@@ -1419,18 +1432,24 @@ namespace zonetool::h1
 
 					matdata["techniqueSet->name"] = iw7_techset;
 					matdata["techniqueSet->og_name"] = techset;
-					techset::use_stock_techset(iw7_techset);
+					if (!is_native_ocean)
+					{
+						techset::use_stock_techset(iw7_techset);
+					}
 				}
 
 				auto sort_key = convert_sortkey(asset->info.sortKey);
 				auto camera_region = convert_camera_region(asset->cameraRegion);
 				const bool is_shadowcaster = (iw7_techset == "m_shadowcaster" || iw7_techset == "w_shadowcaster");
-				const bool is_custom_ocean = iw7_techset == "wc_h1_ocean" || iw7_techset == "wc_h1_ocean_foam";
+				const bool is_custom_ocean = is_native_ocean || iw7_techset == "wc_h1_ocean" || iw7_techset == "wc_h1_ocean_foam";
 				const bool is_ocean = !is_custom_ocean && (techset.starts_with("wc_ocean_") || techset.starts_with("wc_water")
 					|| techset.starts_with("mc_ocean_") || techset.starts_with("mc_water"));
 				if (is_custom_ocean)
 				{
-					techset::dump_ocean_techsets();
+					if (!is_native_ocean)
+					{
+						techset::dump_ocean_techsets();
+					}
 					camera_region = 0;
 					sort_key = 2;
 				}
@@ -1720,7 +1739,14 @@ namespace zonetool::h1
 				if (is_custom_ocean)
 				{
 					std::ranges::sort(ocean_constants, {}, [](const auto& entry) { return entry.first; });
-					techset::dump_ocean_material_data(iw7_techset, c_name, ocean_constants);
+					if (is_native_ocean)
+					{
+						techset::dump_native_ocean_material_data(asset->techniqueSet, iw7_techset, c_name, ocean_constants);
+					}
+					else
+					{
+						techset::dump_ocean_material_data(iw7_techset, c_name, ocean_constants);
+					}
 				}
 
 				if (iw7_techset == "w_sky" || iw7_techset == "m_shadowcaster")
@@ -1931,6 +1957,10 @@ namespace zonetool::h1
 					IMAGE_ADD_IF_NOT_FOUND("$white", 2, 19, 112, 99, 2695565377u);
 					IMAGE_ADD_IF_NOT_FOUND(ocean_normal_image.empty() ? "$identitynormalmap" : ocean_normal_image.c_str(), 5, 1, 112, 110, 1507003663u);
 					IMAGE_ADD_IF_NOT_FOUND("$gray", 8, 19, 112, 115, 887934131u);
+				}
+				else if (is_custom_ocean)
+				{
+					IMAGE_ADD_IF_NOT_FOUND("$identitynormalmap", 5, 19, 112, 111, 2289643064u);
 				}
 				else if (is_lit_techset && !is_custom_ocean)
 				{

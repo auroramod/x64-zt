@@ -1252,6 +1252,11 @@ namespace zonetool::h1
 					}
 
 					std::optional<DirectX::ScratchImage> compressed;
+					if (DirectX::IsCompressed(format) && (meta.width % 4 != 0 || meta.height % 4 != 0))
+					{
+						compressed = std::move(mips);
+					}
+					else
 					{
 						const timing::scoped_bucket b(g_img_acc, "packed_write:compress");
 						const auto compress_flags = (format == DXGI_FORMAT_BC7_UNORM && !utils::flags::has_flag("bc7_slow"))
@@ -1268,7 +1273,7 @@ namespace zonetool::h1
 					utils::memory::allocator allocator;
 					auto* image = convert(source, allocator);
 					image->name = name.data();
-					image->imageFormat = format;
+					image->imageFormat = compressed->GetMetadata().format;
 					image->mapType = zonetool::iw7::MAPTYPE_2D;
 					image->semantic = semantic;
 					std::memset(image->streams, 0, sizeof(image->streams));
@@ -1278,7 +1283,12 @@ namespace zonetool::h1
 					{
 						const auto max_dim = std::max(compressed->GetMetadata().width, compressed->GetMetadata().height);
 						std::size_t stream0_mip = 0;
-						while ((max_dim >> stream0_mip) > 128 && stream0_mip < 3 && stream0_mip + 1 < mip_levels)
+						const auto& top = compressed->GetMetadata();
+						const auto block_aligned = [&](const std::size_t mip)
+						{
+							return !DirectX::IsCompressed(top.format) || (((top.width >> mip) % 4) == 0 && ((top.height >> mip) % 4) == 0);
+						};
+						while ((max_dim >> stream0_mip) > 128 && stream0_mip < 3 && stream0_mip + 1 < mip_levels && block_aligned(stream0_mip + 1))
 						{
 							stream0_mip++;
 						}
