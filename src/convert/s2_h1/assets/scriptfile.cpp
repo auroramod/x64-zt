@@ -3,8 +3,11 @@
 #include "../include.hpp"
 #include "fxeffectdef.hpp"
 #include "sound.hpp"
+#include "techset.hpp"
 #include "xanim.hpp"
 #include "scriptfile.hpp"
+
+#include <xsk/gsc/engine/h1.hpp>
 
 #include <utils/compression.hpp>
 #include <utils/string.hpp>
@@ -28,7 +31,8 @@ namespace zonetool::s2::converter::h1::scriptfile
 		std::string fx_source;
 		std::vector<sound_emitter> sound_emitters;
 		std::vector<std::pair<std::string, std::string>> loop_effects; // effect key, arguments after it
-		std::string room_tone_alias;
+		std::map<std::string, std::string> extra_scripts; // name, source
+		std::unordered_set<std::string> translated_scripts;
 
 		std::string convert_name(std::string name)
 		{
@@ -134,61 +138,296 @@ namespace zonetool::s2::converter::h1::scriptfile
 			}
 		}
 
-		void read_room_tone(const std::string& source)
+		const std::regex& h1_call_keywords()
 		{
-			static const std::regex csnd_play_2d(R"re(_func_351\s*\(\s*"([^"]+)"\s*,\s*undefined\s*,\s*undefined\s*,)re", std::regex::icase); // csnd_play(alias, ent, origin, ...)
-
-			std::smatch match;
-			if (!room_tone_alias.empty() || !source.contains("\"ambient_package\"") || !std::regex_search(source, match, csnd_play_2d))
-			{
-				return;
-			}
-
-			if (const auto* alias = sound::find_alias(match[1].str()); alias && alias->flags & 1)
-			{
-				room_tone_alias = match[1].str();
-			}
+			static const std::regex keywords(R"re(if|while|for|foreach|switch|return|wait|waittill|waittillmatch|waittillframeend|notify|endon|thread|childthread|assert|assertex|assertmsg|breakpoint)re");
+			return keywords;
 		}
 
-		std::string make_room_tone(const std::string& alias)
+		xsk::gsc::h1::context& h1_context()
 		{
-			return std::format(R"gsc(
-room_tone()
-{{
-	triggers = getentarray( "ambient_package", "targetname" );
-	for ( ;; )
-	{{
-		foreach ( player in getentarray( "player", "classname" ) )
-		{{
-			inside = false;
-			if ( isalive( player ) )
-			{{
-				foreach ( trigger in triggers )
-				{{
-					if ( player istouching( trigger ) )
-					{{
-						inside = true;
-						break;
-					}}
-				}}
-			}}
+			static auto context = []
+			{
+				auto result = std::make_unique<xsk::gsc::h1::context>(xsk::gsc::instance::server);
+				result->init(xsk::gsc::build::prod, {});
+				return result;
+			}();
+			return *context;
+		}
 
-			if ( inside && !isdefined( player.room_tone ) )
-			{{
-				player.room_tone = "{0}";
-				player playlocalsound( "{0}" );
-			}}
-			else if ( !inside && isdefined( player.room_tone ) )
-			{{
-				player stoplocalsound( player.room_tone );
-				player.room_tone = undefined;
-			}}
-		}}
+		std::optional<std::size_t> find_close(const std::string& text, std::size_t open)
+		{
+			auto depth = 0;
+			for (auto i = open; i < text.size(); i++)
+			{
+				if (text[i] == '"')
+				{
+					i = text.find('"', i + 1);
+					if (i == std::string::npos)
+					{
+						return {};
+					}
+				}
+				else if (text[i] == '(')
+				{
+					depth++;
+				}
+				else if (text[i] == ')' && --depth == 0)
+				{
+					return i;
+				}
+			}
 
-		wait 0.25;
-	}}
-}}
-)gsc", alias);
+			return {};
+		}
+
+		std::vector<std::string> split_arguments(const std::string& text)
+		{
+			std::vector<std::string> result(1);
+			auto depth = 0;
+			for (auto i = 0u; i < text.size(); i++)
+			{
+				const auto c = text[i];
+				if (c == '"')
+				{
+					const auto end = text.find('"', i + 1);
+					result.back() += text.substr(i, end - i + 1);
+					i = static_cast<unsigned int>(end);
+					continue;
+				}
+
+				depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+				if (c == ',' && !depth)
+				{
+					result.emplace_back();
+					continue;
+				}
+
+				result.back() += c;
+			}
+
+			for (auto& argument : result)
+			{
+				const auto first = argument.find_first_not_of(" \t\r\n");
+				argument = first == std::string::npos ? std::string{} : argument.substr(first, argument.find_last_not_of(" \t\r\n") - first + 1);
+			}
+
+			return result;
+		}
+
+		std::optional<std::string> convert_csnd_play(const std::vector<std::string>& arguments) // csnd_play(alias, ent, origin, ..., listener, ...)
+		{
+			const auto argument = [&](const std::size_t index)
+			{
+				return index < arguments.size() && arguments[index] != "undefined" ? arguments[index] : std::string{};
+			};
+
+			if (argument(1).empty() && argument(2).empty() && !argument(10).empty())
+			{
+				return std::format("s2_csnd_play_local( {}, {} )", argument(0), argument(10));
+			}
+
+			if (argument(1).empty() && !argument(2).empty() && argument(10).empty())
+			{
+				return std::format("s2_csnd_play_at( {}, {} )", argument(0), argument(2));
+			}
+
+			return {};
+		}
+
+		std::string convert_reverb_preset(std::string name)
+		{
+			while (!zonetool::s2::converter::h1::techset::is_global_asset(zonetool::h1::ASSET_TYPE_REVERB_PRESET, name))
+			{
+				const auto end = name.rfind('_');
+				if (end == std::string::npos)
+				{
+					return "generic";
+				}
+
+				name.resize(end);
+			}
+
+			return name;
+		}
+
+		std::optional<std::string> rewrite_builtins(std::string text)
+		{
+			static const std::regex builtin(R"re(\b_(func|meth)_([0-9A-Fa-f]+)\b)re");
+
+			std::smatch match;
+			auto offset = 0u;
+			while (std::regex_search(text.cbegin() + offset, text.cend(), match, builtin))
+			{
+				const auto position = offset + static_cast<unsigned int>(match.position());
+				const auto id = static_cast<std::uint16_t>(std::stoul(match[2].str(), nullptr, 16));
+				const auto method = match[1].str() == "meth";
+				const auto name = method ? s2_context().meth_name(id) : s2_context().func_name(id);
+				auto replacement = name;
+				auto length = match.length();
+				if (!method && id == 0x351)
+				{
+					const auto open = text.find('(', position);
+					const auto close = find_close(text, open);
+					const auto call = close ? convert_csnd_play(split_arguments(text.substr(open + 1, *close - open - 1))) : std::nullopt;
+					if (!call)
+					{
+						ZONETOOL_WARNING("script translation: csnd_play form \"%s\" has no H1 equivalent", text.substr(position, 80).data());
+						return {};
+					}
+
+					replacement = *call;
+					length = *close - position + 1;
+				}
+				else if (!method && id == 0x352)
+				{
+					replacement = "s2_csnd_stop";
+				}
+				else if (!method && id == 0x338)
+				{
+					replacement = "s2_precache_sound";
+				}
+				else if (name.starts_with("_"))
+				{
+					ZONETOOL_WARNING("script translation: s2 builtin \"%s\" has no name", match[0].str().data());
+					return {};
+				}
+
+				text.replace(position, length, replacement);
+				offset = position + static_cast<unsigned int>(replacement.size());
+			}
+
+			return text;
+		}
+
+		bool check_calls(const std::string& text)
+		{
+			static const std::regex header(R"re((\w+)\s*\([^;]*\)\s*)re");
+			static const std::regex call(R"re((::)?\b([A-Za-z_]\w*)\s*\()re");
+
+			std::unordered_set<std::string> functions{"s2_csnd_play_local", "s2_csnd_play_at", "s2_csnd_stop", "s2_precache_sound"};
+			for (auto line : utils::string::split(text, '\n'))
+			{
+				std::smatch match;
+				if (line.ends_with('\r'))
+				{
+					line.pop_back();
+				}
+
+				if (std::regex_match(line, match, header))
+				{
+					functions.insert(utils::string::to_lower(match[1].str()));
+				}
+			}
+
+			for (auto it = std::sregex_iterator(text.begin(), text.end(), call); it != std::sregex_iterator(); ++it)
+			{
+				const auto name = utils::string::to_lower((*it)[2].str());
+				if ((*it)[1].matched)
+				{
+					ZONETOOL_WARNING("script translation: call to another script \"%s\"", name.data());
+					return false;
+				}
+
+				if (!functions.contains(name) && !std::regex_match(name, h1_call_keywords())
+					&& !h1_context().func_exists(name) && !h1_context().meth_exists(name))
+				{
+					ZONETOOL_WARNING("script translation: builtin \"%s\" is not in H1", name.data());
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		std::optional<std::string> convert_literals(const std::string& text)
+		{
+			static const std::regex literal(R"re("([^"\\]*)")re");
+			static const std::regex loadfx_call(R"re(loadfx\s*\(\s*"([^"]+)")re", std::regex::icase);
+
+			for (auto it = std::sregex_iterator(text.begin(), text.end(), loadfx_call); it != std::sregex_iterator(); ++it)
+			{
+				const auto path = (*it)[1].str();
+				if (const auto effect = db_find_x_asset_header_safe(ASSET_TYPE_FX, path).fx)
+				{
+					fxeffectdef::dump(effect);
+				}
+				else if (!zonetool::s2::converter::h1::techset::is_global_asset(zonetool::h1::ASSET_TYPE_FX, path))
+				{
+					ZONETOOL_WARNING("script translation: effect \"%s\" is not loaded and not in H1", path.data());
+					return {};
+				}
+			}
+
+			std::string result;
+			auto last = text.cbegin();
+			for (auto it = std::sregex_iterator(text.begin(), text.end(), literal); it != std::sregex_iterator(); ++it)
+			{
+				auto value = (*it)[1].str();
+				if (db_find_x_asset_header_safe(ASSET_TYPE_REVERB_PRESET, value).reverbPreset)
+				{
+					value = convert_reverb_preset(value);
+				}
+				else if (sound::find_alias(value))
+				{
+					sound::dump_used(value);
+				}
+
+				result.append(last, (*it)[0].first);
+				result += "\"" + value + "\"";
+				last = (*it)[0].second;
+			}
+
+			return result.append(last, text.cend());
+		}
+
+		std::optional<std::string> translate_script(const std::string& name, const std::string& source)
+		{
+			std::string text;
+			for (const auto& line : utils::string::split(source, '\n'))
+			{
+				text += line.substr(0, line.find("//")) + "\n";
+			}
+
+			auto result = rewrite_builtins(text);
+			if (!result || result->contains("_id_") || !check_calls(*result))
+			{
+				ZONETOOL_WARNING("script translation: \"%s\" stays unconverted", name.data());
+				return {};
+			}
+
+			result = convert_literals(*result);
+			if (!result)
+			{
+				ZONETOOL_WARNING("script translation: \"%s\" stays unconverted", name.data());
+				return {};
+			}
+
+			return *result + R"gsc(
+s2_csnd_play_local( alias, listener )
+{
+	listener playlocalsound( alias );
+	handle = spawnstruct();
+	handle.alias = alias;
+	handle.listener = listener;
+	return handle;
+}
+
+s2_csnd_play_at( alias, origin )
+{
+	playsoundatpos( origin, alias );
+}
+
+s2_csnd_stop( handle )
+{
+	if ( isdefined( handle ) && isdefined( handle.listener ) )
+		handle.listener stoplocalsound( handle.alias );
+}
+
+s2_precache_sound( alias )
+{
+}
+)gsc";
 		}
 
 		std::string make_map_script(const std::string& map, const std::string& source) // TODO: convert the precache and lighting scripts, reverb and the ambient alias
@@ -198,15 +437,25 @@ room_tone()
 			static const std::regex thread_line(R"re(\s*thread (\w+)\(\s*\);\s*)re");
 			static const std::regex anim_call(R"re(scriptmodelplayanim\w*\( "([^"]+)")re");
 			static const std::regex model_call(R"re(setmodel\( "([^"]+)")re");
+			static const std::regex script_call(R"re(\s*(thread\s+)?maps\\mp\\(\w+)::(\w+)\(\s*\);\s*)re", std::regex::icase);
 
 			const auto functions = split_functions(source);
 			const auto main = functions.find("main");
-			std::string body, extra, precache;
+			std::string body, extra, precache, load_calls;
 			std::set<std::string> anims, models;
+			auto after_load = false;
 			for (const auto& line : main != functions.end() ? main->second : std::vector<std::string>{})
 			{
 				std::smatch match;
-				if (std::regex_match(line, game_line))
+				if (line.contains("maps\\mp\\_load::main("))
+				{
+					after_load = true;
+				}
+				else if (std::regex_match(line, match, script_call) && translated_scripts.contains(utils::string::to_lower(match[2].str())))
+				{
+					(after_load ? body : load_calls) += std::format("    {}maps\\mp\\{}::{}();\n", match[1].matched ? "thread " : "", match[2].str(), match[3].str());
+				}
+				else if (std::regex_match(line, game_line))
 				{
 					body += line + "\n";
 				}
@@ -269,13 +518,7 @@ room_tone()
 				script += std::format("    maps\\mp\\{}_fx::main();\n", map);
 			}
 
-			script += "    maps\\mp\\_load::main();\n";
-			if (!room_tone_alias.empty() && sound::dump_used(room_tone_alias))
-			{
-				body += "    thread room_tone();\n";
-				extra += make_room_tone(room_tone_alias);
-			}
-
+			script += load_calls + "    maps\\mp\\_load::main();\n";
 			return script + body + "}\n" + extra;
 		}
 
@@ -579,9 +822,14 @@ room_tone()
 				return false;
 			}
 
+			const auto emitter_count = sound_emitters.size();
 			read_sound_emitters(source, sound_emitters);
 			read_loop_effects(source);
-			read_room_tone(source);
+			if (sound_emitters.size() == emitter_count)
+			{
+				extra_scripts[name] = source; // scripts that only place emitters are replaced by createfx
+			}
+
 			return true;
 		}
 
@@ -618,6 +866,15 @@ room_tone()
 	void finish()
 	{
 		const auto map = filesystem::get_fastfile();
+		for (const auto& [name, source] : extra_scripts)
+		{
+			if (const auto script = translate_script(name, source))
+			{
+				dump_script(name, *script);
+				translated_scripts.insert(utils::string::to_lower(std::filesystem::path(name).stem().string()));
+			}
+		}
+
 		if (!map_source.empty())
 		{
 			dump_script(std::format("maps/mp/{}.gsc", map), make_map_script(map, map_source));
@@ -638,7 +895,8 @@ room_tone()
 		fx_source.clear();
 		sound_emitters.clear();
 		loop_effects.clear();
-		room_tone_alias.clear();
+		extra_scripts.clear();
+		translated_scripts.clear();
 
 		for (const auto& name : default_map_scripts)
 		{
