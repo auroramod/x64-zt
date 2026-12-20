@@ -1985,6 +1985,50 @@ namespace zonetool::h1
 
 				ZONETOOL_INFO("Scaled sky cubemap \"%s\" by %g", asset->name, scale);
 			}
+
+			bool dump_clut(Clut* asset, const std::string& name)
+			{
+				if (!asset || !asset->pixels)
+				{
+					return false;
+				}
+
+				const auto texels = asset->width * asset->height * asset->depth;
+				const auto edge = static_cast<unsigned int>(std::lround(std::cbrt(static_cast<double>(texels))));
+				if (!edge || edge * edge * edge != texels)
+				{
+					ZONETOOL_WARNING("clut \"%s\" (%ux%ux%u) is not a cube", asset->name, asset->width, asset->height, asset->depth);
+					return false;
+				}
+
+				zonetool::iw7::GfxImage image{};
+				image.imageFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+				image.flags = zonetool::iw7::IMG_DISK_FLAG_NOPICMIP | zonetool::iw7::IMG_DISK_FLAG_NOMIPMAPS | zonetool::iw7::IMG_DISK_FLAG_CLAMP_U
+					| zonetool::iw7::IMG_DISK_FLAG_CLAMP_V | zonetool::iw7::IMG_DISK_FLAG_MAPTYPE_3D;
+				image.mapType = zonetool::iw7::MAPTYPE_3D;
+				image.semantic = zonetool::iw7::TS_COLOR_MAP;
+				image.category = zonetool::iw7::IMG_CATEGORY_LOAD_FROM_FILE;
+				image.width = static_cast<unsigned short>(edge);
+				image.height = static_cast<unsigned short>(edge);
+				image.depth = static_cast<unsigned short>(edge);
+				image.numElements = 1;
+				image.levelCount = 1;
+				image.dataLen1 = 4 * texels;
+				image.dataLen2 = image.dataLen1;
+				image.pixelData = asset->pixels;
+				image.name = name.data();
+
+				assetmanager::dumper write;
+				if (!write.open("images\\"s + clean_name(name) + ".iw7Image"))
+				{
+					return false;
+				}
+				write.dump_single(&image);
+				write.dump_string(image.name);
+				write.dump_array(image.pixelData, image.dataLen1);
+				write.close();
+				return true;
+			}
 		}
 	}
 }

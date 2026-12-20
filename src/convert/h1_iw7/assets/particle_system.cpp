@@ -1482,6 +1482,10 @@ namespace zonetool::h1
 				emitter_build build{};
 				build.allocator = &allocator;
 				build.system_flags = zonetool::iw7::PARTICLE_SYSTEM_DEF_FLAG_KILL_STOPPED_INFINITE_EFFECTS;
+				if ((asset->flags & FX_EFFECT_LINK_TO_SUN) != 0)
+				{
+					build.system_flags |= zonetool::iw7::PARTICLE_SYSTEM_DEF_FLAG_ALIGN_TO_SUN;
+				}
 
 				const auto elem_count = asset->elemDefCountLooping + asset->elemDefCountOneShot;
 				new_asset->emitterDefs = allocator.allocate_array<zonetool::iw7::ParticleEmitterDef>(std::max(elem_count, 1));

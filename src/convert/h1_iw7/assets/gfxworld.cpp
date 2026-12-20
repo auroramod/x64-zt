@@ -1391,6 +1391,7 @@ namespace zonetool::h1
 				umbra::tome_input input;
 				input.name = world->baseName ? world->baseName : "world";
 				input.params.thread_count = static_cast<std::uint32_t>(zonetool::parallel::detail::pool::instance().thread_count());
+				input.params.smallest_hole = 2.0f; // 4 closes 8 unit window slots (mp_venus tower)
 
 				std::unordered_map<unsigned int, unsigned int> sorted_position;
 				sorted_position.reserve(world->dpvs.staticSurfaceCount);

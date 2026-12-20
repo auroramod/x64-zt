@@ -156,8 +156,8 @@ namespace zonetool::h1
 					{"mc_unlit",                               {"mo_unlit_replace_lin", "mo_unlit_replace_lin_ct"}},
 
 					{"wc_tools_r0c0ct0",                       {"w_tools_r0c0"}}, // wc_tools_r0c0
-					{"tools_cso_hss_b0c0ct0",                  {"wc_unlit_blend_lin_ndw_ua"}},
-					{"tools_hss_b0c0ct0",                      {"wc_unlit_blend_lin_ndw_ua"}},
+					{"tools_cso_hss_b0c0ct0",                  {"unlit_add_lin_ct_nofog_ndw"}},
+					{"tools_hss_b0c0ct0",                      {"unlit_add_lin_ct_nofog_ndw"}},
 
 					{"mc_shadowcaster",                        {"m_shadowcaster"}},
 					{"mc_shadowcaster_atest",                  {"m_shadowcaster"}},
@@ -544,6 +544,10 @@ namespace zonetool::h1
 						if (techset.find("blend") != std::string::npos)
 						{
 							return is_world ? "wc_unlit_blend_lin_ndw" : "mo_unlit_blend_lin_ndw";
+						}
+						if (is_world && techset.find("atest") != std::string::npos)
+						{
+							return "wc_unlit_atest_lin";
 						}
 						return is_world ? "wc_unlit_replace_lin" : "mo_unlit_replace_lin";
 					}
@@ -1374,6 +1378,10 @@ namespace zonetool::h1
 							{
 								iw7_techset = "wc_unlit_replace_lin_ct";
 							}
+							else if (iw7_techset == "wc_unlit_atest_lin")
+							{
+								iw7_techset = "wc_unlit_atest_lin_ct";
+							}
 							else if (iw7_techset == "wc_unlit_add_lin_ndw")
 							{
 								iw7_techset = has_src_ua ? "wc_unlit_add_lin_ct_ndw_ua" : "wc_unlit_add_lin_ct_ndw";
@@ -1444,12 +1452,9 @@ namespace zonetool::h1
 				const bool is_custom_ocean = is_native_ocean || iw7_techset == "wc_h1_ocean" || iw7_techset == "wc_h1_ocean_foam";
 				const bool is_ocean = !is_custom_ocean && (techset.starts_with("wc_ocean_") || techset.starts_with("wc_water")
 					|| techset.starts_with("mc_ocean_") || techset.starts_with("mc_water"));
-				if (is_custom_ocean)
+				if (is_custom_ocean && !is_native_ocean)
 				{
-					if (!is_native_ocean)
-					{
-						techset::dump_ocean_techsets();
-					}
+					techset::dump_ocean_techsets();
 					camera_region = 0;
 					sort_key = 2;
 				}
@@ -1516,7 +1521,7 @@ namespace zonetool::h1
 				matdata["assetFlags"] = asset->assetFlags;
 
 				const bool is_lit_techset = iw7_techset.find("_l_sm_") != std::string::npos;
-				const bool is_unlit_techset = iw7_techset.find("_unlit_") != std::string::npos;
+				const bool is_unlit_techset = iw7_techset.starts_with("unlit_") || iw7_techset.find("_unlit_") != std::string::npos;
 				const bool has_detail_map = iw7_techset.find("d0") != std::string::npos;
 				const bool has_falloff = iw7_techset.find("falloff") != std::string::npos;
 				const bool has_ua = iw7_techset.find("_ua") != std::string::npos;
@@ -1741,7 +1746,7 @@ namespace zonetool::h1
 					std::ranges::sort(ocean_constants, {}, [](const auto& entry) { return entry.first; });
 					if (is_native_ocean)
 					{
-						techset::dump_native_ocean_material_data(asset->techniqueSet, iw7_techset, c_name, ocean_constants);
+						techset::dump_native_ocean_material_data(asset, iw7_techset, c_name, ocean_constants);
 					}
 					else
 					{

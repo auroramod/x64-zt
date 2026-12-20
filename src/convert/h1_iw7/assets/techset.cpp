@@ -1362,7 +1362,7 @@ float4 main(ps_in input) : SV_TARGET
 
 				void write_ocean_material_data(const std::string& techset_name, const std::string& mat_name,
 					const std::vector<std::pair<std::uint32_t, std::array<float, 4>>>& constants,
-					const std::function<std::optional<std::uint32_t>(std::uint32_t)>& row_of)
+					const std::function<std::optional<std::uint32_t>(std::uint32_t)>& row_of, const zonetool::h1::Material* source)
 				{
 					const auto write_bin = [&](const std::string& path, const void* data, const std::size_t size)
 					{
@@ -1378,14 +1378,14 @@ float4 main(ps_in input) : SV_TARGET
 					cbi.fill(0xFF);
 					for (auto i = 0u; i < zonetool::iw7::TECHNIQUE_COUNT; i++)
 					{
-						if (is_ocean_depth_slot(i))
+						if (is_ocean_depth_slot(i) && !source)
 						{
 							state_entries[i] = 0;
 							cbi[i] = 0;
 						}
 						else if (is_ocean_lit_slot(i))
 						{
-							state_entries[i] = 1;
+							state_entries[i] = source ? 0 : 1;
 							cbi[i] = 0;
 						}
 					}
@@ -1393,21 +1393,34 @@ float4 main(ps_in input) : SV_TARGET
 					write_bin(std::format("techsets\\state\\{}\\{}.statebits", techset_name, mat_name), state_entries.data(), state_entries.size());
 					write_bin(std::format("techsets\\constantbuffer\\{}\\{}.cbi", techset_name, mat_name), cbi.data(), cbi.size());
 
+					auto lit_cull_bits = 81u;
+					auto lit_blend_bits = 0x1F012012u;
+					auto state_flags = 57;
 					ordered_json state_map = ordered_json::array();
+					if (source)
+					{
+						const auto& lit = source->stateBitsTable[source->stateBitsEntry[zonetool::h1::TECHNIQUE_LIT_DIR]];
+						lit_cull_bits = lit.loadBits[zonetool::h1::GFXS_RAWBITS_CULL_INDEX];
+						lit_blend_bits = lit.loadBits[zonetool::h1::GFXS_RAWBITS_BLEND_INDEX];
+						state_flags = source->stateFlags;
+					}
+					else
+					{
+						state_map.push_back({
+							{"loadBits", {17u, 0xE49E490Du, 0u, 0u, 0u, 0u}},
+							{"depthStencilStateBits", {0x1111E49E490Dull, 0x7676E02E024Dull, 0x5656E02E024Dull, 0x1010E02E024Dull,
+								0x404E02E024Dull, 0x1111E49E490Dull, 0x808E49E490Dull, 0x8080004004Dull, 0x8080004004Dull,
+								0x8080E49E490Dull, 0x1111E49E490Dull, 0x7676E02E024Dull, 0x5656E02E024Dull, 0x1010E02E024Dull}},
+							{"blendStateBits", {0u, 0u, 0u, 0u}},
+							{"rasterizerState", 2},
+						});
+					}
 					state_map.push_back({
-						{"loadBits", {17u, 0xE49E490Du, 0u, 0u, 0u, 0u}},
-						{"depthStencilStateBits", {0x1111E49E490Dull, 0x7676E02E024Dull, 0x5656E02E024Dull, 0x1010E02E024Dull,
-							0x404E02E024Dull, 0x1111E49E490Dull, 0x808E49E490Dull, 0x8080004004Dull, 0x8080004004Dull,
-							0x8080E49E490Dull, 0x1111E49E490Dull, 0x7676E02E024Dull, 0x5656E02E024Dull, 0x1010E02E024Dull}},
-						{"blendStateBits", {0u, 0u, 0u, 0u}},
-						{"rasterizerState", 2},
-					});
-					state_map.push_back({
-						{"loadBits", {81u, 12u, 0x1F012012u, 0u, 0u, 0u}},
+						{"loadBits", {lit_cull_bits, 12u, lit_blend_bits, 0u, 0u, 0u}},
 						{"depthStencilStateBits", {0x11110000000Cull, 0x7676E02E024Cull, 0x5656E02E024Cull, 0x1010E02E024Cull,
 							0x404E02E024Cull, 0x11110000000Cull, 0x8080000000Cull, 0x8080004004Cull, 0x8080004004Cull,
 							0x80800000000Cull, 0x11110000000Dull, 0x7676E02E024Dull, 0x5656E02E024Dull, 0x1010E02E024Dull}},
-						{"blendStateBits", {0xF012012u, 0u, 0u, 0u}},
+						{"blendStateBits", {lit_blend_bits & ~zonetool::h1::GFXS3_DEPTHWRITE_OPAQUE, 0u, 0u, 0u}},
 						{"rasterizerState", 2},
 					});
 					{
@@ -1419,7 +1432,7 @@ float4 main(ps_in input) : SV_TARGET
 					{
 						filesystem::file f(std::format("techsets\\state\\{}\\{}.stateinfo", techset_name, mat_name));
 						f.open("wb");
-						f.write(ordered_json({{"stateFlags", 57}}).dump(4));
+						f.write(ordered_json({{"stateFlags", state_flags}}).dump(4));
 						f.close();
 					}
 
@@ -1463,7 +1476,7 @@ float4 main(ps_in input) : SV_TARGET
 					std::vector<zonetool::iw7::MaterialTechnique*> masked;
 					for (auto i = 0u; i < zonetool::iw7::TECHNIQUE_COUNT; i++)
 					{
-						if (is_ocean_depth_slot(i))
+						if (is_ocean_depth_slot(i) && depth_tech)
 						{
 							ts->techniqueMask[i >> 6] |= 1ull << (i & zonetool::iw7::TECHNIQUE_MASK);
 							masked.emplace_back(depth_tech);
@@ -1951,12 +1964,6 @@ float4 main(ps_in input) : SV_TARGET
 							}
 						}
 
-						if (instruction.opcode.type == D3D10_SB_OPCODE_MOV && dxbc::writes_operand(instruction, D3D10_SB_OPERAND_TYPE_OUTPUT, 0)
-							&& operands[0].components.mask == 0x8)
-						{
-							operands[1] = asm_::l(1.0f);
-						}
-
 						const auto is_secondary_sample = dxbc::is_sample(instruction, 3);
 						if (is_secondary_sample && secondary_samples == 0)
 						{
@@ -2009,7 +2016,7 @@ float4 main(ps_in input) : SV_TARGET
 
 				zonetool::iw7::MaterialTechnique* make_native_ocean_technique(const char* name, zonetool::iw7::MaterialVertexShader* vs,
 					zonetool::iw7::MaterialPixelShader* ps, const native_ocean_layout& layout, const zonetool::h1::MaterialPass& source,
-					const bool depth, utils::memory::allocator& allocator)
+					utils::memory::allocator& allocator)
 				{
 					auto* tech = reinterpret_cast<zonetool::iw7::MaterialTechnique*>(allocator.allocate_array<char>(sizeof(zonetool::iw7::MaterialTechnique)));
 					tech->hdr.name = name;
@@ -2026,15 +2033,14 @@ float4 main(ps_in input) : SV_TARGET
 					args.emplace_back(make_code_arg(zonetool::iw7::MTL_SHADER_STAGE_VS, 0, zonetool::iw7::CONST_SRC_CODE_TRANSPOSE_VIEW_PROJECTION_MATRIX, 4));
 					for (std::uint16_t row = 0; row < layout.stable.size(); row++)
 					{
-						const auto stages = static_cast<std::uint8_t>(depth ? layout.stable[row].second & zonetool::iw7::MTL_SHADER_STAGE_VS : layout.stable[row].second);
-						if (stages)
+						if (layout.stable[row].second)
 						{
-							args.emplace_back(make_code_arg(stages, row, layout.stable[row].first, 1));
+							args.emplace_back(make_code_arg(layout.stable[row].second, row, layout.stable[row].first, 1));
 						}
 					}
 
 					const auto stable_start = source.perPrimArgCount + source.perObjArgCount;
-					for (auto i = stable_start; i < stable_start + source.stableArgCount && !depth; i++)
+					for (auto i = stable_start; i < stable_start + source.stableArgCount; i++)
 					{
 						const auto& arg = source.args[i];
 						switch (arg.type)
@@ -2083,20 +2089,20 @@ float4 main(ps_in input) : SV_TARGET
 						return a.type != b.type ? a.type < b.type : by_hash ? a.u.nameHash < b.u.nameHash : a.dest < b.dest;
 					});
 
-					pass.pixelOutputMask = depth ? 0 : 1;
+					pass.pixelOutputMask = 1;
 					pass.perPrimArgCount = 1;
 					pass.perObjArgCount = 1;
 					pass.stableArgCount = static_cast<unsigned char>(args.size() - pass.perPrimArgCount - pass.perObjArgCount);
 					pass.perPrimArgSize = 64;
 					pass.perObjArgSize = 64;
-					pass.stableArgSize = static_cast<unsigned short>((depth ? layout.vs_stable_size : layout.stable.size()) * 16);
+					pass.stableArgSize = static_cast<unsigned short>(layout.stable.size() * 16);
 					pass.customBufferFlags = 1;
-					pass.depthStencilStateMask = depth ? 0x17 : 1;
+					pass.depthStencilStateMask = 1;
 					pass.resourceFlags = zonetool::iw7::PASS_RESOURCE_PER_PRIM_BUFFER | zonetool::iw7::PASS_RESOURCE_PER_OBJECT_BUFFER
 						| zonetool::iw7::PASS_RESOURCE_STABLE_BUFFER | zonetool::iw7::PASS_RESOURCE_MATERIAL_BUFFER;
 					pass.vertexFormat = zonetool::iw7::PASS_VERTEX_FORMAT_WORLD;
 					pass.customSamplerFlags = 1;
-					pass.codeSamplerMask = depth ? 0 : 7;
+					pass.codeSamplerMask = 7;
 					pass.args = allocator.allocate_array<zonetool::iw7::MaterialShaderArgument>(args.size());
 					std::memcpy(pass.args, args.data(), args.size() * sizeof(zonetool::iw7::MaterialShaderArgument));
 					return tech;
@@ -2168,15 +2174,12 @@ float4 main(ps_in input) : SV_TARGET
 						allocator.duplicate_string("h1_"s + pass.vertexShader->name), vs_program, allocator);
 					auto* ps = make_ocean_shader<zonetool::iw7::MaterialPixelShader>(
 						allocator.duplicate_string("h1_"s + pass.pixelShader->name), ps_program, allocator);
-					auto* null_ps = compile_ocean_shader<zonetool::iw7::MaterialPixelShader>("h1_ocean_null_ps", {ocean_null_ps}, "ps_5_0", allocator);
 					zonetool::iw7::vertex_shader::dump(vs);
 					zonetool::iw7::pixel_shader::dump(ps);
-					zonetool::iw7::pixel_shader::dump(null_ps);
 
 					const auto technique_name = "h1_"s + technique->hdr.name;
-					auto* depth_tech = make_native_ocean_technique(allocator.duplicate_string(technique_name + "_depth"), vs, null_ps, layout, pass, true, allocator);
-					auto* lit_tech = make_native_ocean_technique(allocator.duplicate_string(technique_name), vs, ps, layout, pass, false, allocator);
-					dump_ocean_techset(name.data(), depth_tech, lit_tech, allocator);
+					auto* lit_tech = make_native_ocean_technique(allocator.duplicate_string(technique_name), vs, ps, layout, pass, allocator);
+					dump_ocean_techset(name.data(), nullptr, lit_tech, allocator);
 					result = true;
 				}
 				catch (const std::exception& e)
@@ -2194,13 +2197,13 @@ float4 main(ps_in input) : SV_TARGET
 				{
 					const auto it = std::ranges::find(ocean_const_hashes, hash);
 					return it != ocean_const_hashes.end() ? std::optional(static_cast<std::uint32_t>(it - ocean_const_hashes.begin())) : std::nullopt;
-				});
+				}, nullptr);
 			}
 
-			void dump_native_ocean_material_data(zonetool::h1::MaterialTechniqueSet* asset, const std::string& techset_name, const std::string& mat_name,
+			void dump_native_ocean_material_data(zonetool::h1::Material* material, const std::string& techset_name, const std::string& mat_name,
 				const std::vector<std::pair<std::uint32_t, std::array<float, 4>>>& constants)
 			{
-				const auto& pass = asset->techniques[zonetool::h1::TECHNIQUE_LIT_DIR]->passArray[0];
+				const auto& pass = material->techniqueSet->techniques[zonetool::h1::TECHNIQUE_LIT_DIR]->passArray[0];
 				std::unordered_map<std::uint32_t, std::uint32_t> rows;
 				for (auto i = 0; i < pass.perPrimArgCount + pass.perObjArgCount + pass.stableArgCount; i++)
 				{
@@ -2214,7 +2217,7 @@ float4 main(ps_in input) : SV_TARGET
 				{
 					const auto row = rows.find(hash);
 					return row != rows.end() ? std::optional(row->second) : std::nullopt;
-				});
+				}, material);
 			}
 
 			namespace

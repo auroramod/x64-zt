@@ -39,7 +39,7 @@ namespace zonetool::h1
 
 			std::string native_ocean_techset_name(const std::string& h1_techset);
 			bool dump_native_ocean_techset(zonetool::h1::MaterialTechniqueSet* asset, const std::string& name);
-			void dump_native_ocean_material_data(zonetool::h1::MaterialTechniqueSet* asset, const std::string& techset_name, const std::string& mat_name,
+			void dump_native_ocean_material_data(zonetool::h1::Material* material, const std::string& techset_name, const std::string& mat_name,
 				const std::vector<std::pair<std::uint32_t, std::array<float, 4>>>& constants);
 
 			struct stock_techsets
