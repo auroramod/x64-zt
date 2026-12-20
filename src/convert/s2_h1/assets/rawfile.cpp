@@ -2,6 +2,7 @@
 
 #include "../include.hpp"
 #include "rawfile.hpp"
+#include "scriptfile.hpp"
 
 #include <utils/compression.hpp>
 #include <utils/string.hpp>
@@ -97,6 +98,11 @@ namespace zonetool::s2::converter::h1::rawfile
 		}
 
 		const std::string name = asset->name;
+		if (name.ends_with(".gsc") && scriptfile::dump_source(name, read_rawfile(*asset)))
+		{
+			return;
+		}
+
 		if (name.starts_with("vision/") && name.ends_with(".vision"))
 		{
 			write_file(name, convert_vision(*asset));

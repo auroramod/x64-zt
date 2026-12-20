@@ -87,9 +87,10 @@ namespace zonetool::s2::converter::h1::scriptfile
 			return result;
 		}
 
-		std::string make_map_script(const std::string& map, const std::string& source) // TODO: convert the precache, lighting and aud scripts, the minimap and the ambient alias
+		std::string make_map_script(const std::string& map, const std::string& source) // TODO: convert the precache, lighting and aud scripts and the ambient alias
 		{
 			static const std::regex game_line(R"re(\s*game\["(attackers|defenders)"\] = .*;\s*)re");
+			static const std::regex minimap_line(R"re(\s*maps\\mp\\_compass::setupminimap\(\s*"([^"]+)"\s*\);\s*)re", std::regex::icase);
 			static const std::regex thread_line(R"re(\s*thread (\w+)\(\s*\);\s*)re");
 			static const std::regex anim_call(R"re(scriptmodelplayanim\w*\( "([^"]+)")re");
 			static const std::regex model_call(R"re(setmodel\( "([^"]+)")re");
@@ -104,6 +105,17 @@ namespace zonetool::s2::converter::h1::scriptfile
 				if (std::regex_match(line, game_line))
 				{
 					body += line + "\n";
+				}
+				else if (std::regex_match(line, match, minimap_line))
+				{
+					if (db_find_x_asset_header_safe(ASSET_TYPE_MATERIAL, match[1].str()).material)
+					{
+						body += std::format("    maps\\mp\\_compass::setupminimap( \"{}\" );\n", match[1].str());
+					}
+					else
+					{
+						ZONETOOL_WARNING("map script: compass material \"%s\" is not loaded", match[1].str().data());
+					}
 				}
 				else if (std::regex_match(line, match, thread_line) && functions.contains(match[1].str()) && match[1].str() != "main")
 				{
@@ -159,7 +171,7 @@ namespace zonetool::s2::converter::h1::scriptfile
 
 		std::string make_fx_script(const std::string& map, const std::string& source)
 		{
-			static const std::regex loadfx_line(R"re(\s*level\._effect\["([^"]+)"\] = loadfx\( "([^"]+)" \);\s*)re");
+			static const std::regex loadfx_line(R"re(\s*level\._effect\[\s*"([^"]+)"\s*\] = loadfx\(\s*"([^"]+)"\s*\);\s*)re");
 
 			std::string script = "main()\n{\n";
 			for (const auto& line : utils::string::split(source, '\n'))
@@ -221,9 +233,9 @@ namespace zonetool::s2::converter::h1::scriptfile
 
 		std::string make_createfx_script(const std::string& source, const std::vector<sound_emitter>& emitters)
 		{
-			static const std::regex create_line(R"re(\s*var_\d+ = common_scripts\\utility::(create\w+)\( (.*) \);\s*)re");
-			static const std::regex origin_line(R"re(\s*var_\d+ common_scripts\\_createfx::set_origin_and_angles\( (.*) \);\s*)re");
-			static const std::regex key_line(R"re(\s*var_\d+\.v\["([^"]+)"\] = (.*);\s*)re");
+			static const std::regex create_line(R"re(\s*(?:var_\d+|ent) = (?:common_scripts\\utility::)?(create\w+)\( (.*) \);\s*)re");
+			static const std::regex origin_line(R"re(\s*(?:var_\d+|ent) (?:common_scripts\\_createfx::)?set_origin_and_angles\( (.*) \);\s*)re");
+			static const std::regex key_line(R"re(\s*(?:var_\d+|ent)\.v\[\s*"([^"]+)"\s*\] = (.*);\s*)re");
 			static const std::unordered_map<std::string, std::string> create_names
 			{
 				{"createoneshoteffect", "createOneshotEffect"},
@@ -241,7 +253,7 @@ namespace zonetool::s2::converter::h1::scriptfile
 				std::smatch match;
 				if (std::regex_match(line, match, create_line))
 				{
-					const auto name = create_names.find(match[1].str());
+					const auto name = create_names.find(utils::string::to_lower(match[1].str()));
 					body += std::format("\n\tent = {}( {} );\n", name != create_names.end() ? name->second : match[1].str(), match[2].str());
 					count++;
 				}
@@ -262,6 +274,14 @@ namespace zonetool::s2::converter::h1::scriptfile
 		std::string make_default_map_script()
 		{
 			return "main()\n{\n    maps\\mp\\_load::main();\n    game[\"attackers\"] = \"allies\";\n    game[\"defenders\"] = \"axis\";\n}\n";
+		}
+
+		bool is_map_script(const std::string& name)
+		{
+			const auto map = filesystem::get_fastfile();
+			return name == std::format("maps/mp/{}.gsc", map) || name == std::format("maps/mp/{}_fx.gsc", map)
+				|| name == std::format("maps/createfx/{}_fx.gsc", map) || name == std::format("maps/mp/{}_aud.gsc", map)
+				|| name == std::format("maps/createart/{}_art.gsc", map);
 		}
 
 		void dump_script(const std::string& name, const std::string& source)
@@ -291,42 +311,51 @@ namespace zonetool::s2::converter::h1::scriptfile
 		}
 
 		const auto name = convert_name(asset->name);
-		const auto map = filesystem::get_fastfile();
-		if (name == std::format("maps/createart/{}_art.gsc", map))
-		{
-			dump_script(name, make_art_script(map));
-			return;
-		}
-
-		const auto is_map = name == std::format("maps/mp/{}.gsc", map);
-		const auto is_fx = name == std::format("maps/mp/{}_fx.gsc", map);
-		const auto is_createfx = name == std::format("maps/createfx/{}_fx.gsc", map);
-		const auto is_aud = name == std::format("maps/mp/{}_aud.gsc", map);
-		if (!is_map && !is_fx && !is_createfx && !is_aud)
+		if (!is_map_script(name))
 		{
 			return;
 		}
 
 		try
 		{
-			const auto source = decompile(asset);
-			if (is_aud)
-			{
-				sound_emitters = read_sound_emitters(source);
-			}
-			else if (is_createfx)
-			{
-				createfx_source = source;
-			}
-			else
-			{
-				dump_script(name, is_map ? make_map_script(map, source) : make_fx_script(map, source));
-			}
+			dump_source(name, name.starts_with("maps/createart/") ? std::string{} : decompile(asset));
 		}
 		catch (const std::exception& e)
 		{
 			ZONETOOL_WARNING("scriptfile \"%s\" does not decompile: %s", asset->name, e.what());
 		}
+	}
+
+	bool dump_source(const std::string& name, const std::string& source)
+	{
+		const auto map = filesystem::get_fastfile();
+		if (!is_map_script(name))
+		{
+			return false;
+		}
+
+		if (name == std::format("maps/createart/{}_art.gsc", map))
+		{
+			dump_script(name, make_art_script(map));
+		}
+		else if (name == std::format("maps/mp/{}.gsc", map))
+		{
+			dump_script(name, make_map_script(map, source));
+		}
+		else if (name == std::format("maps/mp/{}_fx.gsc", map))
+		{
+			dump_script(name, make_fx_script(map, source));
+		}
+		else if (name == std::format("maps/createfx/{}_fx.gsc", map))
+		{
+			createfx_source = source;
+		}
+		else
+		{
+			sound_emitters = read_sound_emitters(source);
+		}
+
+		return true;
 	}
 
 	void add_default_map_script(const std::string& name)

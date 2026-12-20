@@ -139,6 +139,17 @@ namespace zonetool::s2::converter::h1::material
 			return static_cast<std::uint8_t>(sort_key >= zonetool::h1::MTL_SORTKEY_2D + 2 ? sort_key - 2 : sort_key - 1);
 		}
 
+		std::uint8_t convert_material_sort_key(const Material* asset, const zonetool::h1::MaterialTechniqueSet* techset)
+		{
+			const auto sort_key = convert_sort_key(asset->info.sortKey);
+			if (sort_key == zonetool::h1::MTL_SORTKEY_OPAQUE && !techset->techniques[zonetool::h1::TECHNIQUE_LIT])
+			{
+				return zonetool::h1::MTL_SORTKEY_UNKNOWN38;
+			}
+
+			return sort_key;
+		}
+
 		std::uint8_t convert_camera_region(const std::uint8_t camera_region)
 		{
 			switch (camera_region)
@@ -877,7 +888,7 @@ namespace zonetool::s2::converter::h1::material
 
 			material->info.name = asset->name;
 			material->info.gameFlags = asset->info.gameFlags;
-			material->info.sortKey = convert_sort_key(asset->info.sortKey);
+			material->info.sortKey = convert_material_sort_key(asset, techset);
 			material->info.textureAtlasRowCount = asset->info.textureAtlasRowCount;
 			material->info.textureAtlasColumnCount = asset->info.textureAtlasColumnCount;
 			material->info.textureAtlasFrameBlend = asset->info.textureAtlasFrameBlend;
