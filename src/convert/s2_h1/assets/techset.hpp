@@ -47,7 +47,8 @@ namespace zonetool::s2::converter::h1::techset
 
 	void set_h1_folder(const std::filesystem::path& folder);
 
-	std::string select(const std::string& s2_techset);
+	std::string select(const std::string& s2_techset, const std::string& fallback_techset);
+	std::optional<std::string> find_h1_original(const std::string& s2_techset);
 	const h1_techset_source* find_source(const std::string& h1_techset);
 	bool is_global_image(const std::string& name);
 	std::string h1_style_name(const std::string& techset);

@@ -588,11 +588,27 @@ namespace zonetool::s2::converter::h1::techset
 		h1_folder = folder;
 	}
 
-	std::string select(const std::string& s2_techset)
+	std::optional<std::string> find_h1_original(const std::string& s2_techset)
+	{
+		if (!s2_techset.ends_with("_h1"))
+		{
+			return {};
+		}
+
+		auto original = s2_techset.substr(0, s2_techset.size() - 3);
+		return find_source(original) ? std::optional(std::move(original)) : std::nullopt;
+	}
+
+	std::string select(const std::string& s2_techset, const std::string& fallback_techset)
 	{
 		if (find_source(s2_techset))
 		{
 			return s2_techset;
+		}
+
+		if (auto original = find_h1_original(s2_techset))
+		{
+			return *original;
 		}
 
 		const auto source = parse_name(s2_techset, true);
@@ -616,7 +632,7 @@ namespace zonetool::s2::converter::h1::techset
 			}
 		}
 
-		return source.prefix.starts_with('m') ? "m_l_sm_lmpb_r0c0n0sd0_nfwpf" : "l_sm_lmpb_r0c0n0sd0_nfwpf";
+		return fallback_techset;
 	}
 
 	const h1_techset_source* find_source(const std::string& h1_techset)
