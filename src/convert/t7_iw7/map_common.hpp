@@ -20,6 +20,7 @@ namespace zonetool::t7
 
 		bool remember(XAssetType type, void* header);
 		void convert_pending();
+		void convert_pending_fx();
 		void add_stock_techset_rows(const std::string& zone_name);
 
 		struct scene_spawn

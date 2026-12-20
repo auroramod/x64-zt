@@ -19,7 +19,52 @@ namespace zonetool::t7::xpak
 
 		std::mutex mutex;
 		std::unordered_map<std::uint64_t, std::vector<entry>> entries;
+		std::unordered_map<std::wstring, HANDLE> open_files;
 		bool loaded = false;
+
+		HANDLE get_handle(const std::filesystem::path& path)
+		{
+			const auto key = path.wstring();
+			std::lock_guard _(mutex);
+			if (const auto found = open_files.find(key); found != open_files.end())
+			{
+				return found->second;
+			}
+			const auto handle = CreateFileW(key.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+				FILE_FLAG_RANDOM_ACCESS, nullptr);
+			if (handle == INVALID_HANDLE_VALUE)
+			{
+				return INVALID_HANDLE_VALUE;
+			}
+			open_files.emplace(key, handle);
+			return handle;
+		}
+
+		bool read_at(const std::filesystem::path& path, const std::uint64_t offset, const std::size_t size, void* buffer)
+		{
+			const auto handle = get_handle(path);
+			if (handle == INVALID_HANDLE_VALUE)
+			{
+				return game_files::read(path, offset, size, buffer);
+			}
+			auto* dst = static_cast<std::uint8_t*>(buffer);
+			std::size_t done = 0;
+			while (done < size)
+			{
+				const auto at = offset + done;
+				const auto chunk = static_cast<DWORD>(std::min<std::size_t>(size - done, 0x40000000u));
+				OVERLAPPED ov{};
+				ov.Offset = static_cast<DWORD>(at & 0xFFFFFFFFull);
+				ov.OffsetHigh = static_cast<DWORD>(at >> 32);
+				DWORD read_bytes = 0;
+				if (!ReadFile(handle, dst + done, chunk, &read_bytes, &ov) || read_bytes == 0)
+				{
+					return false;
+				}
+				done += read_bytes;
+			}
+			return true;
+		}
 
 		void index_file(const std::filesystem::path& path)
 		{
@@ -128,7 +173,7 @@ namespace zonetool::t7::xpak
 		for (const auto& candidate : candidates)
 		{
 			std::string data(candidate.size, '\0');
-			if (!game_files::read(candidate.file, candidate.offset, data.size(), data.data()))
+			if (!read_at(candidate.file, candidate.offset, data.size(), data.data()))
 			{
 				continue;
 			}
@@ -145,6 +190,11 @@ namespace zonetool::t7::xpak
 	void clear()
 	{
 		std::lock_guard _(mutex);
+		for (const auto& [path, handle] : open_files)
+		{
+			CloseHandle(handle);
+		}
+		open_files.clear();
 		entries.clear();
 		loaded = false;
 	}

@@ -9,6 +9,7 @@
 #include "assets/material_texture.hpp"
 #include "assets/navmesh.hpp"
 #include "assets/world_material.hpp"
+#include "assets/world_material_bake.hpp"
 #include "assets/world_techset_donors.hpp"
 #include "map_effects.hpp"
 #include "map_entities.hpp"
@@ -112,6 +113,124 @@ namespace zonetool::t7
 					}
 				}
 				return out;
+			}
+
+			std::vector<XModel*> static_parts(XModel* model, utils::memory::allocator& memory)
+			{
+				constexpr auto max_surfaces = 16u;
+				const auto lods = xmodel::lod_meshes(model);
+				auto count = 1u;
+				for (const auto& [mesh, materials] : lods)
+				{
+					count = std::max(count, (mesh->numSurfs + max_surfaces - 1) / max_surfaces);
+				}
+				if (count == 1 || lods.size() != xmodel::lod_count(model))
+				{
+					return {};
+				}
+				for (const auto& [mesh, materials] : lods)
+				{
+					if (mesh->numSurfs < count || !xmodel_mesh::rigid_with_data(mesh))
+					{
+						return {};
+					}
+				}
+
+				std::vector<XModel*> parts;
+				for (auto part = 0u; part < count; part++)
+				{
+					auto* copy = memory.allocate<XModel>();
+					*copy = *model;
+					const auto suffix = std::format("_t7_part_{}_of_{}", part, count);
+					copy->name = memory.duplicate_string(model->name + suffix);
+					copy->meshMaterials = memory.allocate_array<XModelMeshMaterials>(model->numLods);
+					for (auto i = 0u; i < model->numLods; i++)
+					{
+						auto& mat = copy->meshMaterials[i];
+						mat = model->meshMaterials[i];
+						auto* source = model->meshes[i];
+						if (!source || !std::ranges::any_of(lods, [source](const auto& lod) { return lod.first == source; }))
+						{
+							continue;
+						}
+						const auto first = source->numSurfs * part / count;
+						const auto end = source->numSurfs * (part + 1) / count;
+						auto* mesh = memory.allocate<XModelMesh>();
+						*mesh = *source;
+						mesh->name = memory.duplicate_string(source->name + suffix);
+						mesh->surfs += first;
+						mesh->numSurfs = static_cast<byte>(end - first);
+						mat.numMaterials = mesh->numSurfs;
+						mat.materials += first;
+						mat.himipInvSqRadii += first;
+						copy->meshes[i] = mesh;
+						if (source == model->collLod)
+						{
+							copy->collLod = mesh;
+						}
+					}
+					if (part)
+					{
+						copy->numCollSurfs = 0;
+						copy->collSurfs = nullptr;
+						copy->numCollmaps = 0;
+						copy->collmaps = nullptr;
+					}
+					parts.push_back(copy);
+				}
+				return parts;
+			}
+
+			GfxWorld* split_static_models(GfxWorld* world, utils::memory::allocator& memory,
+				std::vector<std::pair<const XModel*, std::vector<XModel*>>>& split)
+			{
+				const auto& dpvs = world->dpvs;
+				std::unordered_map<XModel*, std::vector<XModel*>> parts;
+				std::vector<GfxStaticModelDrawInst> instances;
+				for (auto i = 0u; i < dpvs.smodelCount; i++)
+				{
+					const auto& src = dpvs.smodelDrawInsts[i];
+					auto* model = src.model;
+					if (!model || !model->name || model->name[0] == '*' || model->numBones != 1 || model->numCosmeticBones
+						|| src.numPosedBones || src.posedBones || src.targetname || src.hidden || src.sanim)
+					{
+						continue;
+					}
+					auto [it, added] = parts.try_emplace(model);
+					if (added)
+					{
+						it->second = static_parts(model, memory);
+						if (!it->second.empty())
+						{
+							split.emplace_back(model, it->second);
+						}
+					}
+					if (it->second.empty())
+					{
+						continue;
+					}
+					if (instances.empty())
+					{
+						instances.assign(dpvs.smodelDrawInsts, dpvs.smodelDrawInsts + dpvs.smodelCount);
+					}
+					instances[i].model = it->second.front();
+					for (auto k = 1u; k < it->second.size(); k++)
+					{
+						instances.push_back(src);
+						instances.back().model = it->second[k];
+					}
+					ZONETOOL_INFO("static model %s: %zu rigid parts", model->name, it->second.size());
+				}
+				if (instances.empty())
+				{
+					return world;
+				}
+				auto* result = memory.allocate<GfxWorld>();
+				*result = *world;
+				result->dpvs.smodelDrawInsts = memory.allocate_array<GfxStaticModelDrawInst>(instances.size());
+				std::ranges::copy(instances, result->dpvs.smodelDrawInsts);
+				result->dpvs.smodelCount = static_cast<decltype(dpvs.smodelCount)>(instances.size());
+				return result;
 			}
 
 			std::vector<const XModel*> placed_models(const GfxWorld* gfx_world, const MapEnts* map_ents)
@@ -827,6 +946,11 @@ namespace zonetool::t7
 						overrides += std::format("fogColor \"{:.4f} {:.4f} {:.4f}\"\n", col_srgb[0], col_srgb[1], col_srgb[2]);
 						overrides += std::format("fogColorIntensity \"{:.4f}\"\n", fog_intensity);
 						overrides += std::format("fogMaxOpacity \"{:.4f}\"\n", fog_opacity);
+						if (bank.worldfogskysize > fog_start)
+						{
+							const auto sky_fog = 1.0f - std::exp2(-(bank.worldfogskysize - fog_start) / fog_density);
+							overrides += std::format("fogSkyIntensity \"{:.4f}\"\n", sky_fog);
+						}
 						if (bank.atmospherehazedensity > 0.0f)
 						{
 							const auto sun_fog_intensity = std::clamp(fog_intensity * 1.5f, 0.05f, 50.0f);
@@ -997,8 +1121,42 @@ namespace zonetool::t7
 			}
 		}
 
+		void convert_pending_fx()
+		{
+			utils::memory::allocator model_memory;
+			std::vector<std::pair<const XModel*, std::vector<XModel*>>> split;
+			auto* gfx_world = pending_gfxworld.get();
+			std::vector<map_entities::entity> ents;
+			if (const auto* map_ents = pending_mapents.get(); map_ents && map_ents->entityString)
+			{
+				ents = map_entities::parse(std::string(map_ents->entityString, strnlen(map_ents->entityString, map_ents->numEntityChars)));
+			}
+
+			if (gfx_world)
+			{
+				auto* render_world = split_static_models(gfx_world, model_memory, split);
+				world_material::bake::load_flipbook_cache(true);
+				const auto base = map_name(gfx_world->name);
+				const auto rows = map_effects::convert(ents, base, render_world);
+				ZONETOOL_INFO("convert_only fx: %zu effect rows converted", rows.size());
+			}
+
+			pending_model_names.clear();
+			pending_clipmap.clear();
+			pending_comworld.clear();
+			pending_gameworld.clear();
+			pending_mapents.clear();
+			pending_gfxworld.clear();
+			pending_navmesh.clear();
+			xmodel::clear();
+		}
+
 		void convert_pending()
 		{
+			utils::memory::allocator model_memory;
+			std::vector<std::pair<const XModel*, std::vector<XModel*>>> split;
+			std::unordered_set<const XModel*> generated;
+			std::unordered_set<const XModel*> split_collision;
 			auto* gfx_world = pending_gfxworld.get();
 
 			std::vector<std::string> model_rows;
@@ -1026,10 +1184,11 @@ namespace zonetool::t7
 						gfxworld::set_umbra_smallest_hole(std::strtof(hole->data(), nullptr));
 					}
 				}
-				gfxworld::dump(gfx_world);
-				world_material::dump_all(gfx_world);
+				auto* render_world = split_static_models(gfx_world, model_memory, split);
+				gfxworld::dump(render_world);
+				world_material::dump_all(render_world);
 
-				auto placed = placed_models(gfx_world, pending_mapents.get());
+				auto placed = placed_models(render_world, pending_mapents.get());
 				for (const auto* model : map_effects::models(ents))
 				{
 					if (std::ranges::find(placed, model) == placed.end())
@@ -1070,9 +1229,15 @@ namespace zonetool::t7
 				{
 					by_entity.insert(model);
 				}
+				for (const auto& [original, parts] : split)
+				{
+					generated.insert(parts.begin(), parts.end());
+					split_collision.insert(original);
+					placed.push_back(original);
+				}
 				const auto needed = [&](const XModel* model)
 				{
-					return by_entity.contains(model) || !static_model_clusters::only_clustered(model);
+					return by_entity.contains(model) || split_collision.contains(model) || !static_model_clusters::only_clustered(model);
 				};
 
 				const auto name = bsp_name(gfx_world->name);
@@ -1093,7 +1258,7 @@ namespace zonetool::t7
 					{
 						continue;
 					}
-					if (!find_asset<XModel>(ASSET_TYPE_XMODEL, model->name))
+					if (!generated.contains(model) && !find_asset<XModel>(ASSET_TYPE_XMODEL, model->name))
 					{
 						ZONETOOL_WARNING("placed model \"%s\" belongs to a zone that was not loaded (placeholder)", model->name);
 					}
@@ -1168,7 +1333,7 @@ namespace zonetool::t7
 
 			if (auto* clip_map = pending_clipmap.get())
 			{
-				clipmap::dump(clip_map);
+				clipmap::dump(clip_map, split_collision);
 				map_rows.emplace_back("map_ents," + bsp_name(clip_map->name));
 				map_rows.emplace_back("col_map," + bsp_name(clip_map->name));
 			}
@@ -1336,15 +1501,24 @@ namespace zonetool::t7
 			std::set<std::string> used_techsets()
 			{
 				std::set<std::string> techsets;
+				world_material::bake::collect_written_techsets(techsets);
 				const auto folder = std::filesystem::path(filesystem::get_dump_path()) / "materials";
 				if (!std::filesystem::is_directory(folder))
 				{
 					return techsets;
 				}
+				std::set<std::string> known_names;
+				world_material::bake::collect_written_material_names(known_names);
 				for (const auto& entry : std::filesystem::recursive_directory_iterator(folder))
 				{
 					if (entry.is_regular_file() && entry.path().extension() == ".json")
 					{
+						auto rel = entry.path().lexically_relative(folder);
+						rel.replace_extension("");
+						if (known_names.contains(rel.generic_string()))
+						{
+							continue;
+						}
 						std::string data;
 						utils::io::read_file(entry.path().string(), &data);
 						const auto material = json::parse(data, nullptr, false);
