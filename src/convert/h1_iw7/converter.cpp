@@ -63,6 +63,8 @@ namespace zonetool::convert::h1_iw7
 		std::mutex g_vision_mutex;
 		std::unordered_map<std::string, vision_cache_entry> g_vision_cache;
 		float g_sky_intensity = 4.0f;
+		std::array<float, 3> g_sun_color{1.0f, 1.0f, 1.0f};
+		std::optional<float> g_playable_eye_z;
 		std::string g_sky_image_name;
 		std::string g_map_clut_image;
 		std::string g_fog_hdr_text;
@@ -85,6 +87,15 @@ namespace zonetool::convert::h1_iw7
 		float iw7_fog_density(const float extinction)
 		{
 			return std::clamp(std::log(2.0f) / (extinction + 1e-5f), 1.0f, 70000.0f); // k = ln2 / fogDensity - 1e-5 (0x14008F51D)
+		}
+
+		float h1_fog_ev_to_linear(const float ev)
+		{
+			if (ev == -8.0f)
+			{
+				return 1.0f;
+			}
+			return std::clamp(std::exp2(ev - 2.84f) * 0.001f, 0.0f, 69.0f);
 		}
 
 		std::string map_from_path(const std::string& name, const std::string& prefix, const std::string& suffix)
@@ -207,6 +218,30 @@ namespace zonetool::convert::h1_iw7
 			set_key("tonemapMaxExposure", "-10");
 			set_key("tonemapExposureAdjust", "0");
 			set_key("veilStrength", "0.05");
+			set_key("volumetricAirDensity", "0");
+
+			{
+				const std::regex sc_color_re(
+					R"re((?:^|\r?\n)\s*r_volumeLightScatterColor\s+"?\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*"?)re",
+					std::regex_constants::icase);
+				const std::regex sc_ev_re(
+					R"re((?:^|\r?\n)\s*r_volumeLightScatterEv\s+"?\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*"?)re",
+					std::regex_constants::icase);
+				std::smatch cm, em;
+				if (std::regex_search(entry.vision_text, cm, sc_color_re) && std::regex_search(entry.vision_text, em, sc_ev_re))
+				{
+					const auto ev_scale = h1_fog_ev_to_linear(std::strtof(em[1].str().c_str(), nullptr));
+					std::array<float, 3> out_sc{};
+					for (auto c = 0u; c < 3; c++)
+					{
+						const auto h1_c = std::clamp(std::strtof(cm[c + 1].str().c_str(), nullptr), 0.0f, 1.0f);
+						const auto h1_lin = srgb_to_linear(h1_c) * ev_scale;
+						const auto sun_c = std::max(g_sun_color[c], 1e-4f);
+						out_sc[c] = std::clamp(h1_lin / sun_c, 0.0f, 1.0f);
+					}
+					set_key("r_volumeLightScatterColor", std::format("{} {} {}", out_sc[0], out_sc[1], out_sc[2]));
+				}
+			}
 
 			std::unordered_map<std::string, std::string> parsed_lightset;
 			if (!entry.lightsets_hdr_text.empty())
@@ -260,14 +295,6 @@ namespace zonetool::convert::h1_iw7
 					std::istringstream values(text_value);
 					return static_cast<bool>(values >> out[0] >> out[1] >> out[2]);
 				};
-				auto h1_fog_ev_to_linear = [](const float ev) -> float
-				{
-					if (ev == -8.0f)
-					{
-						return 1.0f;
-					}
-					return std::clamp(std::exp2(ev - 2.84f) * 0.001f, 0.0f, 69.0f);
-				};
 				auto set_color = [&](const char* color_key, const char* intensity_key, const std::array<float, 3>& color)
 				{
 					const auto intensity = std::max({color[0], color[1], color[2]});
@@ -294,9 +321,21 @@ namespace zonetool::convert::h1_iw7
 					&& find_num("atmosFogSkyDistance", sky_distance))
 				{
 					float height_fog = 0.0f;
+					float height_fog_scale = 1.0f;
 					if (find_num("atmosFogHeightFogEnabled", height_fog) && height_fog > 0.5f)
 					{
-						ZONETOOL_WARNING("Vision \"%s\": atmos height fog is not converted", entry.vision_name.data());
+						float base_height = 0.0f, height_half_dist = 0.0f;
+						if (find_num("atmosFogHeightFogBaseHeight", base_height)
+							&& find_num("atmosFogHeightFogHalfPlaneDistance", height_half_dist) && height_half_dist > 0.0f
+							&& g_playable_eye_z.has_value())
+						{
+							const auto dz = std::max(*g_playable_eye_z - base_height, 0.0f);
+							height_fog_scale = std::exp(-(std::log(2.0f) / height_half_dist) * dz);
+						}
+						else
+						{
+							ZONETOOL_WARNING("Vision \"%s\": atmos height fog could not be evaluated", entry.vision_name.data());
+						}
 					}
 
 					const auto haze_scale = std::log(2.0f) / half_dist;
@@ -308,8 +347,9 @@ namespace zonetool::convert::h1_iw7
 						extinction_rgb[c] = std::max(rayleigh[c] + mie[c], 1e-9f);
 					}
 					const auto g = std::min(2.0f * haze_spread - 1.0f, 0.999f);
+					const auto peak_sign = g >= 0.0f ? -1.0f : 1.0f;
 					const auto inscatter_scale = inscatter == -8.0f ? 1.0f : std::exp2(inscatter - 2.84f) * 0.001f;
-					const auto extinction_luma = 0.2126f * extinction_rgb[0] + 0.7152f * extinction_rgb[1] + 0.0722f * extinction_rgb[2];
+					const auto extinction_luma = (0.2126f * extinction_rgb[0] + 0.7152f * extinction_rgb[1] + 0.0722f * extinction_rgb[2]) * height_fog_scale;
 
 					auto inscatter_color = [&](const float cos_sun, const std::uint32_t c)
 					{
@@ -335,7 +375,7 @@ namespace zonetool::convert::h1_iw7
 							{
 								const auto cos_peak = -1.0f + 2.0f * static_cast<float>(i) / (sample_count - 1);
 								const auto blend = std::clamp((cos_peak - cos_end) / (1.0f - cos_end), 0.0f, 1.0f);
-								const auto target = inscatter_color(-cos_peak, c);
+								const auto target = inscatter_color(peak_sign * cos_peak, c);
 								a11 += (1.0f - blend) * (1.0f - blend);
 								a12 += (1.0f - blend) * blend;
 								a22 += blend * blend;
@@ -354,7 +394,7 @@ namespace zonetool::convert::h1_iw7
 							{
 								const auto cos_peak = -1.0f + 2.0f * static_cast<float>(i) / (sample_count - 1);
 								const auto blend = std::clamp((cos_peak - cos_end) / (1.0f - cos_end), 0.0f, 1.0f);
-								const auto diff = base[c] * (1.0f - blend) + peak[c] * blend - inscatter_color(-cos_peak, c);
+								const auto diff = base[c] * (1.0f - blend) + peak[c] * blend - inscatter_color(peak_sign * cos_peak, c);
 								error += diff * diff;
 							}
 						}
@@ -367,17 +407,18 @@ namespace zonetool::convert::h1_iw7
 						}
 					}
 
-					const auto density = iw7_fog_density(extinction_luma * distance_scale);
+					const auto extinction_strength = std::clamp(extinction, 0.0f, 1.0f);
+					const auto density = iw7_fog_density(extinction_luma * distance_scale * extinction_strength);
 					set_key("fogDensity", std::format("{}", density));
 					set_key("fogSunDensity", std::format("{}", density));
 					set_key("fogStartDist", std::format("{}", std::clamp(start_dist / distance_scale, 0.0f, 20000.0f)));
-					set_key("fogMaxOpacity", std::format("{}", std::clamp(extinction, 0.0f, 1.0f)));
+					set_key("fogMaxOpacity", std::format("{}", extinction_strength));
 					set_color("fogColor", "fogColorIntensity", base_color);
 					set_color("fogSunColor", "fogSunColorIntensity", peak_color);
-					set_key("fogSunDir", std::format("{} {} {}", -sun_dir[0], -sun_dir[1], -sun_dir[2]));
+					set_key("fogSunDir", std::format("{} {} {}", peak_sign * sun_dir[0], peak_sign * sun_dir[1], peak_sign * sun_dir[2]));
 					set_key("fogSunBeginFadeAngle", "0");
 					set_key("fogSunEndFadeAngle", std::format("{}", best_angle));
-					set_key("fogSkyIntensity", std::format("{}", std::clamp(1.0f - std::exp(-extinction_luma * sky_distance), 0.0f, 10.0f)));
+					set_key("fogSkyIntensity", std::format("{}", std::clamp(extinction_strength * (1.0f - std::exp(-extinction_luma * sky_distance)), 0.0f, 10.0f)));
 					set_key("fogSkyMinAngle", "0");
 					set_key("fogSkyMaxAngle", "0");
 				}
@@ -1119,12 +1160,50 @@ namespace zonetool::convert::h1_iw7
 			const auto map = utils::string::to_lower(std::filesystem::path(world_name).stem().string());
 			const auto& fx_gsc = g_level_scripts[std::format("maps/mp/{}_fx.gsc", map)];
 			const auto& createfx_gsc = g_level_scripts[std::format("maps/createfx/{}_fx.gsc", map)];
-			const auto effects = target::particle_system::port_createfx(fx_gsc, createfx_gsc);
+			auto effects = target::particle_system::port_createfx(fx_gsc, createfx_gsc);
+
+			std::vector<map_loop_sound> loop_sounds;
+			std::vector<map_interval_sound> interval_sounds;
+			parse_createfx_sounds(createfx_gsc, loop_sounds, interval_sounds);
+
+			std::set<std::string> wanted_sounds;
+			std::string amb_alias;
+			if (const auto it = g_map_ambience.find(map); it != g_map_ambience.end() && !it->second.empty())
+			{
+				amb_alias = it->second;
+				wanted_sounds.insert(amb_alias);
+			}
+			for (const auto& s : loop_sounds)
+			{
+				wanted_sounds.insert(s.alias);
+			}
+			for (const auto& s : interval_sounds)
+			{
+				wanted_sounds.insert(s.alias);
+			}
+			const auto& anim_notetracks = target::clip_map::scriptable_anim_notetracks();
+			for (const auto& [anim_name, nts] : anim_notetracks)
+			{
+				for (const auto& nt : nts)
+				{
+					if (nt.is_sound)
+					{
+						wanted_sounds.insert(nt.asset_name);
+					}
+				}
+			}
+
+			const auto available_sounds = dump_h1_map_soundbank(map, wanted_sounds);
+			std::set<std::string> used_sound_aliases;
 
 			std::vector<std::string> dumped_anims;
 			std::unordered_set<std::string> dumped_anim_set;
 			std::string anim_precache;
 			std::string anim_body;
+			std::string anim_notetrack_funcs;
+			std::unordered_map<std::string, std::string> notetrack_fx_keys;
+			std::size_t notetrack_func_index = 0;
+
 			const auto add_precache_anim = [&](const std::string& anim) -> bool
 			{
 				if (anim.empty())
@@ -1148,9 +1227,120 @@ namespace zonetool::convert::h1_iw7
 				return false;
 			};
 
+			struct timed_notetrack
+			{
+				int time_ms;
+				bool is_sound;
+				std::string asset_key;
+				std::string tag_name;
+			};
+
 			for (const auto& anim : target::clip_map::scriptable_anims())
 			{
-				if (add_precache_anim(anim))
+				if (!add_precache_anim(anim))
+				{
+					continue;
+				}
+
+				std::vector<timed_notetrack> events;
+				int duration_ms = 0;
+				if (const auto ntit = anim_notetracks.find(anim); ntit != anim_notetracks.end() && !ntit->second.empty())
+				{
+					if (const auto* parts = source::db_find_x_asset_header_safe(source::ASSET_TYPE_XANIMPARTS, anim.c_str()).parts;
+						parts && parts->framerate > 0.0f && parts->numframes > 0 && parts->notify && parts->notifyCount > 0)
+					{
+						const float duration_sec = static_cast<float>(parts->numframes) / parts->framerate;
+						duration_ms = std::max(static_cast<int>(std::lround(duration_sec * 1000.0f)), 50);
+						for (unsigned char k = 0; k < parts->notifyCount; k++)
+						{
+							const auto* note_name = SL_ConvertToString(parts->notify[k].name);
+							if (!note_name || !*note_name)
+							{
+								continue;
+							}
+							const int time_ms = static_cast<int>(std::lround(std::clamp(parts->notify[k].time, 0.0f, 1.0f) * duration_sec * 1000.0f));
+							for (const auto& nt : ntit->second)
+							{
+								if (_stricmp(nt.notetrack.c_str(), note_name) != 0)
+								{
+									continue;
+								}
+								if (nt.is_sound)
+								{
+									if (available_sounds.contains(utils::string::to_lower(nt.asset_name)))
+									{
+										used_sound_aliases.insert(nt.asset_name);
+										events.push_back({time_ms, true, nt.asset_name, {}});
+									}
+								}
+								else
+								{
+									auto fx_it = notetrack_fx_keys.find(nt.asset_name);
+									if (fx_it == notetrack_fx_keys.end())
+									{
+										const auto key = std::format("zt_nt_{}", notetrack_fx_keys.size());
+										fx_it = notetrack_fx_keys.emplace(nt.asset_name, key).first;
+										effects += std::format("\n    level._effect[\"{}\"] = loadfx( \"{}\" );",
+											key, target::particle_system::asset_name(nt.asset_name));
+									}
+									events.push_back({time_ms, false, fx_it->second, nt.tag_name});
+								}
+							}
+						}
+						std::stable_sort(events.begin(), events.end(),
+							[](const timed_notetrack& a, const timed_notetrack& b) { return a.time_ms < b.time_ms; });
+					}
+				}
+
+				if (!events.empty() && duration_ms > 0)
+				{
+					const auto fn_idx = notetrack_func_index++;
+					anim_body += std::format(
+						"\n    foreach ( ent in getentarray( \"zt_anim_{}\", \"targetname\" ) )\n"
+						"    {{\n"
+						"        ent scriptmodelplayanim( \"{}\" );\n"
+						"        ent thread zt_anim_notetracks_{}();\n"
+						"    }}",
+						anim, anim, fn_idx);
+
+					anim_notetrack_funcs += std::format(
+						"\nzt_anim_notetracks_{}()\n"
+						"{{\n"
+						"    start_time = gettime();\n"
+						"    duration = {};\n"
+						"    loop_idx = 0;\n"
+						"    for ( ;; )\n"
+						"    {{\n"
+						"        cycle_start = start_time + loop_idx * duration;\n",
+						fn_idx, duration_ms);
+
+					int last_ms = -1;
+					for (const auto& ev : events)
+					{
+						if (ev.time_ms != last_ms)
+						{
+							anim_notetrack_funcs += std::format("        zt_wait_until( cycle_start + {} );\n", ev.time_ms);
+							last_ms = ev.time_ms;
+						}
+						if (ev.is_sound)
+						{
+							anim_notetrack_funcs += std::format("        playsoundatpos( self.origin, \"{}\" );\n", ev.asset_key);
+						}
+						else
+						{
+							anim_notetrack_funcs += std::format(
+								"        playfxontag( level._effect[\"{}\"], self, \"{}\" );\n",
+								ev.asset_key, ev.tag_name);
+						}
+					}
+
+					anim_notetrack_funcs +=
+						"        loop_idx++;\n"
+						"        zt_wait_until( start_time + loop_idx * duration );\n"
+						"    }\n"
+						"}\n";
+				}
+				else
 				{
 					anim_body += std::format("\n    foreach ( ent in getentarray( \"zt_anim_{}\", \"targetname\" ) )\n        ent scriptmodelplayanim( \"{}\" );",
 						anim, anim);
@@ -1330,6 +1520,18 @@ namespace zonetool::convert::h1_iw7
 			if (!anim_body.empty())
 			{
 				anim_func = std::format("\nzt_play_animated_models()\n{{\n    wait( 0.05 );{}\n}}\n", anim_body);
+				if (!anim_notetrack_funcs.empty())
+				{
+					anim_func += anim_notetrack_funcs;
+					anim_func += R"(
+zt_wait_until( target_ms )
+{
+    rem = ( target_ms - gettime() ) / 1000.0;
+    if ( rem > 0.0 )
+        wait( rem );
+}
+)";
+				}
 				const auto& flickers = target::clip_map::scriptable_flickers();
 				for (auto i = 0u; i < flickers.size(); i++)
 				{
@@ -1462,28 +1664,60 @@ zt_flicker( states )
 			}
 			g_script_anims = dumped_anims;
 
-			std::vector<map_loop_sound> loop_sounds;
-			std::vector<map_interval_sound> interval_sounds;
-			parse_createfx_sounds(createfx_gsc, loop_sounds, interval_sounds);
+			std::string shadow_refresh_call;
+			std::string shadow_refresh_func;
+			{
+				const auto map_vision_path = filesystem::get_dump_path() + std::format("vision\\{}.vision", map);
+				std::string map_vision_text;
+				if (utils::io::read_file(map_vision_path, &map_vision_text) && !map_vision_text.empty())
+				{
+					const std::regex sample_re(R"re((^|\r?\n)sunshadowSampleSizeNear\s+"([^"]*)")re");
+					std::smatch sm;
+					std::string target_sample = "1.0";
+					if (std::regex_search(map_vision_text, sm, sample_re) && sm[2].str() == "1.0")
+					{
+						target_sample = "1.01";
+					}
+					std::string zt_vision_text = std::regex_search(map_vision_text, sample_re)
+						? std::regex_replace(map_vision_text, sample_re, "$1sunshadowSampleSizeNear \"" + target_sample + "\"")
+						: map_vision_text + std::format("\r\nsunshadowSampleSizeNear \"{}\"\r\n", target_sample);
+					const auto zt_vision_rel = std::format("vision/{}_zt.vision", map);
+					zonetool::filesystem::file wf(zt_vision_rel);
+					wf.open("wb");
+					wf.write(zt_vision_text);
+					wf.close();
 
-			std::set<std::string> wanted_sounds;
-			std::string amb_alias;
-			if (const auto it = g_map_ambience.find(map); it != g_map_ambience.end() && !it->second.empty())
-			{
-				amb_alias = it->second;
-				wanted_sounds.insert(amb_alias);
-			}
-			for (const auto& s : loop_sounds)
-			{
-				wanted_sounds.insert(s.alias);
-			}
-			for (const auto& s : interval_sounds)
-			{
-				wanted_sounds.insert(s.alias);
+					ordered_json ncs_vsn;
+					ncs_vsn["stringType"] = static_cast<int>(zonetool::iw7::NETCONSTSTRINGTYPE_VISION);
+					ncs_vsn["sourceType"] = 0;
+					ncs_vsn["stringList"] = std::vector<std::string>{
+						std::format("vision/{}.vision", map),
+						zt_vision_rel
+					};
+					utils::io::write_file(filesystem::get_dump_path() + "netconststrings\\ncs_vsn_level.json", ncs_vsn.dump(4), false);
+
+					shadow_refresh_call = "\n    level thread zt_refresh_sunshadow();";
+					shadow_refresh_func = std::format(R"(
+zt_refresh_sunshadow()
+{{
+    for ( ;; )
+    {{
+        level waittill( "connected", player );
+        player thread zt_refresh_sunshadow_player();
+    }}
+}}
+
+zt_refresh_sunshadow_player()
+{{
+    self endon( "disconnect" );
+    self waittill( "spawned_player" );
+    wait( 0.5 );
+    self visionsetnakedforplayer( "{0}_zt", 0 );
+}}
+)", map);
+				}
 			}
 
-			const auto available_sounds = dump_h1_map_soundbank(map, wanted_sounds);
-			std::set<std::string> used_sound_aliases;
 			std::string sound_body;
 			if (!amb_alias.empty() && available_sounds.contains(utils::string::to_lower(amb_alias)))
 			{
@@ -1537,14 +1771,14 @@ zt_interval_sound( origin, alias, min_delay, max_delay )
 
 			level::dump_script(std::format("scripts/mp/maps/{}/{}", map, map), std::format(R"(main()
 {{{}{}{}
-    scripts\mp\load::main();{}{}
+    scripts\mp\load::main();{}{}{}
     scripts\mp\compass::setupminimap( "compass_map_{}" );
     game["attackers"] = "allies";
     game["defenders"] = "axis";
     game["allies_outfit"] = "urban";
     game["axis_outfit"] = "woodland";
 }}
-{}{})", effects, anim_precache, sound_precache, anim_call, sound_call, map, anim_func, sound_func));
+{}{}{})", effects, anim_precache, sound_precache, shadow_refresh_call, anim_call, sound_call, map, shadow_refresh_func, anim_func, sound_func));
 		}
 
 		void dump_asset(const std::int32_t type, void* header)
@@ -1619,11 +1853,42 @@ zt_interval_sound( origin, alias, min_delay, max_delay )
 				target::path_data::dump(header_as<source::PathData>(header));
 				break;
 			case source::ASSET_TYPE_CLIPMAP:
-				target::clip_map::dump(header_as<source::clipMap_t>(header));
+			{
+				const auto clipmap = header_as<source::clipMap_t>(header);
+				target::clip_map::dump(clipmap);
+				if (const auto eye_z = target::clip_map::playable_eye_z(); eye_z.has_value())
+				{
+					std::lock_guard vision_lock(g_vision_mutex);
+					g_playable_eye_z = eye_z;
+					for (const auto& [map, entry] : g_vision_cache)
+					{
+						flush_h1_vision(entry);
+					}
+				}
 				break;
+			}
 			case source::ASSET_TYPE_COMWORLD:
-				target::com_world::dump(header_as<source::ComWorld>(header));
+			{
+				const auto world = header_as<source::ComWorld>(header);
+				if (world && world->primaryLights && world->primaryLightCount > 1)
+				{
+					for (auto i = 1u; i < world->primaryLightCount; i++)
+					{
+						if (world->primaryLights[i].type == source::GFX_LIGHT_TYPE_DIR)
+						{
+							std::lock_guard vision_lock(g_vision_mutex);
+							g_sun_color = {world->primaryLights[i].color[0], world->primaryLights[i].color[1], world->primaryLights[i].color[2]};
+							for (const auto& [map, entry] : g_vision_cache)
+							{
+								flush_h1_vision(entry);
+							}
+							break;
+						}
+					}
+				}
+				target::com_world::dump(world);
 				break;
+			}
 			case source::ASSET_TYPE_FX:
 				target::particle_system::dump(header_as<source::FxEffectDef>(header));
 				break;
@@ -1782,15 +2047,24 @@ zt_interval_sound( origin, alias, min_delay, max_delay )
 			{
 				rows.emplace_back(std::format("rawfile,vision/{}.vision", map));
 			}
+			if (std::filesystem::exists(dump_path / "vision" / std::format("{}_zt.vision", map)))
+			{
+				rows.emplace_back(std::format("rawfile,vision/{}_zt.vision", map));
+			}
 			if (!g_map_clut_image.empty())
 			{
 				rows.emplace_back("image," + g_map_clut_image);
 			}
 			rows.emplace_back(std::format("scriptfile,scripts/mp/maps/{}/{}", map, map));
-			for (const auto* type : {"com_map", "fx_map", "gfx_map", "map_ents", "glass_map", "col_map"})
+			for (const auto* type : {"com_map", "fx_map", "gfx_map", "map_ents", "glass_map"})
 			{
 				rows.emplace_back(std::format("{},{}", type, world));
 			}
+			if (std::filesystem::exists(dump_path / std::format("{}.navmesh", world)))
+			{
+				rows.emplace_back(std::format("navmesh,{}", world));
+			}
+			rows.emplace_back(std::format("col_map,{}", world));
 			for (const auto& techset : stock_techsets.names)
 			{
 				rows.emplace_back("techset," + techset);
@@ -1915,6 +2189,8 @@ zt_interval_sound( origin, alias, min_delay, max_delay )
 			g_script_models.clear();
 			g_script_anims.clear();
 			g_sky_intensity = 4.0f;
+			g_sun_color = {1.0f, 1.0f, 1.0f};
+			g_playable_eye_z.reset();
 			g_sky_image_name.clear();
 			g_map_clut_image.clear();
 			g_fog_hdr_text.clear();

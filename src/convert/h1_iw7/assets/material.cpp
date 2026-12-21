@@ -167,6 +167,9 @@ namespace zonetool::h1
 					
 					{"wc_sky_cso_nfwpf",                       {"w_sky"}},
 
+					{"laser_hdr_uvscale",                      {"laser_hdr|_evc_nofog"}},
+					{"laser_hdr",                              {"laser_hdr|_evc_nofog"}},
+
 					{"wc_unlit_multiply_lin_ndw_nfwpf",        {"wc_unlit_multiply_lin_ndw"}},
 					{"wc_unlit_multiply_lin_ndw_cltrans",      {"wc_unlit_multiply_lin_ndw"}},
 					{"wc_unlit_add_lin_ndw_nfwpf",             {"wc_unlit_add_lin_ndw"}},
@@ -292,6 +295,7 @@ namespace zonetool::h1
 					{36, 2},    // gun blend (2 for now)
 					{37, 2},    // gun depth hack (2 for now)
 					{38, 2},    // shadowcaster
+					{43, 35},
 					{46, 2},    // mdao?
 					{48, 24},   // distort
 					{49, 35},   // effect post light sprite?
@@ -1472,10 +1476,10 @@ namespace zonetool::h1
 					if (camera_region == 0)
 					{
 						camera_region = 3;
-					}
-					if (sort_key < 10)
-					{
-						sort_key = 24;
+						if (sort_key < 10)
+						{
+							sort_key = 24;
+						}
 					}
 				}
 				else if (iw7_techset.starts_with("eq_distortion_"))
@@ -1824,7 +1828,7 @@ namespace zonetool::h1
 						{
 							continue;
 						}
-						if (th == 3948059469u && iw7_techset.find("q0") == std::string::npos && iw7_techset.find("ql0") == std::string::npos)
+						if (th == 3948059469u && !iw7_techset.starts_with("laser") && iw7_techset.find("q0") == std::string::npos && iw7_techset.find("ql0") == std::string::npos)
 						{
 							continue;
 						}

@@ -216,7 +216,70 @@ namespace zonetool::h1
 				}
 
 				std::vector<std::string> g_scriptable_anims;
+				std::unordered_map<std::string, std::vector<scriptable_anim_notetrack>> g_scriptable_anim_notetracks;
 				std::vector<scriptable_flicker> g_scriptable_flickers;
+				std::optional<float> g_playable_eye_z;
+
+				void collect_scriptable_notetracks(const std::string& anim, const ScriptableDef* def)
+				{
+					if (!def || !def->notetracks || !def->notetrackCount)
+					{
+						return;
+					}
+
+					auto& list = g_scriptable_anim_notetracks[anim];
+					for (unsigned char n = 0; n < def->notetrackCount; n++)
+					{
+						const auto& nt = def->notetracks[n];
+						const auto* nt_name = SL_ConvertToString(nt.name);
+						if (!nt_name || !*nt_name)
+						{
+							continue;
+						}
+
+						scriptable_anim_notetrack entry{};
+						entry.notetrack = nt_name;
+						if (nt.type == SCRIPTABLE_NT_FX)
+						{
+							auto* fx = nt.data.playFx.handle;
+							const auto* tag = SL_ConvertToString(nt.data.playFx.tagName);
+							if (!fx || !fx->name || !*fx->name || !tag || !*tag)
+							{
+								continue;
+							}
+							if (!fx->elemDefs)
+							{
+								if (auto* full = db_find_x_asset_header_safe(ASSET_TYPE_FX, fx->name).fx)
+								{
+									fx = full;
+								}
+							}
+							particle_system::dump(fx);
+							entry.is_sound = false;
+							entry.asset_name = fx->name;
+							entry.tag_name = tag;
+						}
+						else if (nt.type == SCRIPTABLE_NT_SOUND)
+						{
+							const auto* alias = nt.data.playSound.alias;
+							if (!alias || !alias->aliasName || !*alias->aliasName)
+							{
+								continue;
+							}
+							entry.is_sound = true;
+							entry.asset_name = alias->aliasName;
+						}
+						else
+						{
+							continue;
+						}
+
+						if (std::ranges::find(list, entry) == list.end())
+						{
+							list.push_back(std::move(entry));
+						}
+					}
+				}
 
 				std::string find_scriptable_idle_anim(const ScriptableDef* def)
 				{
@@ -433,6 +496,7 @@ namespace zonetool::h1
 							{
 								g_scriptable_anims.push_back(anim);
 							}
+							collect_scriptable_notetracks(anim, inst.def);
 						}
 						else if (const auto* part = find_flicker_part(inst))
 						{
@@ -762,6 +826,21 @@ namespace zonetool::h1
 					entity_string = map_ents_builder::fix_entity_model_references(entity_string, cmodel_bounds, new_asset->trigger);
 					entity_string = map_ents_builder::add_default_entities(entity_string, cmodel_bounds.empty() ? nullptr : &cmodel_bounds[0]);
 					entity_string = map_ents_builder::make_spawn_list(entity_string, new_asset->spawnList, allocator);
+					if (new_asset->spawnList.spawns && new_asset->spawnList.spawnsCount > 0)
+					{
+						std::vector<float> spawn_zs;
+						spawn_zs.reserve(new_asset->spawnList.spawnsCount);
+						for (auto i = 0u; i < new_asset->spawnList.spawnsCount; i++)
+						{
+							spawn_zs.push_back(new_asset->spawnList.spawns[i].origin[2]);
+						}
+						std::ranges::sort(spawn_zs);
+						g_playable_eye_z = spawn_zs[spawn_zs.size() / 2] + 60.0f;
+					}
+					else if (!cmodel_bounds.empty())
+					{
+						g_playable_eye_z = cmodel_bounds[0].mid_point[2];
+					}
 					entity_string.append(append_scriptable_models(clipmap));
 					entity_string = map_ents_builder::convert_entity_keys(entity_string);
 					new_asset->entityString = allocator.duplicate_string(entity_string);
@@ -995,9 +1074,19 @@ namespace zonetool::h1
 				return g_scriptable_anims;
 			}
 
+			const std::unordered_map<std::string, std::vector<scriptable_anim_notetrack>>& scriptable_anim_notetracks()
+			{
+				return g_scriptable_anim_notetracks;
+			}
+
 			const std::vector<scriptable_flicker>& scriptable_flickers()
 			{
 				return g_scriptable_flickers;
+			}
+
+			std::optional<float> playable_eye_z()
+			{
+				return g_playable_eye_z;
 			}
 
 			std::optional<unsigned int> first_scriptable_light(const clipMap_t* asset, const unsigned int light_count)
@@ -1020,7 +1109,9 @@ namespace zonetool::h1
 			void clear_scriptable_anims()
 			{
 				g_scriptable_anims.clear();
+				g_scriptable_anim_notetracks.clear();
 				g_scriptable_flickers.clear();
+				g_playable_eye_z.reset();
 			}
 		}
 	}
