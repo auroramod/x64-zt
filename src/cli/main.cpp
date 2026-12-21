@@ -247,7 +247,14 @@ namespace zonetool::cli
 
 int main(const int argc, char** argv)
 {
-	std::setvbuf(stdout, nullptr, _IOFBF, 65536);
+	if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_PIPE)
+	{
+		std::setvbuf(stdout, nullptr, _IONBF, 0);
+	}
+	else
+	{
+		std::setvbuf(stdout, nullptr, _IOFBF, 65536);
+	}
 	zonetool::cli::install_crash_handler();
 	return zonetool::cli::main(argc, argv);
 }

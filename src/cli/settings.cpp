@@ -214,6 +214,7 @@ namespace zonetool::cli
 		take_option(args, "-convert_only");
 		result.config = config;
 
+		game_files::set_usermaps_folder(result.game_path / "usermaps");
 		game_files::set(result.game->open_files
 			? result.game->open_files(result.game_path)
 			: game_files::open_folder(result.zone_folder()));
