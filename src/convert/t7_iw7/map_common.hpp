@@ -12,6 +12,8 @@ namespace zonetool::t7
 
 		unsigned int main_sun_volume(const GfxWorld* world);
 
+		const GfxConfig_FogBank* fog_bank(const GfxWorld* world);
+
 		std::string map_name(const std::string& t7_bsp_name);
 
 		bool zombies_map(const std::string& t7_bsp_name);

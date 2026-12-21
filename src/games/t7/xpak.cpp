@@ -20,6 +20,8 @@ namespace zonetool::t7::xpak
 		std::mutex mutex;
 		std::unordered_map<std::uint64_t, std::vector<entry>> entries;
 		std::unordered_map<std::wstring, HANDLE> open_files;
+		std::vector<std::filesystem::path> extra_folders;
+		std::unordered_set<std::wstring> indexed_files;
 		bool loaded = false;
 
 		HANDLE get_handle(const std::filesystem::path& path)
@@ -68,6 +70,14 @@ namespace zonetool::t7::xpak
 
 		void index_file(const std::filesystem::path& path)
 		{
+			std::error_code error;
+			auto key = std::filesystem::weakly_canonical(path, error).wstring();
+			std::ranges::transform(key, key.begin(), ::towlower);
+			if (!indexed_files.insert(key).second)
+			{
+				return;
+			}
+
 			XPakHeader header{};
 			if (!game_files::read(path, 0, sizeof(header), &header) || header.magic != 0x4950414B)
 			{
@@ -87,6 +97,18 @@ namespace zonetool::t7::xpak
 			}
 		}
 
+		void index_folder(const std::filesystem::path& folder)
+		{
+			std::error_code error;
+			for (const auto& file : std::filesystem::directory_iterator(folder, error))
+			{
+				if (file.is_regular_file(error) && file.path().extension() == ".xpak")
+				{
+					index_file(file.path());
+				}
+			}
+		}
+
 		void load_index()
 		{
 			if (loaded)
@@ -98,6 +120,11 @@ namespace zonetool::t7::xpak
 			for (const auto& name : game_files::get().list(".xpak"))
 			{
 				index_file(game_files::get().path(name));
+			}
+
+			for (const auto& folder : extra_folders)
+			{
+				index_folder(folder);
 			}
 		}
 
@@ -187,6 +214,21 @@ namespace zonetool::t7::xpak
 		return {};
 	}
 
+	void add_folder(const std::filesystem::path& folder)
+	{
+		std::lock_guard _(mutex);
+		if (folder.empty() || std::ranges::find(extra_folders, folder) != extra_folders.end())
+		{
+			return;
+		}
+
+		extra_folders.emplace_back(folder);
+		if (loaded)
+		{
+			index_folder(folder);
+		}
+	}
+
 	void clear()
 	{
 		std::lock_guard _(mutex);
@@ -196,6 +238,7 @@ namespace zonetool::t7::xpak
 		}
 		open_files.clear();
 		entries.clear();
+		indexed_files.clear();
 		loaded = false;
 	}
 }

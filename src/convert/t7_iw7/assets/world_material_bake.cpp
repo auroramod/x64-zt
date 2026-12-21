@@ -1872,6 +1872,16 @@ namespace zonetool::t7
 			}
 
 			constexpr std::uint32_t stream_min_size = 128; // pixelSize is 26 bits (top part under 64 MB); pak file index 431 (0xA7DB10)
+
+			std::uint32_t max_image_size()
+			{
+				static const auto size = [] {
+					const auto* value = option("max_image_size");
+					return value ? static_cast<std::uint32_t>(std::strtoul(value, nullptr, 10)) : 0u;
+				}();
+				return size;
+			}
+
 			constexpr std::size_t stream_max_part = (1u << 26) - 1;
 
 			void write_streamed_image(const std::string& name, const std::uint32_t width, const std::uint32_t height, const DXGI_FORMAT format,
@@ -2089,9 +2099,26 @@ namespace zonetool::t7
 				return false;
 			}
 
-			std::size_t write_levels(const std::string& name, const std::uint32_t width, const std::uint32_t height, const DXGI_FORMAT format,
-				const zonetool::iw7::TextureSemantic semantic, const std::uint32_t flags, const std::vector<std::vector<std::uint8_t>>& compressed)
+			std::size_t write_levels(const std::string& name, std::uint32_t width, std::uint32_t height, const DXGI_FORMAT format,
+				const zonetool::iw7::TextureSemantic semantic, const std::uint32_t flags, const std::vector<std::vector<std::uint8_t>>& all_levels)
 			{
+				auto drop = 0u;
+				if (const auto max_size = max_image_size())
+				{
+					while (drop + 1 < all_levels.size() && std::max(width >> drop, height >> drop) > max_size)
+					{
+						drop++;
+					}
+				}
+				std::vector<std::vector<std::uint8_t>> trimmed;
+				if (drop)
+				{
+					trimmed.assign(all_levels.begin() + drop, all_levels.end());
+					width = std::max(1u, width >> drop);
+					height = std::max(1u, height >> drop);
+				}
+				const auto& compressed = drop ? trimmed : all_levels;
+
 				std::size_t total = 0;
 				for (const auto& level : compressed)
 				{
@@ -4563,7 +4590,8 @@ namespace zonetool::t7
 					.add_value(l.tile_height)
 					.add_value(a.expected)
 					.add_value(rel_hdr_exposure)
-					.add_value(underlying_gloss);
+					.add_value(underlying_gloss)
+					.add_value(max_image_size());
 
 				std::vector<std::pair<std::string, std::uint64_t>> member_fps;
 				member_fps.reserve(a.members.size());
@@ -5155,7 +5183,7 @@ namespace zonetool::t7
 			{
 				constexpr std::uint32_t bake_cache_revision = 2;
 				fingerprint fp;
-				fp.add_value(bake_cache_revision);
+				fp.add_value(bake_cache_revision).add_value(max_image_size());
 				if (material && readable(material, sizeof(Material)))
 				{
 					if (material->name)

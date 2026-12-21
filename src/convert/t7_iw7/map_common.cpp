@@ -9,6 +9,7 @@
 #include "assets/material_texture.hpp"
 #include "assets/navmesh.hpp"
 #include "assets/world_material.hpp"
+#include "assets/world_sky.hpp"
 #include "assets/world_material_bake.hpp"
 #include "assets/world_techset_donors.hpp"
 #include "map_effects.hpp"
@@ -42,6 +43,25 @@ namespace zonetool::t7
 				return static_cast<unsigned int>(std::clamp(n, 0, 3));
 			}();
 			return state;
+		}
+
+		const GfxConfig_FogBank* fog_bank(const GfxWorld* world)
+		{
+			if (!world || !world->worldFogVolumes || !world->worldFogVolumeCount)
+			{
+				return nullptr;
+			}
+			const auto state = lighting_state();
+			const GfxWorldFogVolume* picked = &world->worldFogVolumes[0];
+			for (auto i = 0u; i < world->worldFogVolumeCount; i++)
+			{
+				if (world->worldFogVolumes[i].lightingStateMask & (1u << state))
+				{
+					picked = &world->worldFogVolumes[i];
+					break;
+				}
+			}
+			return &picked->bank[state];
 		}
 
 		unsigned int main_sun_volume(const GfxWorld* world)
@@ -873,20 +893,10 @@ namespace zonetool::t7
 				overrides += "r_ssaoStrength \"0.25\"\n";
 				overrides += "sunshadowSoftness \"0.5\"\n";
 
-				if (gfx_world && gfx_world->worldFogVolumes && gfx_world->worldFogVolumeCount > 0)
+				if (const auto* fog = fog_bank(gfx_world))
 				{
 					const auto state = lighting_state();
-					const auto state_bit = 1u << state;
-					const GfxWorldFogVolume* picked = &gfx_world->worldFogVolumes[0];
-					for (auto i = 0u; i < gfx_world->worldFogVolumeCount; i++)
-					{
-						if (gfx_world->worldFogVolumes[i].lightingStateMask & state_bit)
-						{
-							picked = &gfx_world->worldFogVolumes[i];
-							break;
-						}
-					}
-					const auto& bank = picked->bank[state];
+					const auto& bank = *fog;
 					const auto lin_to_srgb = [](const float c)
 					{
 						return std::pow(std::clamp(c, 0.0f, 1.0f), 1.0f / 2.2f);
@@ -896,16 +906,28 @@ namespace zonetool::t7
 						const auto fog_intensity = std::clamp(bank.fogintensity * bo3_light_scale, 0.0f, 100.0f);
 						const auto fog_density = std::clamp(bank.halfdist, 1.0f, 70000.0f);
 						const auto fog_opacity = std::clamp(bank.fogopacity, 0.0f, 1.0f);
-						overrides += std::format("fogStartDist \"{:.3f}\"\n", std::max(0.0f, bank.basedist));
+						const auto fog_start = std::max(0.0f, bank.basedist);
+						const auto sky_size = bank.worldfogskysize > 1000.0f ? bank.worldfogskysize : 65000.0f;
+						const auto sky_fog = std::clamp(1.0f - std::exp2(-std::max(sky_size - fog_start, 0.0f) / fog_density), 0.0f, 1.0f);
+						overrides += std::format("fogStartDist \"{:.3f}\"\n", fog_start);
 						overrides += std::format("fogDensity \"{:.3f}\"\n", fog_density);
-						overrides += std::format("fogColor \"{:.4f} {:.4f} {:.4f}\"\n", bank._fogcolor[0], bank._fogcolor[1], bank._fogcolor[2]);
+						overrides += std::format("fogColor \"{:.4f} {:.4f} {:.4f}\"\n", lin_to_srgb(bank._fogcolor[0]), lin_to_srgb(bank._fogcolor[1]),
+							lin_to_srgb(bank._fogcolor[2]));
 						overrides += std::format("fogColorIntensity \"{:.4f}\"\n", fog_intensity);
 						overrides += std::format("fogMaxOpacity \"{:.4f}\"\n", fog_opacity);
+						const auto baked = world_sky::horizon_fog_baked();
+						overrides += std::format("fogSkyIntensity \"{:.4f}\"\n", baked ? 0.0f : sky_fog);
+						overrides += "fogSkyMinAngle \"0\"\n";
+						overrides += "fogSkyMaxAngle \"90\"\n";
+						ZONETOOL_INFO("vision: BO3 fog bank[%u] sky size %.1f (raw %.1f), height base %.1f half %.1f, sky half height offset %.1f, "
+							"fog on the sky %.3f%s", state, sky_size, bank.worldfogskysize, bank.baseheight, bank.halfheight, bank.skyhalfheightoffset,
+							baked ? 0.0f : sky_fog, baked ? " (the sky cube holds the horizon fog)" : "");
 						if (bank.sunfogopacity > 0.0f && bank.sunfogintensity > 0.0f)
 						{
 							const auto sun_fog_intensity = std::clamp(bank.sunfogintensity * bo3_light_scale, 0.0f, 100.0f);
 							overrides += std::format("fogSunDensity \"{:.3f}\"\n", fog_density);
-							overrides += std::format("fogSunColor \"{:.4f} {:.4f} {:.4f}\"\n", bank._sunfogcolor[0], bank._sunfogcolor[1], bank._sunfogcolor[2]);
+							overrides += std::format("fogSunColor \"{:.4f} {:.4f} {:.4f}\"\n", lin_to_srgb(bank._sunfogcolor[0]),
+								lin_to_srgb(bank._sunfogcolor[1]), lin_to_srgb(bank._sunfogcolor[2]));
 							overrides += std::format("fogSunColorIntensity \"{:.4f}\"\n", sun_fog_intensity);
 							overrides += std::format("fogSunBeginFadeAngle \"{:.3f}\"\n", bank.sunfoginner);
 							overrides += std::format("fogSunEndFadeAngle \"{:.3f}\"\n", bank.sunfogouter);
@@ -1014,6 +1036,7 @@ namespace zonetool::t7
 				}
 				map_gsc += std::format("    scripts\\mp\\maps\\{}\\gen\\{}_art::main();\n", map, map);
 				map_gsc += "    scripts\\mp\\load::main();\n";
+				map_gsc += "    level.outofboundstriggers = getentarray( \"OutOfBounds\", \"targetname\" );\n";
 				if (!compass_material.empty())
 				{
 					map_gsc += std::format("    scripts\\mp\\compass::setupminimap( \"{}\" );\n", compass_material);
