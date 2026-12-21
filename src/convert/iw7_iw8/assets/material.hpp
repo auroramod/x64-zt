@@ -29,10 +29,19 @@ namespace zonetool::iw7::converter::iw8::material
 	zonetool::iw8::GfxSModelSurfCullType get_smodel_cull_type(Material* asset);
 	bool has_wind(Material* asset);
 	bool is_visible(Material* asset);
+	bool is_additive_sprite(Material* asset);
 	zonetool::iw8::GfxSModelSurfEmitType get_smodel_emit_type(Material* asset);
 	unsigned int get_world_layer_count(Material* asset);
 	bool has_world_layer_normal_transform(Material* asset, unsigned int layer);
+	struct falloff_parms
+	{
+		std::array<float, 2> angle;
+		std::array<float, 4> opaque_color;
+		std::array<float, 4> transparent_color;
+	};
+
 	std::optional<std::array<float, 4>> get_zfeather_parms(Material* asset);
 	std::optional<std::array<float, 4>> get_eye_offset_parms(Material* asset);
+	std::optional<falloff_parms> get_falloff_parms(Material* asset);
 	void dump_donor_techsets();
 }

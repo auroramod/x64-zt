@@ -663,11 +663,13 @@ namespace zonetool::h1
 
 					auto& data = add_module(build, target::PARTICLE_MODULE_INIT_ATLAS, &target::ParticleModuleTypeDef::initAtlas);
 
-					const auto random_start = (elem->atlas.behavior & 3) == 1; // FX_ATLAS_START_RANDOM
-					data.m_startFrame = 0;
+					const auto random_start = (elem->atlas.behavior & 3) == 1;
+					const auto play_over_life = (elem->atlas.behavior & 4) != 0;
+					data.m_startFrame = random_start ? 0 : elem->atlas.index;
 					data.m_randomIndex = random_start;
-					data.m_loopCount = (elem->atlas.behavior & 8) != 0 ? elem->atlas.loopCount : -1; // FX_ATLAS_LOOP_ONLY_N_TIMES
-					data.m_playRate = elem->atlas.fps;
+					data.m_playOverLife = play_over_life;
+					data.m_loopCount = (!play_over_life && (elem->atlas.behavior & 8) != 0) ? elem->atlas.loopCount : -1;
+					data.m_playRate = play_over_life ? 0 : elem->atlas.fps;
 				}
 
 				void add_init_relative_velocity_module(emitter_build& build)

@@ -342,6 +342,16 @@ namespace zonetool::iw7::converter::iw8::vfx
 				{
 					const auto mat = data.initMaterial.m_linkedAssetList.assetList[i].material;
 					material::dump_sprite(mat, lit);
+					if (const auto falloff = material::get_falloff_parms(mat))
+					{
+						result.initMaterial.m_materialData.featureEnabledFlags |= 0x01;
+						result.initMaterial.m_materialData.falloffParms[2] = falloff->angle[0];
+						result.initMaterial.m_materialData.falloffParms[3] = falloff->angle[1];
+						std::memcpy(result.initMaterial.m_materialData.opaqueColor, falloff->opaque_color.data(),
+							sizeof(result.initMaterial.m_materialData.opaqueColor));
+						std::memcpy(result.initMaterial.m_materialData.transparentColor, falloff->transparent_color.data(),
+							sizeof(result.initMaterial.m_materialData.transparentColor));
+					}
 					if (const auto feather = material::get_zfeather_parms(mat))
 					{
 						result.initMaterial.m_materialData.featureEnabledFlags |= 0x10;
@@ -350,6 +360,7 @@ namespace zonetool::iw7::converter::iw8::vfx
 					}
 					if (const auto eye_offset = material::get_eye_offset_parms(mat))
 					{
+						result.initMaterial.m_materialData.featureEnabledFlags |= 0x04;
 						std::memcpy(result.initMaterial.m_materialData.eyeOffsetParms, eye_offset->data(),
 							sizeof(result.initMaterial.m_materialData.eyeOffsetParms));
 					}
@@ -664,6 +675,172 @@ namespace zonetool::iw7::converter::iw8::vfx
 			}
 		}
 
+		target::ParticleCurveDef clone_curve(const target::ParticleCurveDef& curve, utils::memory::allocator& allocator)
+		{
+			target::ParticleCurveDef result{};
+			result.numControlPoints = curve.controlPoints ? curve.numControlPoints : 0;
+			result.scale = curve.scale;
+			result.controlPoints = allocator.allocate_array<target::ParticleCurveControlPointDef>(result.numControlPoints);
+
+			for (auto i = 0; i < result.numControlPoints; i++)
+			{
+				result.controlPoints[i] = curve.controlPoints[i];
+			}
+
+			return result;
+		}
+
+		void square_curve(target::ParticleCurveDef& curve)
+		{
+			curve.scale = curve.scale > 0.0f ? curve.scale * curve.scale : 0.0f;
+			for (auto i = 0; curve.controlPoints && i < curve.numControlPoints; i++)
+			{
+				const auto v = curve.controlPoints[i].value;
+				curve.controlPoints[i].value = v > 0.0f ? v * v : 0.0f;
+			}
+		}
+
+		target::ParticleModuleDef* find_module(target::ParticleStateDef& state, const target::ParticleModuleType type)
+		{
+			for (auto i = 0; i < 3; i++)
+			{
+				auto& group = state.moduleGroupDefs[i];
+				for (auto j = 0; j < group.numModules; j++)
+				{
+					if (group.moduleDefs[j].moduleType == type)
+					{
+						return &group.moduleDefs[j];
+					}
+				}
+			}
+
+			return nullptr;
+		}
+
+		bool state_uses_additive_sprite(const ParticleStateDef& state)
+		{
+			if (state.elementType == PARTICLE_ELEMENT_TYPE_FLARE)
+			{
+				return true;
+			}
+
+			for (auto i = 0; state.moduleGroupDefs && i < 3; i++)
+			{
+				const auto& group = state.moduleGroupDefs[i];
+				for (auto j = 0; group.moduleDefs && j < group.numModules; j++)
+				{
+					const auto& module = group.moduleDefs[j];
+					if (module.moduleType != PARTICLE_MODULE_INIT_MATERIAL)
+					{
+						continue;
+					}
+
+					const auto& list = module.moduleData.initMaterial.m_linkedAssetList;
+					for (auto k = 0; list.assetList && k < list.numAssets; k++)
+					{
+						if (material::is_additive_sprite(list.assetList[k].material))
+						{
+							return true;
+						}
+					}
+				}
+			}
+
+			return false;
+		}
+
+		bool is_sprite_element(const unsigned int type)
+		{
+			return type == PARTICLE_ELEMENT_TYPE_BILLBOARD_SPRITE || type == PARTICLE_ELEMENT_TYPE_ORIENTED_SPRITE
+				|| type == PARTICLE_ELEMENT_TYPE_TAIL;
+		}
+
+		void synthesize_emissive_graph(target::ParticleStateDef& state, utils::memory::allocator& allocator)
+		{
+			target::ParticleModuleDef emissive_mod{};
+			emissive_mod.moduleType = target::PARTICLE_MODULE_EMISSIVE_GRAPH;
+			emissive_mod.moduleData.moduleBase.m_type[0] = static_cast<unsigned char>(target::PARTICLE_MODULE_EMISSIVE_GRAPH);
+			auto& eg = emissive_mod.moduleData.emissiveGraph;
+			eg.firstCurve = true;
+
+			if (const auto* color = find_module(state, target::PARTICLE_MODULE_COLOR_GRAPH))
+			{
+				for (auto c = 0; c < 3; c++)
+				{
+					eg.m_curves[c] = clone_curve(color->moduleData.colorGraph.m_curves[c], allocator);
+					eg.m_curves[5 + c] = clone_curve(color->moduleData.colorGraph.m_curves[4 + c], allocator);
+				}
+			}
+			else if (const auto* lerp = find_module(state, target::PARTICLE_MODULE_COLOR_LERP))
+			{
+				for (auto c = 0; c < 3; c++)
+				{
+					eg.m_curves[c] = linear_curve(lerp->moduleData.colorLerp.m_colorBegin.v[c], lerp->moduleData.colorLerp.m_colorEnd.v[c], 1.0f, allocator);
+					eg.m_curves[5 + c] = linear_curve(lerp->moduleData.colorLerp.m_colorBegin.v[c], lerp->moduleData.colorLerp.m_colorEnd.v[c], 1.0f, allocator);
+				}
+			}
+			else if (const auto* attrs = find_module(state, target::PARTICLE_MODULE_INIT_ATTRIBUTES))
+			{
+				for (auto c = 0; c < 3; c++)
+				{
+					eg.m_curves[c] = linear_curve(attrs->moduleData.initAttributes.m_colorMin.v[c], attrs->moduleData.initAttributes.m_colorMin.v[c], 1.0f, allocator);
+					eg.m_curves[5 + c] = linear_curve(attrs->moduleData.initAttributes.m_colorMax.v[c], attrs->moduleData.initAttributes.m_colorMax.v[c], 1.0f, allocator);
+				}
+			}
+			else
+			{
+				for (auto c = 0; c < 3; c++)
+				{
+					eg.m_curves[c] = linear_curve(1.0f, 1.0f, 1.0f, allocator);
+					eg.m_curves[5 + c] = linear_curve(1.0f, 1.0f, 1.0f, allocator);
+				}
+			}
+
+			if (const auto* intensity = find_module(state, target::PARTICLE_MODULE_INTENSITY_GRAPH))
+			{
+				eg.m_curves[3] = clone_curve(intensity->moduleData.intensityGraph.m_curves[0], allocator);
+				eg.m_curves[8] = clone_curve(intensity->moduleData.intensityGraph.m_curves[1], allocator);
+				square_curve(eg.m_curves[3]);
+				square_curve(eg.m_curves[8]);
+			}
+			else
+			{
+				eg.m_curves[3] = linear_curve(1.0f, 1.0f, 1.0f, allocator);
+				eg.m_curves[8] = linear_curve(1.0f, 1.0f, 1.0f, allocator);
+			}
+
+			eg.m_curves[4] = linear_curve(1.0f, 1.0f, 0.0f, allocator);
+			eg.m_curves[9] = linear_curve(1.0f, 1.0f, 0.0f, allocator);
+
+			auto& update_group = state.moduleGroupDefs[1];
+			auto replaced = false;
+			for (auto i = 0; i < update_group.numModules; i++)
+			{
+				if (update_group.moduleDefs[i].moduleType == target::PARTICLE_MODULE_INTENSITY_GRAPH)
+				{
+					update_group.moduleDefs[i] = emissive_mod;
+					replaced = true;
+					break;
+				}
+			}
+
+			if (!replaced)
+			{
+				const auto count = update_group.numModules;
+				auto* modules = allocator.allocate_array<target::ParticleModuleDef>(count + 1);
+				if (count > 0 && update_group.moduleDefs)
+				{
+					std::memcpy(modules, update_group.moduleDefs, count * sizeof(target::ParticleModuleDef));
+				}
+				modules[count] = emissive_mod;
+				update_group.moduleDefs = modules;
+				update_group.numModules = count + 1;
+			}
+
+			state.flags |= target::PARTICLE_STATE_DEF_FLAG_HAS_EMISSIVE;
+			state.flags &= ~static_cast<unsigned long long>(target::PARTICLE_STATE_DEF_FLAG_HAS_INTENSITY);
+		}
+
 		void convert_state(const ParticleStateDef& state, target::ParticleStateDef& result, dropped_modules& dropped,
 			utils::memory::allocator& allocator)
 		{
@@ -679,6 +856,21 @@ namespace zonetool::iw7::converter::iw8::vfx
 			if (state.elementType == PARTICLE_ELEMENT_TYPE_LIGHT_OMNI)
 			{
 				scale_light_intensity(result, 1.0f / 56.0f); // stock iw7 / iw8 omni intensity
+			}
+			else if (state_uses_additive_sprite(state))
+			{
+				if (!has_module(result, [](const auto type) { return type == target::PARTICLE_MODULE_EMISSIVE_GRAPH; }))
+				{
+					synthesize_emissive_graph(result, allocator);
+				}
+			}
+			else if (is_sprite_element(state.elementType))
+			{
+				if (auto* intensity = find_module(result, target::PARTICLE_MODULE_INTENSITY_GRAPH))
+				{
+					square_curve(intensity->moduleData.intensityGraph.m_curves[0]);
+					square_curve(intensity->moduleData.intensityGraph.m_curves[1]);
+				}
 			}
 
 			if (has_module(result, [](const auto type) { return type == target::PARTICLE_MODULE_SIZE_GRAPH; }))

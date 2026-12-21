@@ -223,10 +223,32 @@ namespace zonetool::iw7::converter::iw8::mapents
 			}
 		}
 
+		void register_script_effects(const std::string& source)
+		{
+			static const std::regex load_fx(R"re(\bloadfx\s*\(\s*"([^"]+)"\s*\))re", std::regex::icase);
+			for (auto it = std::sregex_iterator(source.begin(), source.end(), load_fx); it != std::sregex_iterator(); ++it)
+			{
+				const auto path = (*it)[1].str();
+				netconststrings::add_level_vfx(path);
+
+				auto asset_name = path;
+				if (asset_name.size() > 4 && utils::string::to_lower(asset_name.substr(asset_name.size() - 4)) == ".vfx")
+				{
+					asset_name.resize(asset_name.size() - 4);
+				}
+
+				if (auto* effect = static_cast<ParticleSystemDef*>(db_find_asset(ASSET_TYPE_VFX, asset_name.data())))
+				{
+					vfx::dump(effect);
+				}
+			}
+		}
+
 		void dump_map_script(const std::string& map, const std::string& map_script, const bool remove_effects, const bool remove_sounds)
 		{
 			const auto name = std::format("{}/{}.gsc", rawfile::get_map_script_folder(map), map);
 			const auto source = map_script.empty() ? make_default_map_script(map) : make_map_script(map, map_script, remove_effects, remove_sounds);
+			register_script_effects(source);
 			std::vector<std::uint8_t> data(source.begin(), source.end());
 
 			auto& context = target_context();

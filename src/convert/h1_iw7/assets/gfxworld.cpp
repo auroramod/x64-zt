@@ -2057,6 +2057,7 @@ namespace zonetool::h1
 				input.name = world->baseName ? world->baseName : "world";
 				input.params.thread_count = static_cast<std::uint32_t>(zonetool::parallel::detail::pool::instance().thread_count());
 				input.params.smallest_hole = 2.0f; // 4 closes 8 unit window slots (mp_venus tower)
+				input.params.object_group_cost = 1.0f;
 
 				std::unordered_map<unsigned int, unsigned int> sorted_position;
 				sorted_position.reserve(world->dpvs.staticSurfaceCount);
