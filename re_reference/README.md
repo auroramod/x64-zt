@@ -19,6 +19,7 @@ This folder holds IDA text exports of the game executables that x64-zt supports.
 | `t7/ship/` | T7 (Black Ops 3) Steam, unpacked. Image base `0x140000000`. Accepts fastfile version `0x251` |
 | `t9/ship/` | T9 (Black Ops Cold War) ship |
 | `t10/s6/` | T10 (Black Ops 6) Season 6 Steam (TU22), memory dump `cod24-cod.exe` from `acts exe_dump`. Capstone output of `tools/re/pe_asm_dump.py`, not IDA. Addresses are RVAs |
+| `sat/ship/` | SAT (Black Ops 7) Steam, changelist 29269900 (built 2026-09-30), memory dump `cod_dump.exe` of `cod25-cod.exe`. Capstone output of `tools/re/pe_asm_dump.py`, not IDA. Addresses are RVAs. The dump image base is `0x7ff75d230000` |
 
 ## Rules for agents
 
