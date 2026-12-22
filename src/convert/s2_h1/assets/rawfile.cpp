@@ -48,6 +48,24 @@ namespace zonetool::s2::converter::h1::rawfile
 			{"700", "r_chromaticAberrationAlpha"},
 		};
 
+		const std::unordered_set<std::string_view> h1_lighting_dvars =
+		{
+			"r_filmenable", "r_filmcontrast", "r_filmbrightness", "r_filmdesaturation", "r_filmdesaturationdark", "r_filminvert",
+			"r_filmlighttint", "r_filmmediumtint", "r_filmdarktint", "r_glow", "r_glowradius0", "r_glowbloompinch",
+			"r_glowbloomcutoff", "r_glowbloomdesaturation", "r_glowbloomintensity0", "r_glowusealtcutoff", "r_glowaltcutoff",
+			"r_glowaltcolorscaler", "r_glowaltcolorscaleg", "r_glowaltcolorscaleb", "r_volumelightscatter",
+			"r_volumelightscatterlinearatten", "r_volumelightscatterquadraticatten", "r_volumelightscatterangularatten",
+			"r_volumelightscatterdepthattennear", "r_volumelightscatterdepthattenfar", "r_volumelightscatterbackgrounddistance",
+			"r_volumelightscattercolor", "r_volumelightscatterev", "r_rimlight0pitch", "r_rimlight0heading",
+			"r_rimlightdiffuseintensity", "r_rimlightspecintensity", "r_rimlightbias", "r_rimlightpower", "r_rimlight0color",
+			"r_rimlightfalloffmindistance", "r_rimlightfalloffmaxdistance", "r_rimlightfalloffminintensity",
+			"r_unlitsurfacehdrscalar", "r_litsurfacehdrscalar", "r_chromaticaberrationmode", "r_chromaticseparation",
+			"r_chromaticaberrationalpha", "r_hdrskyintensity", "r_hdrskycolortint", "r_primarylightusetweaks",
+			"r_primarylighttweakdiffusestrength", "r_primarylighttweakspecularstrength", "r_charlightambient",
+			"r_viewmodelprimarylightusetweaks", "r_viewmodelprimarylighttweakdiffusestrength",
+			"r_viewmodelprimarylighttweakspecularstrength", "r_viewmodellightambient", "r_lightoverride",
+		};
+
 		const std::unordered_set<std::string> h1_fog_fields = // CG_ParseClientVisionSetTriggers ends the set at an unknown field
 		{
 			"startdist", "halfwaydist", "red", "green", "blue", "maxopacity", "transitiontime", "stagedvisionsets", "sunfogenabled", "sunred",
@@ -128,6 +146,21 @@ namespace zonetool::s2::converter::h1::rawfile
 
 			return text + "setupfog()\n{\n}\n";
 		}
+	}
+
+	std::optional<std::string> convert_dvar_name(const std::string_view name)
+	{
+		if (const auto dvar = h1_vision_dvars.find(std::string(name)); dvar != h1_vision_dvars.end())
+		{
+			return dvar->second;
+		}
+
+		if (h1_lighting_dvars.contains(utils::string::to_lower(std::string(name))))
+		{
+			return std::string(name);
+		}
+
+		return {};
 	}
 
 	void dump(RawFile* asset)

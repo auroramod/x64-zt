@@ -964,18 +964,18 @@ Docs, commit messages and user-facing text use ASD-STE100 style:
 
 This section is for agents that work alone for a long time, for example during a map port or a version upgrade.
 
-### Finish the job (no lazy shortcuts)
+### Before you report a blocker
 
-Strong models fail here mostly by stopping too early, not by lacking ability. Follow these rules before reporting a blocker or handing back a partial fix:
+Do these checks before you report a blocker or a partial fix:
 
-1. **Diff a shared stock control first — every single time.** When porting between games or client builds, dump one shared stock asset or map from BOTH builds (for example `mp_rust` 1.20 vs 1.67) and run a short Python script over every field, byte, flag bit, and index. One shared control diff catches swapped offsets, shifted enums, string encryption, and codec changes in 10 seconds instead of 30 minutes of guessing.
+1. **Diff a shared stock control first.** When porting between games or client builds, dump one shared stock asset or map from BOTH builds (for example `mp_rust` 1.20 vs 1.67) and run a short Python script over every field, byte, flag bit, and index. One shared control diff catches swapped offsets, shifted enums, string encryption, and codec changes in 10 seconds instead of 30 minutes of guessing.
 2. **Trace the full end-to-end pipeline, not just the first layer.** If a subsystem is silent or broken, verify every link from disk to renderer/audio engine:
    - Audio: struct layout -> enum/channel index tables (`soundglobals`) -> loaded `StreamKey` audio codec & engine validator ASM -> streamed `.sabs` routing & VFS name collisions -> `MapEnts` emitters/triggers.
    - Rendering: vertex/normal packing -> pixel format enum -> `vision`/`sun`/`fogspline` lookup by active map name -> `GfxWorld` lighting/sky structs -> material texture/constant indices.
    - Scripts & HUD: decompile/disassemble a working stock map in the target build (`mp_hideout`, `mp_rust`, `common_base_mp`), check `localize` encryption, and verify `stringtable` filenames against the active map name.
 3. **Search the repo, `deps/`, and sibling client/proxy repos before concluding something is missing.** Check `deps/gsc-tool` (cipher tables, token/dvar hashes), stock zones in the target install, and the client proxy repo before inventing workarounds or dropping features.
 4. **Prove claims mathematically on the actual bytes.** Decode bitfields (octahedrals, quaternions, FLAC seekpoints), cross-correlate transcoded audio against a stock control, check every branch of the target exe's validator ASM, and survey 100% of dumped assets instead of sampling one.
-5. **Do not stop at partial answers when the next check is cheap.** If a 30-second script or a 1-second `asm_slice.py` lookup can prove or falsify the next link in the chain, run it right now instead of handing back an incomplete report.
+5. **Run the next cheap check before you report.** If a 30-second script or a 1-second `asm_slice.py` lookup can prove or falsify the next link in the chain, run it and put the result in the report.
 
 ### Work loop
 

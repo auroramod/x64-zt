@@ -22,6 +22,7 @@ namespace zonetool::t7
 			constexpr std::uint32_t constant_feather = 1300144692;
 			constexpr std::uint32_t constant_emissive = 3944623239;
 			constexpr std::uint32_t constant_distortion = 4084951315;
+			constexpr std::uint32_t constant_tint = 3054254906;
 
 			constexpr unsigned char atlas_start_mask = 0x3;
 			constexpr unsigned char atlas_start_range = 0x3;
@@ -265,6 +266,37 @@ namespace zonetool::t7
 			return out;
 		}
 
+		converted request_flare(const NewLensflareDef* flare, const std::uint32_t layer)
+		{
+			converted out{};
+			const auto& element = flare->elements[layer];
+			const auto* image = probe::readable(element.image, sizeof(GfxImage)) ? element.image : nullptr;
+			if (const auto* loaded = image && probe::terminated(image->name) ? find_asset<GfxImage>(ASSET_TYPE_IMAGE, image->name) : nullptr)
+			{
+				image = loaded;
+			}
+			if (!image)
+			{
+				ZONETOOL_WARNING("lens flare %s: layer %u has no image; the layer is left out", flare->name, layer);
+				return out;
+			}
+
+			bake::effect_material_def def{};
+			def.name = "eq/t7_lf_" + clean(flare->name) + "_" + std::to_string(layer);
+			def.techset = "eq_effectunlit_zfeather_add_lin_ct_nofog_eyeoffset_ndw_nocast_evc";
+			def.source_image = image;
+			const auto intensity = element.colorIntensity;
+			def.constants.push_back({ constant_tint, { element.color[0] * intensity, element.color[1] * intensity,
+				element.color[2] * intensity, 1.0f } });
+			def.images = { { slot_colour, clean(image->name) + "_t7lf", bake::effect_texel::flare } };
+
+			out.name = def.name;
+			out.shade = shading::additive;
+			std::lock_guard _(mutex);
+			queue.emplace(def.name, std::move(def));
+			return out;
+		}
+
 		std::vector<std::string> requested_materials()
 		{
 			std::lock_guard _(mutex);
@@ -290,7 +322,8 @@ namespace zonetool::t7
 				}
 				catch (const std::exception& e)
 				{
-					ZONETOOL_ERROR("effect material %s (%s): not written: %s", name.data(), def.source->name, e.what());
+					ZONETOOL_ERROR("effect material %s (%s): not written: %s", name.data(),
+						def.source ? def.source->name : def.source_image->name, e.what());
 				}
 			}
 			ZONETOOL_INFO("effect materials: %u of %zu written", written, queue.size());

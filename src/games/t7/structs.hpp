@@ -1657,13 +1657,39 @@ namespace zonetool::t7
 		char unknown10[0x28];
 	};
 
+	enum LensflareScaleType : std::uint32_t
+	{
+		LENSFLARE_SCREEN_SCALE = 0,
+		LENSFLARE_WORLD_SCALE = 1,
+	};
+
+	struct LensflareDistanceRamp
+	{
+		float slope;
+		float offset;
+	};
+
 	struct NewLensflareElement
 	{
 		const char* name;
-		char unknown8[0x1A0];
+		std::uint32_t count;
+		char unknownC[0x9C];
+		LensflareScaleType scaleType;
+		char unknownAC[0x34];
+		float scaleX;
+		char unknownE4[0xC];
+		float scaleY;
+		char unknownF4[0x50];
+		float color[3];
+		LensflareDistanceRamp distanceRamps[2];
+		float distanceScale;
+		float distanceBias;
+		float distancePower;
+		char unknown16C[0x3C];
 		GfxDynamicBuffer buffer;
 		GfxImage* image;
-		char unknown1E8[8];
+		float colorIntensity;
+		float grimeIntensity;
 	};
 
 	struct NewLensflareDef
@@ -3987,11 +4013,10 @@ namespace zonetool::t7
 		float penumbra_inches;
 		char skyboxmodel[64];
 		bool shadow;
-		char __pad0[24];
-		float ev;
 		float evcmp;
 		float evmin;
 		float evmax;
+		int unknown70;
 		float sunCookieIntensity;
 		char sunCookieLightDefName[64];
 		float sunCookieScale;
@@ -4001,6 +4026,7 @@ namespace zonetool::t7
 		float2 sunCookieScroll;
 		uint sunCookieIndex;
 		float sunVolumetricCookieIntensity;
+		char unused[24];
 	};
 
 
@@ -4042,7 +4068,8 @@ namespace zonetool::t7
 		uint16_t* pData;
 		uint16_t numBlends;
 		GfxExposureProbeBlend* blends;
-		char unknown48[8];
+		bool priority;
+		char unknown49[7];
 	};
 
 	struct GfxExposureGrid
@@ -4173,6 +4200,14 @@ namespace zonetool::t7
 		GfxSkyBoxImage* image;
 	};
 
+	struct GfxSkyColorSet
+	{
+		vec4_t skyMatrix[3]; // w: sun pitch, sun yaw, cone scale
+		vec4_t sunMatrix[3]; // w: cone bias, view pitch, view yaw
+		vec4_t skyViewGain; // w: view cone scale
+		vec4_t sunViewGain; // w: view cone bias
+	};
+
 	struct GfxVBLOOMGPU
 	{
 		vec4_t vRGB1;
@@ -4194,6 +4229,16 @@ namespace zonetool::t7
 		vec4_t vMXG;
 		vec4_t vMXB;
 		char nLVI[32];
+	};
+
+	struct GfxBloomVolume
+	{
+		vec4_t planes[6];
+		float edgeScale[6];
+		float weight;
+		uint lightingStateMask;
+		vec4_t unknown80;
+		GfxVBLOOMGPU bloom;
 	};
 
 	struct GfxVCOLORGPU
@@ -4764,7 +4809,8 @@ namespace zonetool::t7
 		GfxVolumeDecal* volumeDecals;
 		GfxImagePtr volumeDecalRevealTexture;
 		GfxWorldWaterDisk water;
-		char unknown600[0x1010];
+		GfxSkyColorSet skyColorSets[32];
+		char unknown1600[0x10];
 		std::uint32_t unknown1618Count;
 		char unknown1614[0x4];
 		char* unknown1618;
@@ -4778,12 +4824,12 @@ namespace zonetool::t7
 		std::uint32_t unknown1B48Count;
 		char unknown1B44[0x4];
 		char* unknown1B48;
-		std::uint32_t unknown1B58Count;
+		std::uint32_t bloomVolumeCount;
 		char unknown1B54[0x4];
-		char* unknown1B58;
-		std::uint32_t unknown1B68Count;
+		GfxBloomVolume* bloomVolumes;
+		std::uint32_t fallbackBloomVolumeCount;
 		char unknown1B64[0x4];
-		char* unknown1B68;
+		GfxBloomVolume* fallbackBloomVolumes;
 		char unknown1B70[0x10];
 		std::uint32_t unknown1B88Count;
 		char unknown1B84[0x4];
@@ -5685,6 +5731,10 @@ namespace zonetool::t7
 	static_assert(sizeof(LightDescription) == 0x240);
 	static_assert(sizeof(GfxLightDef) == 0x28);
 	static_assert(sizeof(GfxDynamicBuffer) == 0x38);
+	static_assert(offsetof(NewLensflareElement, scaleType) == 0xA8);
+	static_assert(offsetof(NewLensflareElement, scaleX) == 0xE0);
+	static_assert(offsetof(NewLensflareElement, color) == 0x144);
+	static_assert(offsetof(NewLensflareElement, distancePower) == 0x168);
 	static_assert(offsetof(NewLensflareElement, buffer) == 0x1A8);
 	static_assert(sizeof(NewLensflareElement) == 0x1F0);
 	static_assert(offsetof(NewLensflareDef, buffer58) == 0x58);
@@ -5794,6 +5844,7 @@ namespace zonetool::t7
 	static_assert(sizeof(GfxWorldFogVolume) == 0x270);
 	static_assert(sizeof(GfxWorldFogModifierVolume) == 0x30);
 	static_assert(sizeof(GfxLutVolume) == 0x3C);
+	static_assert(sizeof(GfxBloomVolume) == 0x1D0);
 	static_assert(sizeof(GfxGenericVolume) == 0xC);
 	static_assert(sizeof(GfxConfig_LightAttenuationVolume) == 0x90);
 	static_assert(sizeof(cplane_t) == 0x14);
@@ -5838,6 +5889,7 @@ namespace zonetool::t7
 	static_assert(offsetof(GfxWorld, siegeAnims) == 0x580);
 	static_assert(offsetof(GfxWorld, water) == 0x5E0);
 	static_assert(offsetof(GfxWorld, vbloom) == 0x1640);
+	static_assert(offsetof(GfxWorld, fallbackBloomVolumes) == 0x1B68);
 	static_assert(offsetof(GfxWorld, vcolor) == 0x1BB0);
 	static_assert(offsetof(GfxWorld, unknown2038) == 0x2038);
 	static_assert(sizeof(GfxWorld) == 0x2040);

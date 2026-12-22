@@ -7,7 +7,7 @@
 #include <iw7/assets/comworld.hpp>
 #include "material_texture.hpp"
 #include "gfximage.hpp"
-#include <DirectXTex.h>
+#include "light_cookies.hpp"
 #include "../map_entities.hpp"
 #include <utils/string.hpp>
 
@@ -538,47 +538,20 @@ namespace zonetool::t7
 				convert_sun(sun, new_asset->primaryLights[1]);
 
 				std::vector<float> cookie_mean;
-				if (const auto* img = world ? world->draw.cookieArray : nullptr; img && img->pixels && img->depth > 0)
+				const auto* cookies = world ? world->draw.cookieArray : nullptr;
+				for (auto s = 0; cookies && s < cookies->depth; s++)
 				{
-					DirectX::ScratchImage scratch;
-					if (SUCCEEDED(scratch.Initialize2D(static_cast<DXGI_FORMAT>(img->format), img->width, img->height, img->depth, img->levelCount))
-						&& scratch.GetPixelsSize() == img->totalSize)
+					auto mean = 1.0f;
+					if (const auto slice = light_cookies::decode(cookies, s))
 					{
-						std::size_t offset = 0;
-						for (auto l = 0u; l < img->levelCount; l++)
+						double sum = 0.0;
+						for (auto i = 0u; i < slice->rgba.size(); i += 4)
 						{
-							for (auto s = 0u; s < img->depth; s++)
-							{
-								const auto* level = scratch.GetImage(l, s, 0);
-								std::memcpy(level->pixels, img->pixels + offset, level->slicePitch);
-								offset += level->slicePitch;
-							}
+							sum += 0.2126 * slice->rgba[i] + 0.7152 * slice->rgba[i + 1] + 0.0722 * slice->rgba[i + 2];
 						}
-						cookie_mean.assign(img->depth, 1.0f);
-						for (auto s = 0u; s < img->depth; s++)
-						{
-							DirectX::ScratchImage rgba;
-							const auto* src_img = scratch.GetImage(0, s, 0);
-							const auto hr = DirectX::IsCompressed(static_cast<DXGI_FORMAT>(img->format))
-								? DirectX::Decompress(*src_img, DXGI_FORMAT_R32G32B32A32_FLOAT, rgba)
-								: DirectX::Convert(*src_img, DXGI_FORMAT_R32G32B32A32_FLOAT, DirectX::TEX_FILTER_DEFAULT, 0.5f, rgba);
-							if (SUCCEEDED(hr))
-							{
-								const auto* dec = rgba.GetImage(0, 0, 0);
-								double sum = 0.0;
-								for (auto y = 0u; y < dec->height; y++)
-								{
-									const auto* row = reinterpret_cast<const float*>(dec->pixels + y * dec->rowPitch);
-									for (auto x = 0u; x < dec->width; x++)
-									{
-										sum += 0.2126 * row[x * 4 + 0] + 0.7152 * row[x * 4 + 1] + 0.0722 * row[x * 4 + 2];
-									}
-								}
-								const auto mean = sum / static_cast<double>(dec->width * dec->height);
-								cookie_mean[s] = std::clamp(static_cast<float>(mean), 0.05f, 1.0f);
-							}
-						}
+						mean = std::clamp(static_cast<float>(sum / (slice->width * slice->height)), 0.05f, 1.0f);
 					}
+					cookie_mean.push_back(mean);
 				}
 
 				conversion_stats stats{};
@@ -764,51 +737,21 @@ namespace zonetool::t7
 				std::ofstream(dir + "t7_light_flicker.json", std::ios::binary) << json;
 
 				const auto* image = world ? world->draw.cookieArray : nullptr;
-				if (!image || !image->pixels)
+				if (!image)
 				{
-					ZONETOOL_FATAL("comworld: %zu flickering lights, but the world's cookie array has no pixels", flicker_lights.size());
+					ZONETOOL_FATAL("comworld: %zu flickering lights, but the world has no cookie array", flicker_lights.size());
 				}
-				DirectX::ScratchImage scratch;
-				if (FAILED(scratch.Initialize2D(static_cast<DXGI_FORMAT>(image->format), image->width, image->height, image->depth, image->levelCount))
-					|| scratch.GetPixelsSize() != image->totalSize)
+				for (const auto index : slices)
 				{
-					ZONETOOL_FATAL("light cookies \"%s\": %u bytes do not match %ux%u x %u slices, %u levels, format %d", image->name,
-						image->totalSize, image->width, image->height, image->depth, image->levelCount, image->format);
-				}
-				std::size_t offset = 0;
-				for (auto l = 0u; l < image->levelCount; l++)
-				{
-					for (auto s = 0u; s < image->depth; s++)
+					const auto slice = light_cookies::decode(image, index);
+					if (!slice)
 					{
-						const auto* level = scratch.GetImage(l, s, 0);
-						std::memcpy(level->pixels, image->pixels + offset, level->slicePitch);
-						offset += level->slicePitch;
+						ZONETOOL_FATAL("light cookies \"%s\": slice %d of %u does not decode", image->name, index, image->depth);
 					}
-				}
-				for (const auto slice : slices)
-				{
-					if (slice < 0 || slice >= image->depth)
-					{
-						ZONETOOL_FATAL("light cookies \"%s\": slice %d of %u", image->name, slice, image->depth);
-					}
-					DirectX::ScratchImage rgba;
-					const auto* src = scratch.GetImage(0, slice, 0);
-					const auto hr = DirectX::IsCompressed(static_cast<DXGI_FORMAT>(image->format))
-						? DirectX::Decompress(*src, DXGI_FORMAT_R32G32B32A32_FLOAT, rgba)
-						: DirectX::Convert(*src, DXGI_FORMAT_R32G32B32A32_FLOAT, DirectX::TEX_FILTER_DEFAULT, 0.5f, rgba);
-					if (FAILED(hr))
-					{
-						ZONETOOL_FATAL("light cookies \"%s\": slice %d does not decode", image->name, slice);
-					}
-					const auto* img = rgba.GetImage(0, 0, 0);
-					std::ofstream out(dir + "slice_" + std::to_string(slice) + ".rgba", std::ios::binary);
-					const auto w = static_cast<std::uint32_t>(img->width), h = static_cast<std::uint32_t>(img->height);
-					out.write(reinterpret_cast<const char*>(&w), 4);
-					out.write(reinterpret_cast<const char*>(&h), 4);
-					for (auto y = 0u; y < h; y++)
-					{
-						out.write(reinterpret_cast<const char*>(img->pixels + y * img->rowPitch), static_cast<std::streamsize>(w) * 16);
-					}
+					std::ofstream out(dir + "slice_" + std::to_string(index) + ".rgba", std::ios::binary);
+					out.write(reinterpret_cast<const char*>(&slice->width), 4);
+					out.write(reinterpret_cast<const char*>(&slice->height), 4);
+					out.write(reinterpret_cast<const char*>(slice->rgba.data()), static_cast<std::streamsize>(slice->rgba.size() * sizeof(float)));
 				}
 				ZONETOOL_INFO("comworld: %zu flickering lights and %zu cookie slices written to %s", flicker_lights.size(), slices.size(),
 					dir.data());

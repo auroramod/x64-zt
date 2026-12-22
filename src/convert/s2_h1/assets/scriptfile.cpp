@@ -2,9 +2,13 @@
 
 #include "../include.hpp"
 #include "fxeffectdef.hpp"
+#include "material.hpp"
+#include "rawfile.hpp"
 #include "sound.hpp"
+#include "soundtables.hpp"
 #include "techset.hpp"
 #include "xanim.hpp"
+#include "xmodel.hpp"
 #include "scriptfile.hpp"
 
 #include <xsk/gsc/engine/h1.hpp>
@@ -29,6 +33,10 @@ namespace zonetool::s2::converter::h1::scriptfile
 		std::string createfx_source;
 		std::string map_source;
 		std::string fx_source;
+		std::string precache_source;
+		std::string lighting_source;
+		std::string aud_source;
+		std::vector<std::string> ambient_plays;
 		std::vector<sound_emitter> sound_emitters;
 		std::vector<std::pair<std::string, std::string>> loop_effects; // effect key, arguments after it
 		std::map<std::string, std::string> extra_scripts; // name, source
@@ -235,20 +243,58 @@ namespace zonetool::s2::converter::h1::scriptfile
 			return {};
 		}
 
-		std::string convert_reverb_preset(std::string name)
+		std::string convert_reverb_preset(const std::string& name)
 		{
-			while (!zonetool::s2::converter::h1::techset::is_global_asset(zonetool::h1::ASSET_TYPE_REVERB_PRESET, name))
-			{
-				const auto end = name.rfind('_');
-				if (end == std::string::npos)
-				{
-					return "generic";
-				}
+			return soundtables::convert_reverb_preset(name);
+		}
 
-				name.resize(end);
+		std::string trim_whitespace(const std::string& text)
+		{
+			const auto first = text.find_first_not_of(" \t\r\n");
+			return first == std::string::npos ? std::string{} : text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
+		}
+
+		std::optional<std::string> rewrite_dvar_call(const std::string& line)
+		{
+			static const std::regex dvar_call(R"re(\s*(setdvar|setdvarifuninitialized)\s*\(\s*"([^"]+)"\s*,(.*)\)\s*;\s*)re", std::regex::icase);
+			std::smatch match;
+			if (!std::regex_match(line, match, dvar_call))
+			{
+				return {};
 			}
 
-			return name;
+			const auto dvar = rawfile::convert_dvar_name(match[2].str());
+			if (!dvar)
+			{
+				return std::string{};
+			}
+
+			return std::format("    {}( \"{}\",{} );\n", utils::string::to_lower(match[1].str()), *dvar, match[3].str());
+		}
+
+		void read_ambient_plays(const std::string& source)
+		{
+			static const std::regex ambient_call(R"re(\b(?:ambientplay|_func_11a)\s*\(\s*"([^"]+)"([^)]*)\))re", std::regex::icase);
+			for (const auto& statement : split_statements(source))
+			{
+				std::smatch match;
+				if (!std::regex_search(statement, match, ambient_call))
+				{
+					continue;
+				}
+
+				const auto alias = match[1].str();
+				if (!sound::dump_used(alias))
+				{
+					continue;
+				}
+
+				const auto args = std::format("\"{}\"{}", alias, match[2].str());
+				if (std::ranges::find(ambient_plays, args) == ambient_plays.end())
+				{
+					ambient_plays.emplace_back(args);
+				}
+			}
 		}
 
 		std::optional<std::string> rewrite_builtins(std::string text)
@@ -344,6 +390,9 @@ namespace zonetool::s2::converter::h1::scriptfile
 		{
 			static const std::regex literal(R"re("([^"\\]*)")re");
 			static const std::regex loadfx_call(R"re(loadfx\s*\(\s*"([^"]+)")re", std::regex::icase);
+			static const std::regex precache_model_call(R"re(precachemodel\s*\(\s*"([^"]+)")re", std::regex::icase);
+			static const std::regex precache_anim_call(R"re(precachempanim\s*\(\s*"([^"]+)")re", std::regex::icase);
+			static const std::regex precache_shader_call(R"re((?:precacheshader|precacheheadicon|precacheminimapicon)\s*\(\s*"([^"]+)")re", std::regex::icase);
 
 			for (auto it = std::sregex_iterator(text.begin(), text.end(), loadfx_call); it != std::sregex_iterator(); ++it)
 			{
@@ -356,6 +405,27 @@ namespace zonetool::s2::converter::h1::scriptfile
 				{
 					ZONETOOL_WARNING("script translation: effect \"%s\" is not loaded and not in H1", path.data());
 					return {};
+				}
+			}
+
+			for (auto it = std::sregex_iterator(text.begin(), text.end(), precache_model_call); it != std::sregex_iterator(); ++it)
+			{
+				if (const auto model = db_find_x_asset_header_safe(ASSET_TYPE_XMODEL, (*it)[1].str()).model)
+				{
+					xmodel::reference(model);
+				}
+			}
+
+			for (auto it = std::sregex_iterator(text.begin(), text.end(), precache_anim_call); it != std::sregex_iterator(); ++it)
+			{
+				xanim::dump_used((*it)[1].str());
+			}
+
+			for (auto it = std::sregex_iterator(text.begin(), text.end(), precache_shader_call); it != std::sregex_iterator(); ++it)
+			{
+				if (const auto mat = db_find_x_asset_header_safe(ASSET_TYPE_MATERIAL, (*it)[1].str()).material)
+				{
+					material::dump(mat);
 				}
 			}
 
@@ -381,6 +451,143 @@ namespace zonetool::s2::converter::h1::scriptfile
 			return result.append(last, text.cend());
 		}
 
+		std::string make_precache_script(const std::string& source)
+		{
+			static const std::regex precache_call(
+				R"re((precache(?:model|mpanim|shader|item|rumble|string|headicon|minimapicon|fxontag|turret|shellshock|locationselector|menu|vehicle|tag)|loadfx)\s*\(\s*"([^"]+)"([^)]*)\))re",
+				std::regex::icase);
+
+			std::string body;
+			for (const auto& statement : split_statements(source))
+			{
+				const auto rewritten = rewrite_builtins(statement);
+				if (!rewritten || rewritten->contains("_id_"))
+				{
+					continue;
+				}
+
+				std::smatch match;
+				if (!std::regex_search(*rewritten, match, precache_call))
+				{
+					continue;
+				}
+
+				const auto func = utils::string::to_lower(match[1].str());
+				const auto asset_name = match[2].str();
+				if (func == "precachemodel")
+				{
+					const auto model = db_find_x_asset_header_safe(ASSET_TYPE_XMODEL, asset_name).model;
+					if (!model)
+					{
+						ZONETOOL_WARNING("precache script: xmodel \"%s\" is not loaded", asset_name.data());
+						continue;
+					}
+
+					xmodel::reference(model);
+				}
+				else if (func == "precachempanim")
+				{
+					if (!xanim::dump_used(asset_name))
+					{
+						ZONETOOL_WARNING("precache script: xanim \"%s\" is not converted", asset_name.data());
+						continue;
+					}
+				}
+				else if (func == "precacheshader" || func == "precacheheadicon" || func == "precacheminimapicon")
+				{
+					if (const auto mat = db_find_x_asset_header_safe(ASSET_TYPE_MATERIAL, asset_name).material)
+					{
+						material::dump(mat);
+					}
+				}
+				else if (func == "loadfx")
+				{
+					if (const auto effect = db_find_x_asset_header_safe(ASSET_TYPE_FX, asset_name).fx)
+					{
+						fxeffectdef::dump(effect);
+					}
+					else if (!techset::is_global_asset(zonetool::h1::ASSET_TYPE_FX, asset_name))
+					{
+						ZONETOOL_WARNING("precache script: effect \"%s\" is not loaded and not in H1", asset_name.data());
+						continue;
+					}
+				}
+
+				body += std::format("    {}( \"{}\"{} );\n", func, asset_name, match[3].str());
+			}
+
+			return "main()\n{\n" + body + "}\n";
+		}
+
+		std::string make_lighting_script(const std::string& source)
+		{
+			static const std::regex lighting_call(
+				R"re(\s*(?:visionset(?:naked|night|pain|thermal|missilecam)|setexpfog(?:ext)?)\s*\([^;]*\)\s*;\s*)re",
+				std::regex::icase);
+			static const std::regex thread_line(R"re(\s*thread\s+(\w+)\(\s*\);\s*)re");
+
+			const auto functions = split_functions(source);
+			const auto main = functions.find("main");
+			std::string body, extra;
+			for (const auto& raw_line : main != functions.end() ? main->second : std::vector<std::string>{})
+			{
+				const auto line = raw_line.substr(0, raw_line.find("//"));
+				const auto rewritten = rewrite_builtins(line);
+				if (!rewritten || rewritten->contains("_id_"))
+				{
+					continue;
+				}
+
+				if (const auto dvar = rewrite_dvar_call(*rewritten))
+				{
+					body += *dvar;
+					continue;
+				}
+
+				std::smatch match;
+				if (std::regex_match(*rewritten, lighting_call))
+				{
+					body += "    " + trim_whitespace(*rewritten) + "\n";
+				}
+				else if (std::regex_match(*rewritten, match, thread_line) && functions.contains(match[1].str()) && match[1].str() != "main")
+				{
+					std::string func_body;
+					auto valid = true;
+					for (const auto& fn_raw : functions.at(match[1].str()))
+					{
+						const auto fn_line = fn_raw.substr(0, fn_raw.find("//"));
+						if (fn_line.contains("_meth_866f") || fn_line.contains("_meth_866F"))
+						{
+							continue;
+						}
+
+						const auto fn_rewritten = rewrite_builtins(fn_line);
+						if (!fn_rewritten || fn_rewritten->contains("_id_"))
+						{
+							valid = false;
+							break;
+						}
+
+						if (const auto dvar = rewrite_dvar_call(*fn_rewritten))
+						{
+							func_body += *dvar;
+							continue;
+						}
+
+						func_body += *fn_rewritten + "\n";
+					}
+
+					if (valid && check_calls(func_body))
+					{
+						body += std::format("    thread {}();\n", match[1].str());
+						extra += "\n" + func_body;
+					}
+				}
+			}
+
+			return "main()\n{\n" + body + "}\n" + extra;
+		}
+
 		std::optional<std::string> translate_script(const std::string& name, const std::string& source)
 		{
 			std::string text;
@@ -401,6 +608,11 @@ namespace zonetool::s2::converter::h1::scriptfile
 			{
 				ZONETOOL_WARNING("script translation: \"%s\" stays unconverted", name.data());
 				return {};
+			}
+
+			if (!result->contains("s2_csnd_") && !result->contains("s2_precache_sound"))
+			{
+				return *result;
 			}
 
 			return *result + R"gsc(
@@ -430,19 +642,21 @@ s2_precache_sound( alias )
 )gsc";
 		}
 
-		std::string make_map_script(const std::string& map, const std::string& source) // TODO: convert the precache and lighting scripts, reverb and the ambient alias
+		std::string make_map_script(const std::string& map, const std::string& source)
 		{
 			static const std::regex game_line(R"re(\s*game\["(attackers|defenders)"\] = .*;\s*)re");
 			static const std::regex minimap_line(R"re(\s*maps\\mp\\_compass::setupminimap\(\s*"([^"]+)"\s*\);\s*)re", std::regex::icase);
 			static const std::regex thread_line(R"re(\s*thread (\w+)\(\s*\);\s*)re");
 			static const std::regex anim_call(R"re(scriptmodelplayanim\w*\( "([^"]+)")re");
 			static const std::regex model_call(R"re(setmodel\( "([^"]+)")re");
+			static const std::regex reverb_line(R"re(\s*.*\bsetreverb\s*\([^;]*\)\s*;\s*)re", std::regex::icase);
 			static const std::regex script_call(R"re(\s*(thread\s+)?maps\\mp\\(\w+)::(\w+)\(\s*\);\s*)re", std::regex::icase);
 
 			const auto functions = split_functions(source);
 			const auto main = functions.find("main");
 			std::string body, extra, precache, load_calls;
 			std::set<std::string> anims, models;
+			std::unordered_set<std::string> called_scripts;
 			auto after_load = false;
 			for (const auto& line : main != functions.end() ? main->second : std::vector<std::string>{})
 			{
@@ -453,6 +667,7 @@ s2_precache_sound( alias )
 				}
 				else if (std::regex_match(line, match, script_call) && translated_scripts.contains(utils::string::to_lower(match[2].str())))
 				{
+					called_scripts.insert(utils::string::to_lower(match[2].str()));
 					(after_load ? body : load_calls) += std::format("    {}maps\\mp\\{}::{}();\n", match[1].matched ? "thread " : "", match[2].str(), match[3].str());
 				}
 				else if (std::regex_match(line, game_line))
@@ -470,6 +685,20 @@ s2_precache_sound( alias )
 						ZONETOOL_WARNING("map script: compass material \"%s\" is not loaded", match[1].str().data());
 					}
 				}
+				else if (const auto dvar = rewrite_dvar_call(line))
+				{
+					(after_load ? body : load_calls) += *dvar;
+				}
+				else if (std::regex_match(line, reverb_line) && !line.contains("_id_"))
+				{
+					if (const auto rewritten = rewrite_builtins(line))
+					{
+						if (const auto converted = convert_literals(*rewritten))
+						{
+							(after_load ? body : load_calls) += "    " + trim_whitespace(*converted) + "\n";
+						}
+					}
+				}
 				else if (std::regex_match(line, match, thread_line) && functions.contains(match[1].str()) && match[1].str() != "main")
 				{
 					body += line + "\n";
@@ -482,17 +711,26 @@ s2_precache_sound( alias )
 							continue;
 						}
 
-						for (auto it = std::sregex_iterator(function_line.begin(), function_line.end(), anim_call); it != std::sregex_iterator(); ++it)
+						const auto rewritten = rewrite_builtins(function_line);
+						if (!rewritten)
+						{
+							continue;
+						}
+
+						const auto converted = convert_literals(*rewritten);
+						const auto& out_line = converted ? *converted : *rewritten;
+
+						for (auto it = std::sregex_iterator(out_line.begin(), out_line.end(), anim_call); it != std::sregex_iterator(); ++it)
 						{
 							anims.insert((*it)[1].str());
 						}
 
-						for (auto it = std::sregex_iterator(function_line.begin(), function_line.end(), model_call); it != std::sregex_iterator(); ++it)
+						for (auto it = std::sregex_iterator(out_line.begin(), out_line.end(), model_call); it != std::sregex_iterator(); ++it)
 						{
 							models.insert((*it)[1].str());
 						}
 
-						extra += function_line + "\n";
+						extra += out_line + "\n";
 					}
 				}
 			}
@@ -509,10 +747,32 @@ s2_precache_sound( alias )
 
 			for (const auto& model : models)
 			{
+				if (const auto asset = db_find_x_asset_header_safe(ASSET_TYPE_XMODEL, model).model)
+				{
+					xmodel::reference(asset);
+				}
+
 				precache += std::format("    precachemodel( \"{}\" );\n", model);
 			}
 
+			for (const auto& args : ambient_plays)
+			{
+				body += std::format("    ambientplay( {} );\n", args);
+			}
+
 			auto script = std::format("main()\n{{\n{}    maps\\createart\\{}_art::main();\n", precache, map);
+			const auto precache_stem = utils::string::to_lower(std::format("{}_precache", map));
+			if (translated_scripts.contains(precache_stem) && !called_scripts.contains(precache_stem))
+			{
+				script += std::format("    maps\\mp\\{}_precache::main();\n", map);
+			}
+
+			const auto lighting_stem = utils::string::to_lower(std::format("{}_lighting", map));
+			if (translated_scripts.contains(lighting_stem) && !called_scripts.contains(lighting_stem))
+			{
+				script += std::format("    maps\\mp\\{}_lighting::main();\n", map);
+			}
+
 			if (source.contains(std::format("maps\\mp\\{}_fx::main()", map)))
 			{
 				script += std::format("    maps\\mp\\{}_fx::main();\n", map);
@@ -762,6 +1022,7 @@ s2_precache_sound( alias )
 			const auto map = filesystem::get_fastfile();
 			return name == std::format("maps/mp/{}.gsc", map) || name == std::format("maps/mp/{}_fx.gsc", map)
 				|| name == std::format("maps/createfx/{}_fx.gsc", map) || name == std::format("maps/mp/{}_aud.gsc", map)
+				|| name == std::format("maps/mp/{}_precache.gsc", map) || name == std::format("maps/mp/{}_lighting.gsc", map)
 				|| name == std::format("maps/createart/{}_art.gsc", map);
 		}
 
@@ -846,12 +1107,21 @@ s2_precache_sound( alias )
 		{
 			fx_source = source;
 		}
+		else if (name == std::format("maps/mp/{}_precache.gsc", map))
+		{
+			precache_source = source;
+		}
+		else if (name == std::format("maps/mp/{}_lighting.gsc", map))
+		{
+			lighting_source = source;
+		}
 		else if (name == std::format("maps/createfx/{}_fx.gsc", map))
 		{
 			createfx_source = source;
 		}
 		else
 		{
+			aud_source = source;
 			read_sound_emitters(source, sound_emitters);
 		}
 
@@ -875,6 +1145,30 @@ s2_precache_sound( alias )
 			}
 		}
 
+		if (!precache_source.empty())
+		{
+			const auto precache_name = std::format("maps/mp/{}_precache.gsc", map);
+			dump_script(precache_name, make_precache_script(precache_source));
+			translated_scripts.insert(utils::string::to_lower(std::format("{}_precache", map)));
+		}
+
+		if (!lighting_source.empty())
+		{
+			const auto lighting_name = std::format("maps/mp/{}_lighting.gsc", map);
+			dump_script(lighting_name, make_lighting_script(lighting_source));
+			translated_scripts.insert(utils::string::to_lower(std::format("{}_lighting", map)));
+		}
+
+		if (!map_source.empty())
+		{
+			read_ambient_plays(map_source);
+		}
+
+		if (!aud_source.empty())
+		{
+			read_ambient_plays(aud_source);
+		}
+
 		if (!map_source.empty())
 		{
 			dump_script(std::format("maps/mp/{}.gsc", map), make_map_script(map, map_source));
@@ -893,6 +1187,10 @@ s2_precache_sound( alias )
 		createfx_source.clear();
 		map_source.clear();
 		fx_source.clear();
+		precache_source.clear();
+		lighting_source.clear();
+		aud_source.clear();
+		ambient_plays.clear();
 		sound_emitters.clear();
 		loop_effects.clear();
 		extra_scripts.clear();

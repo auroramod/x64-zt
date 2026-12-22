@@ -106,6 +106,7 @@ namespace zonetool::t7
 				std::optional<uv_bounds> used_uv;
 				std::optional<colour_range> used_colour;
 				bool vertex_alpha = false;
+				std::vector<float> water_depths;
 			};
 
 			bool readable(const void* ptr, std::size_t size);

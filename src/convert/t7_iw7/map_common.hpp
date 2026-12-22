@@ -24,6 +24,7 @@ namespace zonetool::t7
 		void convert_pending();
 		void convert_pending_fx();
 		void add_stock_techset_rows(const std::string& zone_name);
+		bool is_stock_techset(const std::string& name);
 
 		struct scene_spawn
 		{

@@ -1321,23 +1321,34 @@ namespace zonetool::iw8::converter::iw7::gfxworld
 
 				const auto ids = utils::umbra::read_user_ids(result.data.data(), result.data.size());
 				const std::unordered_set<unsigned int> present(ids.begin(), ids.end());
-				auto dropped = 0u;
+				std::vector<std::uint32_t> dropped;
+				const utils::umbra::tome_object* always_visible = nullptr;
 				for (auto& object : input.objects)
 				{
 					if (!present.contains(object.user_id))
 					{
-						dropped++;
+						dropped.push_back(object.user_id);
 						object.model = view_box_model;
 						object.flags = box_target;
 					}
+					else if (object.model == view_box_model)
+					{
+						always_visible = &object;
+					}
 				}
 
-				if (!dropped)
+				if (dropped.empty())
 				{
 					break;
 				}
 
-				ZONETOOL_WARNING("umbra: optimizer dropped %u of %zu targets", dropped, input.objects.size());
+				ZONETOOL_WARNING("umbra: optimizer dropped %zu of %zu targets", dropped.size(), input.objects.size());
+				if (always_visible && utils::umbra::add_user_ids(result.data, dropped, always_visible->user_id))
+				{
+					utils::umbra::inspect_tome(result.data.data(), result.data.size(), result.stats);
+					ZONETOOL_INFO("umbra: added the dropped targets to an always visible object");
+					break;
+				}
 				if (attempt > 0)
 				{
 					ZONETOOL_WARNING("umbra: targets still missing after retry, using single-cell fallback");

@@ -1874,23 +1874,34 @@ namespace zonetool::iw7::converter::h1::gfxworld
 
 				const auto ids = umbra::read_user_ids(result.data.data(), result.data.size());
 				const std::unordered_set<std::uint32_t> present(ids.begin(), ids.end());
-				auto dropped = 0u;
+				std::vector<std::uint32_t> dropped;
+				const umbra::tome_object* always_visible = nullptr;
 				for (auto& object : input.objects)
 				{
 					if (!present.contains(object.user_id))
 					{
+						dropped.push_back(object.user_id);
 						object.model = view_box_model;
 						object.flags = box_target;
-						dropped++;
+					}
+					else if (object.model == view_box_model)
+					{
+						always_visible = &object;
 					}
 				}
 
-				if (!dropped)
+				if (dropped.empty())
 				{
 					break;
 				}
 
-				ZONETOOL_WARNING("umbra: optimizer dropped %u of %zu targets", dropped, input.objects.size());
+				ZONETOOL_WARNING("umbra: optimizer dropped %zu of %zu targets", dropped.size(), input.objects.size());
+				if (always_visible && umbra::add_user_ids(result.data, dropped, always_visible->user_id))
+				{
+					umbra::inspect_tome(result.data.data(), result.data.size(), result.stats);
+					ZONETOOL_INFO("umbra: added the dropped targets to an always visible object");
+					break;
+				}
 				if (attempt)
 				{
 					ZONETOOL_WARNING("umbra: targets still missing after retry, GfxWorld \"%s\" has no tome", world->name);

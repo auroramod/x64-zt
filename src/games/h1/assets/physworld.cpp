@@ -650,9 +650,15 @@ namespace zonetool::h1
 
 	void phys_world::load_depending(zone_base* zone)
 	{
-		for (unsigned int i = 0; i < this->asset_->waterVolumeDefCount; i++)
+		if (this->asset_->waterVolumeDefs)
 		{
-			zone->add_asset_of_type(ASSET_TYPE_PHYSWATERPRESET, this->asset_->waterVolumeDefs[i].physWaterPreset->name);
+			for (unsigned int i = 0; i < this->asset_->waterVolumeDefCount; i++)
+			{
+				if (this->asset_->waterVolumeDefs[i].physWaterPreset)
+				{
+					zone->add_asset_of_type(ASSET_TYPE_PHYSWATERPRESET, this->asset_->waterVolumeDefs[i].physWaterPreset->name);
+				}
+			}
 		}
 	}
 
@@ -782,7 +788,7 @@ namespace zonetool::h1
 				if (data_waterVolume->physWaterPreset)
 				{
 					dest_waterVolume->physWaterPreset = reinterpret_cast<PhysWaterPreset*>(
-						zone->get_asset_pointer(ASSET_TYPE_PHYSWATERPRESET, data->waterVolumeDefs->physWaterPreset->name));
+						zone->get_asset_pointer(ASSET_TYPE_PHYSWATERPRESET, data_waterVolume->physWaterPreset->name));
 				}
 			}
 			buf->clear_pointer(&dest->waterVolumeDefs);

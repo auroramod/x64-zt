@@ -2057,7 +2057,7 @@ namespace zonetool::h1
 				input.name = world->baseName ? world->baseName : "world";
 				input.params.thread_count = static_cast<std::uint32_t>(zonetool::parallel::detail::pool::instance().thread_count());
 				input.params.smallest_hole = 2.0f; // 4 closes 8 unit window slots (mp_venus tower)
-				input.params.object_group_cost = 1.0f;
+				input.params.object_group_cost = 0.001f; // group size of mp_frontier
 
 				std::unordered_map<unsigned int, unsigned int> sorted_position;
 				sorted_position.reserve(world->dpvs.staticSurfaceCount);
@@ -2227,21 +2227,32 @@ namespace zonetool::h1
 
 					const auto ids = umbra::read_user_ids(result.data.data(), result.data.size());
 					const std::unordered_set<unsigned int> present(ids.begin(), ids.end());
-					auto dropped = 0u;
+					std::vector<unsigned int> dropped;
+					const umbra::tome_object* always_visible = nullptr;
 					for (auto& object : input.objects)
 					{
 						if (!present.contains(object.user_id))
 						{
-							dropped++;
+							dropped.push_back(object.user_id);
 							object.model = view_box_model;
 							object.flags = box_target;
 						}
+						else if (object.model == view_box_model)
+						{
+							always_visible = &object;
+						}
 					}
-					if (!dropped)
+					if (dropped.empty())
 					{
 						break;
 					}
-					ZONETOOL_WARNING("umbra: optimizer dropped %u of %zu targets", dropped, input.objects.size());
+					ZONETOOL_WARNING("umbra: optimizer dropped %zu of %zu targets", dropped.size(), input.objects.size());
+					if (always_visible && umbra::add_user_ids(result.data, dropped, always_visible->user_id))
+					{
+						umbra::inspect_tome(result.data.data(), result.data.size(), result.stats);
+						ZONETOOL_INFO("umbra: added the dropped targets to an always visible object");
+						break;
+					}
 					if (attempt > 0)
 					{
 						ZONETOOL_WARNING("umbra: targets still missing after retry, using draw-everything tome");

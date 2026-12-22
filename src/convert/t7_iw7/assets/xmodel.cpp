@@ -4,6 +4,7 @@
 #include "xmodel_collision.hpp"
 #include "xmodel_mesh.hpp"
 #include "material.hpp"
+#include "static_model_clusters.hpp"
 #include "world_material.hpp"
 
 #include <iw7/assets/physics_asset.hpp>
@@ -589,7 +590,7 @@ namespace zonetool::t7
 				return out;
 			}
 
-			void dump(XModel* asset)
+			void dump(XModel* asset, const bool static_only)
 			{
 				utils::memory::allocator allocator;
 				const auto bones = map_bones(asset);
@@ -625,6 +626,15 @@ namespace zonetool::t7
 						}
 					}
 					converted_asset->lodInfo[i].modelSurfs->name = allocator.duplicate_string(xmodel_mesh::dump(mesh, transforms, bones));
+
+					if (static_only && static_model_clusters::has_probe_simplex(mesh))
+					{
+						auto** handles = converted_asset->materialHandles + converted_asset->lodInfo[i].surfIndex;
+						for (auto s = 0u; s < mesh->numSurfs; s++)
+						{
+							handles[s]->name = allocator.duplicate_string(static_model_clusters::probe_weight_material(handles[s]->name));
+						}
+					}
 				}
 
 				const auto& offset = model_offset::get(asset->name ? asset->name : "");

@@ -165,6 +165,7 @@ namespace zonetool::t7
 			emissive_colour,
 			emissive_mask,
 			distortion,
+			flare,
 		};
 
 		struct effect_image
@@ -179,6 +180,7 @@ namespace zonetool::t7
 			std::string name;
 			std::string techset;
 			const Material* source = nullptr;
+			const GfxImage* source_image = nullptr;
 			std::vector<std::pair<std::uint32_t, std::array<float, 4>>> constants;
 			std::vector<effect_image> images;
 			bool frame_blend = false;

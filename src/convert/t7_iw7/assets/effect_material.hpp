@@ -11,6 +11,7 @@ namespace zonetool::t7
 			emissive_mask,
 			distortion,
 			cloud,
+			additive,
 		};
 
 		struct converted
@@ -23,6 +24,7 @@ namespace zonetool::t7
 		};
 
 		converted request(const Material* material, const FxElemDef* elem);
+		converted request_flare(const NewLensflareDef* flare, std::uint32_t layer);
 
 		std::vector<std::string> requested_materials();
 

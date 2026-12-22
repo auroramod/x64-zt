@@ -4,10 +4,13 @@
 
 #include "assets/clipmap.hpp"
 #include "assets/comworld.hpp"
+#include "assets/exposure_zones.hpp"
 #include "assets/gfximage.hpp"
 #include "assets/gfxworld.hpp"
+#include "assets/light_cookies.hpp"
 #include "assets/material_texture.hpp"
 #include "assets/navmesh.hpp"
+#include "assets/world_fog.hpp"
 #include "assets/world_material.hpp"
 #include "assets/world_sky.hpp"
 #include "assets/world_material_bake.hpp"
@@ -617,6 +620,151 @@ namespace zonetool::t7
 				return mat_name;
 			}
 
+			const GfxVBLOOMGPU& map_bloom(const GfxWorld* world)
+			{
+				const auto extent = [](const GfxBloomVolume& volume)
+				{
+					auto size = 1.0f;
+					for (auto axis = 0; axis < 3; axis++)
+					{
+						size *= std::max(0.0f, volume.planes[axis * 2][3] + volume.planes[axis * 2 + 1][3]);
+					}
+					return size;
+				};
+
+				const GfxBloomVolume* picked = nullptr;
+				const auto pick_largest = [&](const GfxBloomVolume* volumes, const unsigned int count)
+				{
+					for (auto i = 0u; volumes && i < count; i++)
+					{
+						const auto& volume = volumes[i];
+						const auto active = (volume.lightingStateMask & (1u << lighting_state())) != 0 && volume.weight > 0.0f;
+						if (active && (!picked || extent(volume) > extent(*picked)))
+						{
+							picked = &volume;
+						}
+					}
+				};
+				pick_largest(world->bloomVolumes, world->bloomVolumeCount);
+				pick_largest(world->fallbackBloomVolumes, world->fallbackBloomVolumeCount);
+				return picked ? picked->bloom : world->vbloom[lighting_state()];
+			}
+
+			float bo3_display_curve(const float exposed)
+			{
+				const auto x = std::clamp(std::log2(exposed + 0.00873f) * 0.072703f + 0.598206f, 0.0f, 1.0f);
+				const auto y = ((((7.712947f * x - 19.311527f) * x + 14.275167f) * x - 2.490045f) * x + 0.878083f) * x - 0.066910f;
+				return std::clamp(y, 0.0f, 1.0f);
+			}
+
+			float exposed_from_display(const float display)
+			{
+				auto low = 0.0f;
+				auto high = 46.0f; // curve input clamps here
+				for (auto step = 0; step < 32; step++)
+				{
+					const auto middle = (low + high) * 0.5f;
+					(bo3_display_curve(middle) < display ? low : high) = middle;
+				}
+				return (low + high) * 0.5f;
+			}
+
+			std::array<float, 3> bloom_of_even_area(const GfxVBLOOMGPU& bloom, const std::array<float, 3>& exposed)
+			{
+				const auto shape = [](const float value, const float exponent)
+				{
+					const auto relative = value / 0.18f;
+					return 0.18f * std::pow(relative, relative < 1.0f ? exponent : 1.0f / exponent);
+				};
+				const vec4_t* color_weights[] = { &bloom.vRGB1, &bloom.vRGB2, &bloom.vRGB3, &bloom.vRGB4, &bloom.vRGB5 };
+				const vec4_t* luma_weights[] = { &bloom.vLUM1, &bloom.vLUM2, &bloom.vLUM3, &bloom.vLUM4, &bloom.vLUM5 };
+				const auto luma = shape(exposed[0] * bloom.vLUM1[3] + exposed[1] * bloom.vRGB2[3] + exposed[2] * bloom.vLUM2[3], bloom.vLUM3[3]);
+
+				float linear[3]{};
+				for (auto c = 0; c < 3; c++)
+				{
+					const auto color = shape(exposed[c] * bloom.vRGB1[3], bloom.vRGB3[3]);
+					auto sum = 0.0f;
+					for (auto level = 0; level < 5; level++)
+					{
+						sum += color * (*color_weights[level])[c] + luma * (*luma_weights[level])[c];
+					}
+					sum = std::max(sum, 0.0f);
+					const auto range = std::max(bloom.vLIW[c] - bloom.vLIB[c], 1e-6f);
+					const auto input = std::clamp((std::sqrt(sum / (1.0f + sum)) - bloom.vLIB[c]) / range, 0.0f, 1.0f);
+					const auto output = std::clamp(std::pow(input, bloom.vLIG[c]) * (bloom.vLOW[c] - bloom.vLOB[c]) + bloom.vLOB[c], 0.0f, 1.0f);
+					linear[c] = output * output;
+				}
+
+				const vec4_t* mix[] = { &bloom.vMXR, &bloom.vMXG, &bloom.vMXB };
+				std::array<float, 3> result{};
+				for (auto c = 0; c < 3; c++)
+				{
+					const auto& m = *mix[c];
+					const auto value = std::clamp(linear[0] * m[0] + linear[1] * m[1] + linear[2] * m[2] + m[3], 0.0f, 1.0f);
+					result[c] = value <= 0.018f ? value * 4.5f : 1.099f * std::pow(value, 0.45f) - 0.099f;
+				}
+				return result;
+			}
+
+			std::array<float, 3> sample_clut(const std::vector<std::uint8_t>& clut, const std::array<float, 3>& color)
+			{
+				std::uint32_t base[3]{};
+				float fraction[3]{};
+				for (auto c = 0; c < 3; c++)
+				{
+					const auto position = std::clamp(color[c], 0.0f, 1.0f) * 31.0f;
+					base[c] = std::min(static_cast<std::uint32_t>(position), 30u);
+					fraction[c] = position - static_cast<float>(base[c]);
+				}
+				std::array<float, 3> result{};
+				for (auto corner = 0u; corner < 8u; corner++)
+				{
+					auto weight = 1.0f;
+					std::uint32_t at[3]{};
+					for (auto c = 0u; c < 3u; c++)
+					{
+						const auto upper = corner >> c & 1u;
+						weight *= upper ? fraction[c] : 1.0f - fraction[c];
+						at[c] = base[c] + upper;
+					}
+					const auto* texel = &clut[((at[2] * 32u + at[1]) * 32u + at[0]) * 4u];
+					for (auto c = 0; c < 3; c++)
+					{
+						result[c] += weight * static_cast<float>(texel[c]);
+					}
+				}
+				return result;
+			}
+
+			std::vector<std::uint8_t> blend_bloom(const std::vector<std::uint8_t>& clut, const GfxVBLOOMGPU& bloom)
+			{
+				std::array<float, 32> exposed{};
+				for (auto i = 0u; i < 32u; i++)
+				{
+					exposed[i] = exposed_from_display(static_cast<float>(i) / 31.0f);
+				}
+
+				auto blended = clut;
+				for (auto i = 0u; i < 32u * 32u * 32u; i++)
+				{
+					const std::uint32_t at[3] = { i % 32u, i / 32u % 32u, i / 1024u };
+					const auto glow = bloom_of_even_area(bloom, { exposed[at[0]], exposed[at[1]], exposed[at[2]] });
+					std::array<float, 3> color{};
+					for (auto c = 0; c < 3; c++)
+					{
+						const auto display = static_cast<float>(at[c]) / 31.0f;
+						color[c] = display + glow[c] - display * glow[c];
+					}
+					const auto graded = sample_clut(clut, color);
+					for (auto c = 0u; c < 3u; c++)
+					{
+						blended[i * 4u + c] = static_cast<std::uint8_t>(std::clamp(std::lround(graded[c]), 0l, 255l));
+					}
+				}
+				return blended;
+			}
+
 			std::string dump_bo3_clut(const GfxWorld* gfx_world, const std::string& iw7_map)
 			{
 				if (!gfx_world)
@@ -853,6 +1001,8 @@ namespace zonetool::t7
 					}
 				}
 
+				clut = blend_bloom(clut, map_bloom(gfx_world));
+
 				const auto mid = ((16u * 32u + 16u) * 32u + 16u) * 4u;
 				const auto clut_name = iw7_map + "_clut";
 				zonetool::iw7::GfxImage image{};
@@ -883,15 +1033,17 @@ namespace zonetool::t7
 			{
 				std::string overrides;
 				overrides += "tonemapMaxExposure \"-10\"\n";
-				overrides += "tonemapCrossover \"2\"\n";
-				overrides += "tonemapShoulder \"0.96\"\n";
-				overrides += "tonemapToe \"0\"\n";
-				overrides += "tonemapExposureAdjust \"0.35\"\n";
-				overrides += "r_EVCompGrayReference \"0.26\"\n";
+				overrides += "tonemapWhitePoint \"92.5391\"\n";
+				overrides += "tonemapCrossover \"0.2855\"\n";
+				overrides += "tonemapShoulder \"0.7754\"\n";
+				overrides += "tonemapToe \"0.3688\"\n";
+				overrides += "tonemapExposureAdjust \"0\"\n";
+				overrides += "r_EVCompGrayReference \"0.18\"\n";
 				overrides += "tonemapGrainStrength \"0\"\n";
 				overrides += "veilStrength \"0.04\"\n";
-				overrides += "r_ssaoStrength \"0.25\"\n";
+				overrides += "r_ssaoStrength \"1\"\n";
 				overrides += "sunshadowSoftness \"0.5\"\n";
+				overrides += light_cookies::sun_cloud_keys(gfx_world);
 
 				if (const auto* fog = fog_bank(gfx_world))
 				{
@@ -901,21 +1053,48 @@ namespace zonetool::t7
 					{
 						return std::pow(std::clamp(c, 0.0f, 1.0f), 1.0f / 2.2f);
 					};
-					if (bank.fogopacity > 0.0f && bank.halfdist > 0.0f)
+					if (const auto atmosphere = world_fog::read(gfx_world))
+					{
+						const auto curve = world_fog::fit_exponential(*atmosphere);
+						const auto peak = std::max({ atmosphere->radiance[0], atmosphere->radiance[1], atmosphere->radiance[2], 1e-6f });
+						const auto away = std::clamp(peak * world_fog::phase(*atmosphere, 0.0f) * bo3_light_scale, 0.0f, 100.0f);
+						const auto toward = std::clamp(peak * world_fog::phase(*atmosphere, 1.0f) * bo3_light_scale, 0.0f, 100.0f);
+						const auto color = std::format("{:.4f} {:.4f} {:.4f}", lin_to_srgb(atmosphere->radiance[0] / peak),
+							lin_to_srgb(atmosphere->radiance[1] / peak), lin_to_srgb(atmosphere->radiance[2] / peak));
+						overrides += std::format("fogStartDist \"{:.3f}\"\n", curve.start);
+						overrides += std::format("fogDensity \"{:.3f}\"\n", curve.half_distance);
+						overrides += std::format("fogColor \"{}\"\n", color);
+						overrides += std::format("fogColorIntensity \"{:.4f}\"\n", away);
+						overrides += std::format("fogMaxOpacity \"{:.4f}\"\n", curve.max_opacity);
+						overrides += "fogSkyIntensity \"0.0000\"\n";
+						if (atmosphere->sun_strength > 0.0f)
+						{
+							overrides += std::format("fogSunDensity \"{:.3f}\"\n", curve.half_distance);
+							overrides += std::format("fogSunColor \"{}\"\n", color);
+							overrides += std::format("fogSunColorIntensity \"{:.4f}\"\n", toward);
+							overrides += "fogSunBeginFadeAngle \"0\"\n";
+							overrides += "fogSunEndFadeAngle \"90\"\n";
+							overrides += std::format("fogSunDir \"{:.5f} {:.5f} {:.5f}\"\n", atmosphere->sun_direction[0],
+								atmosphere->sun_direction[1], atmosphere->sun_direction[2]);
+						}
+						ZONETOOL_INFO("vision: BO3 atmosphere fog bank[%u] start=%.1f half=%.1f maxOpacity=%.3f intensity=%.4f to %.4f color=(%s) viewer z %.1f",
+							state, curve.start, curve.half_distance, curve.max_opacity, away, toward, color.data(), atmosphere->viewer_height);
+					}
+					else if (bank.fogopacity > 0.0f && bank.halfdist > 0.0f)
 					{
 						const auto fog_intensity = std::clamp(bank.fogintensity * bo3_light_scale, 0.0f, 100.0f);
-						const auto fog_density = std::clamp(bank.halfdist, 1.0f, 70000.0f);
+						const auto fog_density = std::clamp(bank.halfdist / std::log(2.0f), 1.0f, 70000.0f);
 						const auto fog_opacity = std::clamp(bank.fogopacity, 0.0f, 1.0f);
 						const auto fog_start = std::max(0.0f, bank.basedist);
 						const auto sky_size = bank.worldfogskysize > 1000.0f ? bank.worldfogskysize : 65000.0f;
-						const auto sky_fog = std::clamp(1.0f - std::exp2(-std::max(sky_size - fog_start, 0.0f) / fog_density), 0.0f, 1.0f);
+						const auto sky_fog = std::clamp(1.0f - std::exp(-std::max(sky_size - fog_start, 0.0f) / fog_density), 0.0f, 1.0f);
 						overrides += std::format("fogStartDist \"{:.3f}\"\n", fog_start);
 						overrides += std::format("fogDensity \"{:.3f}\"\n", fog_density);
 						overrides += std::format("fogColor \"{:.4f} {:.4f} {:.4f}\"\n", lin_to_srgb(bank._fogcolor[0]), lin_to_srgb(bank._fogcolor[1]),
 							lin_to_srgb(bank._fogcolor[2]));
 						overrides += std::format("fogColorIntensity \"{:.4f}\"\n", fog_intensity);
 						overrides += std::format("fogMaxOpacity \"{:.4f}\"\n", fog_opacity);
-						const auto baked = world_sky::horizon_fog_baked();
+						const auto baked = world_sky::fog_baked();
 						overrides += std::format("fogSkyIntensity \"{:.4f}\"\n", baked ? 0.0f : sky_fog);
 						overrides += "fogSkyMinAngle \"0\"\n";
 						overrides += "fogSkyMaxAngle \"90\"\n";
@@ -935,57 +1114,6 @@ namespace zonetool::t7
 						ZONETOOL_INFO("vision: BO3 fog bank[%u] start=%.1f half=%.1f opacity=%.3f intensity=%.4f (raw %.2f) color=(%.3f,%.3f,%.3f)",
 							state, bank.basedist, fog_density, fog_opacity, fog_intensity, bank.fogintensity,
 							bank._fogcolor[0], bank._fogcolor[1], bank._fogcolor[2]);
-					}
-					else if (bank.atmosphereextinctionstrength > 0.0f && bank.atmospherefogdensity > 0.0f)
-					{
-						float sun_luma = 1.0f;
-						float sun_dir[3] = { 0.0f, 0.0f, 1.0f };
-						if (const auto* cw = comworld::converted(); cw && cw->primaryLightCount > 1 && cw->primaryLights)
-						{
-							const auto& sun = cw->primaryLights[1];
-							sun_luma = std::max(0.05f, 0.2126f * sun.color[0] + 0.7152f * sun.color[1] + 0.0722f * sun.color[2]);
-							sun_dir[0] = sun.dir[0];
-							sun_dir[1] = sun.dir[1];
-							sun_dir[2] = sun.dir[2];
-						}
-						const auto sky_size = bank.worldfogskysize > 1000.0f ? bank.worldfogskysize : 65000.0f;
-						const auto fog_start = std::max(bank.atmospherehazebasedist, 0.0f);
-						const auto scale_dist = bank.atmospherehazefadedist > 100.0f ? bank.atmospherehazefadedist : (sky_size * 0.125f);
-						const auto fog_density = std::clamp((scale_dist * 1.40f) / std::max(bank.atmospherefogdensity, 0.1f), 2500.0f, 35000.0f);
-						const auto fog_opacity = std::clamp(bank.atmosphereextinctionstrength * 0.85f, 0.0f, 0.85f);
-						const auto fog_intensity = std::clamp(sun_luma * 0.059683f * std::max(bank.atmosphereinscatterstrength, 1.0f) * 0.65f, 0.05f, 50.0f);
-						const auto haze_mix = bank.atmospherehazedensity > 0.0f ? 0.20f : 0.0f;
-						float col_srgb[3];
-						float sun_srgb[3];
-						for (auto c = 0; c < 3; c++)
-						{
-							const auto lin = bank._atmospherefogcolor[c] * (1.0f - haze_mix) + bank._atmospherehazecolor[c] * haze_mix;
-							col_srgb[c] = lin_to_srgb(lin);
-							sun_srgb[c] = lin_to_srgb(bank._atmospherehazecolor[c]);
-						}
-						overrides += std::format("fogStartDist \"{:.3f}\"\n", fog_start);
-						overrides += std::format("fogDensity \"{:.3f}\"\n", fog_density);
-						overrides += std::format("fogColor \"{:.4f} {:.4f} {:.4f}\"\n", col_srgb[0], col_srgb[1], col_srgb[2]);
-						overrides += std::format("fogColorIntensity \"{:.4f}\"\n", fog_intensity);
-						overrides += std::format("fogMaxOpacity \"{:.4f}\"\n", fog_opacity);
-						if (bank.worldfogskysize > fog_start)
-						{
-							const auto sky_fog = 1.0f - std::exp2(-(bank.worldfogskysize - fog_start) / fog_density);
-							overrides += std::format("fogSkyIntensity \"{:.4f}\"\n", sky_fog);
-						}
-						if (bank.atmospherehazedensity > 0.0f)
-						{
-							const auto sun_fog_intensity = std::clamp(fog_intensity * 1.5f, 0.05f, 50.0f);
-							const auto sun_fog_density = std::clamp(fog_density * 1.25f, 2500.0f, 40000.0f);
-							overrides += std::format("fogSunDensity \"{:.3f}\"\n", sun_fog_density);
-							overrides += std::format("fogSunColor \"{:.4f} {:.4f} {:.4f}\"\n", sun_srgb[0], sun_srgb[1], sun_srgb[2]);
-							overrides += std::format("fogSunColorIntensity \"{:.4f}\"\n", sun_fog_intensity);
-							overrides += "fogSunBeginFadeAngle \"0\"\n";
-							overrides += "fogSunEndFadeAngle \"45\"\n";
-							overrides += std::format("fogSunDir \"{:.5f} {:.5f} {:.5f}\"\n", sun_dir[0], sun_dir[1], sun_dir[2]);
-						}
-						ZONETOOL_INFO("vision: BO3 atmospheric fog bank[%u] start=%.1f density=%.1f maxOpacity=%.3f intensity=%.4f color=(%.3f,%.3f,%.3f)",
-							state, fog_start, fog_density, fog_opacity, fog_intensity, col_srgb[0], col_srgb[1], col_srgb[2]);
 					}
 				}
 				return overrides;
@@ -1258,6 +1386,8 @@ namespace zonetool::t7
 					split_collision.insert(original);
 					placed.push_back(original);
 				}
+				const auto statics = placed_models(render_world, nullptr);
+				const std::unordered_set<const XModel*> placed_static(statics.begin(), statics.end());
 				const auto needed = [&](const XModel* model)
 				{
 					return by_entity.contains(model) || split_collision.contains(model) || !static_model_clusters::only_clustered(model);
@@ -1285,7 +1415,7 @@ namespace zonetool::t7
 					{
 						ZONETOOL_WARNING("placed model \"%s\" belongs to a zone that was not loaded (placeholder)", model->name);
 					}
-					xmodel::dump(const_cast<XModel*>(model));
+					xmodel::dump(const_cast<XModel*>(model), placed_static.contains(model) && !by_entity.contains(model));
 					added++;
 				}
 				ZONETOOL_INFO("xmodels: %u of the %zu placed models written with the map", added, placed.size());
@@ -1309,20 +1439,34 @@ namespace zonetool::t7
 
 				const auto base = map_name(gfx_world->name);
 				const auto clut_name = dump_bo3_clut(gfx_world, base);
-				const auto vision_name = "vision/" + base + ".vision";
-				zonetool::iw7::level_builder::dump_vision(vision_name, build_bo3_vision_overrides(gfx_world));
+				const auto overrides = build_bo3_vision_overrides(gfx_world);
+				const auto dump_vision = [&](const std::string& set, const std::string& keys)
+				{
+					zonetool::iw7::level_builder::dump_vision("vision/" + set + ".vision", overrides + keys);
+					std::string text;
+					const auto path = filesystem::get_dump_path() + "vision\\" + set + ".vision";
+					if (!clut_name.empty() && utils::io::read_file(path, &text))
+					{
+						text += "clut0Image \"" + clut_name + "\"\r\n";
+						utils::io::write_file(path, text);
+					}
+					map_rows.emplace_back("rawfile,vision/" + set + ".vision");
+				};
+				const auto& exposure = exposure_zones::build(gfx_world);
+				dump_vision(base, exposure.base_level ? exposure_zones::vision_keys(*exposure.base_level) : ""s);
+				std::set<int> levels;
+				for (const auto& zone : exposure.zones)
+				{
+					levels.insert(zone.level);
+				}
+				for (const auto level : levels)
+				{
+					dump_vision(exposure_zones::vision_name(base, level), exposure_zones::vision_keys(level));
+				}
 				if (!clut_name.empty())
 				{
-					std::string vision_text;
-					const auto vision_path = filesystem::get_dump_path() + "vision\\" + base + ".vision";
-					if (utils::io::read_file(vision_path, &vision_text))
-					{
-						vision_text += "clut0Image \"" + clut_name + "\"\r\n";
-						utils::io::write_file(vision_path, vision_text);
-					}
 					map_rows.emplace_back("image," + clut_name);
 				}
-				map_rows.emplace_back("rawfile," + vision_name);
 				map_rows.emplace_back("fx_map," + name);
 				map_rows.emplace_back("gfx_map," + name);
 				map_rows.emplace_back("glass_map," + name);
@@ -1521,6 +1665,12 @@ namespace zonetool::t7
 				return catalog;
 			}
 
+			const std::unordered_map<std::string, std::string>& stock_techsets()
+			{
+				static const auto catalog = load_techset_zones();
+				return catalog;
+			}
+
 			std::set<std::string> used_techsets()
 			{
 				std::set<std::string> techsets;
@@ -1624,6 +1774,11 @@ namespace zonetool::t7
 			return out;
 		}
 
+		bool is_stock_techset(const std::string& name)
+		{
+			return stock_techsets().contains(name);
+		}
+
 		void add_stock_techset_rows(const std::string& zone_name)
 		{
 			const auto csv_path = filesystem::get_dump_path() + "zone_source\\" + zone_name + ".csv";
@@ -1633,7 +1788,7 @@ namespace zonetool::t7
 				return;
 			}
 
-			const auto catalog = load_techset_zones();
+			const auto& catalog = stock_techsets();
 			std::set<std::string> zones;
 			std::vector<std::string> techsets;
 			for (const auto& techset : used_techsets())

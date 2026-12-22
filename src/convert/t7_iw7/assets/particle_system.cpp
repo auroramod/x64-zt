@@ -147,6 +147,14 @@ namespace zonetool::t7
 					spot_light,
 				};
 
+				struct flare_layer
+				{
+					const NewLensflareDef* flare = nullptr;
+					std::uint32_t index = 0;
+					float fade_distance = 0.0f;
+					std::vector<float> fade;
+				};
+
 				struct convert_context
 				{
 					utils::memory::allocator* allocator = nullptr;
@@ -163,6 +171,7 @@ namespace zonetool::t7
 					bool frame_blend = false;
 					part element_part = part::whole;
 					std::string light_child;
+					const flare_layer* flare = nullptr;
 				};
 
 				struct vis_samples
@@ -593,6 +602,10 @@ namespace zonetool::t7
 					data.m_curves[0].controlPoints[1].time = 0.75f;
 					data.m_curves[0].controlPoints[1].invTimeDelta = 1.0f / 0.75f;
 					data.m_curves[0].controlPoints[2].invTimeDelta = 1.0f / 0.25f;
+					if (ctx.flare && !ctx.flare->fade.empty())
+					{
+						data.m_curves[0] = make_curve(ctx, ctx.flare->fade, 1.0f); // camera fade (0x140D0C4D0)
+					}
 					modules.push_back(module);
 				}
 
@@ -784,7 +797,12 @@ namespace zonetool::t7
 				{
 					const auto* elem = ctx.elem;
 					std::vector<const Material*> materials;
-					if (elem->visualCount == 1)
+					if (ctx.flare)
+					{
+						ctx.material = effect_material::request_flare(ctx.flare->flare, ctx.flare->index);
+						ctx.has_material = !ctx.material.name.empty();
+					}
+					else if (elem->visualCount == 1)
 					{
 						materials.push_back(elem->visuals.instance.material);
 					}
@@ -797,6 +815,10 @@ namespace zonetool::t7
 					}
 
 					std::vector<std::string> names;
+					if (ctx.flare && ctx.has_material)
+					{
+						names.push_back(ctx.material.name);
+					}
 					for (const auto* material : materials)
 					{
 						if (!is_readable(material, sizeof(Material)))
@@ -1426,6 +1448,119 @@ namespace zonetool::t7
 					return true;
 				}
 
+				const NewLensflareDef* lens_flare(const FxElemDef* elem)
+				{
+					const auto* name = elem->elemType == FX_ELEM_TYPE_LENS_FLARE ? asset_name(elem->extended.lensflareDef) : nullptr;
+					if (!name)
+					{
+						return nullptr;
+					}
+					const auto* loaded = find_asset<const NewLensflareDef>(ASSET_TYPE_NEW_LENSFLARE_DEF, name);
+					const auto* flare = loaded ? loaded : elem->extended.lensflareDef;
+					return is_readable(flare, sizeof(NewLensflareDef)) &&
+						is_readable(flare->elements, sizeof(NewLensflareElement) * flare->elementCount) ? flare : nullptr;
+				}
+
+				flare_layer make_flare_layer(const NewLensflareDef* flare, const std::uint32_t index)
+				{
+					flare_layer out{ flare, index };
+					const auto& layer = flare->elements[index];
+					for (const auto& ramp : layer.distanceRamps)
+					{
+						if (ramp.slope != 0.0f)
+						{
+							out.fade_distance = std::max({ out.fade_distance, -ramp.offset / ramp.slope, (1.0f - ramp.offset) / ramp.slope });
+						}
+					}
+					constexpr auto intervals = 32;
+					for (auto i = 0; i <= intervals && out.fade_distance > 0.0f; i++)
+					{
+						const auto distance = out.fade_distance * i / intervals;
+						const auto visible = std::clamp(std::min(layer.distanceRamps[0].slope * distance + layer.distanceRamps[0].offset,
+							layer.distanceRamps[1].slope * distance + layer.distanceRamps[1].offset), 0.0f, 1.0f);
+						out.fade.push_back(std::pow(visible, layer.distancePower) * layer.distanceScale + layer.distanceBias);
+					}
+					return out;
+				}
+
+				int convert_flare(const convert_context& flare_ctx, unsigned int& system_flags, i7::ParticleEmitterDef* emitters, const bool looping)
+				{
+					const auto* elem = flare_ctx.elem;
+					const auto* flare = lens_flare(elem);
+					if (!flare)
+					{
+						ZONETOOL_WARNING("effect \"%s\": element %d has no loaded lens flare; left out", flare_ctx.effect->name, flare_ctx.elem_index);
+						return 0;
+					}
+
+					auto converted = 0;
+					for (auto i = 0u; i < flare->elementCount; i++)
+					{
+						const auto& layer = flare->elements[i];
+						if (layer.grimeIntensity > 0.0f)
+						{
+							ZONETOOL_WARNING("effect \"%s\": lens flare layer %u lights BO3's lens grime (%g); IW7 has no lens grime",
+								flare_ctx.effect->name, i, layer.grimeIntensity);
+						}
+						if (layer.colorIntensity <= 0.0f || layer.scaleX <= 0.0f || layer.scaleY <= 0.0f)
+						{
+							continue;
+						}
+						if (layer.scaleType != LENSFLARE_WORLD_SCALE || layer.count != 1)
+						{
+							ZONETOOL_WARNING("effect \"%s\": lens flare layer %u is screen scaled or repeated; left out", flare_ctx.effect->name, i);
+							continue;
+						}
+
+						constexpr auto world_half_size = 50.0f * 0.5f;
+						auto vis = get_vis_samples(elem);
+						std::vector<t7_vis_sample> samples(std::max(1, vis.count));
+						for (auto s = 0u; s < samples.size(); s++)
+						{
+							const auto intensity = vis.samples ? vis.samples[s].base.intensity : 1.0f;
+							const auto range = vis.samples ? vis.samples[s].amplitude.intensity : 0.0f;
+							const auto alpha = [](const float v) { return static_cast<unsigned char>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f)); };
+							samples[s].base = { { 255, 255, 255, alpha(intensity) } };
+							samples[s].amplitude = { { 255, 255, 255, alpha(intensity + range) } };
+							samples[s].base.size[0] = layer.scaleX * world_half_size;
+							samples[s].base.size[1] = layer.scaleY * world_half_size;
+						}
+
+						auto sprite = *elem;
+						sprite.elemType = FX_ELEM_TYPE_SPRITE_BILLBOARD;
+						sprite.flags |= T7_FX_ELEM_NONUNIFORM_SCALE;
+						sprite.visualCount = 1;
+						sprite.visuals = {};
+						sprite.computeVisuals = {};
+						sprite.extended = {};
+						sprite.atlas = {};
+						sprite.visStateIntervalCount = static_cast<byte>(samples.size() - 1);
+						sprite.visSamples = reinterpret_cast<decltype(sprite.visSamples)>(samples.data());
+
+						const auto converted_layer = make_flare_layer(flare, i);
+						auto ctx = flare_ctx;
+						ctx.elem = &sprite;
+						ctx.flare = &converted_layer;
+						auto& emitter = emitters[converted];
+						if (!convert_elem(ctx, &emitter, looping))
+						{
+							continue;
+						}
+						system_flags |= ctx.system_flags;
+						emitter.fadeOutMaxDistance = converted_layer.fade_distance;
+						if (looping && elem->spawn.looping.count == 0x7FFFFFFF && elem->spawn.looping.intervalMsec <= elem->lifeSpanMsec.base)
+						{
+							emitter.flags |= i7::PARTICLE_EMITTER_DEF_FLAG_INFINITE_PARTICLE_LIFE;
+							emitter.particleSpawnRate = { 1.0f, 1.0f };
+							emitter.particleLife = { 1.0f, 1.0f };
+							emitter.particleCountMax = 1;
+							emitter.spawnFrustumCullRadius = 0.0f;
+						}
+						converted++;
+					}
+					return converted;
+				}
+
 				bool aimed_spot(const FxElemDef* elem, const convert_context& ctx)
 				{
 					if (convert_elem_type(elem, ctx) != i7::PARTICLE_ELEMENT_TYPE_LIGHT_SPOT)
@@ -1456,7 +1591,13 @@ namespace zonetool::t7
 				ctx.effect = asset;
 
 				const auto count = asset->elemDefCountLooping + asset->elemDefCountOneShot + asset->elemDefCountEmission;
-				out->emitterDefs = allocator.allocate_array<i7::ParticleEmitterDef>(std::max(1, count));
+				auto capacity = std::max(1, count);
+				for (auto i = 0; i < count && is_readable(asset->elemDefs, sizeof(FxElemDef) * count); i++)
+				{
+					const auto* flare = lens_flare(&asset->elemDefs[i]);
+					capacity += flare ? flare->elementCount : 0;
+				}
+				out->emitterDefs = allocator.allocate_array<i7::ParticleEmitterDef>(capacity);
 				auto converted = 0;
 				for (auto i = 0; i < count && is_readable(asset->elemDefs, sizeof(FxElemDef) * count); i++)
 				{
@@ -1504,8 +1645,13 @@ namespace zonetool::t7
 								b.intensity, a.intensity);
 						}
 					}
+					if (elem->elemType == FX_ELEM_TYPE_LENS_FLARE)
+					{
+						converted += convert_flare(ctx, ctx.system_flags, &out->emitterDefs[converted], i < asset->elemDefCountLooping);
+						continue;
+					}
 					if (elem->elemType > FX_ELEM_TYPE_RUNNER || elem->elemType == FX_ELEM_TYPE_SOUND ||
-						elem->elemType == FX_ELEM_TYPE_LENS_FLARE || elem->elemType == FX_ELEM_TYPE_UNKNOWN_9)
+						elem->elemType == FX_ELEM_TYPE_UNKNOWN_9)
 					{
 						ZONETOOL_WARNING("effect \"%s\": element %d of type %u has no conversion; left out", asset->name, i, elem->elemType);
 						continue;
@@ -1610,6 +1756,11 @@ namespace zonetool::t7
 			void dump(FxEffectDef* asset)
 			{
 				dump(asset, standalone_references());
+				if (!effect_material::requested_materials().empty())
+				{
+					effect_material::write_all();
+					effect_material::clear();
+				}
 			}
 		}
 	}

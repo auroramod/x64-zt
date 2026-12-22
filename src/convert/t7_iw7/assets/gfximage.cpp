@@ -83,13 +83,13 @@ namespace zonetool::t7
 				}
 
 				std::size_t range_bytes(const DXGI_FORMAT format, const std::uint32_t width,
-					const std::uint32_t height, const std::uint32_t depth, const std::uint32_t first,
-					const std::uint32_t count)
+					const std::uint32_t height, const std::uint32_t depth, const bool array,
+					const std::uint32_t first, const std::uint32_t count)
 				{
 					std::size_t total = 0;
 					for (auto l = first; l < first + count; l++)
 					{
-						total += level_bytes(format, width, height, l) * std::max(1u, depth >> l);
+						total += level_bytes(format, width, height, l) * (array ? depth : std::max(1u, depth >> l));
 					}
 					return total;
 				}
@@ -97,6 +97,11 @@ namespace zonetool::t7
 				std::uint32_t face_count(const GfxImage* asset)
 				{
 					return (asset->mapType == MAPTYPE_CUBE || asset->mapType == MAPTYPE_CUBE_ARRAY) ? 6 : 1;
+				}
+
+				bool is_array(const GfxImage* asset)
+				{
+					return asset->mapType == MAPTYPE_2D_ARRAY;
 				}
 
 				std::uint32_t mip_levels(std::uint32_t width, std::uint32_t height)
@@ -155,6 +160,7 @@ namespace zonetool::t7
 
 					const auto format = static_cast<DXGI_FORMAT>(asset->format);
 					const auto faces = face_count(asset);
+					const auto array = is_array(asset);
 					const auto& largest = parts.front();
 					const auto width = largest.width;
 					const auto height = largest.height;
@@ -191,7 +197,7 @@ namespace zonetool::t7
 					auto consistent = true;
 					for (auto i = 0u; i < payloads.size() && consistent; i++)
 					{
-						const auto own = range_bytes(format, width, height, depth, first_level, part_levels[i]);
+						const auto own = range_bytes(format, width, height, depth, array, first_level, part_levels[i]);
 						consistent = part_levels[i] && payloads[i].size() % faces == 0;
 						if (!consistent)
 						{
@@ -204,7 +210,7 @@ namespace zonetool::t7
 							const auto smallest = i + 1 == parts.size();
 							for (auto extra = 1u; smallest && first_level + part_levels[i] + extra <= mip_levels(width, height); extra++)
 							{
-								whole_levels |= range_bytes(format, width, height, depth, first_level, part_levels[i] + extra) == face_stride[i];
+								whole_levels |= range_bytes(format, width, height, depth, array, first_level, part_levels[i] + extra) == face_stride[i];
 							}
 							consistent = whole_levels;
 						}
@@ -229,7 +235,7 @@ namespace zonetool::t7
 						std::size_t covered = 0;
 						while (levels < 16)
 						{
-							const auto next = level_bytes(format, width, height, levels) * std::max(1u, depth >> levels);
+							const auto next = level_bytes(format, width, height, levels) * (array ? depth : std::max(1u, depth >> levels));
 							if (!next || covered + next > data.size())
 							{
 								break;
@@ -253,13 +259,13 @@ namespace zonetool::t7
 					else
 					{
 						out.data.clear();
-						out.data.reserve(range_bytes(format, width, height, depth, 0, total_levels) * faces);
+						out.data.reserve(range_bytes(format, width, height, depth, array, 0, total_levels) * faces);
 						for (auto face = 0u; face < faces; face++)
 						{
 							auto level = 0u;
 							for (auto i = 0u; i < payloads.size(); i++)
 							{
-								const auto face_bytes = range_bytes(format, width, height, depth, level, part_levels[i]);
+								const auto face_bytes = range_bytes(format, width, height, depth, array, level, part_levels[i]);
 								const auto* src = payloads[i].data() + face * face_stride[i];
 								out.data.insert(out.data.end(), src, src + face_bytes);
 								level += part_levels[i];
@@ -289,12 +295,13 @@ namespace zonetool::t7
 					const auto height = asset->height1 ? asset->height1 : asset->height;
 					const auto depth = std::max<std::uint32_t>(1, asset->depth);
 					const auto faces = face_count(asset);
+					const auto array = is_array(asset);
 
 					auto levels = 0u;
 					std::size_t covered = 0;
 					while (covered * faces < size && levels < 16)
 					{
-						covered += level_bytes(static_cast<DXGI_FORMAT>(asset->format), width, height, levels) * std::max(1u, depth >> levels);
+						covered += level_bytes(static_cast<DXGI_FORMAT>(asset->format), width, height, levels) * (array ? depth : std::max(1u, depth >> levels));
 						levels++;
 					}
 

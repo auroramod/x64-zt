@@ -6,6 +6,7 @@
 #include "material.hpp"
 #include "../parallel.hpp"
 #include "../map_common.hpp"
+#include "../triangle_bvh.hpp"
 
 #include <utils/string.hpp>
 
@@ -730,6 +731,113 @@ namespace zonetool::t7
 					}
 					bake::set_rel_hdr_exposure(rel_hdr);
 					ZONETOOL_INFO("world materials: relativeHDR exposure reference %.1f BO3 units", rel_hdr);
+				}
+
+				{
+					std::unordered_set<const Material*> water_materials;
+					for (auto s = 0u; world && s < world->dpvs.staticSurfaceCount; s++)
+					{
+						const auto* material = world->dpvs.surfaces[s].material;
+						if (!material)
+						{
+							continue;
+						}
+						const auto tmpl = bake::bo3_template(material);
+						if ((tmpl.starts_with("lit_water_sim_flow") || tmpl.starts_with("lit_transparent_water_flow"))
+							&& !tmpl.starts_with("water_shore_flow"))
+						{
+							water_materials.insert(material);
+						}
+					}
+					if (!water_materials.empty() && world->draw.vd0.data && world->draw.indices)
+					{
+						std::vector<float> opaque_tris;
+						for (auto s = 0u; s < world->dpvs.staticSurfaceCount; s++)
+						{
+							const auto& surface = world->dpvs.surfaces[s];
+							const auto* material = surface.material;
+							if (!material || water_materials.contains(material))
+							{
+								continue;
+							}
+							const auto& inf = get(material);
+							if (inf.cls != surface_class::opaque || bake::bo3_template(material).find("sky") != std::string::npos)
+							{
+								continue;
+							}
+							const auto first = static_cast<unsigned int>(surface.tris.vertexDataOffset0) / 12u;
+							const auto* indices = world->draw.indices + surface.tris.baseIndex;
+							for (auto t = 0u; t < surface.tris.triCount * 3u; t++)
+							{
+								const auto* xyz = reinterpret_cast<const float*>(world->draw.vd0.data + (first + indices[t]) * 12u);
+								opaque_tris.insert(opaque_tris.end(), xyz, xyz + 3);
+							}
+						}
+						const triangle_bvh floor_bvh(opaque_tris);
+						std::unordered_map<const Material*, std::vector<float>> depths_by_mat;
+						constexpr double max_depth = 512.0;
+						for (auto s = 0u; s < world->dpvs.staticSurfaceCount; s++)
+						{
+							const auto& surface = world->dpvs.surfaces[s];
+							const auto* material = surface.material;
+							if (!material || !water_materials.contains(material))
+							{
+								continue;
+							}
+							const auto first = static_cast<unsigned int>(surface.tris.vertexDataOffset0) / 12u;
+							const auto* indices = world->draw.indices + surface.tris.baseIndex;
+							auto& depths = depths_by_mat[material];
+							for (auto t = 0u; t < surface.tris.triCount; t++)
+							{
+								const auto* v0 = reinterpret_cast<const float*>(world->draw.vd0.data + (first + indices[t * 3 + 0]) * 12u);
+								const auto* v1 = reinterpret_cast<const float*>(world->draw.vd0.data + (first + indices[t * 3 + 1]) * 12u);
+								const auto* v2 = reinterpret_cast<const float*>(world->draw.vd0.data + (first + indices[t * 3 + 2]) * 12u);
+								const float c[3] = { (v0[0] + v1[0] + v2[0]) / 3.0f, (v0[1] + v1[1] + v2[1]) / 3.0f, (v0[2] + v1[2] + v2[2]) / 3.0f };
+								const float* vs[3] = { v0, v1, v2 };
+								float pts[4][3] = { { c[0], c[1], c[2] } };
+								for (auto k = 0; k < 3; k++)
+								{
+									for (auto a = 0; a < 3; a++)
+									{
+										pts[k + 1][a] = 0.75f * vs[k][a] + 0.25f * c[a];
+									}
+								}
+								for (const auto& pt : pts)
+								{
+									const double from[3] = { pt[0], pt[1], pt[2] + 0.25 };
+									const double to[3] = { pt[0], pt[1], pt[2] - max_depth };
+									auto best_depth = std::numeric_limits<float>::infinity();
+									floor_bvh.blocked(from, to, 0.0, 1.0, [&](const std::uint32_t tri, const double u, const double v)
+									{
+										const auto* p = &opaque_tris[static_cast<std::size_t>(tri) * 9];
+										const auto hit_z = static_cast<float>((1.0 - u - v) * p[2] + u * p[5] + v * p[8]);
+										const auto depth = std::max(0.0f, pt[2] - hit_z);
+										if (depth < best_depth)
+										{
+											best_depth = depth;
+										}
+										return false;
+									});
+									if (std::isfinite(best_depth) && best_depth <= static_cast<float>(max_depth))
+									{
+										depths.push_back(best_depth);
+									}
+								}
+							}
+						}
+						for (auto& [material, depths] : depths_by_mat)
+						{
+							if (depths.empty())
+							{
+								continue;
+							}
+							auto sorted = depths;
+							std::ranges::sort(sorted);
+							ZONETOOL_INFO("water depth %s: %zu samples, min %.1f, median %.1f, max %.1f", material->name,
+								sorted.size(), sorted.front(), sorted[sorted.size() / 2], sorted.back());
+							infos[material].water_depths = std::move(depths);
+						}
+					}
 				}
 
 				std::vector<std::pair<const Material*, info>> jobs;

@@ -864,7 +864,7 @@ namespace zonetool::t7
 					{
 						if (world->dpvs.surfaces[i].flags & 1)
 						{
-							world->dpvs.surfaceCastsSunShadow[i >> 5] |= 0x80000000u >> (i & 31);
+							world->dpvs.surfaceCastsSunShadow[i >> 5] |= 1u << (i & 31);
 						}
 					}
 				}
@@ -1668,6 +1668,31 @@ namespace zonetool::t7
 
 						const auto ids = umbra::read_user_ids(result.data.data(), result.data.size());
 						const std::unordered_set<std::uint32_t> present(ids.begin(), ids.end());
+						std::vector<std::uint32_t> dropped_ids;
+						const umbra::tome_object* always_visible = nullptr;
+						for (const auto& object : input.objects)
+						{
+							if (!(object.flags & umbra::SCENE_OBJECT_TARGET))
+							{
+								continue;
+							}
+							if (!present.contains(object.user_id))
+							{
+								dropped_ids.push_back(object.user_id);
+							}
+							else if (object.model == view_box)
+							{
+								always_visible = &object;
+							}
+						}
+						if (!dropped_ids.empty() && always_visible && umbra::add_user_ids(result.data, dropped_ids, always_visible->user_id))
+						{
+							umbra::inspect_tome(result.data.data(), result.data.size(), result.stats);
+							ZONETOOL_INFO("umbra: the optimizer left out %zu of %zu objects; added them to always visible object 0x%X",
+								dropped_ids.size(), input.objects.size(), always_visible->user_id);
+							break;
+						}
+
 						std::uint32_t dropped[8]{};
 						auto missing = 0u;
 						for (auto o = 0u; o < input.objects.size(); o++)
@@ -1929,7 +1954,6 @@ namespace zonetool::t7
 
 				const auto static_count = asset->dpvs.staticSurfaceCount + (sky ? 1u : 0u) + static_cast<unsigned int>(props.surfaces.size());
 				world->dpvs.surfaceVisDataCount = (static_count + 31) >> 5;
-				world->dpvs.smodelVisDataCount = (static_model_clusters::current().iw7_count + 31) >> 5;
 				world->dpvs.primaryLightVisDataCount = (world->primaryLightCount + 31) >> 5;
 
 				const auto plan = plan_surfaces(asset, sky ? &sky_info : nullptr, props);
@@ -1937,6 +1961,20 @@ namespace zonetool::t7
 				apply_uv_periods(asset, zone, plan);
 				apply_vertex_alpha_white(zone, plan);
 				convert_surfaces(asset, world, plan, props, sun_count, allocator);
+
+				std::vector<std::uint8_t> occluders(world->dpvs.staticSurfaceCount);
+				std::vector<std::uint8_t> casters(world->dpvs.staticSurfaceCount);
+				std::vector<std::uint8_t> sun_occluders(world->dpvs.staticSurfaceCount);
+				for (auto i = 0u; i < world->dpvs.staticSurfaceCount; i++)
+				{
+					const auto& material = *plan.materials[plan.order[i]];
+					occluders[i] = plan.order[i] != plan.sky && material.cls == world_material::surface_class::opaque && !material.alpha_test;
+					const auto blocks = occluders[i] || (plan.order[i] != plan.sky && material.cls == world_material::surface_class::shadow_only);
+					casters[i] = blocks && (world->dpvs.surfaces[i].flags & 1);
+					sun_occluders[i] = casters[i] && plan.order[i] < plan.prop_begin;
+				}
+				static_model_clusters::plan_world_proxies(world, zone, casters, base_name);
+				world->dpvs.smodelVisDataCount = (static_model_clusters::current().iw7_count + 31) >> 5;
 				convert_static_models(asset, world, sun_count, allocator);
 				{
 					auto* root = zone->aabbTrees[0].aabbTree; // IW7 tests smodelIndexes only on leaf nodes: every static model must be in a leaf
@@ -2053,19 +2091,6 @@ namespace zonetool::t7
 
 				world->lightRegion = allocator.allocate_array<zonetool::iw7::GfxLightRegion>(world->primaryLightCount);
 
-				std::vector<std::uint8_t> occluders(world->dpvs.staticSurfaceCount);
-				for (auto i = 0u; i < world->dpvs.staticSurfaceCount; i++)
-				{
-					const auto& material = *plan.materials[plan.order[i]];
-					occluders[i] = plan.order[i] != plan.sky && material.cls == world_material::surface_class::opaque && !material.alpha_test;
-				}
-				std::vector<std::uint8_t> sun_occluders(world->dpvs.staticSurfaceCount);
-				for (auto i = 0u; i < world->dpvs.staticSurfaceCount; i++)
-				{
-					const auto& material = *plan.materials[plan.order[i]];
-					const auto blocks = occluders[i] || (plan.order[i] != plan.sky && material.cls == world_material::surface_class::shadow_only);
-					sun_occluders[i] = blocks && (world->dpvs.surfaces[i].flags & 1) && plan.order[i] < plan.prop_begin;
-				}
 				{
 					std::map<std::string, std::uint32_t> left_out;
 					for (auto i = 0u; i < world->dpvs.staticSurfaceCount; i++)

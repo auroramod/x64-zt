@@ -1,12 +1,14 @@
 #include <std_include.hpp>
 #include "../include.hpp"
 #include "world_sky.hpp"
+#include "world_fog.hpp"
 
 #include "probe_lighting.hpp"
 #include "../map_common.hpp"
 #include "world_material_bake.hpp"
 #include "world_techset_donors.hpp"
 #include "../parallel.hpp"
+#include "../shader_eval.hpp"
 #include "../gpu.hpp"
 
 #include <iw7/assets/gfximage.hpp>
@@ -129,7 +131,7 @@ namespace zonetool::t7
 				return name;
 			}
 
-			bool baked_horizon_fog = false;
+			bool baked_fog = false;
 
 			float luminance(const float rgb[3])
 			{
@@ -171,10 +173,63 @@ namespace zonetool::t7
 				return static_cast<float>(sum / azimuths) * probe.exposure;
 			}
 
+			std::optional<float> sky_shader_scale(const Material* material)
+			{
+				for (auto i = 0; material->techniqueSet && i < 12; i++)
+				{
+					const auto* technique = material->techniqueSet->techniques[i];
+					const auto* shader = technique ? technique->drawMethods[0].pixelShader : nullptr;
+					if (!shader || !shader->prog.loadDef.program)
+					{
+						continue;
+					}
+					const auto program = shader_eval::program::parse(shader->prog.loadDef.program, shader->prog.loadDef.programSize);
+					const auto* globals = program->find_cbuffer("$Globals");
+					const auto* binding = program->find_binding("$Globals", 0);
+					if (!globals || !binding)
+					{
+						continue;
+					}
+					for (const auto& v : globals->variables)
+					{
+						for (const auto* buffer : material->constantBufferInfo.constantBuffers[i].psStatic)
+						{
+							if (v.name == "skyScale" && buffer && buffer->deviceSlot == binding->bind_point && buffer->data.loadDef.initData
+								&& v.offset + sizeof(float) <= buffer->data.loadDef.initDataSize)
+							{
+								float scale;
+								std::memcpy(&scale, buffer->data.loadDef.initData + v.offset, sizeof(scale));
+								return scale;
+							}
+						}
+					}
+				}
+				return {};
+			}
+
+			void apply_color_set(const GfxSkyColorSet& set, const float direction[3], float (&rgb)[3])
+			{
+				const auto pitch = set.skyMatrix[0][3], yaw = set.skyMatrix[1][3];
+				const auto to_sun = std::clamp(std::cos(pitch) * (direction[0] * std::cos(yaw) - direction[1] * std::sin(yaw))
+					- direction[2] * std::sin(pitch), 0.0f, 1.0f);
+				const auto x = std::clamp(to_sun * set.skyMatrix[2][3] + set.sunMatrix[0][3], 0.0f, 1.0f);
+				const auto cone = x * x * (3.0f - 2.0f * x);
+
+				const float in[3] = { rgb[0], rgb[1], rgb[2] };
+				for (auto c = 0; c < 3; c++)
+				{
+					rgb[c] = 0.0f;
+					for (auto k = 0; k < 3; k++)
+					{
+						rgb[c] += in[k] * std::lerp(set.skyMatrix[c][k], set.sunMatrix[c][k], cone);
+					}
+					rgb[c] = std::max(rgb[c], 0.0f);
+				}
+			}
+
 			struct probe_sky
 			{
 				float gain = 0.0f;
-				float clear_elevation = 0.0f;
 				unsigned int probes = 0;
 			};
 
@@ -188,9 +243,6 @@ namespace zonetool::t7
 				const float sun_bo3)
 			{
 				static constexpr float high[] = { 60.0f, 70.0f, 80.0f, 88.0f };
-				constexpr auto low_step = 2.0f;
-				constexpr auto low_bands = 15u;
-				constexpr auto fog_ratio = 1.25f;
 				constexpr auto outdoor_exposure = 0.6f;
 
 				if (!asset->sunVolumes || volume >= asset->sunVolumeCount || sun_bo3 <= 0.0f)
@@ -226,7 +278,6 @@ namespace zonetool::t7
 				const auto reference = array.configs[0].exposure;
 				auto global_gain = 0.0f;
 				std::vector<float> gains;
-				std::vector<std::array<float, low_bands>> lows;
 				for (auto k = 0u; k <= array.localReflectionProbeCount; k++)
 				{
 					const auto& probe = array.configs[k];
@@ -252,11 +303,6 @@ namespace zonetool::t7
 							continue;
 						}
 						gains.push_back(probe_high / sky_high);
-						auto& low = lows.emplace_back();
-						for (auto b = 0u; b < low_bands; b++)
-						{
-							low[b] = probe_band(cube, probe, k != 0, (b + 0.5f) * low_step);
-						}
 					}
 					catch (const std::exception&)
 					{
@@ -269,33 +315,18 @@ namespace zonetool::t7
 
 				probe_sky out;
 				out.gain = global_gain > 0.0f ? global_gain : median(gains);
-				out.probes = static_cast<unsigned int>(lows.size());
+				out.probes = static_cast<unsigned int>(gains.size());
 				if (!std::isfinite(out.gain) || out.gain < 0.01f || out.gain > 100.0f)
 				{
 					return {};
-				}
-				for (auto b = 0u; !lows.empty() && b < low_bands; b++)
-				{
-					const auto e = (b + 0.5f) * low_step;
-					const auto sky = std::max(panorama_band(source, flip, e) * sun_bo3 * out.gain, 1e-3f);
-					std::vector<float> ratios;
-					for (const auto& low : lows)
-					{
-						ratios.push_back(low[b] / sky);
-					}
-					if (median(ratios) <= fog_ratio)
-					{
-						break;
-					}
-					out.clear_elevation = e + 0.5f * low_step;
 				}
 				return out;
 			}
 		}
 
-		bool horizon_fog_baked()
+		bool fog_baked()
 		{
-			return baked_horizon_fog;
+			return baked_fog;
 		}
 
 		std::optional<sky> convert(const GfxWorld* asset)
@@ -339,8 +370,9 @@ namespace zonetool::t7
 			const auto sin_a = std::sin(angle), cos_a = std::cos(angle);
 			const auto flip = box->size < 0.0f;
 			const auto sun_bo3 = sun->intensity * (0.2126f * sun->color[0] + 0.7152f * sun->color[1] + 0.0722f * sun->color[2]);
-			baked_horizon_fog = false;
+			baked_fog = false;
 
+			std::optional<float> shader_scale;
 			if (box->model && box->model->meshMaterials)
 			{
 				const auto& mm = box->model->meshMaterials[0];
@@ -357,6 +389,10 @@ namespace zonetool::t7
 					{
 						const auto& c = m->constantTable[k];
 						ZONETOOL_INFO("sky:   constant %.12s (0x%08X) %g %g %g %g", c.name, c.nameHash, c.literal[0], c.literal[1], c.literal[2], c.literal[3]);
+					}
+					if (!shader_scale)
+					{
+						shader_scale = sky_shader_scale(m);
 					}
 				}
 			}
@@ -386,28 +422,20 @@ namespace zonetool::t7
 					sum / std::max(weight, 1e-9), zenith / std::max(zenith_w, 1e-9), lum.empty() ? 0.0f : lum[lum.size() * 99 / 100],
 					lum.empty() ? 0.0f : lum.back());
 			}
-			const auto measured = measure_probe_sky(asset, main, source, flip, sun_bo3);
+			const auto measured = shader_scale ? std::nullopt : measure_probe_sky(asset, main, source, flip, sun_bo3);
 			const auto gain = measured ? measured->gain : 0.72f / pi;
-			const float sky_scale[3] = { sun_bo3 * gain, sun_bo3 * gain, sun_bo3 * gain };
-			float fog_rgb[3] = { 0.0f, 0.0f, 0.0f };
-			auto fog_elevation = 0.0f;
-			auto fog_opacity = 0.0f;
-			if (const auto* bank = map::fog_bank(asset); bank && measured && measured->clear_elevation > 0.0f && bank->fogopacity > 0.0f
-				&& bank->halfdist > 0.0f)
+			const auto scale = shader_scale ? *shader_scale : sun_bo3 * gain;
+			const float sky_scale[3] = { scale, scale, scale };
+			const auto fog = world_fog::read(asset);
+			baked_fog = fog.has_value();
+			if (shader_scale)
 			{
-				fog_elevation = measured->clear_elevation;
-				fog_opacity = std::clamp(bank->fogopacity, 0.0f, 1.0f);
-				for (auto c = 0; c < 3; c++)
-				{
-					fog_rgb[c] = bank->_fogcolor[c] * bank->fogintensity;
-				}
-				baked_horizon_fog = true;
+				ZONETOOL_INFO("sky: the BO3 sky shader draws the panorama at skyScale %g, BO3 fog %s", scale, baked_fog ? "baked" : "not baked");
 			}
-			if (measured)
+			else if (measured)
 			{
-				ZONETOOL_INFO("sky: BO3 probes draw the sky at %.3f x panorama x sun intensity x luminance (global probe, horizon from %u outdoor probes; was %.3f), "
-					"fog over the panorama below %.0f degrees of elevation%s", measured->gain, measured->probes, 0.72f / pi, measured->clear_elevation,
-					baked_horizon_fog ? ", baked with the BO3 fog colour" : ", not baked");
+				ZONETOOL_INFO("sky: BO3 probes draw the sky at %.3f x panorama x sun intensity x luminance (%u outdoor probes; was %.3f), BO3 fog %s",
+					measured->gain, measured->probes, 0.72f / pi, baked_fog ? "baked" : "not baked");
 			}
 			else
 			{
@@ -453,25 +481,32 @@ namespace zonetool::t7
 								const auto v = std::acos(std::clamp(turned[2], -1.0f, 1.0f)) / pi;
 								float rgb[3];
 								source.sample(u, v, rgb);
+								if (shader_scale)
+								{
+									apply_color_set(asset->skyColorSets[0], turned, rgb);
+								}
 								for (auto c = 0; c < 3; c++)
 								{
 									sum[c] += rgb[c];
 								}
 							}
 						}
-						auto fog = 0.0f;
-						if (fog_elevation > 0.0f)
+						float rgb[3];
+						for (auto c = 0; c < 3; c++)
+						{
+							rgb[c] = sum[c] * sky_scale[c] / static_cast<float>(supersample * supersample);
+						}
+						if (fog)
 						{
 							float d[3];
 							probe_lighting::face_direction(f, (x + 0.5f) / face * 2.0f - 1.0f, (y + 0.5f) / face * 2.0f - 1.0f, d);
-							const auto elevation = std::asin(std::clamp(d[2] / std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), -1.0f, 1.0f)) / deg2rad;
-							const auto t = std::clamp(1.0f - elevation / fog_elevation, 0.0f, 1.0f);
-							fog = t * t * (3.0f - 2.0f * t) * fog_opacity;
+							const auto len = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+							const float direction[3] = { d[0] / len, d[1] / len, d[2] / len };
+							world_fog::apply_to_sky(*fog, direction, rgb);
 						}
 						for (auto c = 0; c < 3; c++)
 						{
-							const auto sky = sum[c] * sky_scale[c] / static_cast<float>(supersample * supersample);
-							row[x * 4 + c] = (sky + (fog_rgb[c] - sky) * fog) * map::bo3_light_scale;
+							row[x * 4 + c] = rgb[c] * map::bo3_light_scale;
 						}
 						row[x * 4 + 3] = 1.0f;
 					}

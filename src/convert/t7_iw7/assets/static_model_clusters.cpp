@@ -77,7 +77,7 @@ namespace zonetool::t7
 				return name;
 			}
 
-			bool write_shadow_copy(const std::string& material, const std::string& copy)
+			bool copy_material(const std::string& material, const std::string& copy, const std::function<bool(ordered_json&)>& edit)
 			{
 				const auto root = filesystem::get_dump_path();
 				const auto read = [&](const std::string& path, std::string& out)
@@ -110,7 +110,11 @@ namespace zonetool::t7
 				}
 				auto j = ordered_json::parse(text);
 				const auto techset = j["techniqueSet->name"].get<std::string>();
-				j["cameraRegion"] = iw7_region_shadow_only;
+				if (!edit(j))
+				{
+					return false;
+				}
+				const auto copy_techset = j["techniqueSet->name"].get<std::string>();
 				write("materials\\" + to + ".json", j.dump(4));
 				for (const auto* file : { "state\\%s\\%s.stateinfo", "state\\%s\\%s.statebits", "state\\%s\\%s.statebitsmap",
 					"constantbuffer\\%s\\%s.cbi", "constantbuffer\\%s\\%s.cbt" })
@@ -118,11 +122,40 @@ namespace zonetool::t7
 					std::string data;
 					if (read("techsets\\" + std::string(utils::string::va(file, techset.data(), from.data())), data))
 					{
-						write("techsets\\" + std::string(utils::string::va(file, techset.data(), to.data())), data);
+						write("techsets\\" + std::string(utils::string::va(file, copy_techset.data(), to.data())), data);
 					}
 				}
 				return true;
 			}
+
+			bool write_shadow_copy(const std::string& material, const std::string& copy)
+			{
+				return copy_material(material, copy, [](ordered_json& j)
+				{
+					j["cameraRegion"] = iw7_region_shadow_only;
+					return true;
+				});
+			}
+
+			bool use_probe_weights(ordered_json& j)
+			{
+				const auto techset = j["techniqueSet->name"].get<std::string>();
+				const auto vertex_colour = techset.starts_with("mco_");
+				if (!vertex_colour && !techset.starts_with("mo_"))
+				{
+					return false;
+				}
+				const auto weighted = (vertex_colour ? "mcopw" : "mopw") + techset.substr(techset.find('_'));
+				if (!map::is_stock_techset(weighted))
+				{
+					return false;
+				}
+				j["techniqueSet->name"] = weighted;
+				j["materialType"] = vertex_colour ? 40 : 37; // mcopw, mopw
+				return true;
+			}
+
+			std::unordered_map<std::string, std::string> probe_weight_names;
 
 			struct model_info
 			{
@@ -1967,6 +2000,77 @@ namespace zonetool::t7
 			return current_plan;
 		}
 
+		void plan_world_proxies(const zonetool::iw7::GfxWorld* world, const zonetool::iw7::GfxWorldTransientZone* zone,
+			const std::vector<std::uint8_t>& casters, const std::string& map_name)
+		{
+			auto& p = current_plan;
+			std::map<std::array<int, 4>, std::vector<unsigned int>> cells;
+			std::size_t surface_count = 0, triangle_count = 0;
+			for (auto s = 0u; s < casters.size(); s++)
+			{
+				if (!casters[s])
+				{
+					continue;
+				}
+				const auto& bounds = world->dpvs.surfacesBounds[s].bounds;
+				const auto large = std::max({ bounds.halfSize[0], bounds.halfSize[1], bounds.halfSize[2] }) > 1024.0f;
+				std::array<int, 4> cell{ large ? 1 : 0 };
+				for (auto k = 0; k < 3 && !large; k++)
+				{
+					cell[k + 1] = static_cast<int>(std::floor(bounds.midPoint[k] / 1024.0f));
+				}
+				cells[cell].push_back(s);
+				surface_count++;
+				triangle_count += world->dpvs.surfaces[s].tris.triCount;
+			}
+
+			for (const auto& [cell, surfaces] : cells)
+			{
+				shadow_proxy proxy{};
+				proxy.name = utils::string::va("t7_smp_%s_%zu", map_name.data(), p.proxies.size());
+				proxy.dist = 1000000.0f;
+				for (auto c = 0; c < 3; c++)
+				{
+					proxy.mins[c] = FLT_MAX;
+					proxy.maxs[c] = -FLT_MAX;
+				}
+				std::map<std::array<float, 3>, std::uint32_t> index_of;
+				for (const auto s : surfaces)
+				{
+					const auto& tris = world->dpvs.surfaces[s].tris;
+					for (auto k = 0u; k < tris.triCount * 3u; k++)
+					{
+						const auto* xyz = zone->vd.vertices[tris.firstVertex + world->draw.indices[tris.baseIndex + k]].xyz;
+						const auto [it, added] = index_of.try_emplace({ xyz[0], xyz[1], xyz[2] },
+							static_cast<std::uint32_t>(proxy.world_vertices.size()));
+						if (added)
+						{
+							proxy.world_vertices.push_back(it->first);
+							for (auto c = 0; c < 3; c++)
+							{
+								proxy.mins[c] = std::min(proxy.mins[c], xyz[c]);
+								proxy.maxs[c] = std::max(proxy.maxs[c], xyz[c]);
+							}
+						}
+						proxy.world_indices.push_back(it->second);
+					}
+				}
+				for (auto c = 0; c < 3; c++)
+				{
+					proxy.origin[c] = (proxy.mins[c] + proxy.maxs[c]) * 0.5f;
+				}
+				p.proxies.push_back(std::move(proxy));
+			}
+
+			p.iw7_count += static_cast<unsigned int>(cells.size());
+			if (p.iw7_count > 0xFFFF)
+			{
+				ZONETOOL_FATAL("shadow proxies: %u IW7 static models do not fit IW7's 16-bit static model indices", p.iw7_count);
+			}
+			ZONETOOL_INFO("shadow proxies: %zu opaque world surfaces (%zu triangles) cast through %zu more proxies: IW7's cached sun and "
+				"spot shadow maps hold static models only", surface_count, triangle_count, cells.size());
+		}
+
 		void umbra_geometry(const unsigned int iw7_index, std::vector<std::array<float, 6>>& member_bounds, std::vector<float>& vertices,
 			std::vector<std::uint32_t>& indices)
 		{
@@ -2357,7 +2461,11 @@ namespace zonetool::t7
 					}
 					for (const auto& [mesh, mats] : xmodel::lod_meshes(model))
 					{
-						mesh_layouts.emplace(mesh, &layout);
+						const auto [entry, inserted] = mesh_layouts.emplace(mesh, &layout);
+						if (!inserted && entry->second && entry->second->probes != layout.probes)
+						{
+							entry->second = nullptr;
+						}
 					}
 				}
 				auto singles = 0u, single_probe_count = 0u;
@@ -2396,7 +2504,7 @@ namespace zonetool::t7
 			}
 		}
 
-		bool write_probe_simplex(const XModelMesh* mesh, const float p[3], const float n[3], unsigned char out[8])
+		bool has_probe_simplex(const XModelMesh* mesh)
 		{
 			if (!planned_world)
 			{
@@ -2407,10 +2515,30 @@ namespace zonetool::t7
 				plan_light_probes();
 			}
 			const auto found = mesh_layouts.find(mesh);
-			if (found == mesh_layouts.end())
+			return found != mesh_layouts.end() && found->second;
+		}
+
+		std::string probe_weight_material(const std::string& material)
+		{
+			const auto [entry, inserted] = probe_weight_names.try_emplace(material, material);
+			if (inserted && material.starts_with("mo/"))
+			{
+				const auto copy = "mopw/" + material.substr(3);
+				if (copy_material(material, copy, use_probe_weights))
+				{
+					entry->second = copy;
+				}
+			}
+			return entry->second;
+		}
+
+		bool write_probe_simplex(const XModelMesh* mesh, const float p[3], const float n[3], unsigned char out[8])
+		{
+			if (!has_probe_simplex(mesh))
 			{
 				return false;
 			}
+			const auto found = mesh_layouts.find(mesh);
 			const auto weights = probe_weights(found->second->probes, found->second->normal_scale, p, n);
 			std::memcpy(out, &weights, sizeof(weights));
 			return true;
@@ -2642,8 +2770,9 @@ namespace zonetool::t7
 								}
 							}
 						}
+						const auto name = material::get_converted_name(const_cast<Material*>(materials[s]));
 						auto* handle = allocator.allocate<zonetool::iw7::Material>();
-						handle->name = allocator.duplicate_string(material::get_converted_name(const_cast<Material*>(materials[s])));
+						handle->name = allocator.duplicate_string(probes.empty() ? name : probe_weight_material(name));
 						handles.push_back(handle);
 						himip.push_back(surface_himip[s]);
 					}
@@ -2692,7 +2821,9 @@ namespace zonetool::t7
 				model->unknownIndex2 = 0xFF;
 				zonetool::iw7::xmodel::dump(model);
 			}
-			ZONETOOL_INFO("static model clusters: %zu models written", current_plan.clusters.size());
+			const auto weighted = std::ranges::count_if(probe_weight_names, [](const auto& entry) { return entry.first != entry.second; });
+			ZONETOOL_INFO("static model clusters: %zu models written, %td of their %zu materials blend light probes per vertex",
+				current_plan.clusters.size(), weighted, probe_weight_names.size());
 
 			if (current_plan.proxies.empty())
 			{
@@ -2798,6 +2929,34 @@ namespace zonetool::t7
 						}
 					}
 				}
+				std::unordered_map<std::uint32_t, std::uint16_t> world_vertex;
+				for (std::size_t t = 0; t < proxy.world_indices.size(); t += 3)
+				{
+					if (opaque_surface == ~std::size_t{ 0 } || verts[opaque_surface].size() + 3 > max_vertices
+						|| faces[opaque_surface].size() + 2 > max_vertices)
+					{
+						opaque_surface = add_surface(proxy_material, true);
+						world_vertex.clear();
+					}
+					std::uint16_t corner[3];
+					for (auto k = 0; k < 3; k++)
+					{
+						const auto source = proxy.world_indices[t + k];
+						const auto [it, added] = world_vertex.try_emplace(source, static_cast<std::uint16_t>(verts[opaque_surface].size()));
+						if (added)
+						{
+							zonetool::iw7::GfxPackedVertex vertex{};
+							for (auto c = 0; c < 3; c++)
+							{
+								vertex.xyz[c] = proxy.world_vertices[source][c] - proxy.origin[c];
+							}
+							verts[opaque_surface].push_back(vertex);
+						}
+						corner[k] = it->second;
+					}
+					faces[opaque_surface].push_back({ corner[0], corner[1], corner[2] });
+					faces[opaque_surface].push_back({ corner[0], corner[2], corner[1] }); // w_ shadow passes cull no side
+				}
 				if (materials.size() > max_surfaces)
 				{
 					ZONETOOL_FATAL("shadow proxy %s: %zu surfaces, IW7 draws 16 a static model LOD", proxy.name.data(), materials.size());
@@ -2838,9 +2997,9 @@ namespace zonetool::t7
 				model->numBones = 1;
 				model->numRootBones = 1;
 				model->scale = 1.0f;
-				const auto* first = asset->dpvs.smodelDrawInsts[proxy.members.front()].model;
 				model->boneNames = allocator.allocate_array<zonetool::iw7::scr_string_t>(1);
-				model->boneNames[0] = static_cast<zonetool::iw7::scr_string_t>(first->boneNames[0]);
+				model->boneNames[0] = static_cast<zonetool::iw7::scr_string_t>(proxy.members.empty() ? SL_GetString("tag_origin")
+					: asset->dpvs.smodelDrawInsts[proxy.members.front()].model->boneNames[0]);
 				model->partClassification = allocator.allocate_array<unsigned char>(1);
 				model->baseMat = allocator.allocate_array<zonetool::iw7::DObjAnimMat>(1);
 				model->baseMat[0].quat[3] = 1.0f;
@@ -2950,6 +3109,7 @@ namespace zonetool::t7
 			models_left_single.clear();
 			model_infos.clear();
 			caster_kinds.clear();
+			probe_weight_names.clear();
 		}
 	}
 }

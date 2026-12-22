@@ -639,7 +639,7 @@ void main(uint3 id : SV_DispatchThreadID)
 		InterlockedOr(flags_out[0], 1u, previous);
 	}
 
-	cs_out[texel] = pack_colour(albedo, f0);
+	cs_out[texel] = pack_colour(albedo * saturate(occlusion), f0);
 	const float2 oct = octahedral(normal);
 	ng_out[texel] = uint4(to_byte(iw7_gloss(gloss)), to_byte(oct.x), (options & opt_occlusion) != 0u ? to_byte(occlusion) : 255u, to_byte(oct.y));
 	if (decal)

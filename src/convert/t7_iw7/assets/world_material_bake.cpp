@@ -3826,7 +3826,20 @@ namespace zonetool::t7
 					const material_texture::texture sampler(depth_ramp, depth_binding->u, depth_binding->v);
 					const auto width = static_cast<float>(depth_ramp->width);
 					ramp_alpha = { ramp_at(sampler, 0.5f / width)[3], ramp_at(sampler, 0.5f)[3], ramp_at(sampler, (width - 0.5f) / width)[3] };
-					depth_weight = ramp_alpha[2];
+					if (!inf.water_depths.empty())
+					{
+						double sum = 0.0;
+						for (const auto d : inf.water_depths)
+						{
+							const auto u = std::clamp(std::log2(2.0f * d + 1.0f) / 12.0f, 0.0f, 1.0f);
+							sum += ramp_at(sampler, u)[3];
+						}
+						depth_weight = static_cast<float>(sum / static_cast<double>(inf.water_depths.size()));
+					}
+					else
+					{
+						depth_weight = ramp_alpha[2];
+					}
 				}
 				const auto opacity = shore ? 1.0f : std::clamp(required("opacityScale", 0), 0.0f, 1.0f) * depth_weight;
 
@@ -4156,7 +4169,12 @@ namespace zonetool::t7
 					backlit = true;
 				}
 
-				pack_colour(s.albedo, s.f0, cs_texel);
+				float occluded[3];
+				for (auto c = 0; c < 3; c++)
+				{
+					occluded[c] = s.albedo[c] * std::clamp(s.occlusion, 0.0f, 1.0f); // BO3 deferred_lighting: ambient x occlusion
+				}
+				pack_colour(occluded, s.f0, cs_texel);
 
 				float g_ga, a_ga;
 				octahedral(s.normal, g_ga, a_ga);
@@ -4578,7 +4596,7 @@ namespace zonetool::t7
 				const auto width = l.columns * l.tile_width;
 				const auto height = l.rows * l.tile_height;
 
-				constexpr std::uint32_t bake_cache_revision = 2;
+				constexpr std::uint32_t bake_cache_revision = 3;
 				fingerprint fp;
 				fp.add_value(bake_cache_revision)
 					.add(l.cs)
@@ -4932,6 +4950,14 @@ namespace zonetool::t7
 							}
 							o[3] = in[3];
 							break;
+						case effect_texel::flare:
+							for (auto k = 0; k < 3; k++)
+							{
+								const auto sampled = colour.srgb ? srgb_decode(in[k] / 255.0f) : in[k] / 255.0f;
+								o[k] = unit_byte(std::sqrt(std::pow(sampled, 1.0f / 2.2f))); // BO3 flare ps encodes
+							}
+							o[3] = 255;
+							break;
 						}
 					}
 				});
@@ -5032,22 +5058,23 @@ namespace zonetool::t7
 				throw std::runtime_error(utils::string::va("no stock donor material for techset %s", def.techset.data()));
 			}
 			const auto* material = def.source;
-			const auto globals = read_effect_globals(material);
+			const auto globals = material ? read_effect_globals(material) : effect_globals{};
+			const auto* source_name = material ? material->name : def.name.data();
 
 			const auto image_of = [&](const std::uint32_t hash) -> const GfxImage*
 			{
-				const auto* t = find_texture(material, hash);
+				const auto* t = material ? find_texture(material, hash) : nullptr;
 				return t && readable(t->image, sizeof(GfxImage)) ? t->image : nullptr;
 			};
-			const auto* colour_image = image_of(hash_color_map);
+			const auto* colour_image = material ? image_of(hash_color_map) : def.source_image;
 			if (!colour_image)
 			{
-				throw std::runtime_error(utils::string::va("effect material %s has no colour map", material->name));
+				throw std::runtime_error(utils::string::va("effect material %s has no colour map", source_name));
 			}
 			const auto colour = material_texture::decode(colour_image);
 			if (!colour || colour->is_float)
 			{
-				throw std::runtime_error(utils::string::va("effect material %s: colour map %s does not decode", material->name,
+				throw std::runtime_error(utils::string::va("effect material %s: colour map %s does not decode", source_name,
 					colour_image->name));
 			}
 			std::shared_ptr<const material_texture::decoded> mask_image;
@@ -5075,7 +5102,7 @@ namespace zonetool::t7
 				if (colour->width % def.source_columns || colour->height % def.source_rows)
 				{
 					throw std::runtime_error(utils::string::va("effect material %s: colour map %ux%u is not a grid of %ux%u frames",
-						material->name, colour->width, colour->height, def.source_columns, def.source_rows));
+						source_name, colour->width, colour->height, def.source_columns, def.source_rows));
 				}
 			}
 
@@ -5136,9 +5163,10 @@ namespace zonetool::t7
 			}
 
 			auto atlas_donor = *donor;
-			atlas_donor.atlas_rows = sub_atlas ? static_cast<unsigned char>(sub_rows) : std::max<unsigned char>(1, material->info.textureAtlasRowCount);
+			atlas_donor.atlas_rows = sub_atlas ? static_cast<unsigned char>(sub_rows)
+				: std::max<unsigned char>(1, material ? material->info.textureAtlasRowCount : 1);
 			atlas_donor.atlas_columns = sub_atlas ? static_cast<unsigned char>(sub_columns)
-				: std::max<unsigned char>(1, material->info.textureAtlasColumnCount);
+				: std::max<unsigned char>(1, material ? material->info.textureAtlasColumnCount : 1);
 			auto constants = def.constants;
 			constexpr std::uint32_t atlas_hash = 1128936273u;
 			for (auto i = 0u; i < donor->constant_count; i++)
@@ -5158,11 +5186,14 @@ namespace zonetool::t7
 			inf.casts_shadow = false;
 			inf.lightmapped = false;
 			const MaterialTechnique* lit = nullptr;
-			for (const auto* technique : material->techniqueSet->techniques)
+			if (material)
 			{
-				if (technique && technique_name(technique) == "lit")
+				for (const auto* technique : material->techniqueSet->techniques)
 				{
-					lit = technique;
+					if (technique && technique_name(technique) == "lit")
+					{
+						lit = technique;
+					}
 				}
 			}
 			write_material_json(def.name, atlas_donor, inf, iw7_state_flags(*donor, lit), constants, slots, def.frame_blend);
@@ -5181,7 +5212,7 @@ namespace zonetool::t7
 
 			std::uint64_t material_cache_fingerprint(const Material* material, const info& inf, const plan& p)
 			{
-				constexpr std::uint32_t bake_cache_revision = 2;
+				constexpr std::uint32_t bake_cache_revision = 4;
 				fingerprint fp;
 				fp.add_value(bake_cache_revision).add_value(max_image_size());
 				if (material && readable(material, sizeof(Material)))
@@ -5337,7 +5368,13 @@ namespace zonetool::t7
 					.add_value(p.writes_specular)
 					.add_value(p.writes_occlusion)
 					.add_value(rel_hdr_exposure)
-					.add_value(underlying_gloss);
+					.add_value(underlying_gloss)
+					.add_value(inf.water_depths.size());
+				if (!inf.water_depths.empty())
+				{
+					fp.add(std::string_view(reinterpret_cast<const char*>(inf.water_depths.data()),
+						inf.water_depths.size() * sizeof(float)));
+				}
 				return fp.value();
 			}
 
