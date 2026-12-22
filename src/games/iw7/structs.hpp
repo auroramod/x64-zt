@@ -1426,7 +1426,10 @@ namespace zonetool::iw7
 	{
 		XMODEL_FLAG_NONE = 0x0,
 		XMODEL_FLAG_ANIMATED_VERTS = 0x1,
+		XMODEL_FLAG_SECOND_UV = 0x4,
 		XMODEL_FLAG_REACTIVE_MOTION = 0x8,
+		XMODEL_FLAG_LIGHTMAP_UV = 0x10,
+		XMODEL_FLAG_UNK_0x40 = 0x40,
 		XMODEL_FLAG_UNK_0x100 = 0x100,
 		XMODEL_FLAG_UNK_0x200 = 0x200,
 		XMODEL_FLAG_COMPOSITE = 0x400,
@@ -2301,6 +2304,13 @@ namespace zonetool::iw7
 		unsigned int hashIndex;
 	}; assert_sizeof(MaterialInfo, 48);
 
+	enum MaterialSamplerState : std::uint8_t // sub_140E423A0
+	{
+		SAMPLER_CLAMP_U = 0x20,
+		SAMPLER_CLAMP_V = 0x40,
+		SAMPLER_CLAMP_W = 0x80,
+	};
+
 	struct MaterialTextureDef
 	{
 		unsigned int nameHash;
@@ -2317,6 +2327,14 @@ namespace zonetool::iw7
 		char name[12];
 		float literal[4];
 	}; assert_sizeof(MaterialConstantDef, 32);
+
+	enum MaterialGameFlags : std::uint8_t
+	{
+		MTL_GAMEFLAG_DECAL = 0x1,
+		MTL_GAMEFLAG_WORLD = 0x2,
+		MTL_GAMEFLAG_LIT = 0x10,
+		MTL_GAMEFLAG_CASTS_SHADOW = 0x80,
+	};
 
 	enum MaterialStateFlags : std::uint8_t
 	{
@@ -2377,6 +2395,8 @@ namespace zonetool::iw7
 		RASTERIZER_STATE_CULL_BACK = 0x2,
 		RASTERIZER_STATE_CULL_FRONT = 0x3,
 		RASTERIZER_STATE_CULL_MASK = 0x3,
+		RASTERIZER_STATE_POLYGON_OFFSET_SHIFT = 0x2,
+		RASTERIZER_STATE_POLYGON_OFFSET_MASK = 0xC,
 	};
 
 	struct GfxStateBits
@@ -5658,6 +5678,13 @@ namespace zonetool::iw7
 		vec3_t halfSize;
 	};
 
+	enum GfxReflectionProbeVolumeFlags : std::int32_t
+	{
+		REFLECTION_PROBE_VOLUME_NO_PARALLAX = 0x1,
+		REFLECTION_PROBE_VOLUME_VIEW_MASK = 0x4,
+		REFLECTION_PROBE_VOLUME_DISABLED = static_cast<std::int32_t>(0x80000000),
+	};
+
 	struct GfxReflectionProbeInstance
 	{
 		char* livePath;
@@ -5970,6 +5997,13 @@ namespace zonetool::iw7
 		char __pad0[24];
 	}; assert_sizeof(GfxVoxelTree, 112);
 
+	struct GfxFrustumLightVertex
+	{
+		vec3_t position;
+		unsigned int unused[4];
+		PackedUnitVec normal;
+	}; assert_sizeof(GfxFrustumLightVertex, 32);
+
 	struct GfxFrustumLights
 	{
 		unsigned int indexCount;
@@ -6199,20 +6233,20 @@ namespace zonetool::iw7
 	{
 		// scale modifiers: 
 		// 0 = 0.25f
-		// 1 = 0.285714f
-		// 2 = 0.333333f
-		// 3 = 0.4f
-		// 4 = 0.5f
-		// 5 = 0.571429f
-		// 6 = 0.666667f
-		// 7 = 0.8f
-		// 8 = 0.888889f
-		// 9 = 1.0f
-		// 10 = 1.14286f
-		// 11 = 1.33333f
-		// 12 = 1.6f
-		// 13 = 2.0f
-		// 14 = 2.66667f
+		// 1 = 0.375f
+		// 2 = 0.5f
+		// 3 = 0.625f
+		// 4 = 0.75f
+		// 5 = 0.875f
+		// 6 = 1.0f
+		// 7 = 1.125f
+		// 8 = 1.25f
+		// 9 = 1.5f
+		// 10 = 1.75f
+		// 11 = 2.0f
+		// 12 = 2.5f
+		// 13 = 3.0f
+		// 14 = 3.5f
 		// 15 = 4.0f
 		STATIC_MODEL_FLAG_SCALE_0 = 0,
 		STATIC_MODEL_FLAG_SCALE_1 = 1,

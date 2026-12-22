@@ -424,7 +424,8 @@ namespace zonetool::t7
 						&& (existing.find("_t7m_") != std::string::npos
 							|| existing.find("_t7_") != std::string::npos
 							|| existing.find("t7_atlas_") != std::string::npos
-							|| existing.find("t7_watlas_") != std::string::npos))
+							|| existing.find("t7_watlas_") != std::string::npos
+							|| existing.find("t7_shared_") != std::string::npos))
 					{
 						return;
 					}

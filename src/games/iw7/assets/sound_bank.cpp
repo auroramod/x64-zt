@@ -902,10 +902,10 @@ namespace zonetool::iw7
 					data->id = snd_hash_name(data->name);
 				}
 
-				data->ambientEventIndex = get_value<unsigned short>(get());
-				data->numEvents = get_value<unsigned short>(get());
 				data->timeMin = get_value<float>(get());
 				data->timeMax = get_value<float>(get());
+				data->ambientEventIndex = get_value<unsigned short>(get());
+				data->numEvents = get_value<unsigned short>(get());
 
 				data++;
 			}
@@ -995,8 +995,8 @@ namespace zonetool::iw7
 				};
 
 				data->id = get_value<SndStringHash>(get());
-				data->ambientElementIndex = get_value<unsigned short>(get());
 				data->weight = get_value<float>(get());
+				data->ambientElementIndex = get_value<unsigned short>(get());
 
 				data++;
 			}
@@ -1863,7 +1863,7 @@ namespace zonetool::iw7
 
 				data->id = get_value<SndStringHash>(get());
 				data->presetName = get_value<SndStringHash>(get());
-				data->entChannelIdx = get_value<int>(get());
+				data->entChannelIdx = get_value_index<int>(get(), ENTCHANNELS, std::extent_v<decltype(ENTCHANNELS)>);
 				data->scale = get_value<float>(get());
 
 				data++;
@@ -2256,7 +2256,7 @@ namespace zonetool::iw7
 
 				data->id = get_value<SndStringHash>(get());
 				data->presetName = get_value<SndStringHash>(get());
-				data->entChannelIdx = get_value<int>(get());
+				data->entChannelIdx = get_value_index<int>(get(), ENTCHANNELS, std::extent_v<decltype(ENTCHANNELS)>);
 
 				data++;
 			}

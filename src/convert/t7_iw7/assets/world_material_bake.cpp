@@ -1884,6 +1884,18 @@ namespace zonetool::t7
 
 			constexpr std::size_t stream_max_part = (1u << 26) - 1;
 
+			void write_streamed_record(const zonetool::iw7::GfxImage& image)
+			{
+				assetmanager::dumper write;
+				if (!write.open("streamed_images\\" + std::string(image.name) + ".iw7Image"))
+				{
+					throw std::runtime_error(utils::string::va("could not write the streamed image record of %s", image.name));
+				}
+				write.dump_single(&image);
+				write.dump_string(image.name);
+				write.close();
+			}
+
 			void write_streamed_image(const std::string& name, const std::uint32_t width, const std::uint32_t height, const DXGI_FORMAT format,
 				const zonetool::iw7::TextureSemantic semantic, const std::uint32_t flags,
 				const std::vector<std::vector<std::uint8_t>>& compressed)
@@ -1950,14 +1962,7 @@ namespace zonetool::t7
 					file.close();
 				}
 
-				assetmanager::dumper write;
-				if (!write.open("streamed_images\\" + name + ".iw7Image"))
-				{
-					throw std::runtime_error(utils::string::va("could not write the streamed image record of %s", name.data()));
-				}
-				write.dump_single(&image);
-				write.dump_string(image.name);
-				write.close();
+				write_streamed_record(image);
 			}
 
 			std::mutex written_mutex;
@@ -2009,7 +2014,8 @@ namespace zonetool::t7
 					|| img.find("_t7_") != std::string::npos
 					|| img.ends_with("_t7")
 					|| img.starts_with("t7_atlas_")
-					|| img.starts_with("t7_watlas_");
+					|| img.starts_with("t7_watlas_")
+					|| img.starts_with("t7_shared_");
 			}
 
 			bool image_exists_on_disk(const std::filesystem::path& dump_root, const std::string& img)
@@ -2021,6 +2027,93 @@ namespace zonetool::t7
 				}
 				return std::filesystem::exists(dump_root / "streamed_images" / (c + ".iw7Image"))
 					&& std::filesystem::exists(dump_root / "streamed_images" / (c + "_stream0.pixels"));
+			}
+
+			std::filesystem::path streamed_image_path(const std::string& file)
+			{
+				return std::filesystem::path(filesystem::get_dump_path()) / "streamed_images" / file;
+			}
+
+			std::filesystem::path streamed_part_path(const std::string& name, const std::uint32_t part)
+			{
+				return streamed_image_path(utils::string::va("%s_stream%u.pixels", name.data(), part));
+			}
+
+			zonetool::iw7::GfxImage read_streamed_record(const std::string& name)
+			{
+				zone_memory mem(0x1000);
+				assetmanager::reader read(&mem);
+				if (!read.open(streamed_image_path(name + ".iw7Image").string(), false))
+				{
+					throw std::runtime_error(utils::string::va("could not read the streamed image record of %s", name.data()));
+				}
+				const auto image = *read.read_single<zonetool::iw7::GfxImage>();
+				read.close();
+				return image;
+			}
+
+			std::optional<std::uint64_t> streamed_image_fingerprint(const std::string& name, const bool all_parts)
+			{
+				const auto image = read_streamed_record(name);
+				fingerprint fp;
+				fp.add_value(image.imageFormat).add_value(image.flags).add_value(image.semantic).add_value(image.streams);
+				for (auto part = 0u; part < (all_parts ? std::size(image.streams) : 1u); part++)
+				{
+					if (!image.streams[part].levelCountAndSize.levelCount)
+					{
+						break;
+					}
+					std::string pixels;
+					if (!utils::io::read_file(streamed_part_path(name, part).string(), &pixels))
+					{
+						return {};
+					}
+					fp.add(pixels);
+				}
+				return fp.value();
+			}
+
+			std::map<std::uint64_t, std::vector<std::string>> group_identical_images(const std::vector<std::string>& images, const bool all_parts)
+			{
+				std::vector<std::optional<std::uint64_t>> prints(images.size());
+				parallel_for(static_cast<std::uint32_t>(images.size()), [&](const std::uint32_t i, std::uint32_t)
+				{
+					prints[i] = streamed_image_fingerprint(images[i], all_parts);
+				});
+				std::map<std::uint64_t, std::vector<std::string>> groups;
+				for (auto i = 0u; i < images.size(); i++)
+				{
+					if (prints[i])
+					{
+						groups[*prints[i]].push_back(images[i]);
+					}
+				}
+				std::erase_if(groups, [](const auto& group) { return group.second.size() < 2; });
+				return groups;
+			}
+
+			void move_streamed_image(const std::string& from, const std::string& to)
+			{
+				auto image = read_streamed_record(from);
+				for (auto part = 0u; part < std::size(image.streams); part++)
+				{
+					if (image.streams[part].levelCountAndSize.levelCount)
+					{
+						std::filesystem::rename(streamed_part_path(from, part), streamed_part_path(to, part));
+					}
+				}
+				image.name = to.data();
+				write_streamed_record(image);
+			}
+
+			void remove_streamed_image(const std::string& name)
+			{
+				std::error_code error;
+				std::filesystem::remove(streamed_image_path(name + ".iw7Image"), error);
+				for (auto part = 0u; part < 4; part++)
+				{
+					std::filesystem::remove(streamed_part_path(name, part), error);
+				}
 			}
 
 			std::filesystem::path flipbook_cache_path()
@@ -4796,6 +4889,93 @@ namespace zonetool::t7
 				groups++;
 			}
 			ZONETOOL_INFO("model materials: %u atlas members draw as %u shared materials", shared, groups);
+		}
+
+		void share_identical_images()
+		{
+			std::unordered_set<std::string> flipbook_sheets;
+			{
+				std::lock_guard _(flipbook_mutex);
+				for (const auto& [material, screen] : flipbook_map)
+				{
+					flipbook_sheets.insert(screen.sheet_image);
+				}
+			}
+
+			std::lock_guard _(json_mutex);
+			std::map<std::string, std::set<std::string>> users;
+			for (const auto& [name, data] : written_json)
+			{
+				for (const auto& entry : json::parse(data).at("textureTable"))
+				{
+					const auto image = entry.at("image").get<std::string>();
+					if (baked_image_name(image) && !image.starts_with("t7_atlas_") && !image.starts_with("t7_watlas_")
+						&& !flipbook_sheets.contains(image))
+					{
+						users[image].insert(name);
+					}
+				}
+			}
+
+			std::vector<std::string> images;
+			for (const auto& [image, materials] : users)
+			{
+				if (std::filesystem::exists(streamed_image_path(image + ".iw7Image")))
+				{
+					images.push_back(image);
+				}
+			}
+			std::vector<std::string> candidates;
+			for (const auto& [print, group] : group_identical_images(images, false))
+			{
+				candidates.insert(candidates.end(), group.begin(), group.end());
+			}
+
+			std::unordered_map<std::string, std::string> shared_names;
+			std::set<std::string> materials;
+			std::uint64_t saved = 0;
+			const auto groups = group_identical_images(candidates, true);
+			for (const auto& [print, group] : groups)
+			{
+				const std::string shared = utils::string::va("t7_shared_%016llX", print);
+				const auto image = read_streamed_record(group.front());
+				const auto top = std::ranges::max(image.streams, {}, [](const auto& stream) { return stream.levelCountAndSize.pixelSize; });
+				saved += static_cast<std::uint64_t>(top.levelCountAndSize.pixelSize) * (group.size() - 1);
+				if (std::ranges::find(group, shared) == group.end())
+				{
+					move_streamed_image(group.front(), shared);
+				}
+				for (const auto& name : group)
+				{
+					if (name != shared)
+					{
+						shared_names.emplace(name, shared);
+						materials.insert(users.at(name).begin(), users.at(name).end());
+					}
+				}
+			}
+
+			for (const auto& material : materials)
+			{
+				auto& data = written_json.at(material);
+				auto j = ordered_json::parse(data);
+				for (auto& entry : j.at("textureTable"))
+				{
+					if (const auto found = shared_names.find(entry.at("image").get<std::string>()); found != shared_names.end())
+					{
+						entry["image"] = found->second;
+					}
+				}
+				data = j.dump(4);
+				write_file("materials\\" + clean_name(material) + ".json", data.data(), data.size());
+				refresh_material_cache(material);
+			}
+			for (const auto& [name, shared] : shared_names)
+			{
+				remove_streamed_image(name);
+			}
+			ZONETOOL_INFO("materials: %zu of %zu streamed images are identical, shared as %zu images (%.1f MB less)", shared_names.size(),
+				images.size(), groups.size(), static_cast<double>(saved) / (1024.0 * 1024.0));
 		}
 
 		void write_stock_material(const std::string& name, const std::string& techset,

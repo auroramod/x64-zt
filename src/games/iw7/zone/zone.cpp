@@ -477,6 +477,27 @@ namespace zonetool::iw7
 			});
 		}
 
+		void check_streamed_image_budget(const std::string& fastfile, const std::vector<gfx_image*>& images)
+		{
+			std::uint64_t size = 0;
+			for (const auto& image : images)
+			{
+				std::uint64_t image_size = 0;
+				for (const auto& stream : static_cast<GfxImage*>(image->pointer())->streams)
+				{
+					image_size = std::max<std::uint64_t>(image_size, stream.levelCountAndSize.pixelSize);
+				}
+				size += (image_size + 0xFFF) & ~0xFFFull;
+			}
+
+			const auto budget = 3739ull << 20; // 0x460000000 (0x1404B7100) less common MP zones
+			if (fastfile.starts_with("mp_") && size > budget)
+			{
+				ZONETOOL_ERROR("\"%s\" has %llu MB of streamed images. Above %llu MB the game stops with \"Memory Error: 1 384\"",
+					fastfile.data(), size >> 20, budget >> 20);
+			}
+		}
+
 		bool reuse_iw7_streams(const std::vector<gfx_image*>& images, const std::vector<zonetool::XStreamFile>& streams, zone_memory* mem)
 		{
 			std::size_t count = 0;
@@ -877,6 +898,7 @@ namespace zonetool::iw7
 
 			if (images.size() > 0)
 			{
+				imagefile::check_streamed_image_budget(filesystem::get_fastfile(), images);
 				imagefile::generate(filesystem::get_fastfile(),
 					CUSTOM_IMAGEFILE_INDEX, FF_VERSION, FF_MAGIC_UNSIGNED, images, this->m_zonemem.get());
 			}

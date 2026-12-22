@@ -121,7 +121,7 @@ namespace zonetool::t7
 				xmodel_mesh::bone_map map_bones(XModel* asset)
 				{
 					const int total = asset->numBones + asset->numCosmeticBones;
-					if (total <= 255)
+					if (total <= 254) // DObj limit (0x140D5CDB4)
 					{
 						return {};
 					}
@@ -155,7 +155,7 @@ namespace zonetool::t7
 					auto unused = 0;
 					auto moved = 0.0;
 					std::string names;
-					while (left > 255)
+					while (left > 254)
 					{
 						auto pick = -1;
 						for (int i = asset->numBones; i < total; i++)
@@ -197,7 +197,7 @@ namespace zonetool::t7
 						}
 						map.to_iw7[i] = map.to_iw7[target];
 					}
-					ZONETOOL_INFO("model %s: %d bones with its cosmetic ones, more than IW7's 255: %d leaf cosmetic bones merged into their "
+					ZONETOOL_INFO("model %s: %d bones with its cosmetic ones, more than IW7's 254: %d leaf cosmetic bones merged into their "
 						"parents (%d that no vertex uses; the rest carried %.1f vertices' worth of weight): %s", asset->name, total,
 						total - left, unused, moved, names.data());
 					return map;
@@ -305,9 +305,9 @@ namespace zonetool::t7
 				const auto new_asset = allocator.allocate<zonetool::iw7::XModel>();
 
 				const int bone_count = bones.empty() ? asset->numBones + asset->numCosmeticBones : static_cast<int>(bones.to_bo3.size());
-				if (bone_count > 255)
+				if (bone_count > 254)
 				{
-					ZONETOOL_FATAL("model %s has %d bones with its cosmetic ones; IW7 counts its bones in a byte", asset->name, bone_count);
+					ZONETOOL_FATAL("model %s has %d bones with its cosmetic ones; an IW7 DObj holds 254", asset->name, bone_count);
 				}
 				const auto bo3_bone = [&](const int bone)
 				{

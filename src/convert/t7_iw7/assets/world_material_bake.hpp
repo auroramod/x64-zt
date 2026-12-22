@@ -132,6 +132,8 @@ namespace zonetool::t7
 
 		void share_atlas_materials();
 
+		void share_identical_images();
+
 		void reset_cache_stats();
 
 		std::string cache_report();

@@ -966,6 +966,7 @@ namespace zonetool::t7
 				bake::try_reuse_atlases();
 				const auto result = bake_all(jobs, "model");
 				bake::flush_atlases();
+				bake::share_identical_images();
 				bake::share_atlas_materials();
 				bake::save_flipbook_cache();
 				const auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
