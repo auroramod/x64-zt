@@ -271,6 +271,13 @@ namespace zonetool::t7
 			constexpr int face_a[4] = { 3, 0, 0, 0 };
 			constexpr int face_b[4] = { 1, 3, 1, 1 };
 			constexpr int face_c[4] = { 2, 2, 3, 2 };
+
+			std::optional<probe_box> built_probes;
+		}
+
+		const std::optional<probe_box>& probes_built()
+		{
+			return built_probes;
 		}
 
 		void build(const GfxWorld* asset, zonetool::iw7::GfxWorld* world, const zonetool::iw7::GfxWorldTransientZone* zone,
@@ -1087,6 +1094,8 @@ namespace zonetool::t7
 				fallback[c * 9] = static_cast<float>(l0[c] / std::max(1u, probes));
 			}
 			fallback[27] = 1.0f;
+			built_probes = probe_box{ { hull_lo[0], hull_lo[1], hull_lo[2] }, { hull_hi[0], hull_hi[1], hull_hi[2] },
+				{ fallback[0], fallback[9], fallback[18] } };
 			pd.zoneCount = 1;
 			pd.zones = allocator.allocate_array<zonetool::iw7::GfxGpuLightGridZone>(1);
 			auto& zone_data = pd.zones[0];

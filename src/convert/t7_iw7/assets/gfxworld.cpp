@@ -6,6 +6,9 @@
 #include "comworld.hpp"
 #include "probe_lighting.hpp"
 #include "world_material.hpp"
+#include "material_texture.hpp"
+#include "volume_decals.hpp"
+#include "water_layers.hpp"
 #include "world_lightmap.hpp"
 #include "reflection_probes.hpp"
 #include "world_lights.hpp"
@@ -945,6 +948,38 @@ namespace zonetool::t7
 					}
 				}
 
+				void apply_vertex_alpha_map(zonetool::iw7::GfxWorldTransientZone* zone, const surface_plan& plan)
+				{
+					std::vector<const world_material::info*> owner(zone->vertexCount, nullptr);
+					auto changed = 0u, shared = 0u;
+					for (auto s = 0u; s < plan.materials.size(); s++)
+					{
+						const auto& material = *plan.materials[s];
+						const auto& geometry = plan.geometry[s];
+						for (auto v = geometry.first_vertex; v < geometry.first_vertex + geometry.vertex_count; v++)
+						{
+							if (owner[v])
+							{
+								shared += owner[v]->vertex_alpha_map != material.vertex_alpha_map ? 1u : 0u;
+								continue;
+							}
+							owner[v] = &material;
+							if (material.vertex_alpha_map)
+							{
+								auto& alpha = zone->vd.vertices[v].color.array[3];
+								const auto fitted = (*material.vertex_alpha_map)[alpha];
+								changed += fitted != alpha ? 1u : 0u;
+								alpha = fitted;
+							}
+						}
+					}
+					if (changed)
+					{
+						ZONETOOL_INFO("gfxworld: vertex alpha of %u vertices written for their IW7 techset (%u also used by surfaces with another "
+							"rule)", changed, shared);
+					}
+				}
+
 				void sky_box(const float* mins, const float* maxs, zonetool::iw7::GfxWorldVertex* out)
 				{
 					static constexpr int corners[6][4][3] = {
@@ -1004,6 +1039,19 @@ namespace zonetool::t7
 
 				constexpr std::size_t prop_surface_vertices = 16384;
 				constexpr unsigned int prop_chunk_triangles = 4096;
+
+				zonetool::iw7::GfxWorldVertex decal_vertex(const volume_decals::projected& decal, const volume_decals::vertex& source)
+				{
+					zonetool::iw7::GfxWorldVertex v{};
+					std::memcpy(v.xyz, source.xyz, sizeof(v.xyz));
+					std::memcpy(v.texCoord, source.uv, sizeof(v.texCoord));
+					v.color.array[0] = v.color.array[1] = v.color.array[2] = 255;
+					v.color.array[3] = source.alpha;
+					v.normal.packed = iw7_pack_unit(decal.normal, 3);
+					v.tangent.packed = iw7_pack_unit(decal.tangent, decal.binormal_sign > 0.0f ? 0 : 3);
+					v.binormalSign = decal.binormal_sign;
+					return v;
+				}
 
 				prop_geometry place_world_groups(const GfxWorld* asset, zonetool::iw7::GfxWorldTransientZone* zone,
 					utils::memory::allocator& allocator)
@@ -1068,6 +1116,24 @@ namespace zonetool::t7
 						o.pieces.clear();
 					};
 
+					std::vector<water_layers::surface> waters;
+					for (auto s = 0u; s < asset->dpvs.staticSurfaceCount; s++)
+					{
+						const auto& source = asset->dpvs.surfaces[s];
+						if (!water_layers::layered(source.material))
+						{
+							continue;
+						}
+						const auto geometry = measure_surface(asset, source);
+						auto& water = waters.emplace_back();
+						water.material = source.material;
+						water.verts.assign(zone->vd.vertices + geometry.first_vertex, zone->vd.vertices + geometry.first_vertex + geometry.vertex_count);
+						for (auto i = 0u; i < source.tris.triCount * 3u; i++)
+						{
+							water.indices.push_back(static_cast<unsigned short>(asset->draw.indices[source.tris.baseIndex + i] - geometry.min_index));
+						}
+					}
+
 					for (const auto& group : clusters.world_clusters)
 					{
 						out.group_begin.push_back(static_cast<unsigned int>(out.surfaces.size()));
@@ -1080,12 +1146,22 @@ namespace zonetool::t7
 							{
 								ZONETOOL_FATAL("gfxworld: world group %s member %u (%s) has no mesh", group.name.data(), i, src.model->name);
 							}
-							const auto lod = std::min<std::size_t>(clusters.member_lod[i], meshes.size() - 1);
+							const auto all_water = std::ranges::all_of(meshes[0].second, water_layers::layered);
+							const auto lod = all_water ? 0 : std::min<std::size_t>(clusters.member_lod[i], meshes.size() - 1);
 							const auto& [mesh, mats] = meshes[lod];
 							for (auto s = 0u; s < mats.size(); s++)
 							{
 								if (!mats[s])
 								{
+									continue;
+								}
+								if (water_layers::layered(mats[s]))
+								{
+									auto& water = waters.emplace_back();
+									water.material = mats[s];
+									water.model = true;
+									xmodel_mesh::append_placed_world(mesh, s, 0, mesh->surfs[s].triCount, src.placement.origin, src.placement.axis,
+										src.placement.scale, water.verts, water.indices, 0xFFFF);
 									continue;
 								}
 								auto& o = open[mats[s]->name];
@@ -1116,6 +1192,53 @@ namespace zonetool::t7
 						{
 							close(o, group.casts_shadow);
 						}
+					}
+
+					const auto decals = volume_decals::build(asset);
+					std::map<std::array<int, 3>, std::vector<const volume_decals::projected*>> places;
+					for (const auto& decal : decals)
+					{
+						std::array<int, 3> place;
+						for (auto k = 0; k < 3; k++)
+						{
+							place[k] = static_cast<int>(std::floor(decal.origin[k] / 1024.0f));
+						}
+						places[place].push_back(&decal);
+					}
+					for (const auto& [place, members] : places)
+					{
+						out.group_begin.push_back(static_cast<unsigned int>(out.surfaces.size()));
+						std::map<std::string, open_surface> open;
+						for (const auto* decal : members)
+						{
+							auto& o = open[decal->material->name];
+							if (o.verts.size() + decal->verts.size() > prop_surface_vertices)
+							{
+								close(o, false);
+							}
+							o.material = decal->material;
+							o.pieces.push_back(static_cast<unsigned int>(o.indices.size() / 3));
+							const auto first = static_cast<unsigned short>(o.verts.size());
+							for (const auto& v : decal->verts)
+							{
+								o.verts.push_back(decal_vertex(*decal, v));
+							}
+							for (const auto index : decal->indices)
+							{
+								o.indices.push_back(static_cast<unsigned short>(first + index));
+							}
+						}
+						for (auto& [name, o] : open)
+						{
+							close(o, false);
+						}
+					}
+
+					for (auto& layer : water_layers::build(asset, std::move(waters)))
+					{
+						out.group_begin.push_back(static_cast<unsigned int>(out.surfaces.size()));
+						open_surface o{ layer.material, std::move(layer.verts), std::move(layer.indices), { 0 } };
+						close(o, false);
 					}
 
 					{
@@ -1156,8 +1279,8 @@ namespace zonetool::t7
 						std::memcpy(grown + before, vertices.data(), sizeof(zonetool::iw7::GfxWorldVertex) * vertices.size());
 						zone->vd.vertices = grown;
 						zone->vertexCount = before + static_cast<unsigned int>(vertices.size());
-						ZONETOOL_INFO("gfxworld: %zu world groups of static models as %zu static world surfaces (%zu vertices, %zu triangles)",
-							clusters.world_clusters.size(), out.surfaces.size(), vertices.size(), out.indices.size() / 3);
+						ZONETOOL_INFO("gfxworld: %zu world groups of static models, %zu volume decals and the water as %zu static world surfaces (%zu vertices, %zu triangles)",
+							clusters.world_clusters.size(), decals.size(), out.surfaces.size(), vertices.size(), out.indices.size() / 3);
 					}
 					return out;
 				}
@@ -1896,8 +2019,8 @@ namespace zonetool::t7
 				}
 
 				{
-					std::vector<const Material*> props;
-					std::unordered_set<const Material*> seen;
+					auto props = volume_decals::prepare(asset);
+					std::unordered_set<const Material*> seen(props.begin(), props.end());
 					for (const auto& group : static_model_clusters::current().world_clusters)
 					{
 						for (const auto i : group.members)
@@ -1960,6 +2083,7 @@ namespace zonetool::t7
 				world->surfaceCount = static_cast<unsigned int>(plan.order.size());
 				apply_uv_periods(asset, zone, plan);
 				apply_vertex_alpha_white(zone, plan);
+				apply_vertex_alpha_map(zone, plan);
 				convert_surfaces(asset, world, plan, props, sun_count, allocator);
 
 				std::vector<std::uint8_t> occluders(world->dpvs.staticSurfaceCount);
@@ -2070,9 +2194,10 @@ namespace zonetool::t7
 
 				world->materialLod0SizeThreshold = 0.5f;
 
+				const auto prop_dynents = static_cast<unsigned int>(map::placed_dynents().props.size());
 				for (auto i = 0; i < 2; i++)
 				{
-					world->dpvsDyn.dynEntClientCount[i] = i == 0 ? map::reserved_dynents : 0;
+					world->dpvsDyn.dynEntClientCount[i] = i == 0 ? map::reserved_dynents + prop_dynents : 0;
 					world->dpvsDyn.dynEntClientWordCount[i] = (world->dpvsDyn.dynEntClientCount[i] + 31) >> 5;
 				}
 

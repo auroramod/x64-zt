@@ -3,6 +3,7 @@
 #include "world_material_bake.hpp"
 
 #include "material_texture.hpp"
+#include "water_layers.hpp"
 #include "world_techset_donors.hpp"
 #include "material.hpp"
 #include "../shader_eval.hpp"
@@ -86,7 +87,8 @@ namespace zonetool::t7
 				std::atomic<std::uint64_t> write{ 0 };
 			};
 			stage_clock stage_ns;
-			float rel_hdr_exposure = 1.0f;
+			std::unordered_map<const Material*, float> rel_hdr_exposures;
+			auto rel_hdr_exposure = 1.0f;
 
 			class timed
 			{
@@ -130,6 +132,7 @@ namespace zonetool::t7
 					uv_offsets,
 					front_face,
 					view_offset,
+					constant,
 					zero,
 				};
 
@@ -137,6 +140,7 @@ namespace zonetool::t7
 				std::uint32_t reg;
 				std::uint32_t mask;
 				std::uint32_t semantic_index = 0;
+				std::array<float, 4> value = { 0.0f, 0.0f, 0.0f, 0.0f };
 			};
 
 			struct material_program
@@ -213,12 +217,13 @@ namespace zonetool::t7
 
 			void address_modes(const GfxSamplerState state, material_texture::address_mode& u, material_texture::address_mode& v)
 			{
-				const auto mode = [](std::uint32_t bits) // sampler address bit layout is inferred from which materials set the bits, not read from BO3's sampler creation
+				const auto mode = [](std::uint32_t bits) // sub_141C5D4C0
 				{
 					switch (bits & 3)
 					{
-					case 1: return material_texture::address_mode::clamp;
-					case 2: return material_texture::address_mode::mirror;
+					case 1:
+					case 2: return material_texture::address_mode::clamp; // 2 is border
+					case 3: return material_texture::address_mode::mirror;
 					default: return material_texture::address_mode::wrap;
 					}
 				};
@@ -277,6 +282,41 @@ namespace zonetool::t7
 				}
 				const auto& b = state->blend[0];
 				return b.rgbOp == 1 && b.rgbDst == 2 && (b.rgbSrc == 2 || b.rgbSrc == 5);
+			}
+
+			std::optional<std::array<float, 4>> constant_interpolator(const Material* material, const material_program& mp,
+				const shader_eval::signature_desc& input)
+			{
+				const auto* vs = mp.technique->drawMethods[mp.draw_method].vertexShader;
+				if (!vs || !vs->prog.loadDef.program || !vs->prog.loadDef.programSize)
+				{
+					return std::nullopt;
+				}
+				try
+				{
+					const auto prog = get_program(vs, vs->prog.loadDef.program, vs->prog.loadDef.programSize);
+					const auto* globals = prog->find_binding("$Globals", sit_cbuffer);
+					const auto output = std::ranges::find_if(prog->outputs(), [&](const shader_eval::signature_desc& e)
+					{
+						return !_stricmp(e.semantic.data(), input.semantic.data()) && e.semantic_index == input.semantic_index;
+					});
+					if (!globals || output == prog->outputs().end())
+					{
+						return std::nullopt;
+					}
+					for (const auto* buffer : material->constantBufferInfo.constantBuffers[mp.technique_index].vsStatic)
+					{
+						if (buffer && buffer->deviceSlot == globals->bind_point && buffer->data.loadDef.initData)
+						{
+							const auto& data = buffer->data.loadDef;
+							return shader_eval::constant_output(prog, *output, globals->bind_point, { data.initData, data.initData + data.initDataSize });
+						}
+					}
+				}
+				catch (const std::exception&)
+				{
+				}
+				return std::nullopt;
 			}
 
 			material_program load_program(const Material* material, const char* technique, const program_options& options = {})
@@ -368,11 +408,11 @@ namespace zonetool::t7
 					std::vector<std::uint8_t> data(size, 0);
 					if (mp.forward && b.name == "PerSceneConsts" && desc)
 					{
-						for (const auto& v : desc->variables) // relHDRExposure (1, 1, 0, 0): RB_CallExecuteRenderCommands 0x140338300
+						for (const auto& v : desc->variables) // relHDRExposure (sub_141CEBA30)
 						{
 							if (v.name == "relHDRExposure" && v.offset + 8 <= data.size())
 							{
-								const float value[2] = { rel_hdr_exposure, 1.0f };
+								const float value[2] = { get_rel_hdr_exposure(material), 1.0f };
 								std::memcpy(data.data() + v.offset, value, sizeof(value));
 							}
 						}
@@ -567,7 +607,9 @@ namespace zonetool::t7
 					}
 					else if (mp.forward && !_stricmp(s.data(), "TEXCOORD") && e.semantic_index >= 4)
 					{
-						ib.what = input_binding::kind::zero;
+						const auto value = constant_interpolator(material, mp, e);
+						ib.what = value ? input_binding::kind::constant : input_binding::kind::zero;
+						ib.value = value.value_or(ib.value);
 					}
 					else if (!_stricmp(s.data(), "TEXCOORD") && e.semantic_index == 4 && prog.find_binding("modelInstanceBuffer", sit_structured))
 					{
@@ -640,6 +682,29 @@ namespace zonetool::t7
 						std::memcpy(data.data() + var->offset + component * 4, &value, 4);
 					}
 				}
+			}
+
+			std::array<float, 4> read_vertex_constant(const Material* material, const material_program& mp, const std::string& name)
+			{
+				const auto* vs = mp.technique->drawMethods[mp.draw_method].vertexShader;
+				const auto prog = get_program(vs, vs->prog.loadDef.program, vs->prog.loadDef.programSize);
+				const auto* binding = prog->find_binding("$Globals", sit_cbuffer);
+				const auto* globals = prog->find_cbuffer("$Globals");
+				if (binding && globals)
+				{
+					const auto variable = std::ranges::find(globals->variables, name, &shader_eval::cbuffer_variable::name);
+					for (const auto* buffer : material->constantBufferInfo.constantBuffers[mp.technique_index].vsStatic)
+					{
+						std::array<float, 4> value;
+						if (buffer && buffer->deviceSlot == binding->bind_point && buffer->data.loadDef.initData && variable != globals->variables.end()
+							&& variable->offset + sizeof(value) <= buffer->data.loadDef.initDataSize)
+						{
+							std::memcpy(&value, buffer->data.loadDef.initData + variable->offset, sizeof(value));
+							return value;
+						}
+					}
+				}
+				throw std::runtime_error(utils::string::va("%s: no vertex shader constant %s", material->name, name.data()));
 			}
 
 			const texture_binding* find_binding(const material_program& mp, const char* name)
@@ -981,6 +1046,9 @@ namespace zonetool::t7
 						case input_binding::kind::uv_offsets:
 						case input_binding::kind::zero:
 							break;
+						case input_binding::kind::constant:
+							std::copy(in.value.begin(), in.value.end(), values);
+							break;
 						case input_binding::kind::view_offset:
 							values[2] = -100.0f;
 							break;
@@ -1279,6 +1347,12 @@ namespace zonetool::t7
 					case input_binding::kind::view_offset:
 						constant(0.0f, 0.0f, -100.0f, 0.0f);
 						break;
+					case input_binding::kind::constant:
+					{
+						const auto& value = mp.inputs[i].value;
+						constant(value[0], value[1], value[2], value[3]);
+						break;
+					}
 					case input_binding::kind::uv_offsets:
 					case input_binding::kind::zero:
 						constant(0.0f, 0.0f, 0.0f, 0.0f);
@@ -2563,6 +2637,83 @@ namespace zonetool::t7
 				return { found, channel };
 			}
 
+			std::pair<float, float> read_reveal(const material_program& mp)
+			{
+				return { read_float(mp, find_variable(mp, "alphaRevealSoftEdge"), 0),
+					std::clamp(read_float(mp, find_variable(mp, "alphaRevealRamp"), 0), 0.0f, 1.0f) };
+			}
+
+			std::pair<float, float> bo3_reveal_edges(const float soft, const float ramp, const float vertex_alpha)
+			{
+				const auto a = std::clamp(vertex_alpha * 0.998f + 0.001f, 0.0f, 1.0f);
+				return { std::clamp(1.0f - a - soft * std::pow(a, ramp), 0.0f, 1.0f),
+					std::clamp(1.0f - a + soft * std::pow(1.0f - a, ramp), 0.0f, 1.0f) };
+			}
+
+			float iw7_reveal_soft_edge(const float soft, const float ramp)
+			{
+				return soft * std::pow(0.5f, ramp - 0.5f);
+			}
+
+			std::pair<float, float> iw7_reveal_edges(const float soft, const float vertex_alpha)
+			{
+				const auto root = [](const float v)
+				{
+					return std::bit_cast<float>((std::bit_cast<std::int32_t>(v) >> 1) + 0x1FBD1DF5);
+				};
+				return { std::clamp(1.0f - vertex_alpha - soft * root(vertex_alpha), 0.0f, 1.0f),
+					std::clamp(1.0f - vertex_alpha + soft * root(1.0f - vertex_alpha), 0.0f, 1.0f) };
+			}
+
+			alpha_table fit_reveal_alpha(const float soft, const float ramp)
+			{
+				constexpr auto samples = 64;
+				using curve = std::array<float, samples>;
+				const auto curve_of = [](const std::pair<float, float>& edges)
+				{
+					curve out;
+					for (auto i = 0; i < samples; i++)
+					{
+						out[i] = std::clamp(((i + 0.5f) / samples - edges.first) / std::max(edges.second - edges.first, 1e-9f), 0.0f, 1.0f);
+					}
+					return out;
+				};
+				const auto iw7_soft = iw7_reveal_soft_edge(soft, ramp);
+				std::vector<curve> iw7(256);
+				for (auto a = 0; a < 256; a++)
+				{
+					iw7[a] = curve_of(iw7_reveal_edges(iw7_soft, a / 255.0f));
+				}
+
+				alpha_table out{};
+				for (auto a = 0; a < 256; a++)
+				{
+					const auto bo3 = curve_of(bo3_reveal_edges(soft, ramp, a / 255.0f));
+					auto best = std::numeric_limits<float>::max();
+					for (auto distance = 0; distance < 256; distance++)
+					{
+						for (const auto candidate : { a - distance, a + distance })
+						{
+							if (candidate < 0 || candidate > 255)
+							{
+								continue;
+							}
+							auto error = 0.0f;
+							for (auto i = 0; i < samples; i++)
+							{
+								error += (iw7[candidate][i] - bo3[i]) * (iw7[candidate][i] - bo3[i]);
+							}
+							if (error < best - 1e-5f)
+							{
+								best = error;
+								out[a] = static_cast<std::uint8_t>(candidate);
+							}
+						}
+					}
+				}
+				return out;
+			}
+
 			std::string vertex_alpha_mismatch(const material_program& mp, const bool reveal, const bool surface = false)
 			{
 				const auto sources = colour_sources(mp);
@@ -2659,13 +2810,10 @@ namespace zonetool::t7
 					return {};
 				}
 
-				const auto soft = read_float(mp, find_variable(mp, "alphaRevealSoftEdge"), 0);
-				const auto ramp = std::clamp(read_float(mp, find_variable(mp, "alphaRevealRamp"), 0), 0.0f, 1.0f);
-				const auto bo3_reveal = [&](const float r, const float a) -> std::optional<float>
+				const auto [soft, ramp] = read_reveal(mp);
+				const auto bo3_reveal = [soft = soft, ramp = ramp](const float r, const float a) -> std::optional<float>
 				{
-					const auto a1 = std::clamp(a * 0.998f + 0.001f, 0.0f, 1.0f);
-					const auto e0 = std::clamp(1.0f - a1 - soft * std::pow(a1, ramp), 0.0f, 1.0f);
-					const auto e1 = std::clamp(1.0f - a1 + soft * std::pow(1.0f - a1, ramp), 0.0f, 1.0f);
+					const auto [e0, e1] = bo3_reveal_edges(soft, ramp, a);
 					if (!(e1 > e0))
 					{
 						return std::nullopt;
@@ -2755,10 +2903,22 @@ namespace zonetool::t7
 				if (bo3.starts_with("lit_water_sim_flow") || bo3.starts_with("water_shore_flow") || bo3.starts_with("lit_transparent_water_flow"))
 				{
 					p.water = true;
-					p.techset = inf.model ? "mco_l_sm_ua_replace_i0c0s0n0p0" : "w_l_sm_ndw_blend_i0c0s0n0a0tm0pa0_nop_sraf0_osn_trans";
+					const auto layer = water_layers::layer_of(material);
+					p.techset = inf.model ? "mco_l_sm_ua_replace_i0c0s0n0p0"
+						: layer == water_layers::layer::water ? "wc_l_sm_ndw_ua_blendadd_i0c0s0n0p0_nocast_sref0_osn"
+						: layer == water_layers::layer::foam ? "wc_l_sm_ndw_ua_blend_i0c0s0n0v0pa0"
+						: "w_l_sm_ndw_blend_i0c0s0n0a0tm0pa0_nop_sraf0_osn_trans";
 					if (!world_techset_donors::find(p.techset, inf.camera_region))
 					{
 						p.reason = utils::string::va("no donor for techset %s in camera region %u", p.techset.data(), inf.camera_region);
+						return p;
+					}
+					if (layer == water_layers::layer::foam)
+					{
+						const auto& foam = water_layers::material_of(material).foam;
+						std::ranges::copy(foam.origin, p.uv_origin);
+						std::ranges::copy(foam.period, p.uv_span);
+						p.supported = true;
 						return p;
 					}
 					float tiling[2];
@@ -3190,6 +3350,11 @@ namespace zonetool::t7
 						}
 					}
 				}
+				if (p.reveal && (!inf.model || p.vertex_alpha))
+				{
+					const auto [soft, ramp] = read_reveal(mp);
+					p.vertex_alpha_map = fit_reveal_alpha(soft, ramp);
+				}
 				const auto* detail_binding = find_binding(mp, "detailMap");
 				p.detail = detail_binding && detail_binding->image && find_variable(mp, "detailScale") && find_variable(mp, "detailScaleHeight")
 					&& !p.alpha_test && !p.forward_emissive && !p.surface && !p.multiply && !(p.decal && inf.model && (!p.reveal || p.vertex_alpha));
@@ -3259,6 +3424,8 @@ namespace zonetool::t7
 				double density[2] = { 0.0, 0.0 };
 				std::string density_from[2];
 				std::string aperiodic;
+				bool clamps[2] = { false, false };
+				bool repeats[2] = { false, false };
 				for (const auto& [prog, probe] : probes)
 				{
 					const auto* t = binding_by_slot(*prog, probe.texture_slot);
@@ -3273,6 +3440,7 @@ namespace zonetool::t7
 					const auto swapped = std::fabs(j[0][0]) < 1e-4 && std::fabs(j[1][1]) < 1e-4;
 					if (!axis_aligned && !swapped)
 					{
+						repeats[0] = repeats[1] = true;
 						aperiodic = utils::string::va("texture \"%s\" is sampled rotated by a non-right angle", t->name.data());
 						for (auto base_axis = 0; base_axis < 2; base_axis++)
 						{
@@ -3293,6 +3461,7 @@ namespace zonetool::t7
 						{
 							continue;
 						}
+						((tex_axis == 0 ? t->u : t->v) == material_texture::address_mode::clamp ? clamps : repeats)[base_axis] = true;
 						std::uint32_t num, den;
 						if (to_fraction(static_cast<float>(rate), num, den))
 						{
@@ -3401,12 +3570,13 @@ namespace zonetool::t7
 				{
 					p.uv_origin[axis] = 0.0f;
 					p.uv_span[axis] = static_cast<float>(period[axis]);
+					p.uv_clamp[axis] = clamps[axis] && !repeats[axis];
 					if (windowable)
 					{
 						const auto margin = window_margin / density[axis];
 						const auto lo = static_cast<double>(inf.used_uv->min[axis]) - margin;
 						const auto hi = static_cast<double>(inf.used_uv->max[axis]) + margin;
-						if (!aperiodic.empty() || hi - lo < static_cast<double>(period[axis]))
+						if (!aperiodic.empty() || (clamps[axis] && repeats[axis]) || hi - lo < static_cast<double>(period[axis]))
 						{
 							p.uv_origin[axis] = static_cast<float>(lo);
 							p.uv_span[axis] = static_cast<float>(hi - lo);
@@ -3527,6 +3697,13 @@ namespace zonetool::t7
 					}
 					p.techset = family + (p.occlusion ? "_l_sm_atest_i0c0s0o0n0pa0" : "_l_sm_atest_i0c0s0n0pa0");
 				}
+				else if (!inf.model && !p.detail && writes_backlit(material))
+				{
+					p.transmits = true;
+					p.occlusion = false;
+					p.techset = "wc_l_sm_flag_replace_i0c0s0n0a0t0p0_trans";
+					p.vertex_alpha_map = alpha_table{}; // wind moves vertices by alpha
+				}
 				else
 				{
 					p.techset = family + (p.detail ? (p.occlusion ? "_l_sm_replace_i0c0s0o0n0q0p0" : "_l_sm_replace_i0c0s0n0q0p0")
@@ -3585,6 +3762,18 @@ namespace zonetool::t7
 				std::uint32_t hash;
 				std::string image;
 			};
+
+			unsigned char sampler_state(const world_techset_donors::donor_texture& texture, const info& inf)
+			{
+				if (!inf.uv_clamp || texture.type_hash == hash_detail_map)
+				{
+					return texture.sampler_state;
+				}
+				const auto clamps = ((*inf.uv_clamp)[0] ? zonetool::iw7::SAMPLER_CLAMP_U : 0) | ((*inf.uv_clamp)[1] ? zonetool::iw7::SAMPLER_CLAMP_V : 0);
+				const auto wrapped = texture.sampler_state
+					& ~(zonetool::iw7::SAMPLER_CLAMP_U | zonetool::iw7::SAMPLER_CLAMP_V | zonetool::iw7::SAMPLER_CLAMP_W);
+				return static_cast<unsigned char>(wrapped | clamps);
+			}
 
 			void write_material_json(const std::string& name, const world_techset_donors::techset_donor& donor, const info& inf,
 				std::uint8_t state_flags, const std::vector<std::pair<std::uint32_t, std::array<float, 4>>>& constants,
@@ -3665,7 +3854,7 @@ namespace zonetool::t7
 					ordered_json entry;
 					entry["image"] = image;
 					entry["semantic"] = t.semantic;
-					entry["samplerState"] = t.sampler_state;
+					entry["samplerState"] = sampler_state(t, inf);
 					entry["lastCharacter"] = t.last_character;
 					entry["firstCharacter"] = t.first_character;
 					entry["typeHash"] = t.type_hash;
@@ -3729,7 +3918,7 @@ namespace zonetool::t7
 			{
 				auto lit = load_program(material, "lit", { nullptr, nullptr, true });
 				use_vertex_colour(lit, inf);
-				const auto ldr_scale = bo3_template(material) == "emissive_decal" ? rel_hdr_exposure * 0.25f : 1.0f;
+				const auto ldr_scale = bo3_template(material) == "emissive_decal" ? get_rel_hdr_exposure(material) * 0.25f : 1.0f;
 				const auto falloff_scale = remove_emissive_falloff(lit) * ldr_scale;
 				const auto alpha_scaled = (lit.technique->stateMap && lit.technique->stateMap->blend[0].rgbSrc == 5)
 					|| bo3_template(material) == "emissive_decal";
@@ -3818,12 +4007,229 @@ namespace zonetool::t7
 					name.data(), peak, scale, peak > 0.0f ? "" : ": emits nothing at rest");
 			}
 
+			constexpr std::uint32_t hash_scroll0 = 1506292936u;
+			constexpr std::uint32_t hash_scroll1 = 1506292937u;
+			constexpr std::uint32_t hash_uv_anim = 1894494101u;
+
+			struct flow_motion
+			{
+				std::array<float, 2> mean{};
+				std::array<float, 2> spread{}; // main axis, one deviation long
+				float mean_length = 0.0f;
+			};
+
+			flow_motion measure_flow(const material_texture::decoded& flow)
+			{
+				double sum[2]{}, square[2]{}, product = 0.0, length = 0.0;
+				for (auto y = 0u; y < flow.height; y++)
+				{
+					for (auto x = 0u; x < flow.width; x++)
+					{
+						float t4[4];
+						flow.fetch(0, x, y, t4);
+						const auto fx = 1.0 - 2.0 * t4[0];
+						const auto fy = 2.0 * t4[1] - 1.0;
+						sum[0] += fx;
+						sum[1] += fy;
+						square[0] += fx * fx;
+						square[1] += fy * fy;
+						product += fx * fy;
+						length += std::sqrt(fx * fx + fy * fy);
+					}
+				}
+				const auto count = static_cast<double>(flow.width) * flow.height;
+				const double mean[2] = { sum[0] / count, sum[1] / count };
+				const auto xx = square[0] / count - mean[0] * mean[0];
+				const auto yy = square[1] / count - mean[1] * mean[1];
+				const auto xy = product / count - mean[0] * mean[1];
+				const auto deviation = std::sqrt(std::max((xx + yy) * 0.5 + std::hypot((xx - yy) * 0.5, xy), 0.0));
+				const auto angle = 0.5 * std::atan2(2.0 * xy, xx - yy);
+				return { { static_cast<float>(mean[0]), static_cast<float>(mean[1]) },
+					{ static_cast<float>(std::cos(angle) * deviation), static_cast<float>(std::sin(angle) * deviation) },
+					static_cast<float>(length / count) };
+			}
+
+			float water_normal_strength(const material_program& lit, const char* name, const flow_motion& motion)
+			{
+				const auto* adjust = find_variable(lit, name);
+				const auto scale = read_float(lit, adjust, 0);
+				const auto offset = read_float(lit, adjust, 1);
+				if (std::fabs(offset + scale * 0.5f) > 1e-4f * std::max(1.0f, std::fabs(scale)))
+				{
+					throw std::runtime_error(utils::string::va("water whose normal offset %g is not -%g / 2", offset, scale));
+				}
+				auto flow_scale = 1.0f;
+				if (const auto* with_flow = find_variable(lit, "scaleNormalsWithFlow"); with_flow && read_bool(lit, with_flow))
+				{
+					const auto* range = find_variable(lit, "normalsFlowScaleMin");
+					flow_scale = motion.mean_length * read_float(lit, range, 1) + read_float(lit, range, 0);
+				}
+				return scale * 0.5f * flow_scale;
+			}
+
+			float share_of_two_layers(const material_texture::decoded& normal, const float strength) // two layers tilt as much as one
+			{
+				constexpr auto count = 4096u;
+				std::vector<std::array<float, 2>> encoded(count);
+				auto wanted = 0.0f;
+				for (auto i = 0u; i < count; i++)
+				{
+					float texel[4];
+					normal.fetch(0, static_cast<std::uint32_t>(std::fmod(i * 0.7548776662466927, 1.0) * normal.width),
+						static_cast<std::uint32_t>(std::fmod(i * 0.5698402909980532, 1.0) * normal.height), texel);
+					const float n[3] = { (texel[0] * 2.0f - 1.0f) * strength, (texel[1] * 2.0f - 1.0f) * strength, 1.0f };
+					octahedral(n, encoded[i][0], encoded[i][1]);
+					wanted += std::hypot(n[0], n[1]) / std::hypot(n[0], n[1], n[2]) / count;
+				}
+				const auto tilt = [&](const float share)
+				{
+					auto sum = 0.0f;
+					for (auto i = 0u; i < count; i++)
+					{
+						const auto& a = encoded[i];
+						const auto& b = encoded[(i + count / 2) % count];
+						const auto g = (a[0] + b[0] - 1.0f) * 2.0f * share;
+						const auto h = (a[1] + b[1] - 1.0f) * 2.0f * share;
+						const auto x = (g + h) * 0.5f, y = (g - h) * 0.5f;
+						const auto z = std::max(1.0f - std::fabs(x) - std::fabs(y), 0.0f);
+						sum += std::hypot(x, y) / std::max(std::hypot(x, y, z), 1e-6f) / count;
+					}
+					return sum;
+				};
+				auto low = 0.0f, high = 1.0f;
+				for (auto i = 0; i < 16; i++)
+				{
+					const auto middle = (low + high) * 0.5f;
+					(tilt(middle) < wanted ? low : high) = middle;
+				}
+				return (low + high) * 0.5f;
+			}
+
+			image_levels flat_image(const std::array<std::uint8_t, 4>& texel)
+			{
+				image_levels image{ 4, 4 };
+				for (const auto texels : { 16u, 4u, 1u })
+				{
+					auto& level = image.rgba.emplace_back();
+					for (auto i = 0u; i < texels; i++)
+					{
+						level.insert(level.end(), texel.begin(), texel.end());
+					}
+				}
+				return image;
+			}
+
+			std::array<std::uint8_t, 4> normal_gloss_texel(const float n[3], const float gloss)
+			{
+				float g, a;
+				octahedral(n, g, a);
+				return { to_byte(iw7_gloss(gloss)), to_byte(g), 255, to_byte(a) };
+			}
+
+			void write_water_surface(const Material* material, const info& inf, worker& wk, const world_techset_donors::techset_donor& donor)
+			{
+				const auto lit = load_program(material, "lit", { .forward = true });
+				const auto* normal_binding = find_binding(lit, "normalMap");
+				const auto* flow_binding = find_binding(lit, "flowMap");
+				const auto normal = normal_binding ? material_texture::decode(normal_binding->image) : nullptr;
+				const auto flow = flow_binding ? material_texture::decode(flow_binding->image) : nullptr;
+				if (!normal || !flow)
+				{
+					throw std::runtime_error("water without a normal map or a flow map");
+				}
+				const auto gloss = std::clamp(read_float(lit, find_variable(lit, "normalAdjustAndGloss"), 2), 0.0f, 1.0f);
+				const auto speed = read_float(lit, find_variable(lit, "flowParams"), 1);
+				const auto motion = measure_flow(*flow);
+				const auto strength = water_normal_strength(lit, "normalAdjustAndGloss", motion);
+				const auto share = share_of_two_layers(*normal, strength);
+
+				image_levels ng_levels{ normal->width, normal->height };
+				for (auto l = 0u; l < normal->level_count(); l++)
+				{
+					timed _(stage_ns.pack);
+					std::uint32_t w, h;
+					normal->level_size(l, w, h);
+					auto& level = ng_levels.rgba.emplace_back(static_cast<std::size_t>(w) * h * 4);
+					for (auto i = 0u; i < w * h; i++)
+					{
+						float texel[4];
+						normal->fetch(l, i % w, i / w, texel);
+						const float n[3] = { (texel[0] * 2.0f - 1.0f) * strength, (texel[1] * 2.0f - 1.0f) * strength, 1.0f };
+						std::ranges::copy(normal_gloss_texel(n, gloss), &level[i * 4]);
+					}
+				}
+
+				const auto base = image_base_name(inf.name);
+				const auto cs_name = base + "_packed_cs", ng_name = base + "_packed_ng";
+				claim_image(cs_name, inf.name, false);
+				claim_image(ng_name, inf.name, false);
+				total_image_bytes += write_image(cs_name, flat_image({ 255, 255, 255, to_byte(0.02f) }), DXGI_FORMAT_BC7_UNORM,
+					zonetool::iw7::TS_COLOR_SPECULAR_MAP, 0x2300, wk.gpu.get());
+				total_image_bytes += write_image(ng_name, ng_levels, DXGI_FORMAT_BC7_UNORM, zonetool::iw7::TS_NORMAL_OCCLUSSION_GLOSS_MAP, 0x308,
+					wk.gpu.get());
+
+				constexpr auto second_scale = 0.55f;
+				const std::array<float, 4> scroll0 = { share, 1.0f, (motion.mean[0] + motion.spread[0]) * speed, (motion.mean[1] + motion.spread[1]) * speed };
+				const std::array<float, 4> scroll1 = { share, second_scale, (motion.mean[0] - motion.spread[0]) * speed * second_scale,
+					(motion.mean[1] - motion.spread[1]) * speed * second_scale };
+				write_material_json(inf.name, donor, inf, iw7_state_flags(donor, lit.technique),
+					{ { hash_scroll0, scroll0 }, { hash_scroll1, scroll1 }, { hash_uv_anim, { 0.0f, 0.0f, 0.0f, 0.0f } },
+						{ r_hash_string("colorTint"), { 1.0f, 1.0f, 1.0f, 1.0f } } },
+					{ { hash_color_map, cs_name }, { hash_normal_map, ng_name } });
+				ZONETOOL_INFO("water %s: normal strength %.3f as two layers of %.3f, scrolls (%.3f, %.3f) and (%.3f, %.3f) periods a second, gloss %.2f",
+					inf.name.data(), strength, share, scroll0[2], scroll0[3], scroll1[2], scroll1[3], gloss);
+			}
+
+			void write_water_foam(const Material* material, const info& inf, worker& wk, const world_techset_donors::techset_donor& donor)
+			{
+				const auto lit = load_program(material, "lit", { .forward = true });
+				const auto* tint = find_variable(lit, "foamColor");
+				const auto& foam = water_layers::material_of(material).foam;
+
+				image_levels ar_levels{ foam.size[0], foam.size[1] };
+				for (auto l = 0u; l < mip_count(foam.size[0], foam.size[1]); l++)
+				{
+					timed _(stage_ns.pack);
+					const auto w = std::max(1u, foam.size[0] >> l), h = std::max(1u, foam.size[1] >> l);
+					auto& level = ar_levels.rgba.emplace_back(static_cast<std::size_t>(w) * h * 4, std::uint8_t{ 255 });
+					parallel_for(h, [&](const std::uint32_t y, std::uint32_t)
+					{
+						for (auto x = 0u; x < w; x++)
+						{
+							const auto amount = foam.amount((static_cast<float>(x) + 0.5f) / static_cast<float>(w),
+								(static_cast<float>(y) + 0.5f) / static_cast<float>(h), 1.0f / static_cast<float>(w), 1.0f / static_cast<float>(h));
+							auto* texel = &level[(static_cast<std::size_t>(y) * w + x) * 4];
+							texel[0] = to_byte(foam.base(amount));
+							texel[1] = to_byte(foam.threshold(amount));
+						}
+					});
+				}
+
+				std::array<std::uint8_t, 4> colour{};
+				for (auto c = 0u; c < 3; c++)
+				{
+					colour[c] = to_byte(std::sqrt(std::clamp(read_float(lit, tint, c), 0.0f, 1.0f)));
+				}
+				constexpr float flat[3] = { 0.0f, 0.0f, 1.0f };
+				const auto base = image_base_name(inf.name);
+				const auto cs_name = base + "_packed_cs", ng_name = base + "_packed_ng", ar_name = base + "_packed_ar";
+				claim_image(cs_name, inf.name, false);
+				claim_image(ng_name, inf.name, false);
+				claim_image(ar_name, inf.name, false);
+				total_image_bytes += write_image(cs_name, flat_image(colour), DXGI_FORMAT_BC7_UNORM, zonetool::iw7::TS_COLOR_SPECULAR_MAP, 0x2300,
+					wk.gpu.get());
+				total_image_bytes += write_image(ng_name, flat_image(normal_gloss_texel(flat, 0.0f)), DXGI_FORMAT_BC7_UNORM,
+					zonetool::iw7::TS_NORMAL_OCCLUSSION_GLOSS_MAP, 0x308, wk.gpu.get());
+				total_image_bytes += write_image(ar_name, ar_levels, DXGI_FORMAT_BC7_UNORM, zonetool::iw7::TS_ALPHA_REVEAL_THICKNESS_MAP, 0x300,
+					wk.gpu.get());
+				write_material_json(inf.name, donor, inf, iw7_state_flags(donor, lit.technique),
+					{ { hash_uv_anim, { foam.scroll[0], foam.scroll[1], 0.0f, 0.0f } }, { r_hash_string("revealParams"), { foam.softness, 0.5f, 0.0f, 0.0f } },
+						{ r_hash_string("colorTint"), { 1.0f, 1.0f, 1.0f, 1.0f } } },
+					{ { hash_color_map, cs_name }, { hash_normal_map, ng_name }, { hash_spec_occlusion_map, ar_name } });
+			}
+
 			void write_water(const Material* material, const info& inf, worker& wk, const world_techset_donors::techset_donor& donor)
 			{
-				constexpr std::uint32_t hash_scroll0 = 1506292936u;
-				constexpr std::uint32_t hash_scroll1 = 1506292937u;
-				constexpr std::uint32_t hash_uv_anim = 1894494101u;
-
 				const auto lit = load_program(material, "lit", { nullptr, nullptr, true });
 				const auto shore = bo3_template(material).starts_with("water_shore_flow");
 				const auto value = [&](const char* name, const std::uint32_t component) -> std::optional<float>
@@ -3919,62 +4325,15 @@ namespace zonetool::t7
 					const material_texture::texture sampler(depth_ramp, depth_binding->u, depth_binding->v);
 					const auto width = static_cast<float>(depth_ramp->width);
 					ramp_alpha = { ramp_at(sampler, 0.5f / width)[3], ramp_at(sampler, 0.5f)[3], ramp_at(sampler, (width - 0.5f) / width)[3] };
-					if (!inf.water_depths.empty())
-					{
-						double sum = 0.0;
-						for (const auto d : inf.water_depths)
-						{
-							const auto u = std::clamp(std::log2(2.0f * d + 1.0f) / 12.0f, 0.0f, 1.0f);
-							sum += ramp_at(sampler, u)[3];
-						}
-						depth_weight = static_cast<float>(sum / static_cast<double>(inf.water_depths.size()));
-					}
-					else
-					{
-						depth_weight = ramp_alpha[2];
-					}
+					depth_weight = ramp_alpha[2];
 				}
 				const auto opacity = shore ? 1.0f : std::clamp(required("opacityScale", 0), 0.0f, 1.0f) * depth_weight;
 
 				const auto gloss = std::clamp(shore ? required("reflectionGloss", 0) : required("normalAdjustAndGloss", 2), 0.0f, 1.0f);
-				const auto* scale_name = shore ? "normalScale" : "normalAdjustAndGloss";
-				const auto scale = required(scale_name, 0);
-				const auto offset = required(scale_name, 1);
-				if (std::fabs(offset + scale * 0.5f) > 1e-4f * std::max(1.0f, std::fabs(scale)))
-				{
-					throw std::runtime_error(utils::string::va("water whose normal offset %g is not -%g / 2", offset, scale));
-				}
 				const auto speed = required("flowParams", 1);
-
-				double mean[2] = { 0.0, 0.0 };
-				double mean_length = 0.0;
-				{
-					std::uint32_t w, h;
-					flow->level_size(0, w, h);
-					for (auto y = 0u; y < h; y++)
-					{
-						for (auto x = 0u; x < w; x++)
-						{
-							float t4[4];
-							flow->fetch(0, x, y, t4);
-							const auto fx = 1.0 - 2.0 * t4[0];
-							const auto fy = 2.0 * t4[1] - 1.0;
-							mean[0] += fx;
-							mean[1] += fy;
-							mean_length += std::sqrt(fx * fx + fy * fy);
-						}
-					}
-					mean[0] /= static_cast<double>(w) * h;
-					mean[1] /= static_cast<double>(w) * h;
-					mean_length /= static_cast<double>(w) * h;
-				}
-				auto flow_scale = 1.0f;
-				if (const auto* with_flow = find_variable(lit, "scaleNormalsWithFlow"); with_flow && read_bool(lit, with_flow))
-				{
-					flow_scale = static_cast<float>(mean_length) * required("normalsFlowScaleMin", 1) + required("normalsFlowScaleMin", 0);
-				}
-				const auto strength = scale * 0.5f * flow_scale;
-				const std::array<float, 2> scroll = { static_cast<float>(mean[0]) * speed, static_cast<float>(mean[1]) * speed };
+				const auto motion = measure_flow(*flow);
+				const auto strength = water_normal_strength(lit, shore ? "normalScale" : "normalAdjustAndGloss", motion);
+				const std::array<float, 2> scroll = { motion.mean[0] * speed, motion.mean[1] * speed };
 
 				const auto levels_of = [&](const std::shared_ptr<const material_texture::decoded>& d, const auto& texel)
 				{
@@ -4043,8 +4402,8 @@ namespace zonetool::t7
 				const std::string colour_text = colour ? colour_source
 					: utils::string::va("%s (%.4f, %.4f, %.4f)", colour_source, tint[0], tint[1], tint[2]);
 				const auto weight = opacity * std::clamp(tint[3], 0.0f, 1.0f);
-				const std::string flow_text = utils::string::va("flow (%.3f, %.3f) x %.3f a second, normal strength %.3f (a %.3f / 2 x flow scale %.3f)",
-					mean[0], mean[1], speed, strength, scale, flow_scale);
+				const std::string flow_text = utils::string::va("flow (%.3f, %.3f) x %.3f a second, normal strength %.3f", motion.mean[0], motion.mean[1],
+					speed, strength);
 
 				if (inf.model)
 				{
@@ -4379,13 +4738,14 @@ namespace zonetool::t7
 			}
 		}
 
-		std::optional<alpha_mask> alpha_mask_of(const Material* material)
+		std::optional<alpha_mask> alpha_mask_of(const Material* material, const std::string& technique)
 		{
 			static std::mutex mutex;
-			static std::unordered_map<const Material*, std::optional<alpha_mask>> cache;
+			static std::map<std::pair<const Material*, std::string>, std::optional<alpha_mask>> cache;
+			const std::pair key{ material, technique };
 			{
 				std::lock_guard _(mutex);
-				if (const auto found = cache.find(material); found != cache.end())
+				if (const auto found = cache.find(key); found != cache.end())
 				{
 					return found->second;
 				}
@@ -4393,7 +4753,7 @@ namespace zonetool::t7
 			std::optional<alpha_mask> result;
 			try
 			{
-				const auto mp = load_program(material, "gbuffer");
+				const auto mp = load_program(material, technique.data());
 				if (mp.taint.discard_textures.any())
 				{
 					const auto [binding, channel] = coverage_source(mp, true, false);
@@ -4440,7 +4800,33 @@ namespace zonetool::t7
 			{
 			}
 			std::lock_guard _(mutex);
-			return cache.emplace(material, std::move(result)).first->second;
+			return cache.emplace(key, std::move(result)).first->second;
+		}
+
+		bool shadow_discarded(const Material* material)
+		{
+			if (!writes_backlit(material))
+			{
+				return false;
+			}
+			const auto mask = alpha_mask_of(material, "build shadowmap depth");
+			if (!mask)
+			{
+				return false;
+			}
+			for (auto y = 0u; y < mask->image->height; y++)
+			{
+				for (auto x = 0u; x < mask->image->width; x++)
+				{
+					float texel[4];
+					mask->image->fetch(0, x, y, texel);
+					if (texel[mask->channel] >= 0.5f)
+					{
+						return false;
+					}
+				}
+			}
+			return true;
 		}
 
 		std::string bo3_template(const Material* material)
@@ -4514,6 +4900,7 @@ namespace zonetool::t7
 			programs.clear();
 			material_texture::clear_cache();
 			total_image_bytes = 0;
+			rel_hdr_exposures.clear();
 			rel_hdr_exposure = 1.0f;
 			{
 				std::lock_guard written(written_mutex);
@@ -4700,7 +5087,6 @@ namespace zonetool::t7
 					.add_value(l.tile_width)
 					.add_value(l.tile_height)
 					.add_value(a.expected)
-					.add_value(rel_hdr_exposure)
 					.add_value(underlying_gloss)
 					.add_value(max_image_size());
 
@@ -5023,6 +5409,68 @@ namespace zonetool::t7
 			for (auto c = 0u; c < 2; c++)
 			{
 				g.distortion_scale[c] = value("distortionScale", c, g.distortion_scale[c]);
+			}
+			return g;
+		}
+
+		float read_shadow_opacity(const Material* material)
+		{
+			if (!has_technique(material->techniqueSet, "build shadowmap depth"))
+			{
+				return 0.0f;
+			}
+			const auto depth = load_program(material, "build shadowmap depth", { .forward = true, .constants_only = true });
+			return read_float(depth, find_variable(depth, "translucentShadowOpacity"), 0);
+		}
+
+		water_globals read_water_globals(const Material* material)
+		{
+			const auto lit = load_program(material, "lit", { .forward = true });
+			const auto value = [&](const char* name, const std::uint32_t component)
+			{
+				const auto* v = find_variable(lit, name);
+				if (!v)
+				{
+					throw std::runtime_error(utils::string::va("%s: water without %s", material->name, name));
+				}
+				return read_float(lit, v, component);
+			};
+			const auto texture = [&](const char* name)
+			{
+				const auto* binding = find_binding(lit, name);
+				const auto image = binding ? material_texture::decode(binding->image) : nullptr;
+				return image ? std::make_shared<const material_texture::texture>(image, binding->u, binding->v) : nullptr;
+			};
+
+			water_globals g{};
+			g.opacity = std::clamp(value("opacityScale", 1), 0.0f, 1.0f);
+			g.depth_ramp = texture("rColorRamp");
+			g.flow = texture("flowMap");
+			const auto colour = texture("colorMap");
+			if (!g.depth_ramp || !g.flow || !colour)
+			{
+				throw std::runtime_error(utils::string::va("%s: water without a colour map, a depth ramp or a flow map", material->name));
+			}
+			for (auto i = 0u; i < g.view_colour.size(); i++)
+			{
+				colour->sample((static_cast<float>(i) + 0.5f) / static_cast<float>(g.view_colour.size()), 0.0f, 0.0f, 0, 0, g.view_colour[i].data());
+			}
+
+			const auto* with_foam = find_variable(lit, "useFoam");
+			g.foam = with_foam && read_bool(lit, with_foam) ? texture("foamBase") : nullptr;
+			if (g.foam)
+			{
+				g.foam_scale = value("foamColorScale", 0);
+				g.foam_power = { value("foamSpacing", 0), value("foamSpacing", 1) };
+				g.foam_feather = value("foamZFeather", 0);
+				for (auto i = 0u; i < 4; i++)
+				{
+					const auto* pair = i < 2 ? "01" : "23";
+					const auto tiling = read_vertex_constant(material, lit, utils::string::va("foamMaskScale%s", pair));
+					const auto speed = read_vertex_constant(material, lit, utils::string::va("foamMaskScroll%s", pair));
+					g.foam_tiling[i] = { tiling[i % 2 * 2], tiling[i % 2 * 2 + 1] };
+					g.foam_speed[i] = { speed[i % 2 * 2], speed[i % 2 * 2 + 1] };
+				}
 			}
 			return g;
 		}
@@ -5393,7 +5841,7 @@ namespace zonetool::t7
 
 			std::uint64_t material_cache_fingerprint(const Material* material, const info& inf, const plan& p)
 			{
-				constexpr std::uint32_t bake_cache_revision = 4;
+				constexpr std::uint32_t bake_cache_revision = 7;
 				fingerprint fp;
 				fp.add_value(bake_cache_revision).add_value(max_image_size());
 				if (material && readable(material, sizeof(Material)))
@@ -5527,6 +5975,8 @@ namespace zonetool::t7
 					.add_value(p.uv_origin[1])
 					.add_value(p.uv_span[0])
 					.add_value(p.uv_span[1])
+					.add_value(p.uv_clamp[0])
+					.add_value(p.uv_clamp[1])
 					.add_value(p.reduced)
 					.add_value(p.decal)
 					.add_value(p.alpha_test)
@@ -5548,13 +5998,24 @@ namespace zonetool::t7
 					.add_value(p.writes_gloss)
 					.add_value(p.writes_specular)
 					.add_value(p.writes_occlusion)
-					.add_value(rel_hdr_exposure)
-					.add_value(underlying_gloss)
-					.add_value(inf.water_depths.size());
-				if (!inf.water_depths.empty())
+					.add_value(get_rel_hdr_exposure(material))
+					.add_value(underlying_gloss);
+				if (p.water)
 				{
-					fp.add(std::string_view(reinterpret_cast<const char*>(inf.water_depths.data()),
-						inf.water_depths.size() * sizeof(float)));
+					const auto layer = water_layers::layer_of(material);
+					fp.add_value(static_cast<std::uint32_t>(layer));
+					if (layer == water_layers::layer::foam)
+					{
+						const auto& foam = water_layers::material_of(material).foam;
+						fp.add_value(foam.scale)
+							.add_value(foam.repeats)
+							.add_value(foam.size)
+							.add_value(foam.scroll)
+							.add_value(foam.base_power)
+							.add_value(foam.reveal_power)
+							.add_value(foam.reveal_floor)
+							.add_value(foam.softness);
+					}
 				}
 				return fp.value();
 			}
@@ -5754,7 +6215,9 @@ namespace zonetool::t7
 			}
 			if (p.water)
 			{
-				write_water(material, inf, wk, *donor);
+				const auto layer = water_layers::layer_of(material);
+				(layer == water_layers::layer::water ? write_water_surface : layer == water_layers::layer::foam ? write_water_foam : write_water)(
+					material, inf, wk, *donor);
 				return finish();
 			}
 			auto* const gpu = wk.gpu.get();
@@ -6243,10 +6706,8 @@ namespace zonetool::t7
 					total_image_bytes += write_image(name_r, coverage, DXGI_FORMAT_BC1_UNORM, zonetool::iw7::TS_ALPHA_REVEAL_THICKNESS_MAP, 0x300, gpu);
 					images.push_back({ hash_spec_occlusion_map, name_r });
 
-					const auto soft = read_float(mp, find_variable(mp, "alphaRevealSoftEdge"), 0);
-					const auto ramp = std::clamp(read_float(mp, find_variable(mp, "alphaRevealRamp"), 0), 0.0f, 1.0f);
-					const auto fitted = soft * std::pow(0.5f, ramp - 0.5f);
-					constants.push_back({ r_hash_string("revealParams"), { fitted, 0.5f, 0.0f, 0.0f } });
+					const auto [soft, ramp] = read_reveal(mp);
+					constants.push_back({ r_hash_string("revealParams"), { iw7_reveal_soft_edge(soft, ramp), 0.5f, 0.0f, 0.0f } });
 				}
 				else if (slot && !slot->a.empty())
 				{
@@ -6639,7 +7100,7 @@ namespace zonetool::t7
 									eq_inf.camera_region = eq_donor->camera_region;
 									eq_inf.casts_shadow = false;
 									eq_inf.lightmapped = false;
-									const auto em_val = (emissive_scale > 0.0f ? emissive_scale : hdr_scale * tint_peak) * map::bo3_light_scale;
+									const auto em_val = emissive_scale > 0.0f ? emissive_scale / get_rel_hdr_exposure(material) : hdr_scale * tint_peak;
 									const std::vector<std::pair<std::uint32_t, std::array<float, 4>>> eq_consts = {
 										{ 1128936273u, { static_cast<float>(cols), static_cast<float>(rows), 1.0f, 1.0f } },
 										{ 1300144692u, { 60000.0f, 1.0f / 60000.0f, 1.0f / 60000.0f, std::numeric_limits<float>::quiet_NaN() } },
@@ -6917,6 +7378,38 @@ namespace zonetool::t7
 				}
 			}
 
+			if (p.transmits)
+			{
+				std::array<double, 3> scatter{}, albedo{};
+				auto top_other = top;
+				top_other.parity_shift = 1;
+				for (const auto& t : tiles_of(p.width, p.height))
+				{
+					const auto same = eval.run(top, t);
+					const auto other = p.coloured_specular ? eval.run(top_other, t, 4) : std::vector<texel_out>{};
+					for (const auto& texel : decode_gbuffer(same, p.coloured_specular ? &other : nullptr, t, false))
+					{
+						for (auto c = 0u; c < 3; c++)
+						{
+							scatter[c] += std::max(texel.f0[c], 0.0f);
+							albedo[c] += std::max(texel.albedo[c], 0.0f);
+						}
+					}
+				}
+				std::array<float, 4> absorption{ 0.0f, 0.0f, 0.0f, 1.0f };
+				for (auto c = 0u; c < 3; c++)
+				{
+					absorption[c] = albedo[c] > 0.0 ? static_cast<float>(scatter[c] / albedo[c]) : 0.0f;
+				}
+				constants.push_back({ r_hash_string("absorptionScale"), absorption });
+				constants.push_back({ r_hash_string("subsurfaceParams"), { 1.0f, 0.0f, 1.0f, 1.0f } });
+				constants.push_back({ r_hash_string("flagParms"), { 0.0f, 0.0f, 0.0f, 0.0f } });
+				constants.push_back({ r_hash_string("colorTint"), { 1.0f, 1.0f, 1.0f, 1.0f } });
+				backlit_converted = true;
+				ZONETOOL_INFO("world material %s: light passes through as %.3g %.3g %.3g of its albedo, %s", name.data(), absorption[0], absorption[1],
+					absorption[2], inf.casts_shadow ? "casts a shadow" : "casts no shadow");
+			}
+
 			const auto is_fxanim_veg = bo3_template(material) == "fxanim_vegetation";
 			if (!backlit_converted && (backlit || is_fxanim_veg) && inf.model && p.alpha_test && !p.decal && !p.surface
 				&& !p.forward_emissive && !p.detail
@@ -7059,14 +7552,16 @@ namespace zonetool::t7
 			underlying_gloss = gloss;
 		}
 
-		void set_rel_hdr_exposure(const float luminance)
+		void set_rel_hdr_exposure(std::unordered_map<const Material*, float> values, const float other)
 		{
-			rel_hdr_exposure = std::max(1.0f, luminance);
+			rel_hdr_exposures = std::move(values);
+			rel_hdr_exposure = other;
 		}
 
-		float get_rel_hdr_exposure()
+		float get_rel_hdr_exposure(const Material* material)
 		{
-			return rel_hdr_exposure;
+			const auto found = rel_hdr_exposures.find(material);
+			return found == rel_hdr_exposures.end() ? rel_hdr_exposure : found->second;
 		}
 
 		float estimate_underlying_gloss(const std::vector<const Material*>& materials)

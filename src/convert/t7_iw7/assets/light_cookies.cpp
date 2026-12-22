@@ -46,13 +46,18 @@ namespace zonetool::t7
 				return { out[0] / length, out[1] / length, out[2] / length };
 			}
 
+			float luminance(const slice& cookie, const std::size_t texel)
+			{
+				const auto* p = &cookie.rgba[texel * 4];
+				return 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2];
+			}
+
 			std::vector<float> cloud_cover(const slice& cookie)
 			{
 				std::vector<float> cover(static_cast<std::size_t>(cookie.width) * cookie.height);
 				for (auto i = 0u; i < cover.size(); i++)
 				{
-					const auto* p = &cookie.rgba[i * 4];
-					cover[i] = 1.0f - std::clamp(0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2], 0.0f, 1.0f);
+					cover[i] = 1.0f - std::clamp(luminance(cookie, i), 0.0f, 1.0f);
 				}
 				return cover;
 			}
@@ -174,6 +179,61 @@ namespace zonetool::t7
 				std::memcpy(&out.rgba[static_cast<std::size_t>(y) * out.width * 4], image->pixels + y * image->rowPitch, out.width * 4 * sizeof(float));
 			}
 			return out;
+		}
+
+		double luminance_at(const slice& cookie, const double u, const double v)
+		{
+			const auto x = static_cast<std::size_t>((u - std::floor(u)) * cookie.width) % cookie.width;
+			const auto y = static_cast<std::size_t>((v - std::floor(v)) * cookie.height) % cookie.height;
+			return luminance(cookie, y * cookie.width + x);
+		}
+
+		double mean_luminance(const slice& cookie)
+		{
+			auto sum = 0.0;
+			const auto count = static_cast<std::size_t>(cookie.width) * cookie.height;
+			for (auto i = std::size_t{ 0 }; i < count; i++)
+			{
+				sum += luminance(cookie, i);
+			}
+			return sum / static_cast<double>(count);
+		}
+
+		bool is_round(const slice& cookie)
+		{
+			struct ring
+			{
+				double count = 0.0;
+				double sum = 0.0;
+				double square_sum = 0.0;
+			};
+			std::array<ring, 32> rings{};
+			ring disc{};
+			for (auto y = 0u; y < cookie.height; y++)
+			{
+				for (auto x = 0u; x < cookie.width; x++)
+				{
+					const auto distance = std::hypot((x + 0.5) / cookie.width - 0.5, (y + 0.5) / cookie.height - 0.5) * 2.0;
+					if (distance >= 1.0)
+					{
+						continue;
+					}
+					const double value = luminance(cookie, static_cast<std::size_t>(y) * cookie.width + x);
+					for (auto* r : { &rings[static_cast<std::size_t>(distance * rings.size())], &disc })
+					{
+						r->count += 1.0;
+						r->sum += value;
+						r->square_sum += value * value;
+					}
+				}
+			}
+			const auto deviation = [](const ring& r) { return r.count > 0.0 ? r.square_sum - r.sum * r.sum / r.count : 0.0; };
+			auto residual = 0.0;
+			for (const auto& r : rings)
+			{
+				residual += deviation(r);
+			}
+			return residual < deviation(disc) * 0.25;
 		}
 
 		std::string sun_cloud_keys(const GfxWorld* world)

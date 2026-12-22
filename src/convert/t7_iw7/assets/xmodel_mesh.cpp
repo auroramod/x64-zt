@@ -367,6 +367,7 @@ namespace zonetool::t7
 
 						new_surf->verts0.packedVerts0 = allocator.allocate_array<zonetool::iw7::GfxPackedVertex>(new_surf->vertCount);
 
+						const auto transform = transforms.empty() ? surface_transform{} : transforms[i];
 						for (auto j = 0; j < new_surf->vertCount; j++)
 						{
 							new_surf->verts0.packedVerts0[j].xyz[0] = positions[j][0];
@@ -378,11 +379,10 @@ namespace zonetool::t7
 								model_offset::apply_point(offset, new_surf->verts0.packedVerts0[j].xyz);
 							}
 
-							const auto& transform = transforms.empty() ? surface_transform{} : transforms[i];
 							new_surf->verts0.packedVerts0[j].color.array[0] = transform.white_rgb ? 255 : verts[j].Color[0];
 							new_surf->verts0.packedVerts0[j].color.array[1] = transform.white_rgb ? 255 : verts[j].Color[1];
 							new_surf->verts0.packedVerts0[j].color.array[2] = transform.white_rgb ? 255 : verts[j].Color[2];
-							new_surf->verts0.packedVerts0[j].color.array[3] = verts[j].Color[3];
+							new_surf->verts0.packedVerts0[j].color.array[3] = transform.alpha(verts[j].Color[3]);
 
 							new_surf->verts0.packedVerts0[j].texCoord.packed = texcoord(verts[j], transform);
 
@@ -531,6 +531,14 @@ namespace zonetool::t7
 				return true;
 			}
 
+			bool skinned(const XModelMesh* asset)
+			{
+				return std::any_of(asset->surfs, asset->surfs + asset->numSurfs, [](const XSurface& surf)
+				{
+					return (surf.flags & XSURFACE_FLAG_SKINNED) != 0;
+				});
+			}
+
 			void model_space_vertices(XModelMesh* asset, std::vector<std::array<float, 6>>& out)
 			{
 				std::vector<std::uint8_t> streamed;
@@ -657,6 +665,26 @@ namespace zonetool::t7
 				return true;
 			}
 
+			std::vector<float> placed_triangles(XModelMesh* asset, const unsigned int surface, const float* origin, const float (*axis)[3],
+				const float scale)
+			{
+				std::vector<float> out;
+				const auto count = static_cast<unsigned int>(asset->surfs[surface].triCount);
+				for (auto first = 0u; first < count; first += 4096)
+				{
+					std::vector<zonetool::iw7::GfxWorldVertex> verts;
+					std::vector<unsigned short> indices;
+					if (append_placed_world(asset, surface, first, std::min(4096u, count - first), origin, axis, scale, verts, indices, 0xFFFF))
+					{
+						for (const auto index : indices)
+						{
+							out.insert(out.end(), verts[index].xyz, verts[index].xyz + 3);
+						}
+					}
+				}
+				return out;
+			}
+
 			bool append_placed(XModelMesh* asset, const unsigned int surface, const surface_transform& transform, const float* origin,
 				const float (*axis)[3], const float scale, const float* center, std::vector<zonetool::iw7::GfxPackedVertex>& verts,
 				std::vector<zonetool::iw7::Face>& faces, const float visibility)
@@ -708,7 +736,7 @@ namespace zonetool::t7
 					v.color.array[0] = transform.white_rgb ? 255 : stream[j].Color[0];
 					v.color.array[1] = transform.white_rgb ? 255 : stream[j].Color[1];
 					v.color.array[2] = transform.white_rgb ? 255 : stream[j].Color[2];
-					v.color.array[3] = stream[j].Color[3];
+					v.color.array[3] = transform.alpha(stream[j].Color[3]);
 					v.texCoord.packed = texcoord(stream[j], transform);
 
 					float n[3], t[3], wn[3], wt[3];
@@ -832,7 +860,7 @@ namespace zonetool::t7
 					v.color.array[0] = transform.white_rgb ? 255 : stream[j].Color[0];
 					v.color.array[1] = transform.white_rgb ? 255 : stream[j].Color[1];
 					v.color.array[2] = transform.white_rgb ? 255 : stream[j].Color[2];
-					v.color.array[3] = stream[j].Color[3];
+					v.color.array[3] = transform.alpha(stream[j].Color[3]);
 					v.texCoord.packed = texcoord(stream[j], transform);
 
 					float n[3], t[3], sn[3], st[3], wn[3], wt[3];

@@ -17,7 +17,6 @@ namespace zonetool::t7
 			namespace
 			{
 				constexpr auto min_roundness = 0.00048828125f;
-				constexpr auto widest_cone = 0.25;
 				constexpr auto pool_size = std::size_t{ 5000 };
 
 				vec3 add(const vec3& a, const vec3& b, const double scale = 1.0)
@@ -151,6 +150,16 @@ namespace zonetool::t7
 					return light.spot ? dot(sub(p, light.origin), light.axis) : length(sub(p, light.origin));
 				}
 
+				double cookie_level(const bo3_light& light, const double x, const double y) // 0x141C4BB20
+				{
+					const auto& config = *light.config;
+					const auto along_u = config.cookieScale[0] * x, along_v = config.cookieScale[1] * y;
+					const auto cos_angle = std::cos(config.cookieAngle), sin_angle = std::sin(config.cookieAngle);
+					const auto u = 0.5 * (along_u * cos_angle + along_v * sin_angle) + 0.5 + config.cookieOffset[0];
+					const auto v = 0.5 * (along_u * sin_angle - along_v * cos_angle) + 0.5 + config.cookieOffset[1];
+					return light_cookies::luminance_at(*light.cookie, u, v);
+				}
+
 				double bo3_level(const bo3_light& light, const vec3& p, const vec3& normal, const bool two_sided) // 0x141C4FB90 uploads the constants
 				{
 					const auto& config = *light.config;
@@ -175,7 +184,12 @@ namespace zonetool::t7
 							return 0.0;
 						}
 						depth = projected[3] - light.ortho;
-						shape = cone_shape(light, std::abs(projected[0] / projected[3]), std::abs(projected[1] / projected[3]));
+						const auto x = projected[0] / projected[3], y = projected[1] / projected[3];
+						shape = cone_shape(light, std::abs(x), std::abs(y));
+						if (light.cookie && shape > 0.0)
+						{
+							shape *= cookie_level(light, x, y);
+						}
 					}
 
 					const auto range = std::max(static_cast<double>(config.cut_off) - config.cut_on, 0.001);
@@ -247,7 +261,7 @@ namespace zonetool::t7
 				bool in_widest_cone(const bo3_light& light, const vec3& p)
 				{
 					const auto from_behind = sub(p, add(light.origin, light.axis, -16.0));
-					return dot(from_behind, light.axis) >= widest_cone * length(from_behind);
+					return dot(from_behind, light.axis) >= light.widest_cone * length(from_behind);
 				}
 
 				bool shadowed(const world_lightmap::sun_blockers& blockers, const bo3_light& light, const vec3& emitter, const double near_plane,
@@ -305,6 +319,33 @@ namespace zonetool::t7
 					for_each_patch(triangle{ ab, t[1], bc }, area * 0.25, light, reach, visit);
 					for_each_patch(triangle{ ca, bc, t[2] }, area * 0.25, light, reach, visit);
 					for_each_patch(triangle{ ab, bc, ca }, area * 0.25, light, reach, visit);
+				}
+
+				vec3 random_point_in(const bo3_light& light, std::mt19937& random)
+				{
+					const auto cut_off = static_cast<double>(light.config->cut_off);
+					std::uniform_real_distribution unit(-1.0, 1.0);
+					if (!light.spot)
+					{
+						vec3 offset{};
+						do
+						{
+							offset = { unit(random), unit(random), unit(random) };
+						}
+						while (length(offset) > 1.0);
+						return add(light.origin, offset, cut_off);
+					}
+
+					const auto& m = light.config->nonSunShadowTransform;
+					const auto furthest = cut_off + light.ortho;
+					const auto nearest = light.ortho / furthest;
+					const auto depth = furthest * std::cbrt(std::lerp(nearest * nearest * nearest, 1.0, unit(random) * 0.5 + 0.5));
+					auto p = add(light.apex, light.axis, depth);
+					for (auto c = 0; c < 2; c++)
+					{
+						p = add(p, normalized({ m[0][c], m[1][c], m[2][c] }), depth * light.slope[c] * light.outer[c] * unit(random));
+					}
+					return p;
 				}
 
 				lit_region measure(const bo3_light& light, const std::vector<sample>& samples)
@@ -401,11 +442,18 @@ namespace zonetool::t7
 						const auto outer = std::max(equal_area_slope(light, light.outer), 1e-6);
 						const auto softness = equal_area_slope(light, light.inner) / outer;
 						const auto tangent = outer * (lit.depth + light.ortho) / std::max(lit.depth - shift, 1.0);
-						for (const auto width : { 0.8, 1.0, 1.25 })
+						std::vector widths{ 0.8, 1.0, 1.25 };
+						std::vector inners{ softness, 0.7 };
+						if (light.cookie)
 						{
-							for (const auto inner : { softness, 0.7 })
+							widths.insert(widths.end(), { 0.35, 0.5, 0.65 });
+							inners.push_back(0.2);
+						}
+						for (const auto width : widths)
+						{
+							for (const auto inner : inners)
 							{
-								base.cos_outer = std::clamp(cos_of_tan(tangent * width), widest_cone, 0.997);
+								base.cos_outer = std::clamp(cos_of_tan(tangent * width), light.widest_cone, 0.997);
 								base.cos_inner = std::clamp(cos_of_tan(tangent * width * inner), base.cos_outer + 0.002, 0.9999);
 								for (const auto radius : { reach, reach / std::max(base.cos_outer, 0.5), *last / 0.8 })
 								{
@@ -424,11 +472,11 @@ namespace zonetool::t7
 					const auto far_fade = (1.0 - std::clamp(static_cast<double>(config.far_edge), 0.0, 0.999)) * (config.cut_off - config.cut_on);
 					for (auto shape : shapes)
 					{
-						for (const auto bulb_radius : { 1.0, 2.0, 4.0, 8.0, 12.0 })
+						for (const auto bulb_radius : { 1.0, 2.0, 4.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0 })
 						{
-							if (bulb_radius > reach)
+							if (bulb_radius > 12.0 && bulb_radius * 2.0 < shape.radius) // visible highlight disc
 							{
-								break;
+								continue;
 							}
 							shape.bulb_radius = bulb_radius;
 							shape.falloff = 0.2;
@@ -508,12 +556,19 @@ namespace zonetool::t7
 					if (light.spot)
 					{
 						const auto widen = (cut_off + light.ortho) / cut_off;
-						out.cos_outer = std::clamp(cos_of_tan(equal_area_slope(light, light.outer) * widen), widest_cone, 0.997);
+						out.cos_outer = std::clamp(cos_of_tan(equal_area_slope(light, light.outer) * widen), light.widest_cone, 0.997);
 						out.cos_inner = std::clamp(cos_of_tan(equal_area_slope(light, light.inner) * widen), out.cos_outer + 0.002, 0.9999);
 						out.radius = cut_off / std::max(out.cos_outer, 0.5);
 					}
 					return out;
 				}
+			}
+
+			double level_in_air(const GfxConfig_Light& config, const vec3& p)
+			{
+				const auto light = make_light(config);
+				const auto to_light = sub(light.spot ? light.apex : nearest_on_tube(light, p), p);
+				return bo3_level(light, p, normalized(to_light), false);
 			}
 
 			void sample_pool::add(const sample& s, std::mt19937& random)
@@ -564,6 +619,7 @@ namespace zonetool::t7
 					});
 				};
 
+				std::unordered_map<const Material*, bool> two_sided;
 				for (auto i = 0u; i < world->dpvs.staticSurfaceCount; i++)
 				{
 					const auto& surface = world->dpvs.surfaces[i];
@@ -571,7 +627,13 @@ namespace zonetool::t7
 					{
 						continue;
 					}
+					const auto [material, added] = two_sided.try_emplace(surface.material, false);
+					if (added)
+					{
+						material->second = world_material::bake::writes_backlit(surface.material);
+					}
 					receiver r{};
+					r.two_sided = material->second;
 					const auto first = static_cast<unsigned int>(surface.tris.vertexDataOffset0) / 12u;
 					const auto* indices = world->draw.indices + surface.tris.baseIndex;
 					for (auto k = 0u; k < surface.tris.triCount * 3u; k++)
@@ -585,7 +647,7 @@ namespace zonetool::t7
 				}
 
 				std::vector<const GfxStaticModelDrawInst*> placed;
-				std::unordered_map<const Material*, bool> two_sided;
+				two_sided.clear();
 				for (auto i = 0u; i < world->dpvs.smodelCount; i++)
 				{
 					const auto& inst = world->dpvs.smodelDrawInsts[i];
@@ -698,18 +760,44 @@ namespace zonetool::t7
 
 				auto samples = std::move(lit.samples);
 				samples.insert(samples.end(), dark.samples.begin(), dark.samples.end());
-				if (light.config->shadowQuality != SHADOW_QUALITY_NONE && light.config->shadowQuality != SHADOW_QUALITY_INVALID)
+				this->apply_shadows(light, samples);
+				return samples;
+			}
+
+			std::vector<sample> fitter::sample_air(const bo3_light& light, const double brightness, const double total_area) const
+			{
+				std::mt19937 random(1);
+				std::vector<sample> samples(2000);
+				for (auto& s : samples)
 				{
-					const auto near_plane = light.ortho + std::max(light.config->cut_on, 1.0f);
-					for (auto& s : samples)
-					{
-						if (s.target > 0.0 && shadowed(*blockers_, light, light.apex, near_plane, s))
-						{
-							s.target = 0.0;
-						}
-					}
+					s.in_air = true;
+					s.position = random_point_in(light, random);
+					s.normal = normalized(sub(light.spot ? light.apex : nearest_on_tube(light, s.position), s.position));
+					s.target = bo3_level(light, s.position, s.normal, false) * brightness;
+				}
+				this->apply_shadows(light, samples);
+				std::erase_if(samples, [](const sample& s) { return !(s.target > 0.0); });
+				for (auto& s : samples)
+				{
+					s.area = total_area / static_cast<double>(samples.size());
 				}
 				return samples;
+			}
+
+			void fitter::apply_shadows(const bo3_light& light, std::vector<sample>& samples) const
+			{
+				if (light.config->shadowQuality == SHADOW_QUALITY_NONE || light.config->shadowQuality == SHADOW_QUALITY_INVALID)
+				{
+					return;
+				}
+				const auto near_plane = light.ortho + std::max(light.config->cut_on, 1.0f);
+				for (auto& s : samples)
+				{
+					if (s.target > 0.0 && shadowed(*blockers_, light, light.apex, near_plane, s))
+					{
+						s.target = 0.0;
+					}
+				}
 			}
 
 			std::vector<sample_view> fitter::view_samples(const bo3_light& light, const vec3& origin, const bool casts_shadow,
@@ -722,31 +810,36 @@ namespace zonetool::t7
 					auto& view = views[i];
 					const auto to_light = sub(origin == light.origin ? nearest_on_tube(light, s.position) : origin, s.position);
 					view.distance = std::max(length(to_light), 1e-6);
-					view.facing = dot(s.normal, to_light) / view.distance;
+					view.facing = s.in_air ? 1.0 : dot(s.normal, to_light) / view.distance;
 					view.cone_cos = light.spot ? -dot(to_light, light.axis) / view.distance : 1.0;
-					view.visible = !casts_shadow || view.cone_cos <= widest_cone || !shadowed(*blockers_, light, origin, 8.0, s); // shadow map near plane
+					view.visible = !casts_shadow || view.cone_cos <= light.widest_cone || !shadowed(*blockers_, light, origin, 8.0, s); // shadow map near plane
 				}
 				return views;
 			}
 
-			iw7_light fitter::fit(const GfxConfig_Light& config, const double brightness, const bool casts_shadow) const
+			iw7_light fitter::fit(const GfxConfig_Light& config, const light_cookies::slice* cookie, const double brightness, const bool casts_shadow) const
 			{
-				const auto light = make_light(config);
+				auto light = make_light(config);
+				light.cookie = cookie;
+				light.widest_cone = casts_shadow ? 0.25 : 0.03;
 				auto best = unlit_light(light);
-				const auto samples = this->sample_surfaces(light, brightness);
-				const auto lit = measure(light, samples);
+				const auto surfaces = this->sample_surfaces(light, brightness);
+				const auto lit = measure(light, surfaces);
 				if (!(lit.threshold > 1e-4))
 				{
 					return best;
 				}
 
+				auto samples = this->sample_air(light, brightness, lit.area * 0.1);
+				samples.insert(samples.end(), surfaces.begin(), surfaces.end());
+
 				auto best_score = std::numeric_limits<double>::max();
 				std::vector<double> unit(samples.size());
-				for (const auto& offset : emitter_offsets(light, samples))
+				for (const auto& offset : emitter_offsets(light, surfaces))
 				{
 					const auto origin = add(light.origin, offset.direction, offset.distance);
 					const auto views = this->view_samples(light, origin, casts_shadow, samples);
-					for (auto& candidate : candidates(light, origin, offset.distance, lit, samples))
+					for (auto& candidate : candidates(light, origin, offset.distance, lit, surfaces))
 					{
 						for (auto i = 0u; i < samples.size(); i++)
 						{

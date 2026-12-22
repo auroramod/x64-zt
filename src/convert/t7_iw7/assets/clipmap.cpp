@@ -58,12 +58,81 @@ namespace zonetool::t7
 
 				constexpr auto trigger_physics_asset = "triggermodeldummydefault";
 				constexpr auto brushmodel_physics_asset = "scriptbrushmodeldummydefault";
-				constexpr auto physics_asset_key = "51961";
 
 				constexpr std::uint32_t iw7_trigger_contents = 0x28000001;
 				constexpr std::uint32_t bo3_trigger_contents = 0x20000001;
 				constexpr std::uint32_t ents_trigger_contents = 0xC7FFBFFF;
 				constexpr std::uint64_t ents_trigger_user_data = user_data_brush | 0x40080;
+
+				zonetool::iw7::XModel* model_reference(const XModel* model, utils::memory::allocator& allocator)
+				{
+					auto* reference = allocator.allocate<zonetool::iw7::XModel>();
+					reference->name = allocator.duplicate_string(xmodel::iw7_name(model->name));
+					return reference;
+				}
+
+				map_entities::entity jointed_prop(const DynEntityDef& def)
+				{
+					const auto& o = def.pose.origin;
+					const auto& q = def.pose.quat;
+					const float axis[3][3] =
+					{
+						{ 1.0f - 2.0f * (q[1] * q[1] + q[2] * q[2]), 2.0f * (q[0] * q[1] + q[2] * q[3]), 2.0f * (q[0] * q[2] - q[1] * q[3]) },
+						{ 2.0f * (q[0] * q[1] - q[2] * q[3]), 1.0f - 2.0f * (q[0] * q[0] + q[2] * q[2]), 2.0f * (q[1] * q[2] + q[0] * q[3]) },
+						{ 2.0f * (q[0] * q[2] + q[1] * q[3]), 2.0f * (q[1] * q[2] - q[0] * q[3]), 1.0f - 2.0f * (q[0] * q[0] + q[1] * q[1]) },
+					};
+					float angles[3]{};
+					AxisToAngles(axis, angles);
+
+					map_entities::entity e{};
+					e.set("classname", "script_model");
+					e.set("model", xmodel::iw7_name(def.xModel->name));
+					e.set("origin", utils::string::va("%g %g %g", o[0], o[1], o[2]));
+					e.set("angles", utils::string::va("%g %g %g", angles[0], angles[1], angles[2]));
+					return e;
+				}
+
+				void convert_prop(const DynEntityDef& src, zonetool::iw7::MapEnts* mapents, const unsigned int index,
+					utils::memory::allocator& allocator)
+				{
+					auto& dyn = mapents->dynEntDefList[0][index];
+					dyn.type = zonetool::iw7::DYNENT_TYPE_CLUTTER;
+					std::memcpy(&dyn.pose, &src.pose, sizeof(dyn.pose));
+					dyn.initialPose = dyn.pose;
+					dyn.baseModel = model_reference(src.xModel, allocator);
+					dyn.unk6 = 0x666;
+					dyn.spawnEnabled = true;
+					for (auto& basis : mapents->dynEntPoseList)
+					{
+						auto& pose = basis[0][index];
+						pose.pose = dyn.pose;
+						pose.numPoses = 1;
+						pose.poses = allocator.allocate_array<zonetool::iw7::GfxPlacement>(1);
+						pose.poses[0] = dyn.pose;
+						pose.detailBodyToBoneMap = allocator.allocate_array<char>(1);
+					}
+				}
+
+				void report_dynents(const clipMap_t* asset, const map::model_dynents& dynents)
+				{
+					auto effects_only = 0u, breakable = 0u;
+					for (auto list = 0; list < 2; list++)
+					{
+						for (auto i = 0; i < asset->dynEntCount[list]; i++)
+						{
+							const auto& def = asset->dynEntDefList[list][i];
+							effects_only += !def.xModel && (def.rattleFx || def.destroyFx) ? 1 : 0;
+							breakable += def.xModel && (def.destroyFx || def.destroyedxModel) ? 1 : 0;
+						}
+					}
+					ZONETOOL_INFO("clipmap: %zu BO3 dynents with a model placed as clutter dynents, %zu of several bones as script_models",
+						dynents.props.size(), dynents.jointed.size());
+					if (effects_only || breakable)
+					{
+						ZONETOOL_WARNING("clipmap: %u BO3 dynents have no model (rattle effects) and are left out; %u break in BO3 and do not in IW7",
+							effects_only, breakable);
+					}
+				}
 
 				void mark_leaf_brushes(const ClipInfo& info, const std::int64_t root, std::vector<bool>& out) // negative leafBrushCount: the straddling brushes continue in the next node
 				{
@@ -488,7 +557,7 @@ namespace zonetool::t7
 						{
 							if (i + 1 == lines.size() && !change.physics_asset.empty())
 							{
-								out.append(physics_asset_key);
+								out.append(map_entities::physics_asset_key);
 								out.append(" \"" + change.physics_asset + "\"\n");
 							}
 							out.append(lines[i]);
@@ -619,27 +688,6 @@ namespace zonetool::t7
 					}
 				}
 
-				void angles_to_axis(const float angles[3], float axis[3][3])
-				{
-					constexpr auto deg_to_rad = 3.14159265358979323846f / 180.0f;
-					const auto pitch = angles[0] * deg_to_rad;
-					const auto yaw = angles[1] * deg_to_rad;
-					const auto roll = angles[2] * deg_to_rad;
-					const auto sp = std::sin(pitch), cp = std::cos(pitch);
-					const auto sy = std::sin(yaw), cy = std::cos(yaw);
-					const auto sr = std::sin(roll), cr = std::cos(roll);
-
-					axis[0][0] = cp * cy;
-					axis[0][1] = cp * sy;
-					axis[0][2] = -sp;
-					axis[1][0] = sr * sp * cy - cr * sy;
-					axis[1][1] = sr * sp * sy + cr * cy;
-					axis[1][2] = sr * cp;
-					axis[2][0] = cr * sp * cy + sr * sy;
-					axis[2][1] = cr * sp * sy - sr * cy;
-					axis[2][2] = cr * cp;
-				}
-
 				bool parse_vec3(const std::string* text, float (&out)[3])
 				{
 					if (!text)
@@ -724,8 +772,6 @@ namespace zonetool::t7
 				std::unordered_map<const XModel*, std::vector<xmodel_collision::triangle>> model_tris;
 				std::vector<bool> baked_static_model(asset->numStaticModels, false);
 				auto baked_count = 0u;
-				std::vector<bool> dropped_static_model(asset->numStaticModels, false);
-				auto dropped_count = 0u;
 				{
 					unsigned long long bodies = 0, lod_shapes = 0;
 					for (auto i = 0u; i < asset->numStaticModels; i++)
@@ -738,8 +784,8 @@ namespace zonetool::t7
 						}
 						if (static_model_clusters::only_clustered(model) && !split_models.contains(model))
 						{
-							dropped_static_model[i] = true;
-							dropped_count++;
+							baked_static_model[i] = true;
+							baked_count++;
 							continue;
 						}
 						bodies += model_cost[model].bodies;
@@ -759,7 +805,7 @@ namespace zonetool::t7
 						bodies = lod_shapes = 0;
 						for (const auto i : order)
 						{
-							if (dropped_static_model[i])
+							if (baked_static_model[i])
 							{
 								continue;
 							}
@@ -927,13 +973,24 @@ namespace zonetool::t7
 					inv[2][1] = (m[0][1] * m[2][0] - m[0][0] * m[2][1]) / det;
 					inv[2][2] = (m[0][0] * m[1][1] - m[0][1] * m[1][0]) / det;
 					const auto mirrored = det < 0.0;
-					if (sm.numBoneMtxs > 0)
+					baked_posed += sm.numBoneMtxs > 0 ? 1 : 0;
+					std::vector<xmodel_collision::bone_frame> base, pose;
+					for (auto b = 0; b < sm.numBoneMtxs; b++)
 					{
-						baked_posed++;
+						base.push_back(xmodel_collision::frame_of(reinterpret_cast<const zonetool::iw7::DObjAnimMat&>(sm.xmodel->baseMat[b])));
+						pose.push_back(xmodel_collision::frame_of(reinterpret_cast<const zonetool::iw7::DObjAnimMat&>(sm.boneMtxs[b])));
 					}
 					auto outside = false;
-					for (const auto& t : model_tris[sm.xmodel])
+					for (auto t : model_tris[sm.xmodel])
 					{
+						t.contents = surface_parms::shot_contents(t.contents);
+						if (t.bone < sm.numBoneMtxs)
+						{
+							for (auto& v : t.verts)
+							{
+								v = xmodel_collision::from_bone(pose[t.bone], xmodel_collision::to_bone(base[t.bone], v));
+							}
+						}
 						float axis[3][3]{};
 						for (auto r = 0; r < 3; r++)
 						{
@@ -958,9 +1015,9 @@ namespace zonetool::t7
 				}
 				if (baked_count)
 				{
-					ZONETOOL_INFO("clipmap: %u of %u static models are past IW7's static model physics budget (%llu) and went into "
-						"the world shape as %u trisoup triangles (%u with posed bones placed at the base pose)", baked_count,
-						asset->numStaticModels, static_model_physics_budget, baked_tris, baked_posed);
+					ZONETOOL_INFO("clipmap: the collision of %u of %u static models (merged ones, %u posed, and those past the physics "
+						"budget of %llu) went into the world shape as %u trisoup triangles", baked_count, asset->numStaticModels,
+						baked_posed, static_model_physics_budget, baked_tris);
 					if (baked_outside * 100 > baked_count)
 					{
 						ZONETOOL_FATAL("clipmap: %u of the %u baked static models landed outside their absmin / absmax: the "
@@ -1013,7 +1070,7 @@ namespace zonetool::t7
 						float angles[3]{};
 						parse_vec3(e.get("angles"), angles);
 						float axis[3][3]{};
-						angles_to_axis(angles, axis);
+						map::angles_to_axis(angles, axis);
 
 						auto tris_it = model_tris.find(veh_model);
 						if (tris_it == model_tris.end())
@@ -1231,6 +1288,9 @@ namespace zonetool::t7
 					}
 					return {};
 				});
+				auto source_entities = map_entities::parse(source_string);
+				const auto joined_clips = map_entities::join_bomb_clips(source_entities);
+				source_string = map_entities::write(source_entities);
 
 				std::vector<int> volume_trigger(asset->numSubModels, -1);
 				for (auto m = 1u; m < asset->numSubModels; m++)
@@ -1323,6 +1383,25 @@ namespace zonetool::t7
 					shape.name = name + ":brushmodel " + std::to_string(m);
 					cmodel_shape[m] = static_cast<unsigned short>(ents.shapes.size());
 					ents.shapes.push_back(std::move(shape));
+				}
+
+				for (const auto& clip : joined_clips)
+				{
+					for (auto convex : ents.shapes[cmodel_shape[clip.part]].convexes)
+					{
+						for (auto& vertex : convex.verts)
+						{
+							for (auto i = 0; i < 3; i++)
+							{
+								vertex[i] += clip.offset[i];
+							}
+						}
+						for (auto& face : convex.faces)
+						{
+							face.plane[3] += face.plane[0] * clip.offset[0] + face.plane[1] * clip.offset[1] + face.plane[2] * clip.offset[2];
+						}
+						ents.shapes[cmodel_shape[clip.model]].convexes.push_back(std::move(convex));
+					}
 				}
 
 				for (auto t = 0u; t < trigger_models.size(); t++)
@@ -1430,16 +1509,21 @@ namespace zonetool::t7
 							continue;
 						}
 						const auto origin = e.get("origin") ? *e.get("origin") : "0 0 0"s;
-						const auto* angles = e.get("angles");
+						const auto angles = e.get("angles") ? *e.get("angles") : "0 0 0"s;
 						e.keys.clear();
 						e.keys.push_back({ "classname", "script_model" });
 						e.keys.push_back({ "model", xmodel::iw7_name(spawn.model->name) });
 						e.keys.push_back({ "targetname", xanim::has_root_motion(spawn.anim) ? "t7_fxanim_moving" : "t7_fxanim" });
 						e.keys.push_back({ "script_noteworthy", spawn.anim->name });
 						e.keys.push_back({ "origin", origin });
-						if (angles)
+						e.keys.push_back({ "angles", angles });
+						if (spawn.delay_min > 0.0f)
 						{
-							e.keys.push_back({ "angles", *angles });
+							e.keys.push_back({ "script_delay_min", std::format("{:g}", spawn.delay_min) });
+						}
+						if (spawn.delay_max > spawn.delay_min)
+						{
+							e.keys.push_back({ "script_delay_max", std::format("{:g}", spawn.delay_max) });
 						}
 						spawned_fxanims++;
 					}
@@ -1449,6 +1533,11 @@ namespace zonetool::t7
 					}
 				}
 				map_entities::keep_spawnable(entities);
+				const auto dynents = map::placed_dynents();
+				for (const auto* def : dynents.jointed)
+				{
+					entities.push_back(jointed_prop(*def));
+				}
 				{
 					auto resolved_destructibles = 0u;
 					for (auto& e : entities)
@@ -1528,13 +1617,23 @@ namespace zonetool::t7
 					for (auto& e : entities)
 					{
 						const auto* type = e.get("script_type");
-						if (!e.is("classname", "script_struct") || !type || !type->starts_with("mp_") || type->find("_spawn") == std::string::npos)
+						if (!e.is("classname", "script_struct") || !type || !type->starts_with("mp_")
+							|| (type->find("_spawn") == std::string::npos && *type != "mp_global_intermission"))
 						{
 							continue;
 						}
 						const auto classname = *type;
 						std::erase_if(e.keys, [](const map_entities::key_value& kv) { return kv.key == "classname" || kv.key == "script_type"; });
 						e.keys.insert(e.keys.begin(), { "classname", classname });
+					}
+					map_entities::convert_game_modes(entities, trigger_models, trigger_hulls);
+				}
+				for (auto& e : entities)
+				{
+					const auto rotation_time = std::ranges::find(e.keys, "script_float", &map_entities::key_value::key);
+					if (rotation_time != e.keys.end() && e.is("targetname", "rotating_object"))
+					{
+						rotation_time->key = "script_duration"; // script_float has no token
 					}
 				}
 				{
@@ -1632,17 +1731,33 @@ namespace zonetool::t7
 					dst.navObstacleIdx = m == 0 ? 0 : 0xFFFF;
 					dst.edgeFirstIndex = 0;
 				}
+				for (const auto& clip : joined_clips)
+				{
+					auto& bounds = mapents->cmodels[clip.model].bounds;
+					const auto& part = mapents->cmodels[clip.part].bounds;
+					vec3 corner{};
+					for (auto i = 0; i < 3; i++)
+					{
+						const auto mins = std::min(bounds.midPoint[i] - bounds.halfSize[i], part.midPoint[i] + clip.offset[i] - part.halfSize[i]);
+						const auto maxs = std::max(bounds.midPoint[i] + bounds.halfSize[i], part.midPoint[i] + clip.offset[i] + part.halfSize[i]);
+						bounds.midPoint[i] = (mins + maxs) * 0.5f;
+						bounds.halfSize[i] = (maxs - mins) * 0.5f;
+						corner[i] = std::max(std::abs(mins), std::abs(maxs));
+					}
+					mapents->cmodels[clip.model].radius = std::hypot(corner[0], corner[1], corner[2]);
+				}
 
 				constexpr auto reserved_dynents = map::reserved_dynents;
 				constexpr unsigned int runtime_scriptables = 500;
-				mapents->dynEntCount[0] = reserved_dynents;
+				const auto dynent_count = static_cast<unsigned short>(reserved_dynents + dynents.props.size());
+				mapents->dynEntCount[0] = dynent_count;
 				mapents->dynEntCount[1] = 0;
-				mapents->dynEntCountTotal = reserved_dynents;
-				mapents->dynEntDefList[0] = allocator.allocate_array<zonetool::iw7::DynEntityDef>(reserved_dynents);
-				mapents->dynEntPoseList[0][0] = allocator.allocate_array<zonetool::iw7::DynEntityPose>(reserved_dynents);
-				mapents->dynEntPoseList[1][0] = allocator.allocate_array<zonetool::iw7::DynEntityPose>(reserved_dynents);
-				mapents->dynEntClientList[0][0] = allocator.allocate_array<zonetool::iw7::DynEntityClient>(reserved_dynents);
-				mapents->dynEntClientList[1][0] = allocator.allocate_array<zonetool::iw7::DynEntityClient>(reserved_dynents);
+				mapents->dynEntCountTotal = dynent_count;
+				mapents->dynEntDefList[0] = allocator.allocate_array<zonetool::iw7::DynEntityDef>(dynent_count);
+				mapents->dynEntPoseList[0][0] = allocator.allocate_array<zonetool::iw7::DynEntityPose>(dynent_count);
+				mapents->dynEntPoseList[1][0] = allocator.allocate_array<zonetool::iw7::DynEntityPose>(dynent_count);
+				mapents->dynEntClientList[0][0] = allocator.allocate_array<zonetool::iw7::DynEntityClient>(dynent_count);
+				mapents->dynEntClientList[1][0] = allocator.allocate_array<zonetool::iw7::DynEntityClient>(dynent_count);
 				for (auto i = 0; i < reserved_dynents; i++)
 				{
 					auto& dyn = mapents->dynEntDefList[0][i];
@@ -1654,9 +1769,14 @@ namespace zonetool::t7
 					dyn.unk6 = 0x666;
 					dyn.spawnEnabled = true;
 				}
-				mapents->dynEntGlobalIdList[0] = allocator.allocate_array<zonetool::iw7::DynEntityGlobalId>(reserved_dynents);
-				mapents->dynEntGlobalIdList[1] = allocator.allocate_array<zonetool::iw7::DynEntityGlobalId>(reserved_dynents);
-				for (auto i = 0u; i < reserved_dynents; i++)
+				for (auto i = 0u; i < dynents.props.size(); i++)
+				{
+					convert_prop(*dynents.props[i], mapents, reserved_dynents + i, allocator);
+				}
+				report_dynents(asset, dynents);
+				mapents->dynEntGlobalIdList[0] = allocator.allocate_array<zonetool::iw7::DynEntityGlobalId>(dynent_count);
+				mapents->dynEntGlobalIdList[1] = allocator.allocate_array<zonetool::iw7::DynEntityGlobalId>(dynent_count);
+				for (auto i = 0u; i < dynent_count; i++)
 				{
 					mapents->dynEntGlobalIdList[0][i] = {0, i};
 					mapents->dynEntGlobalIdList[1][i] = {1, i};
@@ -1687,14 +1807,14 @@ namespace zonetool::t7
 				clip->pInfo = &clip->info;
 
 				std::unordered_map<const XModel*, zonetool::iw7::XModel*> model_stubs;
-				const auto kept_static_models = asset->numStaticModels - baked_count - dropped_count;
+				const auto kept_static_models = asset->numStaticModels - baked_count;
 				clip->numStaticModels = kept_static_models;
 				clip->staticModelList = allocator.allocate_array<zonetool::iw7::cStaticModel_s>(kept_static_models);
 				clip->staticModelCollisionModelList.numModels = kept_static_models;
 				clip->staticModelCollisionModelList.staticModelIndex = allocator.allocate_array<int>(kept_static_models);
 				for (auto i = 0u, k = 0u; i < asset->numStaticModels; i++)
 				{
-					if (baked_static_model[i] || dropped_static_model[i])
+					if (baked_static_model[i])
 					{
 						continue;
 					}
@@ -1703,8 +1823,7 @@ namespace zonetool::t7
 					auto& stub = model_stubs[src.xmodel];
 					if (!stub)
 					{
-						stub = allocator.allocate<zonetool::iw7::XModel>();
-						stub->name = allocator.duplicate_string(xmodel::iw7_name(src.xmodel->name));
+						stub = model_reference(src.xmodel, allocator);
 					}
 					dst.xmodel = stub;
 					std::memcpy(dst.origin, src.origin, sizeof(dst.origin));

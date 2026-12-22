@@ -13,6 +13,7 @@ namespace zonetool::t7
 		namespace
 		{
 			constexpr float cell_size[3] = { 64.0f, 64.0f, 48.0f };
+			constexpr auto lowest_key = -7.5f; // tonemapMinExposureAdjust
 
 			map_exposure built;
 			exposure_limits limits;
@@ -154,6 +155,42 @@ namespace zonetool::t7
 			float to_ev(const float value)
 			{
 				return std::log2(std::max(value, 1e-3f));
+			}
+
+			key_curve fit_curve(const float value, const float low, const float high, const float from, const float to, const float compensation)
+			{
+				const auto first = std::exp2((from - low) / 2.2f);
+				const auto last = std::exp2((to - high) / 2.2f);
+				key_curve best;
+				auto smallest = std::numeric_limits<float>::max();
+				for (auto start = from - 8.0f; start <= from; start += 0.25f)
+				{
+					for (auto power = 1.0f; power <= 8.0f; power += 0.25f)
+					{
+						key_curve curve;
+						curve.start = start;
+						curve.power = power;
+						curve.gain = (last - first) / (std::pow(to - start, power) - std::pow(from - start, power));
+						curve.base = first - curve.gain * std::pow(from - start, power);
+						if (curve.base <= std::exp2((compensation + lowest_key) / 2.2f) * 0.999f)
+						{
+							continue;
+						}
+						auto error = 0.0f;
+						for (auto step = 0; step <= 32; step++)
+						{
+							const auto metered = from + (to - from) * static_cast<float>(step) / 32.0f;
+							const auto exposure = std::clamp((value + metered) * 0.5f, low, high); // exposure_compute
+							error = std::max(error, std::fabs(std::max(metered - curve.at(metered), low) - exposure));
+						}
+						if (error < smallest)
+						{
+							smallest = error;
+							best = curve;
+						}
+					}
+				}
+				return best;
 			}
 
 			lattice sample(const GfxExposureGrid& grid)
@@ -354,6 +391,16 @@ namespace zonetool::t7
 			return built;
 		}
 
+		float ev_at(const GfxWorld* world, const float point[3])
+		{
+			if (!built.base_level)
+			{
+				return 3.0f;
+			}
+			const auto& grid = world->sunVolumes[map::main_sun_volume(world)].exposureGrid[map::lighting_state()];
+			return to_ev(limits.apply(exposure_at(grid, point).value_or(grid.baseValue)) / 0.18f) + 3.0f;
+		}
+
 		std::string vision_name(const std::string& map, const int level)
 		{
 			return std::format("{}_exp{}", map, level);
@@ -361,13 +408,16 @@ namespace zonetool::t7
 
 		std::string vision_keys(const int level)
 		{
-			const auto to_iw7_ev = [](const float value)
+			const auto to_iw7_ev = [](const float ev)
 			{
-				return 2.84f + std::log2(1000.0f * value * map::bo3_light_scale);
+				return 2.84f + std::log2(1000.0f * map::bo3_light_scale) + ev;
 			};
-			const auto value = to_value(level);
-			const auto high = std::clamp(value * 2.0f, limits.low, limits.high);
-			const auto low = std::clamp(value * std::max(0.5f, 0.001f / 0.18f * limits.compensation), std::min(limits.low, high), high);
+			const auto compensation = to_ev(limits.compensation);
+			const auto value = to_ev(std::clamp(to_value(level), limits.low, limits.high));
+			const auto high = std::min(value + 1.0f, to_ev(limits.high));
+			auto low = std::max(value - 1.0f, to_ev(limits.low));
+			const auto from = std::max(2.0f * low - value, value + 2.0f * (compensation + lowest_key));
+			low = std::max(low, (value + from) * 0.5f);
 
 			std::string keys;
 			if (low >= high)
@@ -378,19 +428,21 @@ namespace zonetool::t7
 				return keys;
 			}
 
-			const auto compensation = std::log2(limits.compensation);
-			const auto knee = to_iw7_ev(high) - compensation;
+			const auto to = 2.0f * high - value + 2.0f;
+			const auto curve = fit_curve(value, low, high, from, to, compensation);
+			const auto middle = (curve.start + to) * 0.5f;
 			keys += "tonemapAuto \"1\"\n";
-			keys += std::format("tonemapExposure \"{:.4f}\"\n", to_iw7_ev(std::clamp(value, low, high)));
+			keys += std::format("tonemapExposure \"{:.4f}\"\n", to_iw7_ev(value));
 			keys += "tonemapAutoExposureAdjustCurve \"1\"\n";
 			keys += std::format("tonemapMaxExposure \"{:.4f}\"\n", to_iw7_ev(low));
-			keys += std::format("tonemapDarkEv \"{:.4f}\"\n", knee);
-			keys += std::format("tonemapMidEv \"{:.4f}\"\n", knee + 1.0f);
-			keys += std::format("tonemapLightEv \"{:.4f}\"\n", knee + 2.0f);
-			keys += std::format("tonemapDarkExposureAdjust \"{:g}\"\n", 0.0f - compensation);
-			keys += std::format("tonemapMidExposureAdjust \"{:g}\"\n", 1.0f - compensation);
-			keys += std::format("tonemapLightExposureAdjust \"{:g}\"\n", 2.0f - compensation);
-			keys += std::format("tonemapMinExposureAdjust \"{:g}\"\n", 0.0f - compensation);
+			keys += "tonemapAdaptSpeed \"0.095\"\n"; // exposure_compute
+			keys += std::format("tonemapDarkEv \"{:.4f}\"\n", to_iw7_ev(curve.start - compensation));
+			keys += std::format("tonemapMidEv \"{:.4f}\"\n", to_iw7_ev(middle - compensation));
+			keys += std::format("tonemapLightEv \"{:.4f}\"\n", to_iw7_ev(to - compensation));
+			keys += std::format("tonemapDarkExposureAdjust \"{:.6f}\"\n", curve.at(curve.start) - compensation);
+			keys += std::format("tonemapMidExposureAdjust \"{:.6f}\"\n", curve.at(middle) - compensation);
+			keys += std::format("tonemapLightExposureAdjust \"{:.6f}\"\n", curve.at(to) - compensation);
+			keys += std::format("tonemapMinExposureAdjust \"{:g}\"\n", lowest_key);
 			keys += "tonemapMaxExposureAdjust \"7.5\"\n";
 			return keys;
 		}

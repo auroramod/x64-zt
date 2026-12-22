@@ -77,6 +77,8 @@ namespace zonetool::t7
 				}
 			};
 
+			using alpha_table = std::array<std::uint8_t, 256>;
+
 			struct surface_usage
 			{
 				uv_bounds uv;
@@ -103,10 +105,11 @@ namespace zonetool::t7
 				std::uint32_t uv_period[2] = { 1, 1 };
 				float uv_origin[2] = { 0.0f, 0.0f };
 				float uv_span[2] = { 1.0f, 1.0f };
+				std::optional<std::array<bool, 2>> uv_clamp;
 				std::optional<uv_bounds> used_uv;
 				std::optional<colour_range> used_colour;
 				bool vertex_alpha = false;
-				std::vector<float> water_depths;
+				std::optional<alpha_table> vertex_alpha_map;
 			};
 
 			bool readable(const void* ptr, std::size_t size);
@@ -129,11 +132,17 @@ namespace zonetool::t7
 
 			bool receives_light(const Material* material);
 
+			bool receives_decals(const Material* material);
+
+			bool reveal_decal(const Material* material);
+
 			std::unordered_map<const Material*, unsigned int> atlas_groups(const std::vector<const Material*>& materials,
 				const std::unordered_map<const Material*, surface_usage>& used);
 
 			std::map<std::string, std::vector<std::string>> atlas_report(const std::vector<const Material*>& materials,
 				const std::unordered_map<const Material*, surface_usage>& used);
+
+			void measure_rel_hdr_exposure(const GfxWorld* world);
 
 			void dump_all(const GfxWorld* world);
 

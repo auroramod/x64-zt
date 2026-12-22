@@ -79,6 +79,19 @@ namespace zonetool::t7
 			}
 		};
 
+		struct key_curve // cs_logaccumfinish
+		{
+			float start = 0.0f;
+			float power = 1.0f;
+			float base = 1.0f;
+			float gain = 0.0f;
+
+			float at(const float metered) const
+			{
+				return 2.2f * std::log2(this->base + this->gain * std::pow(std::max(metered - this->start, 0.0f), this->power));
+			}
+		};
+
 		struct span
 		{
 			float low = std::numeric_limits<float>::max();
@@ -87,6 +100,7 @@ namespace zonetool::t7
 
 		const map_exposure& build(const GfxWorld* world);
 		const map_exposure& current();
+		float ev_at(const GfxWorld* world, const float point[3]);
 
 		std::string vision_name(const std::string& map, int level);
 		std::string vision_keys(int level);

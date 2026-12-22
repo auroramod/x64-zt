@@ -10,6 +10,7 @@
 #include "world_material_bake.hpp"
 #include "world_techset_donors.hpp"
 #include "world_lightmap.hpp"
+#include "water_layers.hpp"
 #include "xmodel.hpp"
 #include "xmodel_mesh.hpp"
 #include "../parallel.hpp"
@@ -545,6 +546,7 @@ namespace zonetool::t7
 			const auto world_max_triangles = option("plan_world_tris") ? static_cast<std::size_t>(std::atoll(option("plan_world_tris")))
 				: world_member_triangles;
 			std::vector<char> world_ok(count, 0);
+			std::vector<unsigned int> waters;
 			{
 				std::unordered_map<const Material*, bool> drawable;
 				for (auto i = 0u; i < count; i++)
@@ -552,7 +554,18 @@ namespace zonetool::t7
 					const auto& src = asset->dpvs.smodelDrawInsts[i];
 					const auto rigid = !src.numPosedBones && !src.posedBones && !src.targetname && !src.hidden && !src.sanim
 						&& model_infos[src.model].eligible;
-					if (!rigid || src.model->radius * src.placement.scale > world_radius)
+					if (!rigid)
+					{
+						continue;
+					}
+					if (const auto& surfaces = model_infos[src.model].meshes[0].second;
+						!surfaces.empty() && std::ranges::all_of(surfaces, water_layers::layered))
+					{
+						waters.push_back(i);
+						eligible[i] = large_member[i] = 0;
+						continue;
+					}
+					if (src.model->radius * src.placement.scale > world_radius)
 					{
 						continue;
 					}
@@ -1379,6 +1392,11 @@ namespace zonetool::t7
 				filled_skin.push_back(std::move(skin));
 			}
 
+			if (!waters.empty())
+			{
+				world_filled.push_back(std::move(waters));
+				world_shadow.push_back(false);
+			}
 			p.world_of.assign(count, -1);
 			p.world_clusters.resize(world_filled.size());
 			for (auto w = 0u; w < world_filled.size(); w++)
@@ -2687,7 +2705,7 @@ namespace zonetool::t7
 							{
 								const auto& mat_info = world_material::get_model(mats[s]);
 								transform = { { mat_info.uv_origin[0], mat_info.uv_origin[1] }, { mat_info.uv_span[0], mat_info.uv_span[1] },
-									mat_info.vertex_alpha };
+									mat_info.vertex_alpha, mat_info.vertex_alpha_map };
 							}
 							const auto appended = group.posed
 								? xmodel_mesh::append_posed(mesh, s, transform, group.skin, src.placement.origin, src.placement.axis,
@@ -2925,7 +2943,7 @@ namespace zonetool::t7
 							at = found != alpha_surface.end() ? found->second : alpha_surface.emplace(mats[s], add_surface(alpha_copies.at(mats[s]), false)).first->second;
 							const auto& mat_info = world_material::get_model(mats[s]);
 							transform = { { mat_info.uv_origin[0], mat_info.uv_origin[1] }, { mat_info.uv_span[0], mat_info.uv_span[1] },
-								mat_info.vertex_alpha };
+								mat_info.vertex_alpha, mat_info.vertex_alpha_map };
 						}
 						if (!xmodel_mesh::append_placed(mesh, s, transform, src.placement.origin, src.placement.axis, src.placement.scale,
 							proxy.origin, verts[at], faces[at]))

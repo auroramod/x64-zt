@@ -33,10 +33,33 @@
 #include <iw7/common/level_builder.hpp>
 #include <iw7/zone/loader.hpp>
 
+#include <numbers>
+
 namespace zonetool::t7
 {
 	namespace converter::iw7::map
 	{
+		void angles_to_axis(const float angles[3], float axis[3][3])
+		{
+			constexpr auto deg_to_rad = 3.14159265358979323846f / 180.0f;
+			const auto pitch = angles[0] * deg_to_rad;
+			const auto yaw = angles[1] * deg_to_rad;
+			const auto roll = angles[2] * deg_to_rad;
+			const auto sp = std::sin(pitch), cp = std::cos(pitch);
+			const auto sy = std::sin(yaw), cy = std::cos(yaw);
+			const auto sr = std::sin(roll), cr = std::cos(roll);
+
+			axis[0][0] = cp * cy;
+			axis[0][1] = cp * sy;
+			axis[0][2] = -sp;
+			axis[1][0] = sr * sp * cy - cr * sy;
+			axis[1][1] = sr * sp * sy + cr * cy;
+			axis[1][2] = sr * cp;
+			axis[2][0] = cr * sp * cy + sr * sy;
+			axis[2][1] = cr * sp * sy - sr * cy;
+			axis[2][2] = cr * cp;
+		}
+
 		unsigned int lighting_state()
 		{
 			static const auto state = []
@@ -256,19 +279,25 @@ namespace zonetool::t7
 				return result;
 			}
 
+			const XModel* loaded_model(const XModel* model)
+			{
+				if (model && model->name && model->name[0] == ',')
+				{
+					if (const auto* loaded = find_asset<XModel>(ASSET_TYPE_XMODEL, model->name + 1))
+					{
+						return loaded;
+					}
+				}
+				return model;
+			}
+
 			std::vector<const XModel*> placed_models(const GfxWorld* gfx_world, const MapEnts* map_ents)
 			{
 				std::vector<const XModel*> out;
 				std::unordered_set<const XModel*> seen;
-				const auto add = [&](const XModel* model)
+				const auto add = [&](const XModel* placed)
 				{
-					if (model && model->name && model->name[0] == ',')
-					{
-						if (const auto* loaded = find_asset<XModel>(ASSET_TYPE_XMODEL, model->name + 1))
-						{
-							model = loaded;
-						}
-					}
+					const auto* model = loaded_model(placed);
 					if (model && seen.insert(model).second)
 					{
 						out.push_back(model);
@@ -352,6 +381,18 @@ namespace zonetool::t7
 					for (const auto& name : missing)
 					{
 						ZONETOOL_WARNING("map entity model \"%s\" is not loaded", name.data());
+					}
+				}
+
+				if (map_ents)
+				{
+					const auto dynents = placed_dynents();
+					for (const auto* list : { &dynents.props, &dynents.jointed })
+					{
+						for (const auto* def : *list)
+						{
+							add(def->xModel);
+						}
 					}
 				}
 
@@ -1056,20 +1097,21 @@ namespace zonetool::t7
 					if (const auto atmosphere = world_fog::read(gfx_world))
 					{
 						const auto curve = world_fog::fit_exponential(*atmosphere);
+						const auto density = std::numbers::ln2_v<float> / (std::numbers::ln2_v<float> / curve.half_distance + 1e-5f); // sub_14008ECA0
 						const auto peak = std::max({ atmosphere->radiance[0], atmosphere->radiance[1], atmosphere->radiance[2], 1e-6f });
 						const auto away = std::clamp(peak * world_fog::phase(*atmosphere, 0.0f) * bo3_light_scale, 0.0f, 100.0f);
 						const auto toward = std::clamp(peak * world_fog::phase(*atmosphere, 1.0f) * bo3_light_scale, 0.0f, 100.0f);
 						const auto color = std::format("{:.4f} {:.4f} {:.4f}", lin_to_srgb(atmosphere->radiance[0] / peak),
 							lin_to_srgb(atmosphere->radiance[1] / peak), lin_to_srgb(atmosphere->radiance[2] / peak));
 						overrides += std::format("fogStartDist \"{:.3f}\"\n", curve.start);
-						overrides += std::format("fogDensity \"{:.3f}\"\n", curve.half_distance);
+						overrides += std::format("fogDensity \"{:.3f}\"\n", density);
 						overrides += std::format("fogColor \"{}\"\n", color);
 						overrides += std::format("fogColorIntensity \"{:.4f}\"\n", away);
 						overrides += std::format("fogMaxOpacity \"{:.4f}\"\n", curve.max_opacity);
 						overrides += "fogSkyIntensity \"0.0000\"\n";
 						if (atmosphere->sun_strength > 0.0f)
 						{
-							overrides += std::format("fogSunDensity \"{:.3f}\"\n", curve.half_distance);
+							overrides += std::format("fogSunDensity \"{:.3f}\"\n", density);
 							overrides += std::format("fogSunColor \"{}\"\n", color);
 							overrides += std::format("fogSunColorIntensity \"{:.4f}\"\n", toward);
 							overrides += "fogSunBeginFadeAngle \"0\"\n";
@@ -1119,6 +1161,75 @@ namespace zonetool::t7
 				return overrides;
 			}
 
+			const char* play_fxanim_script()
+			{
+				return R"(
+play_fxanim( moving )
+{
+    if ( !isdefined( self.script_noteworthy ) )
+        return;
+
+    delay = 0;
+
+    if ( isdefined( self.script_delay_min ) )
+        delay = float( self.script_delay_min );
+
+    if ( isdefined( self.script_delay_max ) && float( self.script_delay_max ) > delay )
+        delay += randomfloat( float( self.script_delay_max ) - delay );
+
+    if ( delay > 0 )
+    {
+        self hide();
+        wait( delay );
+        self show();
+    }
+
+    if ( moving )
+        self scriptmodelplayanimdeltamotion( self.script_noteworthy );
+    else
+        self scriptmodelplayanim( self.script_noteworthy );
+}
+)";
+			}
+
+			const char* rotate_object_script()
+			{
+				return R"(
+rotate_object()
+{
+    axis = "yaw";
+    angle = 36000;
+    seconds = 1200;
+    start_angles = self.angles;
+
+    if ( isdefined( self.script_noteworthy ) )
+        axis = self.script_noteworthy;
+
+    if ( isdefined( self.script_duration ) && float( self.script_duration ) != 0 )
+        seconds = float( self.script_duration ) * 100;
+
+    if ( seconds < 0 )
+    {
+        angle *= -1;
+        seconds *= -1;
+    }
+
+    for (;;)
+    {
+        if ( axis == "roll" )
+            self rotateroll( angle, seconds );
+        else if ( axis == "pitch" )
+            self rotatepitch( angle, seconds );
+        else
+            self rotateyaw( angle, seconds );
+
+        self waittill( "rotatedone" );
+        self.angles = start_angles;
+    }
+}
+)";
+			}
+
 			std::vector<std::string> dump_mp_level(const std::string& map, const std::string& bsp, const std::string& compass_material,
 				const std::vector<std::string>& fxanim_anims)
 			{
@@ -1128,6 +1239,7 @@ namespace zonetool::t7
 				auto ents_path = bsp + ".ents";
 				std::ranges::replace(ents_path, '/', '\\');
 				std::set<std::string> models;
+				auto rotates = false;
 				if (utils::io::read_file(filesystem::get_dump_path() + ents_path, &ents_text))
 				{
 					for (const auto& e : map_entities::parse(ents_text))
@@ -1137,6 +1249,7 @@ namespace zonetool::t7
 						{
 							models.insert(*model);
 						}
+						rotates |= e.is("targetname", "rotating_object");
 					}
 				}
 				std::vector<const char*> model_names;
@@ -1175,17 +1288,22 @@ namespace zonetool::t7
 				map_gsc += "    game[\"axis_outfit\"] = \"woodland\";\n";
 				if (!fxanim_anims.empty())
 				{
-					for (const auto& [targetname, function] : { std::pair{ "t7_fxanim", "scriptmodelplayanim" },
-						std::pair{ "t7_fxanim_moving", "scriptmodelplayanimdeltamotion" } })
-					{
-						map_gsc += std::format("    foreach ( ent in getentarray( \"{}\", \"targetname\" ) )\n", targetname);
-						map_gsc += "    {\n";
-						map_gsc += "        if ( isdefined( ent.script_noteworthy ) )\n";
-						map_gsc += std::format("            ent {}( ent.script_noteworthy );\n", function);
-						map_gsc += "    }\n";
-					}
+					map_gsc += "    foreach ( ent in getentarray( \"t7_fxanim\", \"targetname\" ) )\n        ent thread play_fxanim( 0 );\n";
+					map_gsc += "    foreach ( ent in getentarray( \"t7_fxanim_moving\", \"targetname\" ) )\n        ent thread play_fxanim( 1 );\n";
+				}
+				if (rotates)
+				{
+					map_gsc += "    foreach ( ent in getentarray( \"rotating_object\", \"targetname\" ) )\n        ent thread rotate_object();\n";
 				}
 				map_gsc += "}\n";
+				if (!fxanim_anims.empty())
+				{
+					map_gsc += play_fxanim_script();
+				}
+				if (rotates)
+				{
+					map_gsc += rotate_object_script();
+				}
 				zonetool::iw7::level_builder::dump_script(script, map_gsc);
 
 				std::vector<std::string> rows;
@@ -1291,6 +1409,8 @@ namespace zonetool::t7
 			{
 				auto* render_world = split_static_models(gfx_world, model_memory, split);
 				world_material::bake::load_flipbook_cache(true);
+				exposure_zones::build(gfx_world);
+				world_material::measure_rel_hdr_exposure(render_world);
 				const auto base = map_name(gfx_world->name);
 				const auto rows = map_effects::convert(ents, base, render_world);
 				ZONETOOL_INFO("convert_only fx: %zu effect rows converted", rows.size());
@@ -1340,6 +1460,7 @@ namespace zonetool::t7
 					}
 				}
 				auto* render_world = split_static_models(gfx_world, model_memory, split);
+				const auto& exposure = exposure_zones::build(gfx_world);
 				gfxworld::dump(render_world);
 				world_material::dump_all(render_world);
 
@@ -1456,7 +1577,6 @@ namespace zonetool::t7
 					}
 					map_rows.emplace_back("rawfile,vision/" + set + ".vision");
 				};
-				const auto& exposure = exposure_zones::build(gfx_world);
 				dump_vision(base, exposure.base_level ? exposure_zones::vision_keys(*exposure.base_level) : ""s);
 				std::set<int> levels;
 				for (const auto& zone : exposure.zones)
@@ -1719,6 +1839,9 @@ namespace zonetool::t7
 			}
 			const auto scan_kvps = [&](const ScriptBundleKVP* kvps, const std::uint32_t count)
 			{
+				const auto had_anim = out.anim != nullptr;
+				auto delay_min = 0.0f;
+				auto delay_max = 0.0f;
 				for (auto i = 0u; kvps && i < count; i++)
 				{
 					const auto* key = SL_ConvertToString(kvps[i].key);
@@ -1748,12 +1871,47 @@ namespace zonetool::t7
 							out.anim = find_asset<XAnimParts>(ASSET_TYPE_XANIMPARTS, val);
 						}
 					}
+					else if (const auto* val = SL_ConvertToString(kvps[i].value); val && std::strcmp(key, "maindelaymin") == 0)
+					{
+						delay_min = std::strtof(val, nullptr);
+					}
+					else if (val && std::strcmp(key, "maindelaymax") == 0)
+					{
+						delay_max = std::strtof(val, nullptr);
+					}
+				}
+				if (!had_anim && out.anim)
+				{
+					out.delay_min = delay_min;
+					out.delay_max = delay_max;
 				}
 			};
 			scan_kvps(bundle->kvps, bundle->kvpCount);
 			for (auto o = 0u; bundle->objects && o < bundle->objectCount; o++)
 			{
 				scan_kvps(bundle->objects[o].kvps, bundle->objects[o].kvpCount);
+			}
+			return out;
+		}
+
+		model_dynents placed_dynents()
+		{
+			model_dynents out;
+			const auto* clip_map = pending_clipmap.get();
+			for (auto list = 0; clip_map && list < 2; list++)
+			{
+				for (auto i = 0; i < clip_map->dynEntCount[list]; i++)
+				{
+					const auto& def = clip_map->dynEntDefList[list][i];
+					const auto* model = loaded_model(def.xModel);
+					if (!model)
+					{
+						continue;
+					}
+					const auto jointed = model->numBones + model->numCosmeticBones > 1
+						|| std::ranges::any_of(xmodel::lod_meshes(model), [](const auto& lod) { return xmodel_mesh::skinned(lod.first); });
+					(jointed ? out.jointed : out.props).push_back(&def);
+				}
 			}
 			return out;
 		}

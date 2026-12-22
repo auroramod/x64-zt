@@ -622,7 +622,8 @@ namespace zonetool::t7
 						if (lod_materials.materials[s])
 						{
 							const auto& info = world_material::get_model(lod_materials.materials[s]);
-							transforms[s] = { { info.uv_origin[0], info.uv_origin[1] }, { info.uv_span[0], info.uv_span[1] }, info.vertex_alpha };
+							transforms[s] = { { info.uv_origin[0], info.uv_origin[1] }, { info.uv_span[0], info.uv_span[1] }, info.vertex_alpha,
+								info.vertex_alpha_map };
 						}
 					}
 					converted_asset->lodInfo[i].modelSurfs->name = allocator.duplicate_string(xmodel_mesh::dump(mesh, transforms, bones));

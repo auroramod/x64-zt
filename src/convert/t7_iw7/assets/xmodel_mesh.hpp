@@ -13,6 +13,12 @@ namespace zonetool::t7
 				float origin[2] = { 0.0f, 0.0f };
 				float span[2] = { 1.0f, 1.0f };
 				bool white_rgb = false;
+				std::optional<world_material::alpha_table> vertex_alpha_map;
+
+				std::uint8_t alpha(const std::uint8_t vertex_alpha) const
+				{
+					return this->vertex_alpha_map ? (*this->vertex_alpha_map)[vertex_alpha] : vertex_alpha;
+				}
 
 				bool operator==(const surface_transform&) const = default;
 			};
@@ -53,6 +59,7 @@ namespace zonetool::t7
 			void for_each_vertex(XModelMesh* asset, const std::function<void(const float* xyz, const vertex_bones& bones)>& fn);
 
 			bool rigid_with_data(XModelMesh* asset);
+			bool skinned(const XModelMesh* asset);
 
 			void model_space_vertices(XModelMesh* asset, std::vector<std::array<float, 6>>& out);
 
@@ -63,6 +70,8 @@ namespace zonetool::t7
 			bool append_placed_world(XModelMesh* asset, unsigned int surface, unsigned int first_triangle, unsigned int triangle_count,
 				const float* origin, const float (*axis)[3], float scale, std::vector<zonetool::iw7::GfxWorldVertex>& verts,
 				std::vector<unsigned short>& indices, std::size_t max_vertices);
+
+			std::vector<float> placed_triangles(XModelMesh* asset, unsigned int surface, const float* origin, const float (*axis)[3], float scale);
 
 			bool append_posed(XModelMesh* asset, unsigned int surface, const surface_transform& transform,
 				const std::vector<std::array<float, 12>>& skin, const float* origin, const float (*axis)[3], float scale, const float* center,

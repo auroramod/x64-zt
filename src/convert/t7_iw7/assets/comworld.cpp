@@ -25,6 +25,7 @@ namespace zonetool::t7
 				zonetool::iw7::ComWorld* last_converted = nullptr;
 				const ComWorld* last_source = nullptr;
 				std::vector<unsigned int> light_remap;
+				std::vector<drawn_light> last_drawn;
 
 				struct flicker_light
 				{
@@ -223,28 +224,30 @@ namespace zonetool::t7
 					return nullptr;
 				}
 
-				void convert_sun(const GfxGlobalLightSettings* sun, zonetool::iw7::ComPrimaryLight& dst)
+			}
+
+			zonetool::iw7::ComPrimaryLight convert_sun(const GfxWorld* world)
+			{
+				zonetool::iw7::ComPrimaryLight dst{};
+				dst.type = zonetool::iw7::GFX_LIGHT_TYPE_DIR;
+				const auto* sun = find_sun(world);
+				if (!sun)
 				{
-					std::memset(&dst, 0, sizeof(dst));
-					dst.type = zonetool::iw7::GFX_LIGHT_TYPE_DIR;
-					if (!sun)
-					{
-						return;
-					}
-
-					const auto pitch = sun->pitch * (pi / 180.0f);
-					const auto yaw = sun->yaw * (pi / 180.0f);
-					dst.dir[0] = -std::cos(pitch) * std::cos(yaw);
-					dst.dir[1] = -std::cos(pitch) * std::sin(yaw);
-					dst.dir[2] = std::sin(pitch);
-					normalize(dst.dir);
-
-					constexpr auto sun_diffuse_brdf_balance = 0.72f;
-					for (auto c = 0; c < 3; c++)
-					{
-						dst.color[c] = sun->color[c] * sun->intensity * map::bo3_light_scale * sun_diffuse_brdf_balance;
-					}
+					return dst;
 				}
+
+				const auto pitch = sun->pitch * (pi / 180.0f);
+				const auto yaw = sun->yaw * (pi / 180.0f);
+				dst.dir[0] = -std::cos(pitch) * std::cos(yaw);
+				dst.dir[1] = -std::cos(pitch) * std::sin(yaw);
+				dst.dir[2] = std::sin(pitch);
+				normalize(dst.dir);
+
+				for (auto c = 0; c < 3; c++)
+				{
+					dst.color[c] = sun->color[c] * sun->intensity * map::bo3_light_scale * map::sun_diffuse_brdf_balance;
+				}
+				return dst;
 			}
 
 			zonetool::iw7::ComWorld* convert(ComWorld* asset, const GfxWorld* world, utils::memory::allocator& allocator)
@@ -330,6 +333,37 @@ namespace zonetool::t7
 					}
 				}
 
+				struct light_cookie
+				{
+					std::optional<light_cookies::slice> image;
+					float mean = 1.0f;
+					bool round = false;
+				};
+				const auto* cookie_images = world ? world->draw.cookieArray : nullptr;
+				std::vector<light_cookie> cookies(cookie_images ? cookie_images->depth : 0);
+				for (auto s = 0u; s < cookies.size(); s++)
+				{
+					auto& cookie = cookies[s];
+					cookie.image = light_cookies::decode(cookie_images, static_cast<int>(s));
+					if (cookie.image)
+					{
+						cookie.mean = std::clamp(static_cast<float>(light_cookies::mean_luminance(*cookie.image)), 0.05f, 1.0f);
+						cookie.round = light_cookies::is_round(*cookie.image);
+					}
+				}
+				const auto cookie_of = [&](const unsigned int i) -> const light_cookie*
+				{
+					const auto slice = static_cast<std::size_t>(asset->primaryLights[i].cookieIndex - 1);
+					return slice < cookies.size() ? &cookies[slice] : nullptr;
+				};
+				const auto fits_cookie = [&](const unsigned int i)
+				{
+					const auto& config = asset->primaryLights[i].config;
+					const auto* cookie = cookie_of(i);
+					return cookie && cookie->round && config.type == LIGHT_TYPE_SPOT && config.cookieRotation == 0.0f
+						&& config.cookieScroll[0] == 0.0f && config.cookieScroll[1] == 0.0f;
+				};
+
 				std::vector<unsigned int> kept;
 				kept.reserve(asset->primaryLightCount);
 				auto never_drawn = 0u, other_states = 0u, exploder_off = 0u, dark = 0u, other_types = 0u, gobo_skipped = 0u;
@@ -363,7 +397,7 @@ namespace zonetool::t7
 						continue;
 					}
 
-					if (std::string_view(config.lightDefName).starts_with("gobo_"))
+					if (std::string_view(config.lightDefName).starts_with("gobo_") && !fits_cookie(i))
 					{
 						gobo_skipped++;
 						continue;
@@ -385,24 +419,7 @@ namespace zonetool::t7
 				new_asset->primaryLights = allocator.allocate_array<zonetool::iw7::ComPrimaryLight>(new_asset->primaryLightCount);
 
 				const auto* sun = find_sun(world);
-				convert_sun(sun, new_asset->primaryLights[1]);
-
-				std::vector<float> cookie_mean;
-				const auto* cookies = world ? world->draw.cookieArray : nullptr;
-				for (auto s = 0; cookies && s < cookies->depth; s++)
-				{
-					auto mean = 1.0f;
-					if (const auto slice = light_cookies::decode(cookies, s))
-					{
-						double sum = 0.0;
-						for (auto i = 0u; i < slice->rgba.size(); i += 4)
-						{
-							sum += 0.2126 * slice->rgba[i] + 0.7152 * slice->rgba[i + 1] + 0.0722 * slice->rgba[i + 2];
-						}
-						mean = std::clamp(static_cast<float>(sum / (slice->width * slice->height)), 0.05f, 1.0f);
-					}
-					cookie_mean.push_back(mean);
-				}
+				new_asset->primaryLights[1] = convert_sun(world);
 
 				conversion_stats stats{};
 				std::unordered_set<unsigned int> used_ids;
@@ -412,8 +429,8 @@ namespace zonetool::t7
 				{
 					const auto t7_index = kept[k];
 					const auto& src_light = asset->primaryLights[t7_index];
-					const auto slice = static_cast<std::size_t>(src_light.cookieIndex - 1);
-					cookie_scales.push_back(src_light.cookieIndex > 0 && slice < cookie_mean.size() ? cookie_mean[slice] : 1.0f);
+					const auto* cookie = cookie_of(t7_index);
+					cookie_scales.push_back(cookie && !fits_cookie(t7_index) ? cookie->mean : 1.0f);
 					sources.push_back(&src_light.config);
 					light_remap[t7_index] = k + 2;
 					convert_local_light(src_light.config, new_asset->primaryLights[k + 2], t7_index, used_ids, stats);
@@ -426,16 +443,22 @@ namespace zonetool::t7
 					const auto& src = *sources[k];
 					auto& dst = new_asset->primaryLights[k + 2];
 					const auto brightness = std::max({ src._color[0], src._color[1], src._color[2] }) * cookie_scales[k] * map::bo3_light_scale;
-					fits[k] = fitter.fit(src, brightness, dst.canUseShadowMap);
+					const auto* shape = fits_cookie(kept[k]) ? &*cookie_of(kept[k])->image : nullptr;
+					fits[k] = fitter.fit(src, shape, brightness, dst.canUseShadowMap);
 					apply_fit(fits[k], src, cookie_scales[k], dst);
 				};
 				parallel_for(static_cast<std::uint32_t>(kept.size()), [&](const std::uint32_t k, std::uint32_t)
 				{
 					fit_light(k);
 				});
+				last_drawn.clear();
+				for (auto k = 0u; k < kept.size(); k++)
+				{
+					last_drawn.push_back({ sources[k], sources[k]->exploderFade * cookie_scales[k] * map::bo3_light_scale });
+				}
 
 				{
-					constexpr auto shadow_slots = 24u; // IW7 has 64 spot shadow maps (0x140E1C620): past 24 shadowed lights per neighbourhood the least important lose the shadow
+					const auto shadow_slots = map::zombies_map(asset->name) ? 24u : 64u; // IW7 has 64 spot shadow maps (0x140E394B0), zombies redraw them all the time
 					constexpr auto neighbourhood = 2048.0f;
 					std::vector<zonetool::iw7::ComPrimaryLight*> shadowed;
 					for (auto k = 0u; k < kept.size(); k++)
@@ -652,6 +675,11 @@ namespace zonetool::t7
 			const ComWorld* source()
 			{
 				return last_source;
+			}
+
+			const std::vector<drawn_light>& drawn_lights()
+			{
+				return last_drawn;
 			}
 
 			unsigned int remap_light(const unsigned int t7_index)

@@ -2,6 +2,7 @@
 
 #include <random>
 
+#include "light_cookies.hpp"
 #include "world_lightmap.hpp"
 
 namespace zonetool::t7
@@ -16,6 +17,7 @@ namespace zonetool::t7
 			struct bo3_light
 			{
 				const GfxConfig_Light* config = nullptr;
+				const light_cookies::slice* cookie = nullptr;
 				bool spot = false;
 				vec3 origin{};
 				vec3 apex{};
@@ -25,6 +27,7 @@ namespace zonetool::t7
 				double inner[2] = { 1.0, 1.0 };
 				double outer[2] = { 1.0, 1.0 };
 				double slope[2] = { 1.0, 1.0 };
+				double widest_cone = 0.03;
 			};
 
 			struct iw7_light
@@ -55,6 +58,7 @@ namespace zonetool::t7
 				double area = 0.0;
 				double target = 0.0;
 				bool two_sided = false;
+				bool in_air = false;
 			};
 
 			struct sample_view
@@ -89,15 +93,19 @@ namespace zonetool::t7
 				double distance = 0.0;
 			};
 
+			double level_in_air(const GfxConfig_Light& config, const vec3& p);
+
 			class fitter
 			{
 			public:
 				fitter(const GfxWorld* world, const std::vector<const GfxConfig_Light*>& lights);
 
-				iw7_light fit(const GfxConfig_Light& light, double brightness, bool casts_shadow) const;
+				iw7_light fit(const GfxConfig_Light& light, const light_cookies::slice* cookie, double brightness, bool casts_shadow) const;
 
 			private:
 				std::vector<sample> sample_surfaces(const bo3_light& light, double brightness) const;
+				std::vector<sample> sample_air(const bo3_light& light, double brightness, double total_area) const;
+				void apply_shadows(const bo3_light& light, std::vector<sample>& samples) const;
 				std::vector<sample_view> view_samples(const bo3_light& light, const vec3& origin, bool casts_shadow,
 					const std::vector<sample>& samples) const;
 

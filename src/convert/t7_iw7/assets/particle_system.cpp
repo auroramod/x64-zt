@@ -68,11 +68,16 @@ namespace zonetool::t7
 					T7_FX_ELEM_RUN_RELATIVE_TO_OFFSET = 0xC0,
 					T7_FX_ELEM_RUN_RELATIVE_TO_CAMERA = 0x100,
 					T7_FX_ELEM_RUN_MASK = 0x1C0,
-					T7_FX_ELEM_DRAW_PAST_FOG = 0x400,
+					T7_FX_ELEM_DRAW_PAST_FOG = 0x800,
 					T7_FX_ELEM_HAS_VELOCITY_GRAPH_LOCAL = 0x1000000,
 					T7_FX_ELEM_HAS_VELOCITY_GRAPH_WORLD = 0x2000000,
 					T7_FX_ELEM_HAS_GRAVITY = 0x4000000,
 					T7_FX_ELEM_NONUNIFORM_SCALE = 0x10000000,
+				};
+
+				enum t7_elem_extra_flags : unsigned int
+				{
+					T7_FX_ELEM_CAST_SHADOW = 0x20,
 				};
 
 				constexpr unsigned char atlas_start_mask = 0x3;
@@ -126,12 +131,6 @@ namespace zonetool::t7
 					return config && is_readable(config, sizeof(GfxConfig_Light)) ? config : nullptr;
 				}
 
-				float light_template_peak(const FxElemDef* elem)
-				{
-					const auto* config = light_template(elem);
-					return config ? std::max({ config->_color[0], config->_color[1], config->_color[2], 0.0f }) : 0.0f;
-				}
-
 				bool is_light_type(const unsigned char type)
 				{
 					return type == FX_ELEM_TYPE_OMNI_LIGHT || type == FX_ELEM_TYPE_SPOT_LIGHT;
@@ -177,6 +176,7 @@ namespace zonetool::t7
 					int test_module_index = 0;
 					bool has_material = false;
 					effect_material::converted material{};
+					std::array<float, 3> light_scale{ 1.0f, 1.0f, 1.0f };
 					bool frame_blend = false;
 					part element_part = part::whole;
 					std::string light_child;
@@ -223,6 +223,83 @@ namespace zonetool::t7
 						return {};
 					}
 					return { samples, count };
+				}
+
+				std::vector<const Material*> sprite_materials(const FxElemDef* elem)
+				{
+					std::vector<const Material*> out;
+					if (elem->visualCount == 1)
+					{
+						out.push_back(elem->visuals.instance.material);
+					}
+					else if (elem->visualCount > 1 && is_readable(elem->visuals.array, sizeof(FxElemVisuals) * elem->visualCount))
+					{
+						for (auto i = 0; i < elem->visualCount; i++)
+						{
+							out.push_back(elem->visuals.array[i].material);
+						}
+					}
+					return out;
+				}
+
+				bool casts_shadow(const FxElemDef* elem)
+				{
+					return is_sprite_type(elem->elemType) && (elem->extraFlags & T7_FX_ELEM_CAST_SHADOW);
+				}
+
+				effect_material::shadow_map shadow_opacity(const FxElemDef* elem, const float alpha)
+				{
+					effect_material::shadow_map out{};
+					const auto materials = sprite_materials(elem);
+					for (const auto* material : materials)
+					{
+						const auto one = effect_material::shadow_opacity(material, elem, alpha);
+						for (auto i = 0u; i < out.size(); i++)
+						{
+							out[i] += one[i] / static_cast<float>(materials.size());
+						}
+					}
+					return out;
+				}
+
+				std::vector<path_point> mean_path(const FxElemDef* elem)
+				{
+					const auto vis = get_vis_samples(elem);
+					const auto vel = get_vel_samples(elem);
+					path_point at{};
+					auto& spawn = (elem->flags & T7_FX_ELEM_SPAWN_RELATIVE_TO_EFFECT) ? at.in_effect : at.in_world;
+					for (auto axis = 0; axis < 3; axis++)
+					{
+						spawn[axis] = elem->spawnOrigin[axis].base + elem->spawnOrigin[axis].amplitude * 0.5f;
+					}
+
+					const auto life = elem->lifeSpanMsec.base + elem->lifeSpanMsec.amplitude * 0.5f;
+					const auto travel = life * static_cast<float>(vel.intervals()) / static_cast<float>(vis.intervals());
+					std::vector<path_point> path;
+					for (auto i = 0; i < vis.count; i++)
+					{
+						const auto& s = vis.samples[i];
+						const auto alpha = static_cast<float>(s.base.color[3] + s.amplitude.color[3]) / 510.0f;
+						at.size = s.base.size[0] + s.amplitude.size[0] * 0.5f;
+						at.weight = alpha * at.size * at.size;
+						if (casts_shadow(elem))
+						{
+							at.opacity = shadow_opacity(elem, alpha);
+						}
+						path.push_back(at);
+						if (!vel.samples)
+						{
+							continue;
+						}
+						const auto middle = (static_cast<float>(i) + 0.5f) / static_cast<float>(vis.intervals());
+						const auto& v = vel.samples[std::min(static_cast<int>(middle * static_cast<float>(vel.count)), vel.count - 1)];
+						for (auto axis = 0; axis < 3; axis++)
+						{
+							at.in_effect[axis] += (v.local.velocity_base[axis] + v.local.velocity_amplitude[axis] * 0.5f) * travel;
+							at.in_world[axis] += (v.world.velocity_base[axis] + v.world.velocity_amplitude[axis] * 0.5f) * travel;
+						}
+					}
+					return path;
 				}
 
 				float largest_magnitude(const std::vector<float>& values)
@@ -307,11 +384,9 @@ namespace zonetool::t7
 						}
 						if (light)
 						{
-							const auto* config = light_template(ctx.elem);
-							const auto peak = light_template_peak(ctx.elem);
-							return srgb_decode(v) * (config && peak > 0.0f ? config->_color[c] / peak : 1.0f);
+							return srgb_decode(v); // replaces the template colour (0x1414A9CE0)
 						}
-						return sprite ? std::sqrt(v) : v;
+						return sprite ? std::sqrt(v * ctx.light_scale[c]) : v;
 					};
 
 					auto module = new_module(i7::PARTICLE_MODULE_COLOR_GRAPH);
@@ -342,16 +417,15 @@ namespace zonetool::t7
 					{
 						return;
 					}
-					const auto compute_path = (static_cast<unsigned int>(ctx.elem->flags) & 0x20001000u) == 0 && // hdrScale only on BO3's compute sprite path (0x140205AA0)
+					const auto compute_path = (static_cast<unsigned int>(ctx.elem->flags) & 0x20001000u) == 0 && // 0x140205AA0
 						ctx.elem->elemType <= FX_ELEM_TYPE_TRAIL && ctx.elem->computeVisuals.instance.anonymous != nullptr;
-					const auto hdr_scale = compute_path ? ctx.elem->hdrScale : 1.0f;
 					const auto emissive = [&](const t7_vis_state& colour_end, const float hdr)
 					{
 						const auto a = colour_end.color[3] / 255.0f;
-						const auto particle_hdr = ctx.material.old_hdr_scale ? 1.0f : hdr * hdr_scale;
+						const auto particle_hdr = (ctx.material.old_hdr_scale && !compute_path ? 1.0f : hdr) * ctx.material.hdr_scale;
 						if (ctx.material.shade == effect_material::shading::emissive_mask)
 						{
-							return a * a * particle_hdr;
+							return a * a * particle_hdr / ctx.light_scale[0];
 						}
 						return a * (colour_end.color[0] / 255.0f) * particle_hdr;
 					};
@@ -400,7 +474,7 @@ namespace zonetool::t7
 					{
 						const auto* config = light_template(elem);
 						const auto d_att = config ? config->dAttenuation : 1.0f;
-						light_scale = light_template_peak(elem) * d_att * d_att / omni_light_unit * map::bo3_light_scale;
+						light_scale = d_att * d_att / omni_light_unit * map::bo3_light_scale;
 					}
 
 					enum class channel { none, size0, size1, scale, radius, intensity };
@@ -830,16 +904,9 @@ namespace zonetool::t7
 						ctx.material = effect_material::request_flare(ctx.flare->flare, ctx.flare->index);
 						ctx.has_material = !ctx.material.name.empty();
 					}
-					else if (elem->visualCount == 1)
+					else
 					{
-						materials.push_back(elem->visuals.instance.material);
-					}
-					else if (elem->visualCount > 1 && is_readable(elem->visuals.array, sizeof(FxElemVisuals) * elem->visualCount))
-					{
-						for (auto i = 0; i < elem->visualCount; i++)
-						{
-							materials.push_back(elem->visuals.array[i].material);
-						}
+						materials = sprite_materials(elem);
 					}
 
 					std::vector<std::string> names;
@@ -898,6 +965,14 @@ namespace zonetool::t7
 						ctx.material.shade == effect_material::shading::emissive_mask)
 					{
 						ctx.state_flags |= state_lit;
+						if (ctx.refs->light_scale)
+						{
+							ctx.light_scale = ctx.refs->light_scale(ctx.effect, mean_path(elem));
+						}
+						if (ctx.material.shade == effect_material::shading::emissive_mask) // the emission takes the same colour
+						{
+							ctx.light_scale.fill((ctx.light_scale[0] + ctx.light_scale[1] + ctx.light_scale[2]) / 3.0f);
+						}
 					}
 					return true;
 				}
@@ -971,7 +1046,9 @@ namespace zonetool::t7
 					}
 					auto module = new_module(i7::PARTICLE_MODULE_INIT_TAIL);
 					auto& data = module.moduleData.initTail;
-					data.m_tailLeading = ctx.elem->elemType == FX_ELEM_TYPE_TAIL;
+					const auto trailing = ctx.elem->elemType == FX_ELEM_TYPE_TAIL;
+					const auto center = (trailing ? -1.0f : 1.0f) - ctx.elem->billboardPivot[1];
+					data.m_tailLeading = center == 0.0f ? trailing : center < 0.0f;
 					modules.push_back(module);
 				}
 
@@ -1289,6 +1366,7 @@ namespace zonetool::t7
 					ctx.emitter_flags = 0;
 					ctx.state_flags = 0;
 					ctx.has_material = false;
+					ctx.light_scale.fill(1.0f);
 					ctx.material = {};
 					const auto whole = ctx.element_part == part::whole;
 					const auto runner_part = ctx.element_part == part::spot_runner;
@@ -1484,6 +1562,28 @@ namespace zonetool::t7
 					out.name = material::get_converted_name(const_cast<Material*>(full));
 					return out;
 				}
+			}
+
+			std::vector<path_point> shadow_casters(const FxEffectDef* effect)
+			{
+				std::vector<path_point> out;
+				for (auto i = 0; i < effect->elemDefCountLooping; i++)
+				{
+					const auto* elem = &effect->elemDefs[i];
+					const auto& spawn = elem->spawn.looping;
+					if (!casts_shadow(elem) || spawn.intervalMsec <= 0)
+					{
+						continue;
+					}
+					const auto life = elem->lifeSpanMsec.base + elem->lifeSpanMsec.amplitude * 0.5f;
+					const auto alive = (spawn.spawnCount.base + spawn.spawnCount.amplitude * 0.5f) * life / static_cast<float>(spawn.intervalMsec);
+					for (auto& point : mean_path(elem))
+					{
+						point.alive = alive / static_cast<float>(get_vis_samples(elem).intervals());
+						out.push_back(point);
+					}
+				}
+				return out;
 			}
 
 			const references& standalone_references()
