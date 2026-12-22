@@ -4,7 +4,6 @@
 #include "gradinglut.hpp"
 
 #include <cmath>
-#include <numbers>
 
 namespace zonetool::jup::converter::t10::grading_lut
 {
@@ -106,30 +105,6 @@ namespace zonetool::jup::converter::t10::grading_lut
 			return std::pow(10.0, t * t * (0.5 * c - b + 0.5 * a) + t * (b - a) + 0.5 * (a + b));
 		}
 
-		double aces_red_hue_weight(const color& c)
-		{
-			const auto hue = std::atan2(std::numbers::sqrt3 * (c[1] - c[2]), 2.0 * c[0] - c[1] - c[2]) * 180.0 / std::numbers::pi;
-			if (hue <= -67.5 || hue >= 67.5)
-			{
-				return 0.0;
-			}
-
-			const auto knot = (hue + 67.5) * 4.0 / 135.0;
-			const auto index = static_cast<unsigned int>(knot);
-			const auto t = knot - index;
-			switch (index)
-			{
-			case 0:
-				return t * t * t / 6.0;
-			case 1:
-				return (-3.0 * t * t * t + 3.0 * t * t + 3.0 * t + 1.0) / 6.0;
-			case 2:
-				return (3.0 * t * t * t - 6.0 * t * t + 4.0) / 6.0;
-			default:
-				return (1.0 - t) * (1.0 - t) * (1.0 - t) / 6.0;
-			}
-		}
-
 		double aces_glow(const color& c, const double saturation)
 		{
 			const auto chroma = std::sqrt(std::max(c[2] * (c[2] - c[1]) + c[1] * (c[1] - c[0]) + c[0] * (c[0] - c[2]), 0.0));
@@ -160,7 +135,6 @@ namespace zonetool::jup::converter::t10::grading_lut
 			{
 				value *= glow;
 			}
-			c[0] += 0.27 * saturation * (0.03 - c[0]) * aces_red_hue_weight(c);
 
 			c = multiply(desaturation, clamp_negative(multiply(ap0_to_ap1, clamp_negative(c))));
 			for (auto& value : c)
@@ -180,7 +154,7 @@ namespace zonetool::jup::converter::t10::grading_lut
 			auto compressed = 0.0;
 			for (auto axis = 0u; axis < 3; axis++)
 			{
-				c[axis] /= 100.0;
+				c[axis] /= 333.0; // sdr peak dvar 0x1726D2DA4B5CD3CD
 				luminance += luminance_weights[axis] * c[axis];
 				compressed += luminance_weights[axis] * (c[axis] < 0.15 ? c[axis] : 0.15 + 0.85 * (1.0 - std::exp2(-1.697288 * (c[axis] - 0.15))));
 			}

@@ -456,6 +456,47 @@ namespace zonetool::jup::converter::t10::fxworld
 			return false;
 		}
 
+		const std::uint8_t* make_size_uniform(const std::uint16_t jup_type, const std::uint8_t* src, utils::memory::allocator& allocator)
+		{
+			if (!src)
+			{
+				return nullptr;
+			}
+
+			const auto duplicate = [&](const std::size_t size)
+			{
+				auto* copy = allocator.allocate_array<std::uint8_t>(size);
+				std::memcpy(copy, src, size);
+				return copy;
+			};
+
+			switch (jup_type)
+			{
+			case 0x01: // InitAttributes
+			case 0x3C: // SizeLerp
+			{
+				auto* copy = duplicate(jup_type == 0x01 ? 0x90 : 0x30);
+				for (const auto offset : {0x10, 0x20})
+				{
+					auto* size = reinterpret_cast<float*>(copy + offset);
+					size[1] = size[0];
+					size[2] = size[0];
+				}
+				return copy;
+			}
+			case 0x3B: // SizeGraph
+			{
+				auto* copy = duplicate(0x90);
+				auto* curves = reinterpret_cast<ParticleCurveDef*>(copy + 0x10);
+				curves[1] = curves[2] = curves[0];
+				curves[4] = curves[5] = curves[3];
+				return copy;
+			}
+			default:
+				return src;
+			}
+		}
+
 		std::uint8_t* convert_module_data(const std::uint16_t jup_type, const std::uint8_t* src, utils::memory::allocator& allocator)
 		{
 			if (!src)
@@ -1000,7 +1041,13 @@ namespace zonetool::jup::converter::t10::fxworld
 										continue;
 									}
 
-									auto* mdata = convert_module_data(sm.moduleType, sm.moduleData, allocator);
+									const auto* source_data = sm.moduleData;
+									if (ds.elementType == target::PARTICLE_ELEMENT_TYPE_MODEL)
+									{
+										source_data = make_size_uniform(sm.moduleType, source_data, allocator); // t10 scales models per axis (0x855C0D0)
+									}
+
+									auto* mdata = convert_module_data(sm.moduleType, source_data, allocator);
 									if (!mdata)
 									{
 										ZONETOOL_WARNING("vfx \"%s\": particle module 0x%X has no data converter", vfx_name.data(), sm.moduleType);

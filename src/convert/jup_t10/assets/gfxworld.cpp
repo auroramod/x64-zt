@@ -277,6 +277,18 @@ namespace zonetool::jup::converter::t10::gfxworld
 			}
 		}
 
+		void set_linear_bloom(target::GfxPbgBloomGpuParams& bloom)
+		{
+			for (auto i = 0u; i < std::size(bloom.curves); i++)
+			{
+				auto& curve = bloom.curves[i];
+				std::ranges::fill(curve.offset, 0.0f);
+				std::ranges::fill(curve.gain, 1.0f);
+				std::ranges::fill(curve.gamma, 1.0f);
+				bloom.exponents[i] = 1.0f;
+			}
+		}
+
 		void read_vision_float(const std::string& text, const std::string_view key, float& value)
 		{
 			value = parse_vision_float(text, key).value_or(value);
@@ -451,7 +463,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 			}
 
 			*result = *src;
-			result->pbgFlags = static_cast<unsigned short>(src->pbgFlags & ~target::PBG_FLAG_VISIBILITY); // glare and bloom shape from the vision set
+			result->pbgFlags = static_cast<unsigned short>(src->pbgFlags & ~target::PBG_FLAG_VISIBILITY); // glare from the vision set
 			result->unknown458 = copy_array(src->unknown458, src->unknown450Count, allocator);
 			result->unknown468 = copy_bytes<unsigned char>(src->unknown468, src->unknown460Count * 0x50, allocator);
 			result->unknown478 = copy_bytes<unsigned char>(src->unknown478, src->unknown470Count * 0xD8, allocator);
@@ -461,8 +473,9 @@ namespace zonetool::jup::converter::t10::gfxworld
 			result->exposures = copy_array(src->exposures, src->exposureCount, allocator);
 			result->unknown4C0 = copy_bytes<unsigned char>(src->unknown4C0, src->unknown4B8Count * 0x20, allocator);
 			result->unknown4D0 = copy_bytes<unsigned char>(src->unknown4D0, src->unknown4C8Count * 0x1525C, allocator);
-			result->unknown4E0 = copy_bytes<unsigned char>(src->unknown4E0, src->unknown4D8Count * 0xDC, allocator);
-			result->unknown4E8 = copy_bytes<unsigned char>(src->unknown4E8, src->unknown4D8Count * 0xD0, allocator);
+			result->bloomCpuParams = copy_array(src->bloomCpuParams, src->bloomCount, allocator);
+			result->bloomGpuParams = copy_array(src->bloomGpuParams, src->bloomCount, allocator);
+			std::for_each_n(result->bloomGpuParams, result->bloomCount, set_linear_bloom);
 			result->unknown508 = copy_bytes<unsigned char>(src->unknown508, src->unknown500Count * 0x290, allocator);
 			result->unknown518 = copy_bytes<unsigned char>(src->unknown518, src->unknown500Count * 0xB4, allocator);
 			result->atmosphericFogs = copy_array(src->atmosphericFogs, src->atmosphericFogCount, allocator);
@@ -489,7 +502,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 			};
 
 			const auto vision = find_map_vision(world);
-			result->unknown4F8 = copy_lut(src->unknown4F8);
+			result->bloomCurveImage = copy_lut(src->bloomCurveImage);
 
 			if (const auto converted_lut = vision ? dump_converted_clut(vision->clut_name, src->gradingLut, allocator) : nullptr)
 			{
@@ -1545,7 +1558,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 			if (source.unknown0)
 			{
 				result.unknown8 = allocator.allocate_array<unsigned char>(source.unknown0);
-				std::memset(result.unknown8, 7, source.unknown0); // TODO: stock T10 value
+				std::memset(result.unknown8, 7, source.unknown0); // stock value
 			}
 		}
 
@@ -1639,6 +1652,12 @@ namespace zonetool::jup::converter::t10::gfxworld
 			return result;
 		}
 
+		unsigned int convert_decal_rotation(const unsigned int packed)
+		{
+			const auto third = (packed >> 20) & 0x1FF;
+			return (packed & 0xC00FFFFF) | (std::min((third * 511 + 127) / 255, 0x3FFu) << 20);
+		}
+
 		target::GfxTransientDecalVolumes* convert_transient_decal_volumes(const GfxTransientDecalVolumes* source, utils::memory::allocator& allocator)
 		{
 			if (!source)
@@ -1664,10 +1683,13 @@ namespace zonetool::jup::converter::t10::gfxworld
 				for (auto i = 0u; i < source->decalVolumeCount; i++)
 				{
 					std::memcpy(converted[i].origin, volumes[i].origin, sizeof(converted[i].origin));
-					std::memcpy(converted[i].unknownC, volumes[i].unknownC, sizeof(converted[i].unknownC));
+					converted[i].packedRotation = convert_decal_rotation(volumes[i].packedRotation);
+					converted[i].packedHalfSize = volumes[i].packedHalfSize;
+					converted[i].unknown14 = volumes[i].unknown14;
 					converted[i].unknown18[0] = 0x3C00; // half 1.0
 					converted[i].unknown18[3] = 0x3C00;
-					std::memcpy(converted[i].unknown24, volumes[i].unknown18, sizeof(converted[i].unknown24));
+					std::memcpy(converted[i].uvTransform, volumes[i].uvTransform, sizeof(converted[i].uvTransform));
+					std::memcpy(converted[i].unknown30, volumes[i].unknown24, sizeof(converted[i].unknown30));
 				}
 				result->decalVolumes = reinterpret_cast<char*>(converted);
 			}

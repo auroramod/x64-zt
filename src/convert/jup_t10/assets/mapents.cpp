@@ -313,6 +313,7 @@ namespace zonetool::jup::converter::t10::mapents
 			{
 				const auto def = allocator.allocate<target::ScriptBrushModelDef>();
 				def->name = target::xhash(std::format("{}_brushmodel_{}", map_name, i));
+				def->navObstacleIdx = 0xFFFF;
 				result[i] = def;
 
 				const auto submodel = i + 1;
@@ -322,8 +323,7 @@ namespace zonetool::jup::converter::t10::mapents
 					def->physicsAsset = physics_reference(cmodel.physicsAsset, allocator);
 					std::memcpy(def->midPoint, cmodel.bounds.midPoint, sizeof(def->midPoint));
 					std::memcpy(def->halfSize, cmodel.bounds.halfSize, sizeof(def->halfSize));
-					def->unknown78 = cmodel.physicsShapeOverrideIdx;
-					def->unknown7A = cmodel.navObstacleIdx;
+					def->navObstacleIdx = cmodel.navObstacleIdx;
 				}
 
 				def->unknown7C = submodel + 1;

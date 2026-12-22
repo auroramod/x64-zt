@@ -428,9 +428,9 @@ namespace zonetool::t10
 			walk.array(lighting.exposures, lighting.exposureCount, 3);
 			walk.array(lighting.unknown4C0, lighting.unknown4B8Count * 0x20, 7);
 			walk.array(lighting.unknown4D0, lighting.unknown4C8Count * 0x1525C, 3);
-			walk.array(lighting.unknown4E0, lighting.unknown4D8Count * 0xDC, 3);
-			walk_block(walk, XFILE_BLOCK_UNKNOWN_14, lighting.unknown4E8, lighting.unknown4D8Count * 0xD0, 3);
-			walk.asset(ASSET_TYPE_IMAGE, lighting.unknown4F8);
+			walk.array(lighting.bloomCpuParams, lighting.bloomCount, 3);
+			walk_block(walk, XFILE_BLOCK_UNKNOWN_14, lighting.bloomGpuParams, lighting.bloomCount, 3);
+			walk.asset(ASSET_TYPE_IMAGE, lighting.bloomCurveImage);
 			walk_block(walk, XFILE_BLOCK_UNKNOWN_14, lighting.unknown508, lighting.unknown500Count * 0x290, 3);
 			walk.array(lighting.unknown518, lighting.unknown500Count * 0xB4, 3);
 			walk.asset(ASSET_TYPE_IMAGE, lighting.gradingLut);

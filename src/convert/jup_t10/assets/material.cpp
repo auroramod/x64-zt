@@ -26,6 +26,8 @@ namespace zonetool::jup::converter::t10::material
 
 		constexpr std::uint64_t jup_minimap_techset = 0x64804a97dad66dc8ull;
 		constexpr std::uint64_t t10_minimap_techset = 0x59f1326d1bc11867ull;
+		constexpr std::uint64_t jup_shadow_techset = 0x298a319b2739262eull;
+		constexpr std::uint64_t t10_shadow_techset = 0x7b145432098ef071ull;
 		constexpr std::uint64_t default_black_image = 0x4a882744bc523875ull;
 		constexpr std::uint64_t default_white_image = 0x3c29eeff15212c37ull;
 		constexpr std::uint32_t ts_flag_lit = 0x8u;
@@ -362,6 +364,11 @@ namespace zonetool::jup::converter::t10::material
 		std::map<std::uint64_t, std::set<unsigned int>> layer_masks;
 		std::map<std::uint64_t, std::uint64_t> external_materials;
 		std::optional<minimap_record> minimap_info;
+
+		std::uint64_t request_external_material(const std::uint64_t name, const std::uint64_t target_name)
+		{
+			return external_materials.try_emplace(name, target_name).first->second;
+		}
 
 		template <typename T>
 		T* name_reference(const std::uint64_t name, utils::memory::allocator& allocator)
@@ -1025,6 +1032,24 @@ namespace zonetool::jup::converter::t10::material
 			return techset_pairs::find_effect(bare_hash(asset->techniqueSet->name.value));
 		}
 
+		bool is_shadow_caster(const Material* asset)
+		{
+			return asset->techniqueSet && bare_hash(asset->techniqueSet->name.value) == jup_shadow_techset;
+		}
+
+		void dump_shadow_caster(const Material* asset, utils::memory::allocator& allocator)
+		{
+			target::Material converted{};
+			copy_common_fields(asset, converted);
+			converted.unknown10 = target::MATERIAL_UNKNOWN10_MODEL;
+			converted.unknown23[0] = -1;
+			converted.techniqueSet = name_reference<target::MaterialTechniqueSet>(t10_shadow_techset, allocator);
+			converted.bufferLayout.layerCount = 1;
+			converted.bufferLayout.bufferSize = 0x28;
+			used_techsets.emplace(t10_shadow_techset);
+			target::material::dump(&converted);
+		}
+
 		void dump_lit(const Material* asset, utils::memory::allocator& allocator)
 		{
 			const auto name = get_asset_name(ASSET_TYPE_MATERIAL, asset);
@@ -1199,12 +1224,49 @@ namespace zonetool::jup::converter::t10::material
 		{
 			dump_effect(asset, *pair, allocator);
 		}
+		else if (is_shadow_caster(asset))
+		{
+			dump_shadow_caster(asset, allocator);
+		}
 		else
 		{
 			dump_lit(asset, allocator);
 		}
 
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_MATERIAL), get_asset_name(ASSET_TYPE_MATERIAL, asset));
+	}
+
+	void dump(GfxDecalVolumeMaterial* asset)
+	{
+		constexpr std::array<int, 6> source_channels{0, 1, 2, 4, 3, 5};
+
+		target::GfxDecalVolumeMaterial converted{};
+		converted.name.value = asset->name.value;
+		utils::memory::allocator allocator;
+		for (auto i = 0u; i < source_channels.size(); i++)
+		{
+			const auto* image = asset->channels[source_channels[i]];
+			converted.channels[i] = image ? name_reference<target::GfxImage>(image->name.value, allocator) : nullptr;
+		}
+
+		converted.flags = asset->flags;
+		converted.packedColorTint = asset->packedColorTint;
+		converted.unknown64 = asset->unknown64;
+		converted.alphaDissolveParms = asset->alphaDissolveParms;
+		converted.emissiveScale = asset->emissiveScale;
+		converted.unknown6E = asset->unknown72;
+		converted.packedDisplacementScaleAndBias = asset->packedDisplacementScaleAndBias;
+		converted.displacementCutoffDistance = asset->displacementCutoffDistance;
+		converted.displacementCutoffFalloff = asset->displacementCutoffFalloff;
+		converted.packedTemperatureBaseAndScale = asset->packedTemperatureBaseAndScale;
+		converted.textureAtlasRowCount = asset->textureAtlasRowCount;
+		converted.textureAtlasColumnCount = asset->textureAtlasColumnCount;
+		converted.unknown82 = asset->unknown86;
+		converted.unknown83 = asset->unknown87;
+
+		target::decal_volume_material::dump(&converted);
+		add_csv_row(target::type_to_string(target::ASSET_TYPE_DECAL_VOLUME_MATERIAL),
+			target::get_asset_name(target::ASSET_TYPE_DECAL_VOLUME_MATERIAL, &converted));
 	}
 
 	std::uint64_t reference_effect_material(const Material* asset, const bool is_gpu)
@@ -1217,18 +1279,26 @@ namespace zonetool::jup::converter::t10::material
 
 		if (techset_pairs::is_missing_in_t10(name))
 		{
-			external_materials.emplace(name, name);
-			return name;
+			return request_external_material(name, name);
 		}
 
 		if (is_gpu)
 		{
-			const auto cpu_name = target::xhash(std::format("hash_{:016x}_cpu", name)).value;
-			external_materials.emplace(name, cpu_name);
-			return cpu_name;
+			return request_external_material(name, target::xhash(std::format("hash_{:016x}_cpu", name)).value);
 		}
 
 		return name;
+	}
+
+	std::uint64_t reference_model_material(const Material* asset)
+	{
+		const auto name = bare_hash(asset->name.value);
+		if (asset->techniqueSet || asset->decalVolumeMaterial)
+		{
+			return name;
+		}
+
+		return request_external_material(name, target::xhash(std::format("hash_{:016x}_model", name)).value);
 	}
 
 	void dump_missing_jup_materials()
@@ -1276,7 +1346,7 @@ namespace zonetool::jup::converter::t10::material
 
 		for (const auto& name : external_materials | std::views::keys)
 		{
-			ZONETOOL_WARNING("JUP effect material hash_%016llx was not found in common zones", name);
+			ZONETOOL_WARNING("JUP material hash_%016llx was not found in common zones", name);
 		}
 
 		external_materials.clear();

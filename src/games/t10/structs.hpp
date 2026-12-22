@@ -1215,8 +1215,7 @@ namespace zonetool::t10
 		vec3_t midPoint;
 		vec3_t halfSize;
 		MapEntsGuid guid;
-		unsigned short unknown78;
-		unsigned short unknown7A;
+		unsigned int navObstacleIdx;
 		unsigned int unknown7C;
 	}; assert_sizeof(ScriptBrushModelDef, 0x80);
 
@@ -2112,13 +2111,9 @@ namespace zonetool::t10
 	struct pathlink_s
 	{
 		float fDist;
-		unsigned short nodeNum;
-		char disconnectCount;
-		char negotiationLink;
-		char flags;
-		char ubBadPlaceCount[3];
-		unsigned int unknownC;
-	}; assert_sizeof(pathlink_s, 0x10);
+		unsigned int nodeNum;
+		char unknown8[4];
+	}; assert_sizeof(pathlink_s, 0xC);
 
 	union PathNodeParentUnion
 	{
@@ -2128,9 +2123,9 @@ namespace zonetool::t10
 
 	struct tacpoint_ref_t
 	{
-		unsigned short m_PointID;
+		unsigned int m_PointID;
 		char m_GraphIDPlusOne;
-	};
+	}; assert_sizeof(tacpoint_ref_t, 0x8);
 
 	struct pathnode_constant_t
 	{
@@ -2140,15 +2135,14 @@ namespace zonetool::t10
 		scr_string_t script_noteworthy;
 		scr_string_t target;
 		scr_string_t animscript;
-		int animscriptfunc;
 		scr_string_t interactable;
+		int unknown1C;
 		vec3_t vLocalOrigin;
 		vec3_t angles;
 		PathNodeParentUnion parent;
 		float minUseDistSq;
-		unsigned short wOverlapNode[2];
+		unsigned int overlapNode[2];
 		tacpoint_ref_t tacpointRef;
-		char unknown48[8];
 		pathlink_s* Links;
 		unsigned short totalLinkCount;
 		unsigned short type;
@@ -2160,8 +2154,8 @@ namespace zonetool::t10
 	struct pathnode_t
 	{
 		pathnode_constant_t constant;
-		char __pad0[0x68];
-	}; assert_sizeof(pathnode_t, 0xC8);
+		char dynamic[0x50];
+	}; assert_sizeof(pathnode_t, 0xB0);
 
 	struct pathnode_tree_t;
 
@@ -2186,11 +2180,28 @@ namespace zonetool::t10
 
 	struct PathDynamicNodeGroup
 	{
-		std::uint64_t unknown0;
-		int nodeTreeCount;
-		unsigned int unknownC;
+		unsigned short parentIndex;
 		pathnode_tree_t* nodeTree;
-	}; assert_sizeof(PathDynamicNodeGroup, 0x18);
+	}; assert_sizeof(PathDynamicNodeGroup, 0x10);
+
+	struct PathScriptStringPair
+	{
+		scr_string_t unknown0;
+		scr_string_t unknown4;
+	}; assert_sizeof(PathScriptStringPair, 0x8);
+
+	struct PathNodeRange
+	{
+		unsigned int first;
+		unsigned int count;
+	};
+
+	struct PathNodeList
+	{
+		unsigned int* nodes;
+		unsigned int nodeCount;
+		unsigned int unknownC;
+	}; assert_sizeof(PathNodeList, 0x10);
 
 	struct PathData
 	{
@@ -2201,26 +2212,32 @@ namespace zonetool::t10
 		unsigned int unknown18Count;
 		unsigned int unknown1C;
 		pathnode_t* unknown20;
-		char unknown28[0x14];
-		int nodeTreeCount;
-		pathnode_tree_t* nodeTree;
-		int unknown48Count;
+		PathNodeRange unknown28;
+		PathNodeRange unknown30;
+		PathNodeRange zoneNodes;
+		PathScriptStringPair* unknown40;
+		unsigned int unknown40Count;
 		unsigned int unknown4C;
-		pathnode_tree_t* unknown50;
+		PathNodeList* unknown50;
+		unsigned int unknown50Count;
+		bool unknown5C;
+		bool parentIndexResolved;
+		unsigned short version;
+		pathnode_tree_t* nodeTree;
+		pathnode_tree_t* unknown68;
 		int dynamicNodeGroupCount;
-		unsigned int unknown5C;
-		PathDynamicNodeGroup* dynamicNodeGroups;
-		char unknown68[8];
-		int unknown70Count;
 		unsigned int unknown74;
-		unsigned short* unknown78;
-		char unknown80[0x20];
-		unsigned int* unknownA0;
-		int unknownA8Count;
-		unsigned int unknownAC;
-	}; assert_sizeof(PathData, 0xB0);
-	assert_offsetof(PathData, nodeTreeCount, 0x3C);
-	assert_offsetof(PathData, unknown70Count, 0x70);
+		PathDynamicNodeGroup* dynamicNodeGroups;
+		unsigned int fixedNodeCount;
+		unsigned int maxDynamicSpawnedNodeCount;
+		unsigned int unknown88;
+		unsigned int unknown8C;
+		unsigned int* unknown90;
+		int unknown90Count;
+		unsigned int unknown9C;
+	}; assert_sizeof(PathData, 0xA0);
+	assert_offsetof(PathData, unknown40, 0x40);
+	assert_offsetof(PathData, dynamicNodeGroupCount, 0x70);
 
 	struct nav_space_s;
 
@@ -2235,21 +2252,22 @@ namespace zonetool::t10
 		scr_string_t targetName;
 		int modelIdx;
 		int targetEntNum;
-		nav_space_s* pSpace;
 		int graphSize;
+		nav_space_s* pSpace;
+		nav_resource_s* pNext;
+		nav_resource_s* pPrev;
 		vec3_t localOffsetPos;
 		vec4_t localOffsetRot;
 		int offsetLayer;
-		nav_resource_s* pPrev;
-		nav_resource_s* pNext;
 		int buildError;
 		unsigned int layerFlags;
+		int gridIndex;
 		bool bDockable;
 		bool bIsVolume;
 		char* pGraphBuffer;
 		char* pWorkingGraph;
-	}; assert_sizeof(nav_resource_s, 0x70);
-	assert_offsetof(nav_resource_s, bDockable, 0x58);
+	}; assert_sizeof(nav_resource_s, 0x68);
+	assert_offsetof(nav_resource_s, bDockable, 0x54);
 
 	struct nav_obstacle_hull_s
 	{
@@ -2305,9 +2323,18 @@ namespace zonetool::t10
 		scr_string_t m_Target;
 		scr_string_t m_Parent;
 		unsigned int m_UsageFlags;
+		unsigned int m_LayerFlags;
 		float m_PenaltyMult;
 		bool m_bBidirectional;
-	}; assert_sizeof(nav_link_creation_data_s, 0x48);
+	}; assert_sizeof(nav_link_creation_data_s, 0x4C);
+
+	struct nav_autogen_link_s
+	{
+		int m_Layer;
+		unsigned int m_UsageFlags;
+		nav_link_point_s m_Start;
+		nav_link_point_s m_End;
+	}; assert_sizeof(nav_autogen_link_s, 0x38);
 
 	struct nav_raw_volume_s
 	{
@@ -2335,39 +2362,47 @@ namespace zonetool::t10
 		vec3_t m_StaticBoundsMidPoint;
 	};
 
-	struct NavMeshUnknown38
+	struct NavMeshDebugTriangle
 	{
-		int unknown0Count;
-		unsigned int unknown4;
-		unsigned short* unknown8;
-		int unknown10Count;
-		unsigned int unknown14;
-		vec3_t* unknown18;
-		char unknown20[0x18];
-	}; assert_sizeof(NavMeshUnknown38, 0x38);
+		unsigned short indices[3];
+	}; assert_sizeof(NavMeshDebugTriangle, 0x6);
 
-	struct NavMeshUnknownB8
+	struct NavMeshDebugMesh
+	{
+		NavMeshDebugTriangle* triangles;
+		vec3_t* vertices;
+		int triangleCount;
+		int vertexCount;
+		char unknown18[0x18];
+	}; assert_sizeof(NavMeshDebugMesh, 0x30);
+
+	struct NavMeshDebugBox
+	{
+		char unknown0[0x28];
+	}; assert_sizeof(NavMeshDebugBox, 0x28);
+
+	struct NavMeshDebugData
 	{
 		int unknown0Count;
 		unsigned int unknown4;
-		char* unknown8;
-		int unknown10Count;
+		NavMeshDebugBox* unknown8;
+		int meshCount;
 		unsigned int unknown14;
-		NavMeshUnknown38* unknown18;
+		NavMeshDebugMesh* meshes;
 		int unknown20Count;
 		unsigned int unknown24;
-		char* unknown28;
-	}; assert_sizeof(NavMeshUnknownB8, 0x30);
+		NavMeshDebugBox* unknown28;
+	}; assert_sizeof(NavMeshDebugData, 0x30);
 
 	struct NavMeshData
 	{
 		XHash name;
 		int version;
-		int hasExposureData;
 		int numNavResources;
 		nav_resource_s* navResources;
 		int numObstacleBounds;
 		nav_obstacle_bounds_s* obstacleBounds;
+		vec4_t* unknown28;
 		int numGlassBounds;
 		nav_glass_bounds_s* glassBounds;
 		int numModifiers;
@@ -2381,10 +2416,9 @@ namespace zonetool::t10
 		int numRawCustomVolumes;
 		nav_raw_custom_volume_s* rawCustomVolumes;
 		nav_misc_s miscData;
-		int unknownA8Count;
-		unsigned int unknownAC;
-		char* unknownB0;
-		NavMeshUnknownB8* unknownB8;
+		int numAutogenLinks;
+		nav_autogen_link_s* autogenLinks;
+		NavMeshDebugData* debugData;
 	}; assert_sizeof(NavMeshData, 0xC0);
 	assert_offsetof(NavMeshData, miscData, 0x90);
 
@@ -2493,20 +2527,20 @@ namespace zonetool::t10
 
 	struct tacpoint_t
 	{
-		char unknown0[0x30];
-	}; assert_sizeof(tacpoint_t, 0x30);
+		char unknown0[0x34];
+	}; assert_sizeof(tacpoint_t, 0x34);
 
-	struct TacVisGraphEntry
+	struct TacVisGraphRowChunk
 	{
 		unsigned int m_Start;
 		unsigned int m_End;
 		char* m_Vis;
-	}; assert_sizeof(TacVisGraphEntry, 0x10);
+	}; assert_sizeof(TacVisGraphRowChunk, 0x10);
 
 	struct TacVisGraphRow
 	{
-		TacVisGraphEntry* entries;
-		int entryCount;
+		TacVisGraphRowChunk* chunks;
+		int chunkCount;
 		unsigned int unknownC;
 	}; assert_sizeof(TacVisGraphRow, 0x10);
 
@@ -2517,67 +2551,76 @@ namespace zonetool::t10
 		TacVisGraphRow* rows;
 	}; assert_sizeof(TacVisGraphSet, 0x10);
 
+	struct TacVisGraph
+	{
+		unsigned int rowCount;
+		unsigned int unknown4;
+		TacVisGraphRow* rows;
+		unsigned int setCount;
+		unsigned int unknown14;
+		TacVisGraphSet* sets;
+	}; assert_sizeof(TacVisGraph, 0x20);
+
+	struct TacVisGraphCompressed
+	{
+		unsigned int rowCount;
+		unsigned int unknown4;
+		unsigned int* unknown8;
+		unsigned int unknown18Size;
+		unsigned int unknown14;
+		char* unknown18;
+		char* unknown20;
+		unsigned int* unknown28;
+		unsigned int unknown38Count;
+		unsigned int unknown34;
+		std::uint64_t* unknown38;
+		unsigned int* unknown40;
+	}; assert_sizeof(TacVisGraphCompressed, 0x48);
+
 	struct tacpoint_search_node_t
 	{
 		char unknown0[0x20];
-		tacpoint_search_node_t** m_ChildNodes;
-	}; assert_sizeof(tacpoint_search_node_t, 0x28);
+	}; assert_sizeof(tacpoint_search_node_t, 0x20);
 
-	struct TacticalGraphUnknownEntry
+	struct TacExposure
+	{
+		char unknown0[0x18];
+	}; assert_sizeof(TacExposure, 0x18);
+
+	struct TacExposureChunk
 	{
 		unsigned int start;
 		unsigned int end;
-		char* data;
-	}; assert_sizeof(TacticalGraphUnknownEntry, 0x10);
+		TacExposure* data;
+	}; assert_sizeof(TacExposureChunk, 0x10);
 
-	struct TacticalGraphUnknownC8
+	struct TacExposureChunkList
 	{
-		unsigned int entryCount;
+		unsigned int chunkCount;
 		unsigned int unknown4;
-		TacticalGraphUnknownEntry* entries;
-	}; assert_sizeof(TacticalGraphUnknownC8, 0x10);
-
-	struct TacticalGraphUnknown98
-	{
-		unsigned int* values;
-		unsigned int valueCount;
-		unsigned int unknownC;
-	}; assert_sizeof(TacticalGraphUnknown98, 0x10);
+		TacExposureChunk* chunks;
+	}; assert_sizeof(TacExposureChunkList, 0x10);
 
 	struct TacticalGraph
 	{
 		tacpoint_t* m_Points;
 		unsigned int m_NumPoints;
-		unsigned int unknownCount;
-		char unknown10[8];
-		TacVisGraphRow* m_VisGraph;
-		unsigned int visGraphSetCount;
-		unsigned int unknown24;
-		TacVisGraphSet* visGraphSets;
-		unsigned int* unknown30;
+		unsigned int unknownC;
+		TacVisGraph* m_VisGraph;
+		TacVisGraphCompressed* m_VisGraphCompressed;
+		tacpoint_search_node_t* m_SearchNodes;
+		unsigned int m_NumSearchNodes;
+		scr_string_t name;
+		char unknown30[0xC];
 		unsigned int unknown40Size;
-		unsigned int unknown3C;
 		char* unknown40;
-		char* unknown48;
-		unsigned int* unknown50;
-		unsigned int unknown60Count;
-		unsigned int unknown5C;
-		std::uint64_t* unknown60;
-		unsigned int* unknown68;
-		tacpoint_search_node_t m_SearchRoot;
-		TacticalGraphUnknown98* unknown98;
-		scr_string_t unknownA0;
-		char unknownA4[0xC];
-		unsigned int unknownB0Size;
-		unsigned int unknownB4;
-		char* unknownB8;
-		unsigned int unknownC0Count;
-		unsigned int unknownC4;
-		TacticalGraphUnknownC8* unknownC8;
-	}; assert_sizeof(TacticalGraph, 0xD0);
-	assert_offsetof(TacticalGraph, unknownA0, 0xA0);
-	assert_offsetof(TacticalGraph, unknown60, 0x60);
-	assert_offsetof(TacticalGraph, m_SearchRoot, 0x70);
+		unsigned int m_NumExposureLists;
+		unsigned int unknown4C;
+		TacExposureChunkList* m_ExposureLists;
+		char unknown58[8];
+	}; assert_sizeof(TacticalGraph, 0x60);
+	assert_offsetof(TacticalGraph, name, 0x2C);
+	assert_offsetof(TacticalGraph, m_ExposureLists, 0x50);
 
 	struct TacticalGraphData
 	{
@@ -2585,13 +2628,10 @@ namespace zonetool::t10
 		TacticalGraph* m_TacGraphs;
 		int m_NumTacGraphs;
 		unsigned int unknown14;
-		unsigned short* unknown18;
+		scr_string_t* unknown18;
 		int unknown18Count;
 		unsigned int unknown24;
-		scr_string_t* unknown28;
-		int unknown28Count;
-		unsigned int unknown34;
-	}; assert_sizeof(TacticalGraphData, 0x38);
+	}; assert_sizeof(TacticalGraphData, 0x28);
 
 	struct AIRegionLinkEntry
 	{
@@ -3293,9 +3333,12 @@ namespace zonetool::t10
 	struct GfxDecalVolume
 	{
 		vec3_t origin;
-		char unknownC[0xC];
+		unsigned int packedRotation; // 10, 10, 10 bits
+		unsigned int packedHalfSize;
+		unsigned int unknown14;
 		unsigned short unknown18[6];
-		char unknown24[0x18];
+		unsigned short uvTransform[6];
+		unsigned int unknown30[3];
 		char unknown3C[0x4];
 	}; assert_sizeof(GfxDecalVolume, 0x40);
 
@@ -3838,13 +3881,53 @@ namespace zonetool::t10
 		char unknown20[0xA0];
 	}; assert_sizeof(VolumetricHeightmap, 0xC0);
 
+	struct AIMarkupGeneratedTriangle
+	{
+		unsigned short indices[3];
+	}; assert_sizeof(AIMarkupGeneratedTriangle, 0x6);
+
+	struct AIMarkupGeneratedPoint
+	{
+		char unknown0[0x18];
+	}; assert_sizeof(AIMarkupGeneratedPoint, 0x18);
+
+	struct AIMarkupGeneratedGroup
+	{
+		char unknown0[0x38];
+		AIMarkupGeneratedPoint* points;
+		int pointCount;
+		unsigned int unknown44;
+	}; assert_sizeof(AIMarkupGeneratedGroup, 0x48);
+
+	struct AIMarkupGeneratedEntry
+	{
+		char unknown0[0x88];
+	}; assert_sizeof(AIMarkupGeneratedEntry, 0x88);
+
 	struct AIMarkupGenerated
 	{
 		XHash name;
+		scr_string_t* unknown8;
+		int unknown8Count;
+		unsigned int unknown14;
 		unsigned int count;
-		unsigned int* unknown10;
-		unsigned int* unknown18;
-	}; assert_sizeof(AIMarkupGenerated, 0x20);
+		unsigned int unknown1C;
+		unsigned int* unknown20;
+		unsigned int* unknown28;
+		unsigned int unknown38Count;
+		unsigned int unknown34;
+		unsigned int* unknown38;
+		unsigned int triangleCount;
+		unsigned int unknown44;
+		AIMarkupGeneratedTriangle* triangles;
+		unsigned int unknown50;
+		unsigned int groupCount;
+		AIMarkupGeneratedGroup* groups;
+		unsigned int entryCount;
+		unsigned int unknown64;
+		AIMarkupGeneratedEntry* entries;
+	}; assert_sizeof(AIMarkupGenerated, 0x70);
+	assert_offsetof(AIMarkupGenerated, groupCount, 0x54);
 
 	enum CameraProfile : std::int32_t
 	{
@@ -5629,21 +5712,24 @@ namespace zonetool::t10
 		char unknown38[0x18];
 		unsigned short unknown50[6];
 		unsigned int flags;
-		vec3_t colorTint;
+		unsigned int packedColorTint;
+		unsigned int unknown64;
 		float alphaDissolveParms;
 		unsigned short emissiveScale;
-		unsigned short unknown72;
+		unsigned short unknown6E;
 		unsigned int packedDisplacementScaleAndBias;
 		float displacementCutoffDistance;
 		float displacementCutoffFalloff;
 		unsigned int packedTemperatureBaseAndScale;
 		unsigned char textureAtlasRowCount;
 		unsigned char textureAtlasColumnCount;
-		unsigned char unknown86;
-		unsigned char unknown87;
+		unsigned char unknown82;
+		unsigned char unknown83;
+		char unknown84[0x4];
 	}; assert_sizeof(GfxDecalVolumeMaterial, 0x88);
 	assert_offsetof(GfxDecalVolumeMaterial, flags, 0x5C);
-	assert_offsetof(GfxDecalVolumeMaterial, packedDisplacementScaleAndBias, 0x74);
+	assert_offsetof(GfxDecalVolumeMaterial, packedDisplacementScaleAndBias, 0x70);
+	assert_offsetof(GfxDecalVolumeMaterial, textureAtlasRowCount, 0x80);
 
 	struct GfxDecalVolumeMask
 	{
@@ -6981,20 +7067,39 @@ namespace zonetool::t10
 
 	struct XAnimDynamicBoneProperties
 	{
-		char unknown0[0x108];
+		std::uint64_t boneName;
+		int parentDynamicBoneIndex;
+		int dynamicBoneChainRootIndex;
+		float chainLength;
+		float invMass;
+		vec3_t centerOfMass;
+		float invInertiaTensor;
+		vec3_t twistAxis;
+		float minTwistAngle;
+		float maxTwistAngle;
+		char unknown3C[0x34];
+		vec4_t localBasePoseQuat;
+		vec3_t localBasePoseTrans;
+		char unknown8C[0x24];
+		char unknownB0[0x10];
+		unsigned char unknownC0[2];
+		unsigned char unknownC2;
+		unsigned char unknownC3[0x9];
+		char unknownCC[0x3C];
 		XAnimDynamicBoneNoise noise;
 		char unknown1B0[0x10];
 		BoneToggleParams* boneToggleParams;
 	}; assert_sizeof(XAnimDynamicBoneProperties, 0x1C8);
+	assert_offsetof(XAnimDynamicBoneProperties, localBasePoseTrans, 0x80);
+	assert_offsetof(XAnimDynamicBoneProperties, unknownC0, 0xC0);
 	assert_offsetof(XAnimDynamicBoneProperties, noise.translation.axis, 0x118);
 	assert_offsetof(XAnimDynamicBoneProperties, noise.rotation.axis, 0x168);
 
 	struct XAnimCollidableBone
 	{
-		unsigned int boneName;
+		std::uint64_t boneName;
 		unsigned int firstCollisionShapeIndex;
 		unsigned int numCollisionShapes;
-		char unknownC[4];
 	}; assert_sizeof(XAnimCollidableBone, 0x10);
 
 	struct XAnimSphereCollisionShape
@@ -7586,19 +7691,20 @@ namespace zonetool::t10
 
 	enum ParticleElementType : std::uint32_t
 	{
-		PARTICLE_ELEMENT_TYPE_BILLBOARD_SPRITE = 0x0,
-		PARTICLE_ELEMENT_TYPE_BEAM = 0x1,
-		PARTICLE_ELEMENT_TYPE_DECAL = 0x2,
-		PARTICLE_ELEMENT_TYPE_FLARE = 0x3,
-		PARTICLE_ELEMENT_TYPE_GEO_TRAIL = 0x4,
-		PARTICLE_ELEMENT_TYPE_LIGHT_OMNI = 0x5,
-		PARTICLE_ELEMENT_TYPE_LIGHT_SPOT = 0x6,
-		PARTICLE_ELEMENT_TYPE_MODEL = 0x7,
-		PARTICLE_ELEMENT_TYPE_ORIENTED_SPRITE = 0x8,
-		PARTICLE_ELEMENT_TYPE_RUNNER = 0x9,
-		PARTICLE_ELEMENT_TYPE_TAIL = 0xA,
-		PARTICLE_ELEMENT_TYPE_VECTOR_FIELD = 0xB,
-		PARTICLE_ELEMENT_TYPE_VOLUMETRIC = 0xC,
+		PARTICLE_ELEMENT_TYPE_BILLBOARD_SPRITE = 0,
+		PARTICLE_ELEMENT_TYPE_BEAM = 1,
+		PARTICLE_ELEMENT_TYPE_DECAL = 2,
+		PARTICLE_ELEMENT_TYPE_FLARE = 4,
+		PARTICLE_ELEMENT_TYPE_GEO_TRAIL = 5,
+		PARTICLE_ELEMENT_TYPE_LIGHT_OMNI = 7,
+		PARTICLE_ELEMENT_TYPE_LIGHT_SPOT = 8,
+		PARTICLE_ELEMENT_TYPE_MAYHEM = 9,
+		PARTICLE_ELEMENT_TYPE_MODEL = 10,
+		PARTICLE_ELEMENT_TYPE_ORIENTED_SPRITE = 11,
+		PARTICLE_ELEMENT_TYPE_RUNNER = 12,
+		PARTICLE_ELEMENT_TYPE_TAIL = 13,
+		PARTICLE_ELEMENT_TYPE_VECTOR_FIELD = 14,
+		PARTICLE_ELEMENT_TYPE_VOLUMETRIC = 15,
 	};
 
 	enum ParticleStateDefFlags : std::uint64_t
@@ -12111,6 +12217,31 @@ namespace zonetool::t10
 		unsigned short unknown6E6[289];
 	}; assert_sizeof(GfxPbgExposure, 0x928);
 
+	struct GfxPbgBloomCpuParams
+	{
+		float curveAmounts[2];
+		float mipWeights[2][6];
+		char unknown38[0xA4];
+	}; assert_sizeof(GfxPbgBloomCpuParams, 0xDC);
+
+	struct GfxPbgBloomCurve
+	{
+		vec3_t offset;
+		vec3_t gain;
+		vec3_t gamma;
+		vec3_t imageWeights;
+		float colorMatrix[3][3];
+		vec3_t scale;
+	}; assert_sizeof(GfxPbgBloomCurve, 0x60);
+
+	struct GfxPbgBloomGpuParams
+	{
+		GfxPbgBloomCurve curves[2];
+		float exponents[2];
+		float imageRow;
+		float imageRowStep;
+	}; assert_sizeof(GfxPbgBloomGpuParams, 0xD0);
+
 	struct GfxPbgAtmosphericFog
 	{
 		unsigned int enabled;
@@ -12191,12 +12322,12 @@ namespace zonetool::t10
 		unsigned int unknown4C8Count;
 		char unknown4CC[0x4];
 		unsigned char* unknown4D0;
-		unsigned int unknown4D8Count;
+		unsigned int bloomCount;
 		char unknown4DC[0x4];
-		unsigned char* unknown4E0;
-		unsigned char* unknown4E8;
+		GfxPbgBloomCpuParams* bloomCpuParams;
+		GfxPbgBloomGpuParams* bloomGpuParams;
 		char unknown4F0[0x8];
-		GfxImage* unknown4F8;
+		GfxImage* bloomCurveImage;
 		unsigned int unknown500Count;
 		char unknown504[0x4];
 		unsigned char* unknown508;

@@ -1868,12 +1868,8 @@ namespace zonetool::jup
 	struct pathlink_s
 	{
 		float fDist;
-		unsigned short nodeNum;
-		char disconnectCount;
-		char negotiationLink;
-		char flags;
-		char ubBadPlaceCount[3];
-		unsigned int unknownC;
+		unsigned int nodeNum;
+		char unknown8[8];
 	}; assert_sizeof(pathlink_s, 0x10);
 
 	union PathNodeParentUnion
@@ -1884,9 +1880,9 @@ namespace zonetool::jup
 
 	struct tacpoint_ref_t
 	{
-		unsigned short m_PointID;
+		unsigned int m_PointID;
 		char m_GraphIDPlusOne;
-	};
+	}; assert_sizeof(tacpoint_ref_t, 0x8);
 
 	struct pathnode_constant_t
 	{
@@ -1902,9 +1898,8 @@ namespace zonetool::jup
 		vec3_t angles;
 		PathNodeParentUnion parent;
 		float minUseDistSq;
-		unsigned short wOverlapNode[2];
+		unsigned int overlapNode[2];
 		tacpoint_ref_t tacpointRef;
-		char unknown48[8];
 		pathlink_s* Links;
 		unsigned short totalLinkCount;
 		unsigned short type;
@@ -1948,6 +1943,12 @@ namespace zonetool::jup
 		pathnode_tree_t* nodeTree;
 	}; assert_sizeof(PathDynamicNodeGroup, 0x18);
 
+	struct PathNodeRange
+	{
+		unsigned int first;
+		unsigned int count;
+	};
+
 	struct PathData
 	{
 		XHash name;
@@ -1957,7 +1958,11 @@ namespace zonetool::jup
 		unsigned int unknown18Count;
 		unsigned int unknown1C;
 		pathnode_t* unknown20;
-		char unknown28[0x14];
+		PathNodeRange unknown28;
+		PathNodeRange unknown30;
+		bool unknown38;
+		bool parentIndexResolved;
+		unsigned short version;
 		int nodeTreeCount;
 		pathnode_tree_t* nodeTree;
 		int unknown48Count;
@@ -1970,7 +1975,9 @@ namespace zonetool::jup
 		int unknown70Count;
 		unsigned int unknown74;
 		unsigned short* unknown78;
-		char unknown80[0x20];
+		unsigned int fixedNodeCount;
+		unsigned int maxDynamicSpawnedNodeCount;
+		char unknown88[0x18];
 		unsigned int* unknownA0;
 		int unknownA8Count;
 		unsigned int unknownAC;
@@ -2955,8 +2962,11 @@ namespace zonetool::jup
 	struct GfxDecalVolume
 	{
 		vec3_t origin;
-		char unknownC[0xC];
-		char unknown18[0x18];
+		unsigned int packedRotation; // 10, 10, 9 bits
+		unsigned int packedHalfSize;
+		unsigned int unknown14;
+		unsigned short uvTransform[6];
+		unsigned int unknown24[3];
 	}; assert_sizeof(GfxDecalVolume, 0x30);
 
 	struct GfxTransientDecalVolumes
@@ -5212,7 +5222,9 @@ namespace zonetool::jup
 		char unknown38[0x18];
 		unsigned short unknown50[6];
 		unsigned int flags;
-		vec3_t colorTint;
+		unsigned int packedColorTint;
+		unsigned int unknown64;
+		unsigned int unknown68;
 		float alphaDissolveParms;
 		unsigned short emissiveScale;
 		unsigned short unknown72;
@@ -6526,10 +6538,29 @@ namespace zonetool::jup
 
 	struct XAnimDynamicBoneProperties
 	{
-		char unknown0[0x100];
+		unsigned int boneName;
+		int parentDynamicBoneIndex;
+		int dynamicBoneChainRootIndex;
+		float chainLength;
+		float invMass;
+		vec3_t centerOfMass;
+		float invInertiaTensor;
+		vec3_t twistAxis;
+		float minTwistAngle;
+		float maxTwistAngle;
+		char unknown38[0x34];
+		vec4_t localBasePoseQuat;
+		vec3_t localBasePoseTrans;
+		char unknown88[0x20];
+		char unknownA8[0x10];
+		unsigned char unknownB8[2];
+		unsigned char unknownBA[0xA];
+		char unknownC4[0x3C];
 		XAnimDynamicBoneNoise noise;
 		char unknown1A8[0x10];
 	}; assert_sizeof(XAnimDynamicBoneProperties, 0x1B8);
+	assert_offsetof(XAnimDynamicBoneProperties, localBasePoseTrans, 0x7C);
+	assert_offsetof(XAnimDynamicBoneProperties, unknownB8, 0xB8);
 	assert_offsetof(XAnimDynamicBoneProperties, noise.translation.axis, 0x110);
 	assert_offsetof(XAnimDynamicBoneProperties, noise.rotation.axis, 0x160);
 
@@ -7072,19 +7103,20 @@ namespace zonetool::jup
 
 	enum ParticleElementType : std::uint32_t
 	{
-		PARTICLE_ELEMENT_TYPE_BILLBOARD_SPRITE = 0x0,
-		PARTICLE_ELEMENT_TYPE_BEAM = 0x1,
-		PARTICLE_ELEMENT_TYPE_DECAL = 0x2,
-		PARTICLE_ELEMENT_TYPE_FLARE = 0x3,
-		PARTICLE_ELEMENT_TYPE_GEO_TRAIL = 0x4,
-		PARTICLE_ELEMENT_TYPE_LIGHT_OMNI = 0x5,
-		PARTICLE_ELEMENT_TYPE_LIGHT_SPOT = 0x6,
-		PARTICLE_ELEMENT_TYPE_MODEL = 0x7,
-		PARTICLE_ELEMENT_TYPE_ORIENTED_SPRITE = 0x8,
-		PARTICLE_ELEMENT_TYPE_RUNNER = 0x9,
-		PARTICLE_ELEMENT_TYPE_TAIL = 0xA,
-		PARTICLE_ELEMENT_TYPE_VECTOR_FIELD = 0xB,
-		PARTICLE_ELEMENT_TYPE_VOLUMETRIC = 0xC,
+		PARTICLE_ELEMENT_TYPE_BILLBOARD_SPRITE = 0,
+		PARTICLE_ELEMENT_TYPE_BEAM = 1,
+		PARTICLE_ELEMENT_TYPE_DECAL = 2,
+		PARTICLE_ELEMENT_TYPE_FLARE = 4,
+		PARTICLE_ELEMENT_TYPE_GEO_TRAIL = 5,
+		PARTICLE_ELEMENT_TYPE_LIGHT_OMNI = 7,
+		PARTICLE_ELEMENT_TYPE_LIGHT_SPOT = 8,
+		PARTICLE_ELEMENT_TYPE_MAYHEM = 9,
+		PARTICLE_ELEMENT_TYPE_MODEL = 10,
+		PARTICLE_ELEMENT_TYPE_ORIENTED_SPRITE = 11,
+		PARTICLE_ELEMENT_TYPE_RUNNER = 12,
+		PARTICLE_ELEMENT_TYPE_TAIL = 13,
+		PARTICLE_ELEMENT_TYPE_VECTOR_FIELD = 14,
+		PARTICLE_ELEMENT_TYPE_VOLUMETRIC = 15,
 	};
 
 	enum ParticleStateDefFlags : std::uint64_t

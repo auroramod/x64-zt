@@ -4,7 +4,9 @@ namespace zonetool::jup::converter::t10::material
 {
 	unsigned int convert_contents(unsigned int contents);
 	void dump(Material* asset);
+	void dump(GfxDecalVolumeMaterial* asset);
 	std::uint64_t reference_effect_material(const Material* asset, bool is_gpu);
+	std::uint64_t reference_model_material(const Material* asset);
 	void dump_missing_jup_materials();
 	void dump_missing_jup_images();
 	void dump_minimap_alias(const std::string& zone_name);
