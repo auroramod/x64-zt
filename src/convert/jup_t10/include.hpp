@@ -30,5 +30,6 @@ namespace zonetool::jup::converter::t10
 		std::unique_ptr<zonetool::t10::loaded_zone> zone;
 	};
 
+	bool has_t10_zone(const std::string& name);
 	t10_zone load_t10_zone(const std::string& name, const zonetool::t10::load_stop& stop = {});
 }

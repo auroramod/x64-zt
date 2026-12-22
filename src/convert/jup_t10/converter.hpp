@@ -11,6 +11,7 @@
 #include "assets/fxworld.hpp"
 #include "assets/streaminginfo.hpp"
 #include "assets/dynentitylist.hpp"
+#include "assets/impactfx.hpp"
 #include "assets/keyvaluepairs.hpp"
 #include "assets/havok.hpp"
 #include "assets/material.hpp"

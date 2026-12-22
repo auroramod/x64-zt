@@ -116,7 +116,7 @@ namespace zonetool::t10
 			walk_asset_array(walk, ASSET_TYPE_IMAGE, world.unknown60, world.unknown60Count);
 
 			walk.push_stream(XFILE_BLOCK_UNKNOWN_3);
-			walk.array(world.unknown68, world.cellCount * 0xD0, 15); // sub_2877900
+			walk.array(world.waterTiles, world.cellCount, 15); // sub_2877900
 			walk.pop_stream();
 
 			walk.push_stream(XFILE_BLOCK_UNKNOWN_3);

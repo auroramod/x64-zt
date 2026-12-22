@@ -28,7 +28,7 @@ namespace zonetool::jup::converter::t10
 				return 0;
 			}
 			if (type == "lightdef" || type == "decalvolumematerial" || type == "physicsasset" ||
-				type == "soundbank" || type == "soundbanktransient")
+				type == "soundbank" || type == "soundbanktransient" || type == "gradingclut")
 			{
 				return 1;
 			}
@@ -44,7 +44,8 @@ namespace zonetool::jup::converter::t10
 			{
 				return 4;
 			}
-			if (type == "scriptable" || type == "watersystem" || type == "watervis")
+			if (type == "scriptable" || type == "watersystem" || type == "watervis" || type == "surfacefx" ||
+				type == "impacttypetoimpactfxtable")
 			{
 				return 5;
 			}
@@ -79,6 +80,13 @@ namespace zonetool::jup::converter::t10
 	void set_t10_folder(const std::filesystem::path& folder)
 	{
 		target_folder = folder;
+	}
+
+	bool has_t10_zone(const std::string& name)
+	{
+		auto previous_files = game_files::exchange(zonetool::t10::definition().open_files(target_folder));
+		const auto _ = gsl::finally([&previous_files] { game_files::set(std::move(previous_files)); });
+		return game_files::find_zone(name).has_value();
 	}
 
 	t10_zone load_t10_zone(const std::string& name, const zonetool::t10::load_stop& stop)
@@ -254,6 +262,12 @@ namespace zonetool::convert::jup_t10
 			case source::ASSET_TYPE_VTM_SURFACEMAPSDATA:
 				target::collisiontile::dump(header_as<source::VtmSurfaceMapsData>(header));
 				break;
+			case source::ASSET_TYPE_IMPACTTYPETOIMPACTFXTABLE:
+				target::impactfx::dump(header_as<source::ImpactTypeToImpactFxTable>(header));
+				break;
+			case source::ASSET_TYPE_SURFACE_FX:
+				target::impactfx::dump(header_as<source::SurfaceFxTable>(header));
+				break;
 			default:
 				skipped_types[type]++;
 				break;
@@ -274,6 +288,7 @@ namespace zonetool::convert::jup_t10
 
 			skipped_types.clear();
 			zonetool::jup::converter::t10::netconststrings::dump_t10_level_tables();
+			zonetool::jup::converter::t10::material::dump_missing_jup_materials();
 			zonetool::jup::converter::t10::material::dump_missing_jup_images();
 			zonetool::jup::converter::t10::material::dump_minimap_alias(zone_name);
 			zonetool::jup::converter::t10::material::dump_donor_techsets(zone_name);

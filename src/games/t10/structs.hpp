@@ -6451,8 +6451,29 @@ namespace zonetool::t10
 
 	enum MaterialUnknown10 : std::uint64_t
 	{
+		MATERIAL_UNKNOWN10_VERTEX_BLEND = 0x2,
+		MATERIAL_UNKNOWN10_GPU_PARTICLE = 0x2000,
+		MATERIAL_UNKNOWN10_LIT = 0x4000,
+		MATERIAL_UNKNOWN10_MODEL = 0x20000,
+		MATERIAL_UNKNOWN10_WORLD = 0x100000,
+		MATERIAL_UNKNOWN10_EFFECT = 0x200000,
 		MATERIAL_UNKNOWN10_DECAL_VOLUME = 0x800000,
 	};
+
+	struct MaterialBufferLayout
+	{
+		unsigned int unknown0;
+		unsigned int unknown4;
+		unsigned int unknown8[2];
+		unsigned int unknown10;
+		unsigned int unknown14;
+		unsigned int unknown18;
+		unsigned int unknown1C;
+		unsigned int unknown20;
+		unsigned int layerCount;
+		unsigned int bufferSize;
+		unsigned int unknown2C;
+	}; assert_sizeof(MaterialBufferLayout, 0x30);
 
 	struct Material
 	{
@@ -6463,7 +6484,9 @@ namespace zonetool::t10
 		unsigned char unknown18[4];
 		unsigned char unknown30Count;
 		unsigned char unknown40Count;
-		unsigned char unknown1E[3];
+		unsigned char layerTextureCount;
+		unsigned char layerConstantCount;
+		unsigned char unknown20;
 		unsigned char textureCount;
 		unsigned char constantCount;
 		char unknown23[2];
@@ -6477,7 +6500,7 @@ namespace zonetool::t10
 		GfxImage** textureTable;
 		unsigned short* unknown40;
 		vec4_t* constantTable;
-		char unknown50[0x30];
+		MaterialBufferLayout bufferLayout;
 	}; assert_sizeof(Material, 0x80);
 	assert_offsetof(Material, unknown30Count, 0x1C);
 	assert_offsetof(Material, textureCount, 0x21);
@@ -7541,7 +7564,9 @@ namespace zonetool::t10
 	{
 		char unknown0[0x20];
 		ParticleCurveDef fadeCurveDef;
-		char unknown30[0x40];
+		char unknown30[0x30];
+		unsigned int unknown60;
+		char unknown64[0xC];
 	}; assert_sizeof(ParticleEmitterProperties, 0x70);
 
 	struct ParticleEmitterDef
@@ -8787,6 +8812,35 @@ namespace zonetool::t10
 		char unknown18[0x10];
 	}; assert_sizeof(ScriptableEventParam, 0x28);
 
+	struct ScriptableEventSoundDef
+	{
+		char unknown0[2];
+		bool unknown2;
+		char unknown3[2];
+		bool unknown5;
+		bool unknown6;
+		bool unknown7;
+		char unknown8[4];
+		float unknownC;
+		char unknown10[8];
+		float unknown18;
+		float unknown1C;
+		float unknown20;
+		char unknown24[0x1C];
+		std::uint64_t soundAlias;
+		char unknown48[0x18];
+		MaterialSfxTable* materialSfxTable;
+		char unknown68[0x24];
+		float unknown8C;
+		char unknown90[8];
+		float unknown98;
+		char unknown9C[0xC];
+		unsigned int unknownA8;
+		char unknownAC[4];
+	}; assert_sizeof(ScriptableEventSoundDef, 0xB0);
+	assert_offsetof(ScriptableEventSoundDef, soundAlias, 0x40);
+	assert_offsetof(ScriptableEventSoundDef, unknown98, 0x98);
+
 	struct ScriptableEventDef
 	{
 		char unknown0[0x10];
@@ -8904,7 +8958,9 @@ namespace zonetool::t10
 		scr_string_t unknown8;
 		unsigned int unknown10Size;
 		unsigned char* unknown10;
-		char unknown18[8];
+		char unknown18[3];
+		unsigned char unknown1B[4];
+		char unknown1F;
 		ScriptableDef* nextScriptableDef;
 		char unknown28[8];
 		ScriptablePartDef* parts;
@@ -8916,7 +8972,14 @@ namespace zonetool::t10
 		unsigned char numServerParts;
 		char unknown5F;
 		unsigned char* serverParts;
-		char unknown68[0x14];
+		unsigned int maxNumDynEntPartsBase;
+		unsigned int unknown6C;
+		unsigned short eventStreamSizeRequiredServer;
+		unsigned short eventStreamSizeRequiredClient;
+		unsigned char usablePartCount;
+		unsigned char unknown75;
+		char unknown76[2];
+		unsigned int ffMemCost;
 		unsigned int numUnknown80;
 		std::uint64_t* unknown80;
 		scr_string_t animationTreeName;
@@ -12034,6 +12097,72 @@ namespace zonetool::t10
 		unsigned char* unknown78;
 	}; assert_sizeof(GfxWorldUnknownAD90, 0x80);
 
+	struct GfxPbgExposure
+	{
+		unsigned short minEv;
+		unsigned short maxEv;
+		char unknown4[0x8];
+		unsigned short minAdjustedEv;
+		unsigned short maxAdjustedEv;
+		char unknown10[0x10];
+		unsigned short evBias[289]; // EV -18 to 18, step 0.125
+		unsigned short adjustedEvBias[289];
+		unsigned short unknown4A4[289];
+		unsigned short unknown6E6[289];
+	}; assert_sizeof(GfxPbgExposure, 0x928);
+
+	struct GfxPbgAtmosphericFog
+	{
+		unsigned int enabled;
+		float ev;
+		float startDistance;
+		float halfDistance;
+		float maxDistance;
+		float skyDistance;
+		float absorption;
+		float baseHeight;
+		float halfHeight;
+		float depthBelowBase;
+		float constantDensity;
+		float unknown2C;
+		vec3_t color;
+		vec3_t sunColor;
+		float sunAnisotropy;
+		float sunBlend;
+		float sunPitch;
+		float sunYaw;
+		float sunStartAngle;
+		float sunEndAngle;
+		char unknown60[0x98];
+	}; assert_sizeof(GfxPbgAtmosphericFog, 0xF8);
+	assert_offsetof(GfxPbgAtmosphericFog, sunEndAngle, 0x5C);
+
+	struct GfxPbgVolumetricFog
+	{
+		float density;
+		float baseHeight;
+		float halfHeight;
+		vec3_t color;
+		float scale;
+		float anisotropy;
+		float sunScale;
+		float lightScale;
+		float ambientScale;
+		char unknown2C[0x4];
+		float unknown30[6];
+		char unknown48[0x40];
+	}; assert_sizeof(GfxPbgVolumetricFog, 0x88);
+
+	enum GfxPbgFlags : unsigned short
+	{
+		PBG_FLAG_EXPOSURE = 0x1,
+		PBG_FLAG_GRADING = 0x2,
+		PBG_FLAG_EFFECTS = 0x4,
+		PBG_FLAG_ATMOSPHERIC_FOG = 0x8,
+		PBG_FLAG_VOLUMETRIC_FOG = 0x10,
+		PBG_FLAG_VISIBILITY = 0x20,
+	};
+
 	struct GfxWorldWeatherVolumeLighting
 	{
 		char unknown0[0x450];
@@ -12053,9 +12182,9 @@ namespace zonetool::t10
 		char unknown494[0x4];
 		unsigned char* unknown498;
 		unsigned int* unknown4A0;
-		unsigned int unknown4A8Count;
+		unsigned int exposureCount;
 		char unknown4AC[0x4];
-		unsigned char* unknown4B0;
+		GfxPbgExposure* exposures;
 		unsigned int unknown4B8Count;
 		char unknown4BC[0x4];
 		unsigned char* unknown4C0;
@@ -12073,14 +12202,14 @@ namespace zonetool::t10
 		unsigned char* unknown508;
 		char unknown510[0x8];
 		unsigned char* unknown518;
-		GfxImage* unknown520;
-		GfxImage* unknown528;
-		unsigned int unknown530Count;
+		GfxImage* gradingLut;
+		GfxImage* displayLut;
+		unsigned int atmosphericFogCount;
 		char unknown534[0x4];
-		unsigned char* unknown538;
-		unsigned int unknown540Count;
+		GfxPbgAtmosphericFog* atmosphericFogs;
+		unsigned int volumetricFogCount;
 		char unknown544[0x4];
-		unsigned char* unknown548;
+		GfxPbgVolumetricFog* volumetricFogs;
 		unsigned int unknown550Count;
 		char unknown554[0x4];
 		unsigned char* unknown558;
@@ -13627,13 +13756,21 @@ namespace zonetool::t10
 		char unknown54[0xC];
 	}; assert_sizeof(MapEntsUnknown220Record60, 0x60);
 
+	enum WaterBodyType : unsigned int
+	{
+		WATER_BODY_TILES = 0,
+		WATER_BODY_MESH = 1,
+	};
+
 	struct MapEntsUnknown220
 	{
 		const char* unknown0;
 		char unknown8[0x10];
 		const char* unknown18;
 		const char* unknown20;
-		char unknown28[0xC];
+		unsigned int unknown28;
+		unsigned int unknown2C;
+		WaterBodyType waterBodyType;
 		unsigned int unknown34;
 		unsigned int* unknown38;
 		unsigned int unknown40;
@@ -13792,6 +13929,58 @@ namespace zonetool::t10
 		char unknown30[0x8];
 	}; assert_sizeof(MapEntsUnknown30Record, 0x38);
 
+	struct GfxWaterParticleLayer
+	{
+		char unknown0[0x10];
+		char unknown10[0x8];
+		char unknown18[0x20];
+	}; assert_sizeof(GfxWaterParticleLayer, 0x38);
+
+	enum GfxWaterDynamicsFlags : unsigned int
+	{
+		WATER_DYNAMICS_FLAG_UNKNOWN_10 = 0x10,
+		WATER_DYNAMICS_FLAG_BODY_MASK_WEIGHT = 0x100,
+		WATER_DYNAMICS_FLAG_UNKNOWN_800 = 0x800,
+		WATER_DYNAMICS_FLAG_UNKNOWN_1000 = 0x1000,
+	};
+
+	struct GfxWaterDynamics
+	{
+		unsigned int flags;
+		unsigned int waveCount;
+		char unknown8[0xC];
+		unsigned int unknown14;
+		float unknown18[3];
+		vec3_t baseColor;
+		char unknown30[0xC0];
+		GfxWaterParticleLayer particleLayers[4];
+		float maxDisplacement[2];
+		char unknown1D8[0x8];
+		char unknown1E0[0x44];
+		char unknown224[0x14];
+		float unknown238;
+		char unknown23C[0x4];
+		float unknown240[3];
+		char unknown24C[0x5C];
+		char unknown2A8[0x4C];
+		char unknown2F4[0x20];
+		char unknown314[0xC];
+		char unknown320[0x20];
+		char unknown340[0x50];
+		char unknown390[0x8];
+	}; assert_sizeof(GfxWaterDynamics, 0x398);
+	assert_offsetof(GfxWaterDynamics, maxDisplacement, 0x1D0);
+	assert_offsetof(GfxWaterDynamics, unknown340, 0x340);
+
+	struct GfxWaterRawMesh
+	{
+		unsigned int firstIndex;
+		unsigned int indexCount;
+		unsigned short tileIndex;
+		unsigned short bodyIndex;
+		Bounds bounds;
+	}; assert_sizeof(GfxWaterRawMesh, 0x24);
+
 	struct MapEnts
 	{
 		XHash name;
@@ -13863,10 +14052,10 @@ namespace zonetool::t10
 		unsigned int unknown660;
 		unsigned int unknown664;
 		char unknown668[0x4];
-		unsigned int unknown66C;
+		unsigned int waterRawMeshCount;
 		unsigned int unknown670;
 		unsigned int unknown674;
-		char* unknown678;
+		GfxWaterDynamics* waterDynamics;
 		char* unknown680;
 		char unknown688[0x8];
 		char* unknown690;
@@ -13875,7 +14064,7 @@ namespace zonetool::t10
 		char* unknown6A8;
 		char* unknown6B0;
 		MapEntsUnknown220 unknown6B8;
-		char* unknown8D8;
+		GfxWaterRawMesh* waterRawMeshes;
 		char* unknown8E0;
 		char* unknown8E8;
 		unsigned short* unknown8F0;
@@ -13890,7 +14079,7 @@ namespace zonetool::t10
 	assert_offsetof(MapEnts, mayhems, 0x548);
 	assert_offsetof(MapEnts, unknown5F8, 0x5F8);
 	assert_offsetof(MapEnts, vectorFields, 0x628);
-	assert_offsetof(MapEnts, unknown678, 0x678);
+	assert_offsetof(MapEnts, waterDynamics, 0x678);
 	assert_offsetof(MapEnts, unknown6B8, 0x6B8);
 	assert_offsetof(MapEnts, unknown910, 0x910);
 
@@ -17967,6 +18156,21 @@ namespace zonetool::t10
 		GfxImage** images;
 	}; assert_sizeof(WaterWorldTile, 0x40);
 
+	struct GfxWaterTile
+	{
+		unsigned int bodyMaskSlices[8];
+		unsigned int bodyIndices[8];
+		char unknown40[0x20];
+		char unknown60[0x20];
+		vec4_t unknown80;
+		int unknown90[7];
+		unsigned int bodyCount;
+		unsigned int firstBorderLine;
+		unsigned int borderLineCount;
+		char unknownB8[0x18];
+	}; assert_sizeof(GfxWaterTile, 0xD0);
+	assert_offsetof(GfxWaterTile, bodyCount, 0xAC);
+
 	struct WaterWorld
 	{
 		char unknown0[0x2C];
@@ -17981,7 +18185,7 @@ namespace zonetool::t10
 		char* unknown50;
 		GfxImage** unknown58;
 		GfxImage** unknown60;
-		char* unknown68;
+		GfxWaterTile* waterTiles;
 		char unknown70[8];
 		unsigned int* unknown78;
 		char unknown80[8];
@@ -18040,11 +18244,18 @@ namespace zonetool::t10
 	{
 		XHash name;
 		char unknown8[0x48];
-		char unknown50[0x1C];
+		float unknown50[3];
+		char unknown5C[0xC];
+		float unknown68;
 		float unknown6C;
 		float unknown70;
 		float unknown74;
-		char unknown78[0x128];
+		char unknown78[0x64];
+		unsigned int unknownDC;
+		unsigned char unknownE0;
+		unsigned char unknownE1;
+		unsigned char unknownE2[6];
+		char unknownE8[0xB8];
 		GfxImage* images[8];
 		FxCombinedDef effects[3];
 		char unknown1F8[0x10];
