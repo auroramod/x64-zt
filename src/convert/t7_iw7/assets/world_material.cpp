@@ -525,6 +525,13 @@ namespace zonetool::t7
 				return bo3 != "skin" && bo3 != "eye" && bo3.find("_fx") == std::string::npos && !bo3.starts_with("decal_emissive");
 			}
 
+			bool receives_light(const Material* material)
+			{
+				return world_drawable(material) && !global_invisible(material)
+					&& static_cast<unsigned char>(material->cameraRegion) != t7_bucket_not_drawn && !(techset_flags(material) & t7_techset_decal)
+					&& bake::bo3_template(material).find("sky") == std::string::npos;
+			}
+
 			using atlas_key = std::tuple<std::uint32_t, std::uint32_t, bool, std::string, bool>;
 
 			std::optional<atlas_key> atlas_key_of(const Material* material, const info& inf)

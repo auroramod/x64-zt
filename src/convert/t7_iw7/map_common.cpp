@@ -1175,11 +1175,15 @@ namespace zonetool::t7
 				map_gsc += "    game[\"axis_outfit\"] = \"woodland\";\n";
 				if (!fxanim_anims.empty())
 				{
-					map_gsc += "    foreach ( ent in getentarray( \"t7_fxanim\", \"targetname\" ) )\n";
-					map_gsc += "    {\n";
-					map_gsc += "        if ( isdefined( ent.script_noteworthy ) )\n";
-					map_gsc += "            ent scriptmodelplayanim( ent.script_noteworthy );\n";
-					map_gsc += "    }\n";
+					for (const auto& [targetname, function] : { std::pair{ "t7_fxanim", "scriptmodelplayanim" },
+						std::pair{ "t7_fxanim_moving", "scriptmodelplayanimdeltamotion" } })
+					{
+						map_gsc += std::format("    foreach ( ent in getentarray( \"{}\", \"targetname\" ) )\n", targetname);
+						map_gsc += "    {\n";
+						map_gsc += "        if ( isdefined( ent.script_noteworthy ) )\n";
+						map_gsc += std::format("            ent {}( ent.script_noteworthy );\n", function);
+						map_gsc += "    }\n";
+					}
 				}
 				map_gsc += "}\n";
 				zonetool::iw7::level_builder::dump_script(script, map_gsc);

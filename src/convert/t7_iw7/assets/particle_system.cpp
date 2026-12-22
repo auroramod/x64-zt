@@ -7,6 +7,8 @@
 #include "../map_common.hpp"
 #include <iw7/assets/particle_system.hpp>
 
+#include <numeric>
+
 namespace zonetool::t7
 {
 	namespace converter::iw7
@@ -153,6 +155,13 @@ namespace zonetool::t7
 					std::uint32_t index = 0;
 					float fade_distance = 0.0f;
 					std::vector<float> fade;
+					float direction[3] = { 1.0f, 0.0f, 0.0f };
+					std::vector<float> view_cone;
+					std::vector<float> screen;
+					float size_at_centre = 1.0f;
+					float size_slope = 0.0f;
+					float tint[3]{};
+					float intensity = 1.0f;
 				};
 
 				struct convert_context
@@ -288,6 +297,10 @@ namespace zonetool::t7
 					const auto channel = [&](const unsigned char byte, const int c)
 					{
 						const auto v = byte / 255.0f;
+						if (ctx.flare)
+						{
+							return c == 3 ? map::flare_fade(v) : ctx.flare->tint[c];
+						}
 						if (c == 3)
 						{
 							return v;
@@ -354,6 +367,21 @@ namespace zonetool::t7
 					data.firstCurve = false;
 					make_curve_pair(ctx, min, max, data.m_curves[0], data.m_curves[1], data.m_flags);
 					ctx.state_flags |= state_emissive_graph;
+					modules.push_back(module);
+				}
+
+				void generate_flare_intensity_module(convert_context& ctx, std::vector<i7::ParticleModuleDef>& modules)
+				{
+					if (!ctx.flare)
+					{
+						return;
+					}
+					auto module = new_module(i7::PARTICLE_MODULE_INTENSITY_GRAPH);
+					auto& data = module.moduleData.intensityGraph;
+					data.firstCurve = false;
+					const std::vector<float> intensity = { ctx.flare->intensity };
+					make_curve_pair(ctx, intensity, intensity, data.m_curves[0], data.m_curves[1], data.m_flags);
+					ctx.state_flags |= i7::PARTICLE_STATE_DEF_FLAG_HAS_INTENSITY_CURVE;
 					modules.push_back(module);
 				}
 
@@ -643,7 +671,7 @@ namespace zonetool::t7
 						data.m_velocityType = i7::PARTICLE_RELATIVE_VELOCITY_TYPE_WORLD;
 						break;
 					}
-					if (ctx.elem->elemType == FX_ELEM_TYPE_TRAIL || ctx.element_part != part::whole)
+					if (ctx.elem->elemType == FX_ELEM_TYPE_TRAIL || ctx.element_part != part::whole || ctx.flare)
 					{
 						data.m_velocityType = i7::PARTICLE_RELATIVE_VELOCITY_TYPE_LOCAL_WITH_BOLT_INFO;
 						data.m_useBoltInfo = true;
@@ -872,6 +900,46 @@ namespace zonetool::t7
 						ctx.state_flags |= state_lit;
 					}
 					return true;
+				}
+
+				void generate_init_flare_module(convert_context& ctx, std::vector<i7::ParticleModuleDef>& modules)
+				{
+					if (!ctx.flare)
+					{
+						return;
+					}
+					const auto& flare = *ctx.flare;
+					const auto curve = [&](const std::vector<float>& values)
+					{
+						return values.empty() ? make_curve(ctx, { 1.0f }) : make_curve(ctx, values, 1.0f);
+					};
+					auto module = new_module(i7::PARTICLE_MODULE_INIT_FLARE);
+					auto& data = module.moduleData.initFlare;
+					data.m_position = 1.0f;
+					std::copy_n(flare.direction, 3, data.m_direction.v);
+					data.m_radialScaleX = { flare.size_at_centre, flare.size_slope };
+					data.m_radialScaleY = data.m_radialScaleX;
+					data.m_curves[0] = curve(flare.screen);
+					data.m_curves[1] = curve(flare.screen);
+					data.m_curves[2] = curve(flare.view_cone);
+					data.m_curves[3] = curve({});
+					data.m_flareFlags = (flare.screen.empty() ? 0u : i7::PARTICLE_FLARE_FLAG_SCREEN_CURVES) |
+						(flare.view_cone.empty() ? 0u : i7::PARTICLE_FLARE_FLAG_DIRECTION_CURVES);
+					modules.push_back(module);
+				}
+
+				void generate_init_occlusion_query_module(convert_context& ctx, std::vector<i7::ParticleModuleDef>& modules)
+				{
+					if (!ctx.flare || (ctx.elem->extraFlags & FX_ELEM_LENSFLARE_OCCLUDED_BY_GEOMETRY) == 0)
+					{
+						return;
+					}
+					auto module = new_module(i7::PARTICLE_MODULE_INIT_OCCLUSION_QUERY);
+					std::fill_n(module.moduleData.initOcclusionQuery.m_worldSize, 2, 1.0f);
+					ctx.state_flags |= i7::PARTICLE_STATE_DEF_FLAG_USE_OCCLUSION_QUERY;
+					ctx.emitter_flags |= i7::PARTICLE_EMITTER_DEF_FLAG_USE_OCCLUSION_QUERY;
+					ctx.system_flags |= i7::PARTICLE_SYSTEM_DEF_FLAG_USE_OCCLUSION_QUERY;
+					modules.push_back(module);
 				}
 
 				void generate_init_oriented_sprite_module(convert_context& ctx, std::vector<i7::ParticleModuleDef>& modules)
@@ -1185,6 +1253,10 @@ namespace zonetool::t7
 
 				unsigned int convert_elem_type(const FxElemDef* elem, const convert_context& ctx)
 				{
+					if (ctx.flare)
+					{
+						return i7::PARTICLE_ELEMENT_TYPE_FLARE;
+					}
 					switch (elem->elemType)
 					{
 					case FX_ELEM_TYPE_SPRITE_BILLBOARD: return i7::PARTICLE_ELEMENT_TYPE_BILLBOARD_SPRITE;
@@ -1265,6 +1337,8 @@ namespace zonetool::t7
 					}
 					if (whole && !no_visual)
 					{
+						generate_init_flare_module(ctx, init_modules);
+						generate_init_occlusion_query_module(ctx, init_modules);
 						generate_init_oriented_sprite_module(ctx, init_modules);
 						generate_init_atlas_module(ctx, init_modules);
 					}
@@ -1286,6 +1360,7 @@ namespace zonetool::t7
 					{
 						generate_color_module(ctx, update_modules);
 						generate_emissive_module(ctx, update_modules);
+						generate_flare_intensity_module(ctx, update_modules);
 						generate_size_module(ctx, update_modules);
 					}
 					if (whole)
@@ -1461,10 +1536,150 @@ namespace zonetool::t7
 						is_readable(flare->elements, sizeof(NewLensflareElement) * flare->elementCount) ? flare : nullptr;
 				}
 
-				flare_layer make_flare_layer(const NewLensflareDef* flare, const std::uint32_t index)
+				bool is_screen_gradient(const LensflareGradient& gradient)
+				{
+					return gradient.modes[0] == LENSFLARE_GRADIENT_SOURCE_TO_SCREEN || gradient.modes[1] == LENSFLARE_GRADIENT_SOURCE_TO_SCREEN;
+				}
+
+				float screen_gradient(const LensflareGradient& gradient, const float distance)
+				{
+					float values[2]{};
+					auto used = 0;
+					for (auto i = 0; i < 2; i++)
+					{
+						if (gradient.modes[i] != LENSFLARE_GRADIENT_SOURCE_TO_SCREEN)
+						{
+							continue;
+						}
+						const auto length = std::max(gradient.radialPosEnd[i] - gradient.radialPosBegin[i], 1.0e-6f);
+						const auto part = std::clamp((distance - gradient.radialPosBegin[i]) / length, 0.0f, 1.0f);
+						const auto value = std::lerp(gradient.innerValue[i], gradient.outerValue[i], part);
+						values[used++] = std::copysign(std::pow(std::fabs(value), gradient.power[i]), value);
+					}
+					if (used < 2)
+					{
+						return used ? values[0] : 1.0f;
+					}
+					switch (gradient.mixMode)
+					{
+					case LENSFLARE_GRADIENT_ADD: return values[0] + values[1];
+					case LENSFLARE_GRADIENT_MIN: return std::min(values[0], values[1]);
+					case LENSFLARE_GRADIENT_MAX: return std::max(values[0], values[1]);
+					default: return values[0] * values[1];
+					}
+				}
+
+				constexpr auto screen_steps = 16;
+
+				using screen_quarter = std::array<std::array<double, screen_steps + 1>, screen_steps + 1>;
+
+				std::vector<float> separate_screen_axes(const screen_quarter& light) // IW7 multiplies one curve per screen axis
+				{
+					std::array<double, screen_steps + 1> axis;
+					axis.fill(1.0);
+					for (auto round = 0; round < 256; round++)
+					{
+						const auto length = std::inner_product(axis.begin(), axis.end(), axis.begin(), 0.0);
+						auto next = axis;
+						for (auto x = 0; x <= screen_steps && length > 0.0; x++)
+						{
+							const auto along = std::inner_product(axis.begin(), axis.end(), light[x].begin(), 0.0) / length;
+							next[x] = std::sqrt(axis[x] * std::clamp(along, 0.0, 1.0));
+						}
+						axis = next;
+					}
+					std::vector<float> curve;
+					for (auto i = -screen_steps; i <= screen_steps; i++)
+					{
+						curve.push_back(static_cast<float>(axis[std::abs(i)]));
+					}
+					return curve;
+				}
+
+				void fit_screen_gradients(flare_layer& out, const NewLensflareElement& layer, const float peak)
+				{
+					screen_quarter light{};
+					double w = 0.0, wr = 0.0, wrr = 0.0, ws = 0.0, wrs = 0.0;
+					for (auto y = 0; y <= screen_steps; y++)
+					{
+						for (auto x = 0; x <= screen_steps; x++)
+						{
+							const auto distance = std::hypot(static_cast<float>(x), static_cast<float>(y)) / screen_steps;
+							const auto shown = std::max(0.0f, screen_gradient(layer.colorGradient, distance)) / peak;
+							light[y][x] = map::flare_fade(shown);
+							const auto size = screen_gradient(layer.scaleGradient, distance);
+							w += light[y][x];
+							wr += light[y][x] * distance;
+							wrr += light[y][x] * distance * distance;
+							ws += light[y][x] * size;
+							wrs += light[y][x] * distance * size;
+						}
+					}
+					if (is_screen_gradient(layer.colorGradient))
+					{
+						out.screen = separate_screen_axes(light);
+					}
+					const auto determinant = w * wrr - wr * wr;
+					if (is_screen_gradient(layer.scaleGradient) && determinant > 1.0e-9)
+					{
+						out.size_at_centre = static_cast<float>((ws * wrr - wrs * wr) / determinant);
+						out.size_slope = static_cast<float>((w * wrs - wr * ws) / determinant);
+					}
+				}
+
+				std::vector<float> flare_view_cone(const FxElemDef* elem)
+				{
+					const auto squared_cosine = [](const unsigned int degrees)
+					{
+						const auto cosine = std::cos(static_cast<float>(degrees) * std::numbers::pi_v<float> / 180.0f);
+						return cosine * cosine;
+					};
+					const auto inner = squared_cosine(elem->falloffBeginAngle), outer = squared_cosine(elem->falloffEndAngle);
+					std::vector<float> out;
+					constexpr auto intervals = 32;
+					for (auto i = 0; i <= intervals; i++)
+					{
+						const auto cosine = static_cast<float>(i) / intervals;
+						const auto visible = std::clamp((cosine * cosine - outer) / (inner - outer), 0.0f, 1.0f);
+						out.push_back(map::flare_fade(visible));
+					}
+					return out;
+				}
+
+				flare_layer make_flare_layer(const FxElemDef* elem, const NewLensflareDef* flare, const std::uint32_t index)
 				{
 					flare_layer out{ flare, index };
 					const auto& layer = flare->elements[index];
+					if ((flare->type & LENSFLARE_DIRECTIONAL) != 0 && elem->falloffEndAngle > elem->falloffBeginAngle)
+					{
+						out.view_cone = flare_view_cone(elem);
+						const auto* direction = elem->collMins; // lfSourceDir
+						const auto length = std::hypot(direction[0], direction[1], direction[2]);
+						for (auto i = 0; i < 3 && length > 1.0e-4f; i++)
+						{
+							out.direction[i] = direction[i] / length;
+						}
+					}
+
+					auto peak = 1.0f;
+					for (auto i = 0; i <= screen_steps * 2; i++)
+					{
+						peak = std::max(peak, screen_gradient(layer.colorGradient, static_cast<float>(i) / screen_steps));
+					}
+					fit_screen_gradients(out, layer, peak);
+
+					float light[3];
+					for (auto i = 0; i < 3; i++)
+					{
+						light[i] = map::flare_light(std::max(0.0f, layer.color[i]) * layer.colorIntensity * peak);
+					}
+					const auto brightest = std::max({ light[0], light[1], light[2], 1.0e-6f });
+					for (auto i = 0; i < 3; i++)
+					{
+						out.tint[i] = std::sqrt(light[i] / brightest);
+					}
+					out.intensity = std::sqrt(brightest);
+
 					for (const auto& ramp : layer.distanceRamps)
 					{
 						if (ramp.slope != 0.0f)
@@ -1478,7 +1693,8 @@ namespace zonetool::t7
 						const auto distance = out.fade_distance * i / intervals;
 						const auto visible = std::clamp(std::min(layer.distanceRamps[0].slope * distance + layer.distanceRamps[0].offset,
 							layer.distanceRamps[1].slope * distance + layer.distanceRamps[1].offset), 0.0f, 1.0f);
-						out.fade.push_back(std::pow(visible, layer.distancePower) * layer.distanceScale + layer.distanceBias);
+						const auto shown = std::pow(visible, layer.distancePower) * layer.distanceScale + layer.distanceBias;
+						out.fade.push_back(map::flare_fade(std::max(0.0f, shown)));
 					}
 					return out;
 				}
@@ -1511,6 +1727,17 @@ namespace zonetool::t7
 							ZONETOOL_WARNING("effect \"%s\": lens flare layer %u is screen scaled or repeated; left out", flare_ctx.effect->name, i);
 							continue;
 						}
+						for (const auto* gradient : { &layer.colorGradient, &layer.scaleGradient })
+						{
+							for (const auto mode : gradient->modes)
+							{
+								if (mode != LENSFLARE_GRADIENT_NONE && mode != LENSFLARE_GRADIENT_SOURCE_TO_SCREEN)
+								{
+									ZONETOOL_WARNING("effect \"%s\": lens flare layer %u has a gradient of type %u; IW7 has none like it",
+										flare_ctx.effect->name, i, static_cast<unsigned int>(mode));
+								}
+							}
+						}
 
 						constexpr auto world_half_size = 50.0f * 0.5f;
 						auto vis = get_vis_samples(elem);
@@ -1537,7 +1764,7 @@ namespace zonetool::t7
 						sprite.visStateIntervalCount = static_cast<byte>(samples.size() - 1);
 						sprite.visSamples = reinterpret_cast<decltype(sprite.visSamples)>(samples.data());
 
-						const auto converted_layer = make_flare_layer(flare, i);
+						const auto converted_layer = make_flare_layer(elem, flare, i);
 						auto ctx = flare_ctx;
 						ctx.elem = &sprite;
 						ctx.flare = &converted_layer;
@@ -1550,9 +1777,8 @@ namespace zonetool::t7
 						emitter.fadeOutMaxDistance = converted_layer.fade_distance;
 						if (looping && elem->spawn.looping.count == 0x7FFFFFFF && elem->spawn.looping.intervalMsec <= elem->lifeSpanMsec.base)
 						{
-							emitter.flags |= i7::PARTICLE_EMITTER_DEF_FLAG_INFINITE_PARTICLE_LIFE;
-							emitter.particleSpawnRate = { 1.0f, 1.0f };
-							emitter.particleLife = { 1.0f, 1.0f };
+							emitter.particleSpawnRate = { 10.0f, 10.0f };
+							emitter.particleLife = { 0.1f, 0.1f };
 							emitter.particleCountMax = 1;
 							emitter.spawnFrustumCullRadius = 0.0f;
 						}

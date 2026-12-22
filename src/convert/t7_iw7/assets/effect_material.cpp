@@ -22,7 +22,6 @@ namespace zonetool::t7
 			constexpr std::uint32_t constant_feather = 1300144692;
 			constexpr std::uint32_t constant_emissive = 3944623239;
 			constexpr std::uint32_t constant_distortion = 4084951315;
-			constexpr std::uint32_t constant_tint = 3054254906;
 
 			constexpr unsigned char atlas_start_mask = 0x3;
 			constexpr unsigned char atlas_start_range = 0x3;
@@ -282,12 +281,9 @@ namespace zonetool::t7
 			}
 
 			bake::effect_material_def def{};
-			def.name = "eq/t7_lf_" + clean(flare->name) + "_" + std::to_string(layer);
-			def.techset = "eq_effectunlit_zfeather_add_lin_ct_nofog_eyeoffset_ndw_nocast_evc";
+			def.name = "el/t7_lf_" + clean(image->name);
+			def.techset = "el_effectunlit_add_lin_nofog_ndw_nocast_evc";
 			def.source_image = image;
-			const auto intensity = element.colorIntensity;
-			def.constants.push_back({ constant_tint, { element.color[0] * intensity, element.color[1] * intensity,
-				element.color[2] * intensity, 1.0f } });
 			def.images = { { slot_colour, clean(image->name) + "_t7lf", bake::effect_texel::flare } };
 
 			out.name = def.name;

@@ -86,6 +86,8 @@ namespace zonetool::t7
 
 		bool additive_decal(const Material* material);
 
+		bool writes_backlit(const Material* material);
+
 		void set_underlying_gloss(float gloss);
 
 		void set_rel_hdr_exposure(float luminance);

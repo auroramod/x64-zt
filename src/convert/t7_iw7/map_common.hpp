@@ -6,6 +6,16 @@ namespace zonetool::t7
 	{
 		constexpr float bo3_light_scale = 6.572e-4f;
 
+		inline float flare_fade(const float shown) // BO3 adds flares after its tone curve
+		{
+			return shown * shown;
+		}
+
+		inline float flare_light(const float shown)
+		{
+			return 3.664f * flare_fade(shown);
+		}
+
 		constexpr unsigned short reserved_dynents = 64;
 
 		unsigned int lighting_state();

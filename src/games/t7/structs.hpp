@@ -1663,10 +1663,53 @@ namespace zonetool::t7
 		LENSFLARE_WORLD_SCALE = 1,
 	};
 
+	enum FxElemExtraFlags : std::int32_t
+	{
+		FX_ELEM_LENSFLARE_OCCLUDED_BY_GEOMETRY = 0x2000,
+		FX_ELEM_LENSFLARE_OCCLUDED_BY_PARTICLES = 0x4000,
+	};
+
+	enum LensflareType : std::uint32_t
+	{
+		LENSFLARE_DIRECTIONAL = 1,
+		LENSFLARE_RADIAL = 2,
+	};
+
+	enum LensflareGradientMode : std::uint32_t
+	{
+		LENSFLARE_GRADIENT_NONE = 0,
+		LENSFLARE_GRADIENT_SPRITE_TO_SCREEN = 1,
+		LENSFLARE_GRADIENT_SPRITE_TO_SCREEN_X = 2,
+		LENSFLARE_GRADIENT_SPRITE_TO_SCREEN_Y = 3,
+		LENSFLARE_GRADIENT_SPRITE_TO_SOURCE = 4,
+		LENSFLARE_GRADIENT_SOURCE_TO_SCREEN = 5,
+		LENSFLARE_GRADIENT_SOURCE_TO_SCREEN_X = 6,
+		LENSFLARE_GRADIENT_SOURCE_TO_SCREEN_Y = 7,
+	};
+
+	enum LensflareGradientMixMode : std::uint32_t
+	{
+		LENSFLARE_GRADIENT_MULTIPLY = 0,
+		LENSFLARE_GRADIENT_ADD = 1,
+		LENSFLARE_GRADIENT_MIN = 2,
+		LENSFLARE_GRADIENT_MAX = 3,
+	};
+
 	struct LensflareDistanceRamp
 	{
 		float slope;
 		float offset;
+	};
+
+	struct LensflareGradient
+	{
+		LensflareGradientMode modes[2];
+		LensflareGradientMixMode mixMode;
+		float radialPosBegin[2];
+		float radialPosEnd[2];
+		float innerValue[2];
+		float outerValue[2];
+		float power[2];
 	};
 
 	struct NewLensflareElement
@@ -1675,11 +1718,13 @@ namespace zonetool::t7
 		std::uint32_t count;
 		char unknownC[0x9C];
 		LensflareScaleType scaleType;
-		char unknownAC[0x34];
+		LensflareGradient scaleGradient;
 		float scaleX;
 		char unknownE4[0xC];
 		float scaleY;
-		char unknownF4[0x50];
+		char unknownF4[0xC];
+		LensflareGradient colorGradient;
+		char unknown134[0x10];
 		float color[3];
 		LensflareDistanceRamp distanceRamps[2];
 		float distanceScale;
@@ -1704,7 +1749,8 @@ namespace zonetool::t7
 		std::uint16_t unknown18Count;
 		char unknown94[4];
 		GfxImage* image;
-		char unknownA0[8];
+		LensflareType type;
+		char unknownA4[4];
 	};
 
 	struct FxNamedReference

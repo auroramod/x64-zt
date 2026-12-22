@@ -5134,7 +5134,8 @@ namespace zonetool::t7
 							for (auto k = 0; k < 3; k++)
 							{
 								const auto sampled = colour.srgb ? srgb_decode(in[k] / 255.0f) : in[k] / 255.0f;
-								o[k] = unit_byte(std::sqrt(std::pow(sampled, 1.0f / 2.2f))); // BO3 flare ps encodes
+								const auto shown = std::pow(sampled, 1.0f / 2.2f); // BO3 flare ps encodes
+								o[k] = unit_byte(std::sqrt(map::flare_fade(shown)));
 							}
 							o[3] = 255;
 							break;

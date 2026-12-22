@@ -127,6 +127,8 @@ namespace zonetool::t7
 
 			bool world_drawable(const Material* material);
 
+			bool receives_light(const Material* material);
+
 			std::unordered_map<const Material*, unsigned int> atlas_groups(const std::vector<const Material*>& materials,
 				const std::unordered_map<const Material*, surface_usage>& used);
 

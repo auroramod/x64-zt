@@ -2628,6 +2628,18 @@ namespace zonetool::t7
 				const auto iw7_index = current_plan.iw7_index[group.members.front()];
 				const auto& probes = light_probes(iw7_index);
 				const auto normal_scale = iw7_index < cluster_probe_normal_scale.size() ? cluster_probe_normal_scale[iw7_index] : 0.0f;
+				const auto mean_visibility = std::accumulate(group.visibility.begin(), group.visibility.end(), 0.0f)
+					/ static_cast<float>(group.visibility.size());
+				const auto visibility_of = [&](const unsigned int member, const Material* material)
+				{
+					if (probes.empty())
+					{
+						return group.visibility[member];
+					}
+					const auto name = material::get_converted_name(const_cast<Material*>(material));
+					return probe_weight_material(name) != name ? 1.0f
+						: std::clamp(group.visibility[member] / mean_visibility, min_visibility, 1.0f);
+				};
 
 				std::vector<zonetool::iw7::Material*> handles;
 				std::vector<float> himip;
@@ -2681,7 +2693,7 @@ namespace zonetool::t7
 								? xmodel_mesh::append_posed(mesh, s, transform, group.skin, src.placement.origin, src.placement.axis,
 									src.placement.scale, group.origin, verts[at], faces[at])
 								: xmodel_mesh::append_placed(mesh, s, transform, src.placement.origin, src.placement.axis, src.placement.scale,
-									group.origin, verts[at], faces[at], group.visibility[m]);
+									group.origin, verts[at], faces[at], visibility_of(m, mats[s]));
 							if (!appended)
 							{
 								ZONETOOL_FATAL("static model cluster %s: surface %u of %s did not fit", group.name.data(), s, mesh->name);

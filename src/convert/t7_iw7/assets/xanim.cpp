@@ -311,6 +311,12 @@ namespace zonetool::t7
 				const auto converted_asset = convert(asset, allocator, force_loop);
 				zonetool::iw7::xanim_parts::dump(converted_asset);
 			}
+
+			bool has_root_motion(const XAnimParts* asset)
+			{
+				const auto* delta = asset->deltaPart;
+				return delta && ((delta->trans && delta->trans->size) || (delta->quat2 && delta->quat2->size) || (delta->quat && delta->quat->size));
+			}
 		}
 	}
 }

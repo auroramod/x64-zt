@@ -3,6 +3,7 @@
 #include "clipmap.hpp"
 #include "exposure_zones.hpp"
 #include "xmodel_collision.hpp"
+#include "xanim.hpp"
 #include "xmodel.hpp"
 #include "static_model_clusters.hpp"
 
@@ -1433,7 +1434,7 @@ namespace zonetool::t7
 						e.keys.clear();
 						e.keys.push_back({ "classname", "script_model" });
 						e.keys.push_back({ "model", xmodel::iw7_name(spawn.model->name) });
-						e.keys.push_back({ "targetname", "t7_fxanim" });
+						e.keys.push_back({ "targetname", xanim::has_root_motion(spawn.anim) ? "t7_fxanim_moving" : "t7_fxanim" });
 						e.keys.push_back({ "script_noteworthy", spawn.anim->name });
 						e.keys.push_back({ "origin", origin });
 						if (angles)
