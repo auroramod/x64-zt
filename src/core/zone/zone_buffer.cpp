@@ -71,9 +71,9 @@ namespace zonetool
 		this->unread_stream_ = stream;
 	}
 
-	void zone_buffer::track_preload_walk()
+	void zone_buffer::track_preload_walk(const std::size_t position)
 	{
-		this->preload_walk_position_ = 0;
+		this->preload_walk_position_ = position;
 	}
 
 	std::size_t zone_buffer::preload_walk_position() const
@@ -147,7 +147,7 @@ namespace zonetool
 		{
 			if (this->stream_count_ > 0)
 			{
-				this->zone_streams_[this->stream_] += size * count;
+				this->current_position() += size * count;
 			}
 
 			return;
@@ -157,7 +157,7 @@ namespace zonetool
 
 		if (this->stream_count_ > 0)
 		{
-			this->zone_streams_[this->stream_] += size * count;
+			this->current_position() += size * count;
 		}
 	}
 
@@ -168,7 +168,7 @@ namespace zonetool
 
 	char* zone_buffer::write_str(const char* str)
 	{
-		if (this->mode == game::iw8 || this->mode == game::s4 || this->mode == game::iw9 || this->mode == game::jup || this->mode == game::t10)
+		if (this->mode == game::iw8 || this->mode == game::s4 || this->mode == game::iw9 || this->mode == game::jup || this->mode == game::t10 || this->mode == game::sat)
 		{
 			return this->write_shared_str(str);
 		}
@@ -181,7 +181,7 @@ namespace zonetool
 
 	char* zone_buffer::write_str(const std::string& str)
 	{
-		if (this->mode == game::iw8 || this->mode == game::s4 || this->mode == game::iw9 || this->mode == game::jup || this->mode == game::t10)
+		if (this->mode == game::iw8 || this->mode == game::s4 || this->mode == game::iw9 || this->mode == game::jup || this->mode == game::t10 || this->mode == game::sat)
 		{
 			return this->write_shared_str(str);
 		}
@@ -199,7 +199,7 @@ namespace zonetool
 
 		if (this->stream_ != this->zone_stream_runtime && !(this->temp_stream_ && this->stream_ == *this->temp_stream_))
 		{
-			this->shared_strings_.emplace(str, this->get_zone_pointer<char>(this->stream_, this->zone_streams_[this->stream_]));
+			this->shared_strings_.emplace(str, this->get_zone_pointer<char>(this->stream_, this->current_position()));
 		}
 
 		this->write_stream(str.data(), str.size() + 1);
@@ -258,6 +258,8 @@ namespace zonetool
 		this->temp_peak_ = 0;
 		this->temp_saved_positions_.clear();
 		this->preload_walk_position_.reset();
+		this->heap_streams_.clear();
+		this->heaps_.clear();
 
 		this->buffer_.clear();
 		this->buffer_.shrink_to_fit();
@@ -267,13 +269,49 @@ namespace zonetool
 	{
 		if (alignment && this->stream_count_ > 0)
 		{
-			this->zone_streams_[this->stream_] = (~alignment & (alignment + this->zone_streams_[this->stream_]));
+			this->current_position() = (~alignment & (alignment + this->current_position()));
+			if (this->is_heap_stream())
+			{
+				this->heaps_.back().alignment = std::max(this->heaps_.back().alignment, alignment);
+			}
 		}
 
 		if (alignment && this->in_preload_walk_stream())
 		{
 			*this->preload_walk_position_ = (~alignment & (alignment + *this->preload_walk_position_));
 		}
+	}
+
+	bool zone_buffer::is_heap_stream() const
+	{
+		return this->has_heap() && std::ranges::contains(this->heap_streams_, this->stream_);
+	}
+
+	std::size_t& zone_buffer::current_position()
+	{
+		return this->is_heap_stream() ? this->heaps_.back().position : this->zone_streams_[this->stream_];
+	}
+
+	void zone_buffer::set_heap_streams(std::vector<std::uint8_t> streams)
+	{
+		this->heap_streams_ = std::move(streams);
+	}
+
+	void zone_buffer::open_heap()
+	{
+		this->heaps_.emplace_back();
+	}
+
+	std::pair<std::uint32_t, std::uint32_t> zone_buffer::close_heap()
+	{
+		const auto heap = this->heaps_.back();
+		this->heaps_.pop_back();
+		return {static_cast<std::uint32_t>(heap.position), static_cast<std::uint32_t>(heap.alignment + 1)};
+	}
+
+	bool zone_buffer::has_heap() const
+	{
+		return !this->heaps_.empty();
 	}
 
 	void zone_buffer::inc_stream(const std::uint8_t stream, const std::size_t size)
@@ -306,7 +344,7 @@ namespace zonetool
 
 		if (this->temp_stream_ && this->stream_ == *this->temp_stream_)
 		{
-			auto& position = this->zone_streams_[this->stream_];
+			auto& position = this->current_position();
 			this->temp_peak_ = std::max(this->temp_peak_, position);
 			position = this->temp_saved_positions_.back();
 			this->temp_saved_positions_.pop_back();
@@ -327,7 +365,7 @@ namespace zonetool
 
 	std::uint32_t zone_buffer::current_stream_offset()
 	{
-		return static_cast<std::uint32_t>(this->zone_streams_[this->stream_]);
+		return static_cast<std::uint32_t>(this->current_position());
 	}
 
 	std::uint32_t zone_buffer::stream_offset(const std::uint8_t stream)
@@ -347,7 +385,7 @@ namespace zonetool
 
 	std::uint32_t zone_buffer::write_scriptstring(const char* str)
 	{
-		if ((this->mode == game::iw8 || this->mode == game::s4 || this->mode == game::iw9 || this->mode == game::jup || this->mode == game::t10) && this->script_strings_.empty())
+		if ((this->mode == game::iw8 || this->mode == game::s4 || this->mode == game::iw9 || this->mode == game::jup || this->mode == game::t10 || this->mode == game::sat) && this->script_strings_.empty())
 		{
 			this->script_strings_.push_back(nullptr);
 		}

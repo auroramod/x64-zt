@@ -697,9 +697,17 @@ namespace zonetool::xfile
 			return decompress_iw8_iwc(result);
 		}
 
-		std::string_view read_jup_sections(const std::string_view data)
+		struct jup_sections_view
+		{
+			std::string_view sections;
+			std::string_view asset_table;
+			std::string_view resident;
+		};
+
+		jup_sections_view read_jup_sections(const std::string_view data, const bool is_patch)
 		{
 			byte_reader reader(data);
+			jup_asset_table_section asset_table{};
 			const auto magic = reader.read_view(4);
 			if (magic != "TAFF" && magic != "TAFA")
 			{
@@ -709,8 +717,12 @@ namespace zonetool::xfile
 			const auto count = reader.read<std::uint32_t>();
 			for (auto i = 0u; i < count; i++)
 			{
-				reader.skip(sizeof(std::uint32_t));
-				reader.skip(reader.read<std::uint32_t>());
+				const auto tag = reader.read<std::uint32_t>();
+				byte_reader section(reader.read_view(reader.read<std::uint32_t>()));
+				if (tag == 0x7337DACF)
+				{
+					asset_table = section.read<jup_asset_table_section>();
+				}
 			}
 
 			if (magic == "TAFA")
@@ -718,11 +730,15 @@ namespace zonetool::xfile
 				reader.skip(0x124); // signature (t10 sub_29D4B20)
 			}
 
-			return data.substr(0, data.size() - reader.remaining());
+			jup_sections_view view{};
+			view.sections = data.substr(0, reader.position());
+			view.asset_table = reader.read_view(is_patch ? asset_table.diff_size : asset_table.size);
+			view.resident = reader.rest();
+			return view;
 		}
 
 		template <typename Header>
-		std::string read_resident_data(const std::string_view data, const format& format, const bool is_signed)
+		std::string read_resident_data(const std::string_view data, const format& format, const bool is_signed, const bool is_patch = false)
 		{
 			if constexpr (std::is_same_v<Header, iw9_file_header>)
 			{
@@ -730,7 +746,7 @@ namespace zonetool::xfile
 			}
 			else if constexpr (std::is_same_v<Header, jup_file_header>)
 			{
-				return read_iw9_resident_data(data.substr(read_jup_sections(data).size()), format, is_signed);
+				return read_iw9_resident_data(read_jup_sections(data, is_patch).resident, format, is_signed);
 			}
 			else
 			{
@@ -740,7 +756,7 @@ namespace zonetool::xfile
 
 		template <typename Header>
 		std::optional<patch_header<Header>> read_iw8_patch(const std::filesystem::path& path, const format& format,
-			const Header& header, std::string& zone)
+			const Header& header, std::string& zone, fastfile& file)
 		{
 			const auto patch_path = std::filesystem::path(path).replace_extension(".fp");
 
@@ -768,13 +784,23 @@ namespace zonetool::xfile
 				return {};
 			}
 
+			if constexpr (std::is_same_v<Header, jup_file_header>)
+			{
+				const auto view = read_jup_sections(std::string_view(data).substr(reader.position()), true);
+				file.jup_sections = view.sections;
+				if (!view.asset_table.empty())
+				{
+					file.jup_asset_table = vcdiff::apply(view.asset_table, file.jup_asset_table);
+				}
+			}
+
 			if (!patch.resident_diff_compressed_size)
 			{
 				return patch;
 			}
 
 			const auto is_signed = std::string_view(patch.target.magic, sizeof(patch.target.magic)) == format.signed_magic;
-			const auto delta = read_resident_data<Header>(reader.rest(), format, is_signed);
+			const auto delta = read_resident_data<Header>(reader.rest(), format, is_signed, true);
 			if (delta.size() != patch.resident_diff_size)
 			{
 				throw std::runtime_error(std::format("patch size 0x{:X} is not 0x{:X}", delta.size(), patch.resident_diff_size));
@@ -796,11 +822,13 @@ namespace zonetool::xfile
 			const auto resident = reader.rest();
 			if constexpr (std::is_same_v<Header, jup_file_header>)
 			{
-				file.jup_sections = read_jup_sections(resident);
+				const auto view = read_jup_sections(resident, false);
+				file.jup_sections = view.sections;
+				file.jup_asset_table = view.asset_table;
 			}
 
 			auto zone = read_resident_data<Header>(resident, format, file.is_signed);
-			if (const auto patch = read_iw8_patch(path, format, header, zone))
+			if (const auto patch = read_iw8_patch(path, format, header, zone, file))
 			{
 				header = patch->target;
 			}
@@ -1446,6 +1474,8 @@ namespace zonetool::xfile
 				{
 					output.append(file.jup_sections);
 				}
+
+				output.append(file.jup_asset_table);
 			}
 
 			output.append(resident);

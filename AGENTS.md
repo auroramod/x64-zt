@@ -35,6 +35,7 @@ The `v2` branch is a standalone rewrite of x64-zt with the assistance of AI to h
 | `s1` | Advanced Warfare | `docs/S1_SUPPORT.md` |
 | `s2` | WWII | `docs/S2_SUPPORT.md`, `docs/IMPROVE_H1_S2.md` |
 | `s4` | Vanguard 1.14 | `docs/S4_SUPPORT.md`, `docs/S4_TO_IW8_LOCKIN.md` |
+| `sat` | Black Ops 7 (changelist 29269900) | `docs/SAT_LOCKIN.md` |
 | `t9` | Black Ops Cold War | `docs/T9_SUPPORT_AND_T9_IN_IW8.md` |
 
 IW4 exists only as a stage of the x86 converter chain (`iw3_iw4`, `iw4_iw5`). Other games are not supported yet. They need to be added or re-added. "Add a new game" tells how.
@@ -194,7 +195,7 @@ Without a command, `zonetool.exe` opens an interactive console that waits for in
 - `dumpasset` finds only assets that the zone holds, not referenced ones (`type,,name` rows in the CSV). Type names are the CSV type names. IW7 also searches the converter required zones, so `dumpasset weapon <name> <view zone> --target iw8` converts the weapon with its view model loaded.
 - With `--target`, a converter loads its `required_zones` (h1_s2: `common_core_mp`, `common_mp` and others) and can also dump common-zone assets that a converted asset uses (h1_s2 `dump_used`: images, xanims, sounds with their loaded sounds). The S2 `buildzone` skips the ones S2 already ships through the `ignore` rows.
 - H1 to S2 output can need S2x: a map zone cannot replace a rawfile that S2 `common_mp` already holds, so h1_s2 writes such files as `override/<name>` and S2x loads `override/<name>` first. This covers `vision/<map>.vision` when `common_mp` has the same name, and `override/animtrees/destructibles.atr` (the stock tree plus the H1 scriptable anims it lacks, since S2 looks scriptable anims up in the hardcoded `destructibles` tree). h1_s2 reads `<S2 folder>/zone/common_mp.ff` to find them. A hand-filtered `zone_source/<map>.csv` needs the `rawfile,override/...` rows.
-- Flags for `dumpzone`: `-dds` writes DDS images. `-dump_streamed_image` reads `imagefile*.pak` and writes streamed images. `-dump_streamed_sound` (H1) reads `soundfile*.pak`, writes the audio to `loaded_sound/streamed/` and writes the aliases as loaded sounds, so a built zone does not need the `.pak` data. `-castdump` writes a `.cast` file next to each xmodel and xanim; IW6, S1, H1, H2, IW7 and T9 share `src/core/assets/cast_dump.hpp`. See `docs/S2_SUPPORT.md`.
+- Flags for `dumpzone`: `-dds` writes DDS images. `-dump_streamed_image` reads `imagefile*.pak` (SAT: the `.xpak` index and its `.xsub` files) and writes streamed images. `-dump_streamed_sound` (H1) reads `soundfile*.pak`, writes the audio to `loaded_sound/streamed/` and writes the aliases as loaded sounds, so a built zone does not need the `.pak` data. `-castdump` writes a `.cast` file next to each xmodel and xanim; IW6, S1, H1, H2, IW7 and T9 share `src/core/assets/cast_dump.hpp`. SAT writes only xmodels, with `assets/xmodel_cast.cpp`. See `docs/S2_SUPPORT.md`.
 - Flag for `dumpzone --target iw7` of IW8: `-lambert` converts materials to the stock lambert techsets. Without it, the converter uses the stock PBR techsets.
 - Flags for `dumpzone --target iw8` of IW7: `-max_image_size <n>` limits the longest side of a converted image to `n` pixels. `-no_gpu` compresses BC6H and BC7 images on the CPU. Without it, the converter uses a D3D11 GPU and falls back to the CPU. The GPU path is about 12 times faster.
 - Flags for `buildzone`: `-more_memory` doubles the zone memory limit. `-keep_mp_traverse_nodes` keeps invalid mp traverse nodes in aipaths (H2). `-uncompressed` writes a stored IW8 zone (`\x01IWC` body), which `mw120rproxy` needs. `-copy_to <folder>` copies the built `.ff` and `.pak` to that folder, for example a mod package folder.
@@ -297,6 +298,7 @@ Stream facts:
 - IW8 blocks: TEMP 1, TEMP_PRELOAD 2 (aligns to 32 on pop), RUNTIME 4, VIRTUAL 5, SCRIPT 6, PHYSICAL 7. IW8 has 11 blocks.
 - S4 blocks: TEMP 1, TEMP_PRELOAD 2, RUNTIME 6, VIRTUAL 7, SCRIPT 8, PHYSICAL 9. S4 has 10 blocks. In the S4 asm, `Load_Stream` with `ecx` 1 reads nothing, and `ecx` 0 reads the data.
 - IW9 blocks: TEMP 1, TEMP_PRELOAD 2 (aligns to 32 on pop), PHYSICAL 6, SCRIPT 10, RUNTIME 11, VIRTUAL 15. IW9 has 16 blocks. Blocks 3, 4, 5, 7, 9, 13 and 14 remap to 15. In the IW9 1.25 asm, `Load_Stream` with `ecx` 1 reads nothing, and `ecx` 0 reads the data.
+- SAT blocks: the same numbers as IW9. Blocks 4 and 5 remap to 3, and blocks 7, 9, 13 and 14 remap to 15. Block 6 (PHYSICAL) is not proven. Each pointer and string inside an asset is a keyed scope: bit 60 inline, bit 61 no key, bit 62 not tracked, bit 63 shared heap, and the low 60 bits are the key. In the walk code, `shared_array` marks a field that stock zones share by content, and `array` marks a field that they never share.
 - RUNTIME data holds no file bytes. The game zero-fills it.
 - Data read in TEMP is lost after `pop_stream`. Copy it with `duplicate` (`keep_temp`) if you keep it. Two TEMP reads without `keep_temp` return the same address; `assetmanager` deduplicates them on dump, and `write_shared_array` writes an offset pointer with 0 inline bytes. `verifyzone` follows the offset and passes, while the game reads inline-only fields unconditionally and drifts the stream.
 - Modern IW engines compile two `Load_XAsset` switches (normal and preload). Always inspect the active switch that the asset loop calls in the target build. A field that pushes block 1 in the unused copy can push block 2 in the active copy.
@@ -875,6 +877,7 @@ Run these after a change to a reader, writer or the container code:
 | S1 | 3058 of 3058 | `mp_prison` |
 | S2 | 268 of 268 | `common`, `mp_aachen_v2` |
 | S4 | 3746 of 3746 | `code_pre_gfx`, `mp_radar` |
+| SAT | 8383 of 8383 `mp_sat*` zones with the language zones. No full count: 136 of 407 types have no reader, and these zones do not hold them | `code_pre_gfx`, `mp_sat_sm_liminal`, `mp_sat_rm_nt2025`, `mp_sat_sm_abyss` and its `srv_`, `eng_` and `techsets_` zones |
 | T9 | No full count yet | none |
 
 The total changes when the zone folder changes. A zone that passed before and fails now is a regression.
