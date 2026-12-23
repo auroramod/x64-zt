@@ -955,6 +955,7 @@ namespace zonetool::t7
 				bake::flush_atlases();
 				bake::share_identical_images();
 				bake::share_atlas_materials();
+				bake::fit_streamed_images_to_memory();
 				bake::save_flipbook_cache();
 				const auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 				ZONETOOL_INFO("model materials: converted %u of %zu (%.1f MB of images, %.0f s; %s; %s)", result.converted, materials.size(),

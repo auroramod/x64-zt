@@ -1426,6 +1426,32 @@ rotate_object()
 			xmodel::clear();
 		}
 
+		void set_play_area(const std::vector<map_entities::entity>& ents)
+		{
+			constexpr auto view_distance = 16384.0f;
+			gfxworld::play_area area;
+			for (const auto& ent : ents)
+			{
+				const auto* name = ent.get("classname");
+				const auto* origin = ent.get("origin");
+				float at[3];
+				if (!name || !origin || (name->find("_spawn") == std::string::npos && *name != "info_player_start")
+					|| std::sscanf(origin->data(), "%f %f %f", &at[0], &at[1], &at[2]) != 3)
+				{
+					continue;
+				}
+				for (auto axis = 0; axis < 2; axis++)
+				{
+					area.mins[axis] = std::min(area.mins[axis], at[axis] - view_distance);
+					area.maxs[axis] = std::max(area.maxs[axis], at[axis] + view_distance);
+				}
+			}
+			if (area.mins[0] <= area.maxs[0])
+			{
+				gfxworld::set_play_area(area);
+			}
+		}
+
 		void convert_pending()
 		{
 			utils::memory::allocator model_memory;
@@ -1458,6 +1484,7 @@ rotate_object()
 					{
 						gfxworld::set_umbra_smallest_hole(std::strtof(hole->data(), nullptr));
 					}
+					set_play_area(ents);
 				}
 				auto* render_world = split_static_models(gfx_world, model_memory, split);
 				const auto& exposure = exposure_zones::build(gfx_world);

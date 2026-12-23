@@ -36,9 +36,9 @@ namespace zonetool::t7
 			constexpr grouping groupings[] = {
 				{ 1024.0f, 2.0f, true, false }, { 1024.0f, 1.0f, true, false }, { 1024.0f, 0.5f, true, false },
 				{ 1024.0f, 0.0f, true, false }, { 2048.0f, 0.0f, true, false }, { 2048.0f, 0.0f, false, false },
-				{ 4096.0f, 0.0f, false, false }, { 65536.0f, 0.0f, false, false }, { 256.0f, 0.0f, false, true }, { 512.0f, 0.0f, false, true },
+				{ 4096.0f, 0.0f, false, false }, { 256.0f, 0.0f, false, true }, { 512.0f, 0.0f, false, true },
 				{ 1024.0f, 0.0f, false, true }, { 2048.0f, 0.0f, false, true },
-				{ 4096.0f, 0.0f, false, true }, { 65536.0f, 0.0f, false, true },
+				{ 4096.0f, 0.0f, false, true }, { 65536.0f, 0.0f, false, false }, { 65536.0f, 0.0f, false, true },
 			};
 			constexpr std::size_t record_budget = 12288; // IW7's 16384 record bytes less 4 KB: the estimate undercounts (waterpark)
 			constexpr std::size_t surface_budget = 8192 * 32 * 3 / 4; // a view's static model surface list is 8192 bytes (0x140DCFF30), warning 24 past it

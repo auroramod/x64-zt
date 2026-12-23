@@ -5364,6 +5364,108 @@ namespace zonetool::t7
 				images.size(), groups.size(), static_cast<double>(saved) / (1024.0 * 1024.0));
 		}
 
+		namespace
+		{
+			int detail_rank(const std::string& image) // images of low rank lose detail first
+			{
+				if (image.starts_with("t7_atlas_") || image.starts_with("t7_watlas_"))
+				{
+					return 4;
+				}
+				if (image.starts_with("vd_"))
+				{
+					return 2;
+				}
+				if (image.starts_with("t7_shared_"))
+				{
+					return 1;
+				}
+				return image.find("_t7m_") != std::string::npos ? 0 : 3;
+			}
+
+			std::uint32_t part_count(const zonetool::iw7::GfxImage& image)
+			{
+				return static_cast<std::uint32_t>(std::ranges::count_if(image.streams, [](const auto& stream)
+				{
+					return stream.levelCountAndSize.levelCount != 0;
+				}));
+			}
+
+			std::uint64_t streamed_memory(const zonetool::iw7::GfxImage& image, const std::uint32_t parts)
+			{
+				return (image.streams[parts - 1].levelCountAndSize.pixelSize + 0xFFFull) & ~0xFFFull;
+			}
+		}
+
+		void fit_streamed_images_to_memory()
+		{
+			constexpr auto budget = 3600ull << 20; // IW7 has room for 3739 MB, effects come later
+			std::set<std::string> names;
+			{
+				std::lock_guard _(json_mutex);
+				for (const auto& [material, data] : written_json)
+				{
+					for (const auto& entry : json::parse(data).at("textureTable"))
+					{
+						names.insert(entry.at("image").get<std::string>());
+					}
+				}
+			}
+
+			std::uint64_t total = 0;
+			std::vector<std::pair<std::string, zonetool::iw7::GfxImage>> large;
+			for (const auto& name : names)
+			{
+				if (!std::filesystem::exists(streamed_image_path(name + ".iw7Image")))
+				{
+					continue;
+				}
+				const auto image = read_streamed_record(name);
+				const auto parts = part_count(image);
+				if (!parts)
+				{
+					continue;
+				}
+				total += streamed_memory(image, parts);
+				if (parts > 1 && std::max(image.streams[parts - 1].width, image.streams[parts - 1].height) > 1024)
+				{
+					large.emplace_back(name, image);
+				}
+			}
+			std::ranges::sort(large, {}, [](const auto& entry)
+			{
+				const auto& [name, image] = entry;
+				return std::tuple(detail_rank(name), -static_cast<std::int64_t>(streamed_memory(image, part_count(image))), name);
+			});
+
+			const auto before = total;
+			auto dropped = 0u;
+			for (auto& [name, image] : large)
+			{
+				if (total <= budget)
+				{
+					break;
+				}
+				const auto parts = part_count(image);
+				total -= streamed_memory(image, parts) - streamed_memory(image, parts - 1);
+				std::filesystem::remove(streamed_part_path(name, parts - 1));
+				image.streams[parts - 1] = {};
+				image.dataLen2 = image.streams[parts - 2].levelCountAndSize.pixelSize;
+				image.name = name.data();
+				write_streamed_record(image);
+				dropped++;
+			}
+			if (dropped)
+			{
+				ZONETOOL_WARNING("materials: %llu MB of streamed images are more than IW7 can load: %u images lost their largest level (%llu MB left)",
+					before >> 20, dropped, total >> 20);
+			}
+			if (total > budget)
+			{
+				ZONETOOL_ERROR("materials: %llu MB of streamed images are still above %llu MB", total >> 20, budget >> 20);
+			}
+		}
+
 		void write_stock_material(const std::string& name, const std::string& techset,
 			const std::vector<std::pair<std::uint32_t, std::string>>& images)
 		{
@@ -5423,6 +5525,32 @@ namespace zonetool::t7
 			return read_float(depth, find_variable(depth, "translucentShadowOpacity"), 0);
 		}
 
+		namespace
+		{
+			std::array<float, 4> mean_colour(const material_texture::decoded& image)
+			{
+				std::array<double, 4> sum{};
+				for (auto y = 0u; y < image.height; y++)
+				{
+					for (auto x = 0u; x < image.width; x++)
+					{
+						float texel[4];
+						image.fetch(0, x, y, texel);
+						for (auto c = 0u; c < sum.size(); c++)
+						{
+							sum[c] += texel[c];
+						}
+					}
+				}
+				std::array<float, 4> mean{};
+				for (auto c = 0u; c < mean.size(); c++)
+				{
+					mean[c] = static_cast<float>(sum[c] / image.width / image.height);
+				}
+				return mean;
+			}
+		}
+
 		water_globals read_water_globals(const Material* material)
 		{
 			const auto lit = load_program(material, "lit", { .forward = true });
@@ -5446,14 +5574,29 @@ namespace zonetool::t7
 			g.opacity = std::clamp(value("opacityScale", 1), 0.0f, 1.0f);
 			g.depth_ramp = texture("rColorRamp");
 			g.flow = texture("flowMap");
-			const auto colour = texture("colorMap");
-			if (!g.depth_ramp || !g.flow || !colour)
+			const auto view_ramp = texture("colorMap");
+			const auto flat_colour = view_ramp ? nullptr : texture("decalMap");
+			if (!g.depth_ramp || !g.flow || (!view_ramp && !flat_colour))
 			{
 				throw std::runtime_error(utils::string::va("%s: water without a colour map, a depth ramp or a flow map", material->name));
 			}
-			for (auto i = 0u; i < g.view_colour.size(); i++)
+			if (view_ramp)
 			{
-				colour->sample((static_cast<float>(i) + 0.5f) / static_cast<float>(g.view_colour.size()), 0.0f, 0.0f, 0, 0, g.view_colour[i].data());
+				for (auto i = 0u; i < g.view_colour.size(); i++)
+				{
+					view_ramp->sample((static_cast<float>(i) + 0.5f) / static_cast<float>(g.view_colour.size()), 0.0f, 0.0f, 0, 0, g.view_colour[i].data());
+				}
+			}
+			else
+			{
+				g.view_colour.fill(mean_colour(flat_colour->image()));
+				for (auto& colour : g.view_colour)
+				{
+					for (auto c = 0u; c < colour.size(); c++)
+					{
+						colour[c] *= value("decalTint", c);
+					}
+				}
 			}
 
 			const auto* with_foam = find_variable(lit, "useFoam");

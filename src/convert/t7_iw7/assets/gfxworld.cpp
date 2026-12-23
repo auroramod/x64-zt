@@ -66,6 +66,8 @@ namespace zonetool::t7
 
 				float umbra_smallest_hole = 0.0f;
 
+				std::optional<play_area> umbra_play_area;
+
 				float t7_unit_component(const std::uint32_t k)
 				{
 					return (static_cast<float>(k) - 512.0f) / 511.0f;
@@ -1585,6 +1587,52 @@ namespace zonetool::t7
 					}
 				}
 
+				bool in_play_area(const float* mins, const float* maxs)
+				{
+					return !umbra_play_area || (mins[0] >= umbra_play_area->mins[0] && mins[1] >= umbra_play_area->mins[1]
+						&& maxs[0] <= umbra_play_area->maxs[0] && maxs[1] <= umbra_play_area->maxs[1]);
+				}
+
+				std::uint32_t drop_far_triangles(utils::umbra::tome_model& model)
+				{
+					if (!umbra_play_area)
+					{
+						return 0;
+					}
+					const auto before = model.indices.size();
+					std::vector<std::uint32_t> kept;
+					for (std::size_t i = 0; i + 2 < before; i += 3)
+					{
+						auto touches = true;
+						for (auto axis = 0u; axis < 2; axis++)
+						{
+							const auto [low, high] = std::minmax({ model.vertices[model.indices[i] * 3 + axis],
+								model.vertices[model.indices[i + 1] * 3 + axis], model.vertices[model.indices[i + 2] * 3 + axis] });
+							touches = touches && high >= umbra_play_area->mins[axis] && low <= umbra_play_area->maxs[axis];
+						}
+						if (touches)
+						{
+							kept.insert(kept.end(), { model.indices[i], model.indices[i + 1], model.indices[i + 2] });
+						}
+					}
+					model.indices = std::move(kept);
+
+					std::vector<std::uint32_t> remap(model.vertices.size() / 3, UINT32_MAX);
+					std::vector<float> vertices;
+					for (auto& index : model.indices)
+					{
+						auto& slot = remap[index];
+						if (slot == UINT32_MAX)
+						{
+							slot = static_cast<std::uint32_t>(vertices.size() / 3);
+							vertices.insert(vertices.end(), &model.vertices[index * 3], &model.vertices[index * 3] + 3);
+						}
+						index = slot;
+					}
+					model.vertices = std::move(vertices);
+					return static_cast<std::uint32_t>((before - model.indices.size()) / 3);
+				}
+
 				constexpr float umbra_view_half_extent = 262144.0f;
 				constexpr auto umbra_box_target = utils::umbra::SCENE_OBJECT_TARGET | utils::umbra::SCENE_OBJECT_VOLUME;
 
@@ -1617,7 +1665,7 @@ namespace zonetool::t7
 						sorted_slot[world->dpvs.sortedSurfIndex[k]] = k;
 					}
 
-					auto occluders = 0u, triangles = 0u;
+					auto occluders = 0u, triangles = 0u, far_surfaces = 0u, far_triangles = 0u;
 					for (auto i = 0u; i < static_count; i++)
 					{
 						const auto& surface = world->dpvs.surfaces[i];
@@ -1666,10 +1714,25 @@ namespace zonetool::t7
 							input.objects.push_back({ input.add_box_model(mins, maxs), user_id, umbra_box_target });
 							continue;
 						}
+						const auto occludes = material.cls == world_material::surface_class::opaque && !material.alpha_test;
+						if (!in_play_area(surf_mins, surf_maxs))
+						{
+							far_surfaces++;
+							input.objects.push_back({ input.add_box_model(surf_mins, surf_maxs), user_id, umbra_box_target });
+							far_triangles += occludes ? drop_far_triangles(model) : 0;
+							if (occludes && !model.indices.empty())
+							{
+								occluders++;
+								input.models.emplace_back(std::move(model));
+								input.objects.push_back({ static_cast<std::uint32_t>(input.models.size() - 1), user_id,
+									static_cast<std::uint32_t>(umbra::SCENE_OBJECT_OCCLUDER) });
+							}
+							continue;
+						}
 						input.models.emplace_back(std::move(model));
 
 						auto flags = static_cast<std::uint32_t>(umbra::SCENE_OBJECT_TARGET);
-						if (material.cls == world_material::surface_class::opaque && !material.alpha_test)
+						if (occludes)
 						{
 							flags |= umbra::SCENE_OBJECT_OCCLUDER;
 							occluders++;
@@ -1683,6 +1746,7 @@ namespace zonetool::t7
 						std::vector<std::array<float, 6>> member_bounds;
 						umbra::tome_model occluder{};
 						static_model_clusters::umbra_geometry(i, member_bounds, occluder.vertices, occluder.indices);
+						far_triangles += drop_far_triangles(occluder);
 						const auto user_id = umbra::USER_ID_SMODEL | (i + 1);
 						if (member_bounds.empty())
 						{
@@ -1727,6 +1791,8 @@ namespace zonetool::t7
 						}
 					}
 					ZONETOOL_INFO("umbra: %u static models occlude with %u opaque triangles", smodel_occluders, smodel_occluder_triangles);
+					ZONETOOL_INFO("umbra: %u surfaces reach past the play area (targets by their box), %u far triangles do not occlude",
+						far_surfaces, far_triangles);
 
 					const auto* com_world = comworld::converted();
 					auto bounded_lights = 0u;
@@ -2312,6 +2378,11 @@ namespace zonetool::t7
 			void set_umbra_smallest_hole(const float units)
 			{
 				umbra_smallest_hole = units;
+			}
+
+			void set_play_area(const play_area& area)
+			{
+				umbra_play_area = area;
 			}
 
 			void dump(GfxWorld* asset)

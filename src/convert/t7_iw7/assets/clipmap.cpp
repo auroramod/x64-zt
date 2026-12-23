@@ -1454,6 +1454,10 @@ namespace zonetool::t7
 					const auto index = std::strtoul(model.data() + 1, nullptr, 10);
 					if (model[0] == '?' && index < trigger_shape.size())
 					{
+						if (trigger_shape[index] == 0xFFFF)
+						{
+							return {};
+						}
 						shaped_triggers++;
 						return {{}, trigger_physics_asset};
 					}
@@ -1686,7 +1690,7 @@ namespace zonetool::t7
 				for (auto t = 0u; t < trigger_models.size(); t++)
 				{
 					mapents->trigger.models[t] = trigger_models[t];
-					mapents->trigger.models[t].physicsAsset = trigger_physics;
+					mapents->trigger.models[t].physicsAsset = trigger_shape[t] != 0xFFFF ? trigger_physics : nullptr;
 					mapents->trigger.models[t].physicsShapeOverrideIdx = trigger_shape[t];
 				}
 				mapents->trigger.hullCount = static_cast<unsigned int>(trigger_hulls.size());

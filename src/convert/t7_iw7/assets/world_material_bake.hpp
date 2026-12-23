@@ -140,6 +140,8 @@ namespace zonetool::t7
 
 		void share_identical_images();
 
+		void fit_streamed_images_to_memory();
+
 		void reset_cache_stats();
 
 		std::string cache_report();
