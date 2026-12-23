@@ -607,6 +607,20 @@ namespace zonetool::iw9::converter::jup::gfxworld
 			result.unknown68 = data.unknown70;
 		}
 
+		void convert_unknown_5708(const GfxWorldUnknown5708& data, target::GfxWorldUnknown5708& result)
+		{
+			if (data.unknown548 || data.unknown558 || data.unknown568 || data.unknown578 || data.unknown588 || data.unknown5B8 || data.unknown5C8)
+			{
+				ZONETOOL_WARNING("gfxworld: the buffers of unknown5708 are not converted"); // TODO: GfxWorldUnknown5708
+			}
+
+			result.unknown0[1].bufferSize = 0x20000;
+			result.unknown0[3].bufferSize = 0x80000;
+			result.unknown0[4].bufferSize = 0x100000;
+			result.unknown0[5].bufferSize = 0x200000;
+			std::ranges::fill(result.unknown6E8, static_cast<unsigned short>(0xFFFF));
+		}
+
 		void convert_unknown_5e50(const GfxWorldUnknown5E50& data, target::GfxWorldUnknown5E50& result)
 		{
 			result.unknown0 = reinterpret_cast<target::GfxWorldUnknown5E50Entry*>(data.unknown0);
@@ -951,6 +965,7 @@ namespace zonetool::iw9::converter::jup::gfxworld
 			}
 			copy_same(result->unknown4650, asset->unknown55D0);
 			convert_unknown_5690(asset->unknown5690, result->unknown4710);
+			convert_unknown_5708(asset->unknown5708, result->unknown4780);
 			convert_unknown_5e50(asset->unknown5E50, result->unknown4E80);
 			copy_same(result->unknown4FD0, asset->unknown5F50);
 			convert_dpvs_static(asset->dpvs, *result);

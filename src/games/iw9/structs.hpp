@@ -13866,6 +13866,19 @@ namespace zonetool::iw9
 		char* unknown58;
 	}; assert_sizeof(MapEntsUnknown218Record60, 0x60);
 
+	struct WaterWaveLayer
+	{
+		float unknown0[2];
+		float unknown8[2];
+		float angle;
+		float unknown14;
+		float unknown18[4];
+		float remapScale;
+		float remapBias;
+		float unknown30[2];
+		float angleDegrees;
+	}; assert_sizeof(WaterWaveLayer, 0x3C);
+
 	struct MapEntsUnknown218
 	{
 		const char* unknown0;
@@ -13881,9 +13894,9 @@ namespace zonetool::iw9
 		unsigned int* unknown58;
 		char unknown60[0x8];
 		MapEntsUnknown218Data* unknown68;
-		char unknown70[0x4];
-		unsigned int unknown74;
-		char* unknown78;
+		int unknown70;
+		unsigned int waveLayerCount;
+		WaterWaveLayer* waveLayers;
 		unsigned int unknown80;
 		unsigned int unknown84;
 		char* unknown88;
@@ -13968,6 +13981,32 @@ namespace zonetool::iw9
 		unsigned int* unknown28;
 		unsigned int* unknown30;
 	}; assert_sizeof(MapEntsUnknownB70, 0x38);
+
+	struct GfxWaterWaveLayer
+	{
+		float scale[2];
+		float unknown8[2];
+		float rotation[4];
+		float amplitude;
+		float unknown24[3];
+		float unknown30[2];
+		float unknown38[4];
+	}; assert_sizeof(GfxWaterWaveLayer, 0x48);
+
+	struct GfxWaterDynamics
+	{
+		unsigned int flags;
+		unsigned int waveCount;
+		char unknown8[0xC];
+		unsigned int unknown14;
+		vec3_t baseColor;
+		char unknown24[0xC0];
+		GfxWaterWaveLayer waveLayers[4];
+		char unknown204[0xEC];
+		float unknown2F0[3];
+		float unknown2FC[2];
+		char unknown304[0x9C];
+	}; assert_sizeof(GfxWaterDynamics, 0x3A0);
 
 	struct MapEnts
 	{
@@ -14067,7 +14106,7 @@ namespace zonetool::iw9
 		unsigned int unknown8D4;
 		unsigned int unknown8D8;
 		char unknown8DC[0x4];
-		char* unknown8E0;
+		GfxWaterDynamics* waterDynamics;
 		char* unknown8E8;
 		char* unknown8F0;
 		char* unknown8F8;
@@ -14090,7 +14129,7 @@ namespace zonetool::iw9
 	assert_offsetof(MapEnts, effects, 0x698);
 	assert_offsetof(MapEnts, mayhems, 0x790);
 	assert_offsetof(MapEnts, unknown860, 0x860);
-	assert_offsetof(MapEnts, unknown8E0, 0x8E0);
+	assert_offsetof(MapEnts, waterDynamics, 0x8E0);
 	assert_offsetof(MapEnts, unknown920, 0x920);
 
 	struct StaticModelCollisionInstance

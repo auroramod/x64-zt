@@ -36,6 +36,7 @@ namespace zonetool::iw9::converter::jup::comworld
 			{
 				result.unknown7 = 0;
 				result.unknown70[0x10] = 1;
+				result.filterStateIndex = 0;
 			}
 		}
 
@@ -532,6 +533,10 @@ namespace zonetool::iw9::converter::jup::comworld
 			std::memcpy(result, asset, offsetof(ComWorld, numUmbraGates));
 			result->primaryLights = convert_lights(asset->primaryLights, asset->primaryLightCount, allocator);
 			result->unknownF0 = convert_lights(asset->unknownF0, asset->primaryLightCount, allocator);
+			for (auto i = 0u; result->unknownF0 && i < asset->primaryLightCount; i++)
+			{
+				result->unknownF0[i].unknown70[0x10] = 0;
+			}
 			convert_world_light_set(asset, result, allocator);
 			convert_stream_light_sets(asset, result, allocator);
 			rebuild_spot_volumes(asset, result, allocator);

@@ -21,7 +21,6 @@
 	x(ASSET_TYPE_SURFACE_FX, surface_fx, SurfaceFxTable) \
 	x(ASSET_TYPE_IMPACT_FX, impact_fx, FxImpactTable) \
 	x(ASSET_TYPE_IMPACTFXTABLE, impact_fx_table, ImpactFxTable) \
-	x(ASSET_TYPE_IMPACTTYPETOIMPACTFXTABLE, impact_type_to_impact_fx_table, ImpactTypeToImpactFxTable) \
 	x(ASSET_TYPE_HUDOUTLINE, hud_outline, HudOutlineDef) \
 	x(ASSET_TYPE_RAGDOLLASSET, ragdoll_asset, RagdollAsset) \
 	x(ASSET_TYPE_PHYSICSLIBRARY, physics_library, PhysicsLibrary) \

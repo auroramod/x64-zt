@@ -13,6 +13,7 @@
 #include "assets/fxworld.hpp"
 #include "assets/gfxworld.hpp"
 #include "assets/hwconfig.hpp"
+#include "assets/impactfx.hpp"
 #include "assets/keyvaluepairs.hpp"
 #include "assets/lightdef.hpp"
 #include "assets/mapents.hpp"

@@ -3,6 +3,8 @@
 #include "../include.hpp"
 #include "pathdata.hpp"
 
+#include <utils/compression.hpp>
+
 namespace zonetool::iw9::converter::jup::pathdata
 {
 	namespace
@@ -11,13 +13,19 @@ namespace zonetool::iw9::converter::jup::pathdata
 
 		constexpr std::uint32_t ttlos_magic = 0x7F0A0F06;
 
+		std::string read_rawfile(const RawFile* asset)
+		{
+			const std::string data(asset->buffer ? asset->buffer : "", asset->buffer ? asset->compressedLen ? asset->compressedLen : asset->len : 0);
+			return asset->compressedLen ? utils::compression::zlib::decompress(data) : data;
+		}
+
 		const RawFile* find_ttlos(const PathData* asset)
 		{
 			const RawFile* result = nullptr;
 			db_enum_assets(ASSET_TYPE_RAWFILE, [&](void* header)
 			{
 				const auto file = static_cast<const RawFile*>(header);
-				if (is_ttlos(file) && static_cast<unsigned int>(file->len) == asset->ttlosSize)
+				if (static_cast<unsigned int>(file->len) == asset->ttlosSize && is_ttlos(file))
 				{
 					result = file;
 				}
@@ -46,21 +54,18 @@ namespace zonetool::iw9::converter::jup::pathdata
 	bool is_ttlos(const RawFile* asset)
 	{
 		std::uint32_t magic{};
-		if (asset->compressedLen || !asset->buffer || asset->len < static_cast<int>(sizeof(magic)))
-		{
-			return false;
-		}
-
-		std::memcpy(&magic, asset->buffer, sizeof(magic));
+		const auto data = read_rawfile(asset);
+		data.copy(reinterpret_cast<char*>(&magic), sizeof(magic));
 		return magic == ttlos_magic;
 	}
 
 	void dump_ttlos(const RawFile* asset)
 	{
+		auto data = read_rawfile(asset);
 		target::TTLOS converted{};
 		converted.name.value = asset->name.value;
-		converted.dataSize = static_cast<unsigned int>(asset->len);
-		converted.data = reinterpret_cast<unsigned char*>(const_cast<char*>(asset->buffer));
+		converted.dataSize = static_cast<unsigned int>(data.size());
+		converted.data = reinterpret_cast<unsigned char*>(data.data());
 		target::ttlos::dump(&converted);
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_TTLOS), target::get_asset_name(target::ASSET_TYPE_TTLOS, &converted));
 	}

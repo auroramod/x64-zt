@@ -79,6 +79,9 @@ namespace zonetool::convert::iw9_jup
 			case source::ASSET_TYPE_IMAGE:
 				target::gfximage::dump(header_as<source::GfxImage>(header));
 				break;
+			case source::ASSET_TYPE_IMPACTTYPETOIMPACTFXTABLE:
+				target::impactfx::dump(header_as<source::ImpactTypeToImpactFxTable>(header));
+				break;
 			case source::ASSET_TYPE_MATERIAL:
 				target::material::dump(header_as<source::Material>(header));
 				break;
@@ -226,7 +229,12 @@ namespace zonetool::convert::iw9_jup
 				return {};
 			}
 
-			return {"global_shared_mp", "ingame_shared_mp", "techsets_" + zone_name, "ww_" + zone_name, "eng_" + zone_name};
+			if (zone_name.starts_with("srv_") || zone_name.starts_with("ww_") || zone_name.starts_with("eng_"))
+			{
+				return {"global_shared_mp", "ingame_shared_mp"};
+			}
+
+			return {"ingame", "global_shared_mp", "ingame_shared_mp", "techsets_" + zone_name, "ww_" + zone_name, "eng_" + zone_name};
 		}
 	}
 

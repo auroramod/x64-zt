@@ -12659,9 +12659,17 @@ namespace zonetool::jup
 		unsigned char* unknown10;
 	}; assert_sizeof(GfxWorldUnknown5CE0, 0x18);
 
+	struct GfxWorldUnknown5708Entry
+	{
+		char unknown0[0x50];
+		unsigned int bufferSize;
+		char unknown54[0x14];
+	}; assert_sizeof(GfxWorldUnknown5708Entry, 0x68);
+
 	struct GfxWorldUnknown5708
 	{
-		char unknown0[0x4F8];
+		GfxWorldUnknown5708Entry unknown0[12];
+		char unknown4E0[0x18];
 		unsigned int unknown4F8;
 		char unknown4FC[0x4];
 		unsigned char* unknown500;
@@ -12701,7 +12709,8 @@ namespace zonetool::jup
 		unsigned char* unknown5C0;
 		GfxWorldUnknown5CE0 unknown5C8;
 		GfxWorldUnknown5CE0 unknown5E0[11];
-		char unknown6E8[0x18];
+		unsigned short unknown6E8[11];
+		char unknown6FE[0x2];
 	}; assert_sizeof(GfxWorldUnknown5708, 0x700);
 
 	struct GfxWorldUnknown5E50Entry
@@ -14230,6 +14239,23 @@ namespace zonetool::jup
 		char unknown50[0x8];
 		char* unknown58;
 	}; assert_sizeof(MapEntsUnknown218Record60, 0x60);
+
+	struct WaterWaveLayer
+	{
+		bool enabled;
+		bool unknown1;
+		unsigned char layerIndex;
+		float unknown4[2];
+		float angle;
+		float unknown10;
+		float unknown14;
+		float unknown18[4];
+		float remapMin;
+		float remapMax;
+		float remapOutput;
+		float unknown34[2];
+		float angleDegrees;
+	}; assert_sizeof(WaterWaveLayer, 0x40);
 
 	enum WaterBodyType : unsigned int
 	{
