@@ -1977,7 +1977,10 @@ namespace zonetool::jup
 		unsigned short* unknown78;
 		unsigned int fixedNodeCount;
 		unsigned int maxDynamicSpawnedNodeCount;
-		char unknown88[0x18];
+		unsigned int ttlosSize;
+		unsigned int unknown8C;
+		XHash ttlos;
+		char unknown98[8];
 		unsigned int* unknownA0;
 		int unknownA8Count;
 		unsigned int unknownAC;
@@ -2256,7 +2259,9 @@ namespace zonetool::jup
 
 	struct tacpoint_t
 	{
-		char unknown0[0x30];
+		vec3_t m_Pos;
+		char unknownC[0x20];
+		int m_NextPoint;
 	}; assert_sizeof(tacpoint_t, 0x30);
 
 	struct TacVisGraphEntry
@@ -2282,7 +2287,10 @@ namespace zonetool::jup
 
 	struct tacpoint_search_node_t
 	{
-		char unknown0[0x20];
+		vec3_t m_MidPoint;
+		vec3_t m_HalfSize;
+		int m_PointListRoot;
+		unsigned int unknown1C;
 		tacpoint_search_node_t** m_ChildNodes;
 	}; assert_sizeof(tacpoint_search_node_t, 0x28);
 
@@ -3310,6 +3318,12 @@ namespace zonetool::jup
 		unsigned int size;
 		unsigned int flags;
 	}; assert_sizeof(SndAssetData, 0x10);
+
+	enum SndLoadType : unsigned char
+	{
+		SND_LOAD_TYPE_LOADED = 1,
+		SND_LOAD_TYPE_STREAMED = 8,
+	};
 
 	struct SndAsset
 	{
@@ -4656,7 +4670,7 @@ namespace zonetool::jup
 		float unknownBC;
 		float unknownC0;
 		float unknownC4;
-		float unknownC8;
+		unsigned int unknownC8;
 		unsigned short fadeMsec;
 		unsigned short loopFadeMsec;
 		unsigned short maxDurationDsec;
@@ -6984,13 +6998,18 @@ namespace zonetool::jup
 		ParticleEmitterDef* emitterDefs;
 		int version;
 		int numEmitters;
-		char unknown18[0x22];
+		char unknown18[0x14];
+		float unknown2C;
+		float sunDistance;
+		int preRollMSec;
+		unsigned short unknown38;
 		unsigned short numScriptStrings;
 		scr_string_t* scriptStrings;
 		char unknown48[8];
 		ParticleSystemGraph graph;
 	}; assert_sizeof(ParticleSystemDef, 0x80);
 	assert_offsetof(ParticleSystemDef, numEmitters, 0x14);
+	assert_offsetof(ParticleSystemDef, sunDistance, 0x30);
 	assert_offsetof(ParticleSystemDef, numScriptStrings, 0x3A);
 	assert_offsetof(ParticleSystemDef, graph, 0x50);
 
@@ -7090,15 +7109,19 @@ namespace zonetool::jup
 		unsigned int groupIDs[4];
 		ParticleFloatRange emitByDistanceDensity;
 		unsigned int m_dataFlags;
-		char unknown8C[0x9];
+		char unknown8C[0x8];
+		unsigned char drawClass;
 		unsigned char unknown95;
 		char unknown96;
 		unsigned char numUnknown98;
 		unsigned int* unknown98;
 		unsigned int* unknownA0;
 		int numUnknownA0;
-		char unknownAC[0x14];
+		unsigned int unknownAC;
+		float unknownB0;
+		char unknownB4[0xC];
 	}; assert_sizeof(ParticleEmitterDef, 0xC0);
+	assert_offsetof(ParticleEmitterDef, unknownB0, 0xB0);
 	assert_offsetof(ParticleEmitterDef, fadeCurveDef, 0x50);
 
 	enum ParticleElementType : std::uint32_t
@@ -12724,6 +12747,15 @@ namespace zonetool::jup
 		unsigned char* unknown38;
 	}; assert_sizeof(GfxWorldUnknown1358, 0x40);
 
+	struct GfxWorldShadowCasterRange
+	{
+		unsigned short smodelCollectionCount;
+		unsigned short surfaceCount;
+		unsigned int firstSmodelCollection;
+		unsigned int firstSurface;
+		char unknownC[0x8];
+	}; assert_sizeof(GfxWorldShadowCasterRange, 0x14);
+
 	struct GfxWorldUnknown13A0
 	{
 		unsigned int unknown0;
@@ -13082,8 +13114,8 @@ namespace zonetool::jup
 		unsigned int unknownC;
 		FxGlassGlobals glassGlob;
 		FxGlassSystem glassSys;
+		char unknownC0[0xC];
 		unsigned int transientZoneCount;
-		char unknownC4[0xC];
 		FxWorldTransientZone* transientZones[1536];
 		char unknown30D0[0xC8];
 	}; assert_sizeof(FxWorld, 0x3198);

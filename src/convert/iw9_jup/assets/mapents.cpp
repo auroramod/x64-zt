@@ -84,15 +84,27 @@ namespace zonetool::iw9::converter::jup::mapents
 			return result;
 		}
 
+		void set_water_grid_size(const MapEnts& asset, target::MapEnts& result)
+		{
+			std::uint32_t tile_size{};
+			std::memcpy(&tile_size, asset.unknown8B4 + 4, sizeof(tile_size));
+			const std::uint32_t grid_size = tile_size == 64 ? 384 : tile_size * 8; // TODO: survey of 6 maps
+			std::memcpy(result.unknown8AC + 8, &grid_size, sizeof(grid_size));
+		}
+
 		target::MapEnts* convert(MapEnts* asset, utils::memory::allocator& allocator)
 		{
 			static_assert(offsetof(target::MapEnts, unknown5B0) == offsetof(MapEnts, unknown5B0));
-			static_assert(sizeof(MapEnts) - offsetof(MapEnts, unknown638) == sizeof(target::MapEnts) - offsetof(target::MapEnts, unknown630));
-			static_assert(offsetof(target::MapEnts, unknown858) - offsetof(target::MapEnts, unknown630) == offsetof(MapEnts, unknown860) - offsetof(MapEnts, unknown638));
+			static_assert(offsetof(target::MapEnts, unknown8AC) - offsetof(target::MapEnts, unknown630) == offsetof(MapEnts, unknown8B4) - offsetof(MapEnts, unknown638));
+			static_assert(offsetof(target::MapEnts, waterDynamics) - offsetof(target::MapEnts, unknown8B8) == offsetof(MapEnts, unknown8DC) - offsetof(MapEnts, unknown8BC));
+			static_assert(sizeof(target::MapEnts) - offsetof(target::MapEnts, waterDynamics) == sizeof(MapEnts) - offsetof(MapEnts, unknown8E0));
 
 			const auto result = allocator.allocate<target::MapEnts>();
 			std::memcpy(result, asset, offsetof(MapEnts, unknown5B0));
-			std::memcpy(&result->unknown630, &asset->unknown638, sizeof(MapEnts) - offsetof(MapEnts, unknown638));
+			std::memcpy(&result->unknown630, &asset->unknown638, offsetof(MapEnts, unknown8BC) - offsetof(MapEnts, unknown638));
+			std::memcpy(&result->unknown8B8, &asset->unknown8BC, offsetof(MapEnts, unknown8DC) - offsetof(MapEnts, unknown8BC));
+			std::memcpy(&result->waterDynamics, &asset->unknown8E0, sizeof(MapEnts) - offsetof(MapEnts, unknown8E0));
+			set_water_grid_size(*asset, *result);
 
 			result->spawnList.records = convert_spawns(asset->spawnList, allocator);
 			convert_unknown_5b0(asset->unknown5B0, result->unknown5B0, allocator);
@@ -135,15 +147,7 @@ namespace zonetool::iw9::converter::jup::mapents
 				}
 			}
 
-			if (source.detailSoundBank && count)
-			{
-				const auto dropped = std::count_if(source.detailSoundBank, source.detailSoundBank + count, [](const auto* bank) { return bank != nullptr; });
-				triggers.detailSoundBank = allocator.allocate_array<target::SndBankTransient*>(count);
-				if (dropped)
-				{
-					ZONETOOL_WARNING("map_ents_trzone: %zu detail sound bank references are dropped", static_cast<std::size_t>(dropped)); // TODO: convert iw9 transient banks
-				}
-			}
+			triggers.detailSoundBank = reinterpret_cast<target::SndBankTransient**>(source.detailSoundBank);
 
 			if (count)
 			{

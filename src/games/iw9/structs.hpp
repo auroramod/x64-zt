@@ -872,7 +872,9 @@ namespace zonetool::iw9
 		PhysicsVFXEventAsset** vfxEventAssets2;
 		int effectCount;
 		PhysicsAssetEffect* effects;
-		char unknown68[0x18];
+		char unknown68[0xC];
+		unsigned char unknown74;
+		char unknown75[0xB];
 	}; assert_sizeof(PhysicsAsset, 0x80);
 
 	struct RagdollAsset
@@ -931,7 +933,8 @@ namespace zonetool::iw9
 		unsigned int havokDataSize;
 		unsigned int unknownC;
 		char* havokData;
-		char unknown18[0x38];
+		char unknown18[0x28];
+		float unknown40[4];
 	}; assert_sizeof(PhysicsFXShape, 0x50);
 
 	union XAnimIndices
@@ -1752,12 +1755,8 @@ namespace zonetool::iw9
 	struct pathlink_s
 	{
 		float fDist;
-		unsigned short nodeNum;
-		char disconnectCount;
-		char negotiationLink;
-		char flags;
-		char ubBadPlaceCount[3];
-		unsigned int unknownC;
+		unsigned int nodeNum;
+		char unknown8[8];
 	}; assert_sizeof(pathlink_s, 0x10);
 
 	union PathNodeParentUnion
@@ -1768,9 +1767,9 @@ namespace zonetool::iw9
 
 	struct tacpoint_ref_t
 	{
-		unsigned short m_PointID;
+		unsigned int m_PointID;
 		char m_GraphIDPlusOne;
-	};
+	}; assert_sizeof(tacpoint_ref_t, 0x8);
 
 	struct pathnode_constant_t
 	{
@@ -1786,9 +1785,8 @@ namespace zonetool::iw9
 		vec3_t angles;
 		PathNodeParentUnion parent;
 		float minUseDistSq;
-		unsigned short wOverlapNode[2];
+		unsigned int overlapNode[2];
 		tacpoint_ref_t tacpointRef;
-		char unknown48[8];
 		pathlink_s* Links;
 		unsigned short totalLinkCount;
 		unsigned short type;
@@ -1832,6 +1830,12 @@ namespace zonetool::iw9
 		pathnode_tree_t* nodeTree;
 	}; assert_sizeof(PathDynamicNodeGroup, 0x18);
 
+	struct PathNodeRange
+	{
+		unsigned int first;
+		unsigned int count;
+	};
+
 	struct PathData
 	{
 		XHash name;
@@ -1841,7 +1845,11 @@ namespace zonetool::iw9
 		unsigned int unknown18Count;
 		unsigned int unknown1C;
 		pathnode_t* unknown20;
-		char unknown28[0x14];
+		PathNodeRange unknown28;
+		PathNodeRange unknown30;
+		bool unknown38;
+		bool parentIndexResolved;
+		unsigned short version;
 		int visBytes;
 		char* pathVis;
 		int nodeTreeCount;
@@ -1853,20 +1861,22 @@ namespace zonetool::iw9
 		int dynamicNodeGroupCount;
 		unsigned int unknown6C;
 		PathDynamicNodeGroup* dynamicNodeGroups;
-		char unknown78[4];
+		unsigned int unknown78;
 		int unknown7CSize;
 		char* unknown80;
 		int unknown88Size;
 		unsigned int unknown8C;
 		char* unknown90;
-		char unknown98[4];
+		unsigned int unknown98;
 		int unknown9CCount;
 		unsigned short* unknownA0;
-		char unknownA8[8];
+		unsigned int fixedNodeCount;
+		unsigned int maxDynamicSpawnedNodeCount;
 		int unknownB0Size;
 		unsigned int unknownB4;
 		char* unknownB8;
-		char unknownC0[8];
+		unsigned int ttlosSize;
+		unsigned int unknownC4;
 		unsigned int* unknownC8;
 		int unknownD0Count;
 		unsigned int unknownD4;
@@ -2117,7 +2127,9 @@ namespace zonetool::iw9
 
 	struct tacpoint_t
 	{
-		char unknown0[0x30];
+		vec3_t m_Pos;
+		char unknownC[0x20];
+		int m_NextPoint;
 	}; assert_sizeof(tacpoint_t, 0x30);
 
 	struct TacVisGraphEntry
@@ -2145,7 +2157,8 @@ namespace zonetool::iw9
 	{
 		vec2_t m_MidPoint;
 		vec2_t m_HalfSize;
-		unsigned short m_PointListRoot;
+		int m_PointListRoot;
+		unsigned int unknown14;
 		tacpoint_search_node_t** m_ChildNodes;
 	}; assert_sizeof(tacpoint_search_node_t, 0x20);
 
@@ -3071,11 +3084,18 @@ namespace zonetool::iw9
 		unsigned int flags;
 	}; assert_sizeof(SndAssetData, 0x10);
 
+	enum SndLoadType : unsigned char
+	{
+		SND_LOAD_TYPE_LOADED = 1,
+		SND_LOAD_TYPE_STREAMED = 4,
+	};
+
 	struct SndAsset
 	{
 		XHash name;
 		SndAssetData data;
-		char unknown18[0x10];
+		std::uint64_t streamKey;
+		char unknown20[0x8];
 		std::uint8_t* unknown28;
 		unsigned int unknown28Size;
 		unsigned int hybridPcmSize;
@@ -5789,7 +5809,33 @@ namespace zonetool::iw9
 
 	struct XAnimDynamicBoneProperties
 	{
-		char unknown0[0xD0];
+		unsigned int boneName;
+		int parentDynamicBoneIndex;
+		int dynamicBoneChainRootIndex;
+		float chainLength;
+		float invMass;
+		vec3_t centerOfMass;
+		float invInertiaTensor;
+		vec3_t twistAxis;
+		float minTwistAngle;
+		float maxTwistAngle;
+		float unknown38;
+		float unknown3C;
+		float unknown40;
+		vec4_t localBasePoseQuat;
+		vec3_t localBasePoseTrans;
+		unsigned int unknown60;
+		float unknown64;
+		char unknown68[0x20];
+		float unknown88;
+		unsigned char unknown8C;
+		unsigned char unknown8D;
+		unsigned char unknown8E;
+		unsigned char unknown8F;
+		unsigned char unknown90;
+		unsigned char unknown91;
+		unsigned char unknown92[2];
+		char unknown94[0x3C];
 		XAnimDynamicBoneNoise noise;
 	}; assert_sizeof(XAnimDynamicBoneProperties, 0x178);
 
@@ -6301,7 +6347,9 @@ namespace zonetool::iw9
 		unsigned int groupIDs[4];
 		ParticleFloatRange emitByDistanceDensity;
 		unsigned int m_dataFlags;
-		char unknown8C[0xB];
+		char unknown8C[0x8];
+		unsigned char drawClass;
+		char unknown95[0x2];
 		unsigned char numUnknown98;
 		unsigned int* unknown98;
 		char unknownA0[0x10];
@@ -17791,6 +17839,34 @@ namespace zonetool::iw9
 		bool loaded;
 		const char** strings;
 	}; assert_sizeof(ScriptStringList, 0x10);
+
+	enum script_string_cipher_type : std::uint8_t
+	{
+		SCRIPT_STRING_CIPHER_ADD,
+		SCRIPT_STRING_CIPHER_SUB,
+		SCRIPT_STRING_CIPHER_MUL,
+		SCRIPT_STRING_CIPHER_ROTATE,
+	};
+
+	struct script_string_cipher
+	{
+		script_string_cipher_type type;
+		std::uint16_t start;
+		std::uint32_t key;
+		const char* rotations;
+	};
+
+	struct script_string_cipher_set
+	{
+		std::uint8_t id;
+		script_string_cipher ciphers[64];
+	};
+
+	struct script_string_splitmix_cipher
+	{
+		std::uint8_t id;
+		std::uint64_t seed;
+	};
 
 	struct AIInteraction;
 

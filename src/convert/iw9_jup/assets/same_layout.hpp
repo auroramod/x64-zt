@@ -1,7 +1,6 @@
 #pragma once
 
 #define IW9_JUP_SAME_LAYOUT_ASSETS(x) \
-	x(ASSET_TYPE_RAWFILE, rawfile, RawFile) \
 	x(ASSET_TYPE_STRINGTABLE, string_table, StringTable) \
 	x(ASSET_TYPE_LOCALIZE_ENTRY, localize, LocalizeEntry) \
 	x(ASSET_TYPE_SETTINGCONTEXT, setting_context, SettingContext) \
@@ -37,7 +36,6 @@
 	x(ASSET_TYPE_XCOMPOSITEMODEL, composite_model, XCompositeModelDef) \
 	x(ASSET_TYPE_SCRIPTABLEVARIANT, scriptable_variant, ScriptableVariant) \
 	x(ASSET_TYPE_MAPVOXELIZEDSTATEFORMAT, map_voxelized_state_format, MapVoxelizedStateFormat) \
-	x(ASSET_TYPE_DECAL_VOLUME_MATERIAL, decal_volume_material, GfxDecalVolumeMaterial) \
 	x(ASSET_TYPE_DECAL_VOLUME_MASK, decal_volume_mask, GfxDecalVolumeMask) \
 	x(ASSET_TYPE_MATERIALCAMOANIMATIONPARAMS, material_camo_animation_params, MaterialCamoAnimationParams) \
 
