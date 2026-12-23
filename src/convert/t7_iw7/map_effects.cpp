@@ -8,7 +8,9 @@
 #include "assets/effect_material.hpp"
 #include "assets/particle_system.hpp"
 #include "assets/sprite_light.hpp"
+#include "assets/world_lightgrid.hpp"
 #include "assets/world_material_bake.hpp"
+#include "assets/xanim.hpp"
 #include "assets/xmodel.hpp"
 
 #include <DirectXPackedVector.h>
@@ -176,6 +178,69 @@ namespace zonetool::t7
 			const FxEffectDef* find_effect(const std::string& name)
 			{
 				return find_asset<const FxEffectDef>(ASSET_TYPE_FX, name.data());
+			}
+
+			std::vector<placement> scene_placements(const std::vector<map_entities::entity>& ents)
+			{
+				constexpr auto seconds_between = 0.5f;
+				std::vector<placement> out;
+				for (const auto& e : ents)
+				{
+					for (const auto& spawn : map::auto_run_scene(e))
+					{
+						placement scene{};
+						float scene_axis[3][3];
+						parse_vec3(e.get("origin"), scene.origin);
+						parse_vec3(e.get("angles"), scene.angles);
+						map::angles_to_axis(scene.angles, scene_axis);
+						const auto to_world = [&](const DirectX::XMVECTOR v, float (&at)[3])
+						{
+							for (auto k = 0; k < 3; k++)
+							{
+								at[k] = 0.0f;
+								for (auto i = 0; i < 3; i++)
+								{
+									at[k] += scene_axis[i][k] * DirectX::XMVectorGetByIndex(v, i);
+								}
+							}
+						};
+
+						for (const auto& effect : map::scene_effects(spawn))
+						{
+							const auto& bone = spawn.model->baseMat[map::bone_index(spawn.model, effect.tag)];
+							const auto seconds = spawn.anim->numframes / spawn.anim->framerate;
+							const auto moves = effect.endless && xanim::has_root_motion(spawn.anim);
+							auto time = effect.time;
+							do
+							{
+								const auto root = xanim::root_at(spawn.anim, time * spawn.anim->framerate);
+								const auto root_quat = DirectX::XMVectorSet(root.quat[0], root.quat[1], root.quat[2], root.quat[3]);
+								const auto quat = DirectX::XMQuaternionMultiply(
+									DirectX::XMVectorSet(bone.quat[0], bone.quat[1], bone.quat[2], bone.quat[3]), root_quat);
+								const auto offset = DirectX::XMVector3Rotate(DirectX::XMVectorSet(bone.trans[0], bone.trans[1], bone.trans[2], 0.0f), root_quat);
+
+								placement p{};
+								p.effect = effect.name;
+								to_world(DirectX::XMVectorAdd(DirectX::XMVectorSet(root.origin[0], root.origin[1], root.origin[2], 0.0f), offset), p.origin);
+								for (auto k = 0; k < 3; k++)
+								{
+									p.origin[k] += scene.origin[k];
+								}
+								float forward[3], left[3], up[3];
+								to_world(DirectX::XMVector3Rotate(DirectX::XMVectorSet(1.0f, 0.0f, 0.0f, 0.0f), quat), forward);
+								to_world(DirectX::XMVector3Rotate(DirectX::XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f), quat), left);
+								to_world(DirectX::XMVector3Rotate(DirectX::XMVectorSet(0.0f, 0.0f, 1.0f, 0.0f), quat), up);
+								p.angles[0] = DirectX::XMConvertToDegrees(-std::asin(std::clamp(forward[2], -1.0f, 1.0f)));
+								p.angles[1] = DirectX::XMConvertToDegrees(std::atan2(forward[1], forward[0]));
+								p.angles[2] = DirectX::XMConvertToDegrees(std::atan2(left[2], up[2]));
+								out.push_back(std::move(p));
+								time += seconds_between;
+							}
+							while (moves && time < seconds);
+						}
+					}
+				}
+				return out;
 			}
 
 			std::vector<std::string> children(const FxEffectDef* effect)
@@ -902,11 +967,27 @@ namespace zonetool::t7
 			}
 		}
 
+		std::string loadfx_path(const std::string& bo3_name)
+		{
+			auto path = iw7_effect_name(bo3_name) + ".vfx";
+			if (path.size() > max_fx_path)
+			{
+				path = iw7_effect_name(bo3_name);
+			}
+			if (path.size() > max_fx_path)
+			{
+				ZONETOOL_ERROR("effect path %s is longer than the %zu characters IW7's client reads", path.data(), max_fx_path);
+			}
+			return path;
+		}
+
 		std::vector<const XModel*> models(const std::vector<map_entities::entity>& ents)
 		{
 			std::vector<const XModel*> out;
 			std::unordered_set<const XModel*> seen;
-			for (const auto* effect : collect(placements(ents, false), false))
+			auto placed = placements(ents, false);
+			std::ranges::move(scene_placements(ents), std::back_inserter(placed));
+			for (const auto* effect : collect(placed, false))
 			{
 				const auto count = effect->elemDefCountLooping + effect->elemDefCountOneShot + effect->elemDefCountEmission;
 				if (!probe::readable(effect->elemDefs, sizeof(FxElemDef) * count))
@@ -944,6 +1025,20 @@ namespace zonetool::t7
 		{
 			auto placed = placements(ents, true);
 			auto seeds = placed;
+			auto lit = placed;
+			const auto& grid = world_lightgrid::probes_built();
+			for (const auto& p : scene_placements(ents))
+			{
+				seeds.push_back(p);
+				if (grid && std::ranges::all_of(std::views::iota(0, 3), [&](const int k) { return p.origin[k] >= grid->lo[k] && p.origin[k] <= grid->hi[k]; }))
+				{
+					lit.push_back(p);
+				}
+			}
+			if (lit.size() != placed.size())
+			{
+				ZONETOOL_INFO("map effects: scene effects lit at %zu places of their path", lit.size() - placed.size());
+			}
 			if (const auto* names = option("script_effects"))
 			{
 				for (const auto& name : utils::string::split(names, ','))
@@ -966,7 +1061,7 @@ namespace zonetool::t7
 			std::optional<sprite_lighting> lighting;
 			if (world)
 			{
-				lighting.emplace(placed, world);
+				lighting.emplace(lit, world);
 				refs.light_scale = std::bind_front(&sprite_lighting::scale, &*lighting);
 			}
 			for (const auto* effect : effects)
@@ -1066,15 +1161,7 @@ namespace zonetool::t7
 			std::string table = "\r\nmain()\r\n{\r\n";
 			for (const auto& [name, id] : ids)
 			{
-				auto path = iw7_effect_name(name) + ".vfx";
-				if (path.size() > max_fx_path)
-				{
-					path = iw7_effect_name(name);
-				}
-				if (path.size() > max_fx_path)
-				{
-					ZONETOOL_ERROR("effect path %s is longer than the %zu characters IW7's client reads", path.data(), max_fx_path);
-				}
+				const auto path = loadfx_path(name);
 				table += utils::string::va("\tlevel._effect[ \"%s\" ] = LoadFX( \"%s\" );\r\n", id.data(), path.data());
 				rows.push_back("vfx," + iw7_effect_name(name));
 			}

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "map_entities.hpp"
+
 namespace zonetool::t7
 {
 	namespace converter::iw7::map
@@ -41,12 +43,33 @@ namespace zonetool::t7
 
 		struct scene_spawn
 		{
-			const XModel* model = nullptr;
-			XAnimParts* anim = nullptr;
-			float delay_min = 0.0f;
-			float delay_max = 0.0f;
+			const XModel* model;
+			XAnimParts* anim;
+			float delay_min;
+			float delay_max;
 		};
-		scene_spawn resolve_scriptbundle_scene(const std::string& name);
+
+		struct scene_effect
+		{
+			std::string name;
+			std::string tag;
+			float time;
+			bool endless;
+		};
+
+		struct scene_sound
+		{
+			std::string name;
+			std::string tag;
+			float time;
+			bool loop;
+		};
+
+		std::vector<scene_spawn> resolve_scriptbundle_scene(const std::string& name);
+		std::vector<scene_spawn> auto_run_scene(const map_entities::entity& ent);
+		std::vector<scene_effect> scene_effects(const scene_spawn& spawn);
+		std::vector<scene_sound> scene_sounds(const scene_spawn& spawn);
+		int bone_index(const XModel* model, const std::string& name);
 
 		struct model_dynents
 		{

@@ -272,23 +272,63 @@ namespace zonetool::t7
 
 	using scr_string_t = std::uint32_t;
 
+	enum SndAliasFlags : std::uint32_t
+	{
+		SND_ALIAS_LOOPING = 1 << 0,
+		SND_ALIAS_3D = 1 << 1,
+		SND_ALIAS_DISTANCE_LPF = 1 << 4,
+	};
+
 	struct SndAlias
 	{
 		const char* name;
-		char unknown8[8];
-		const char* unknown10;
-		const char* unknown18;
-		char unknown20[8];
+		std::uint32_t id;
+		char unknownC[4];
+		const char* subtitle;
+		const char* secondaryName;
+		std::uint32_t secondaryId;
+		char unknown24[4];
 		const char* unknown28;
 		char unknown30[4];
 		scr_string_t unknown34;
-		char unknown38[8];
-		const char* unknown40;
+		std::uint32_t assetId;
+		char unknown3C[4];
+		const char* assetFileName;
 		char unknown48[8];
 		const char* unknown50;
 		char unknown58[8];
 		const char* unknown60;
-		char unknown68[0x70];
+		std::uint32_t flags;
+		std::uint32_t curveFlags; // 6 bits each: dry max at 2, wet max, dry min, wet min
+		char unknown70[0x2C];
+		float reverbSend;
+		float centerSend;
+		float volMin;
+		float volMax;
+		float envelopPercentage;
+		char unknownB0[4];
+		std::uint16_t pitchMin;
+		std::uint16_t pitchMax;
+		std::uint16_t distMin;
+		std::uint16_t distMaxDry;
+		std::uint16_t distMaxWet;
+		std::uint16_t envelopMin;
+		std::uint16_t envelopMax;
+		std::uint16_t lpfDistMin;
+		std::uint16_t lpfDistMax;
+		std::uint16_t fadeIn;
+		std::uint16_t fadeOut;
+		char unknownCA[4];
+		std::uint8_t probability;
+		std::uint8_t occlusion;
+		std::uint8_t priorityMin;
+		std::uint8_t priorityMax;
+		std::uint8_t pan;
+		std::uint8_t limitCount;
+		std::uint8_t entityLimitCount;
+		std::uint8_t duckGroup;
+		std::uint8_t bus;
+		std::uint8_t volumeGroup;
 	};
 
 	struct SndAliasList
@@ -346,8 +386,8 @@ namespace zonetool::t7
 	struct SndBank
 	{
 		const char* name;
-		const char* unknown8;
-		const char* unknown10;
+		const char* zone;
+		const char* language;
 		const char* unknown18;
 		std::int32_t aliasCount;
 		SndAliasList* alias;
@@ -365,22 +405,43 @@ namespace zonetool::t7
 		SndBankUnknownSet* unknown220A8;
 	};
 
+#pragma pack(push, 4)
+	struct SndAssetBankHeader
+	{
+		std::uint32_t magic;
+		std::uint32_t version;
+		std::uint32_t entrySize;
+		std::uint32_t checksumSize;
+		std::uint32_t dependencySize;
+		std::uint32_t entryCount;
+		std::uint32_t dependencyCount;
+		std::uint32_t buildVersion;
+		std::uint64_t fileSize;
+		std::uint64_t entryOffset;
+		std::uint64_t checksumOffset;
+		std::uint8_t checksumChecksum[16];
+		char dependencies[8][64];
+	};
 
+	enum SndAssetFormat : std::uint8_t
+	{
+		SND_ASSET_FORMAT_FLAC = 8,
+	};
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+	struct SndAssetBankEntry
+	{
+		std::uint32_t id;
+		std::uint32_t size;
+		std::uint32_t frameCount;
+		std::uint32_t unknownC;
+		std::uint64_t offset;
+		std::uint8_t frameRateIndex;
+		std::uint8_t channelCount;
+		std::uint8_t looping;
+		std::uint8_t format;
+		std::uint8_t unknown1C[8];
+	};
+#pragma pack(pop)
 
 	enum GfxCameraRegion : int8_t
 	{
@@ -4940,6 +5001,8 @@ namespace zonetool::t7
 	static_assert(sizeof(LocalizeEntry) == 0x10);
 	static_assert(sizeof(RawFile) == 0x18);
 	static_assert(sizeof(ScriptParseTree) == 0x18);
+	static_assert(sizeof(SndAssetBankHeader) == 0x248);
+	static_assert(sizeof(SndAssetBankEntry) == 0x24);
 	static_assert(sizeof(BGCacheInfo) == 0x84);
 	static_assert(sizeof(BGCache) == 0x18);
 	static_assert(sizeof(SndAlias) == 0xD8);

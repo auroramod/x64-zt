@@ -8,10 +8,10 @@ namespace zonetool::t7
 		void read_alias(auto& reader, SndAlias* alias)
 		{
 			reader.read_string(alias->name);
-			reader.read_string(alias->unknown10);
-			reader.read_string(alias->unknown18);
+			reader.read_string(alias->subtitle);
+			reader.read_string(alias->secondaryName);
 			reader.read_string(alias->unknown28);
-			reader.read_string(alias->unknown40);
+			reader.read_string(alias->assetFileName);
 			reader.read_string(alias->unknown50);
 			reader.read_string(alias->unknown60);
 		}
@@ -32,8 +32,8 @@ namespace zonetool::t7
 	void sound_bank::read(auto& reader, SndBank* asset)
 	{
 		reader.read_string(asset->name);
-		reader.read_string(asset->unknown8);
-		reader.read_string(asset->unknown10);
+		reader.read_string(asset->zone);
+		reader.read_string(asset->language);
 		reader.read_string(asset->unknown18);
 
 		if (const auto lists = reader.read_array(asset->alias, 7, asset->aliasCount))

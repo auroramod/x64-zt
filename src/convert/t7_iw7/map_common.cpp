@@ -10,6 +10,7 @@
 #include "assets/light_cookies.hpp"
 #include "assets/material_texture.hpp"
 #include "assets/navmesh.hpp"
+#include "assets/sound.hpp"
 #include "assets/world_fog.hpp"
 #include "assets/world_material.hpp"
 #include "assets/world_sky.hpp"
@@ -375,7 +376,10 @@ namespace zonetool::t7
 						std::smatch bundle;
 						if (std::regex_search(entity, bundle, bundle_key))
 						{
-							add(resolve_scriptbundle_scene(bundle[1].str()).model);
+							for (const auto& spawn : resolve_scriptbundle_scene(bundle[1].str()))
+							{
+								add(spawn.model);
+							}
 						}
 					}
 					for (const auto& name : missing)
@@ -1185,9 +1189,90 @@ play_fxanim( moving )
     }
 
     if ( moving )
+    {
+        self notsolid();
         self scriptmodelplayanimdeltamotion( self.script_noteworthy );
+    }
     else
         self scriptmodelplayanim( self.script_noteworthy );
+
+    self thread play_fxanim_sounds();
+    self play_fxanim_effects();
+}
+
+play_fxanim_effect( effect, tag, time, period )
+{
+    for ( next = gettime() + time * 1000; ; next += period * 1000 )
+    {
+        wait( max( 0.05, ( next - gettime() ) / 1000 ) );
+        playfxontag( level._effect[effect], self, tag );
+    }
+}
+
+play_fxanim_endless_effect( effect, tag )
+{
+    if ( isdefined( level.players ) )
+    {
+        foreach ( player in level.players )
+            self thread play_fxanim_effect_for( effect, tag, player );
+    }
+
+    for (;;)
+    {
+        level waittill( "connected", player );
+        self thread play_fxanim_effect_for( effect, tag, player );
+    }
+}
+
+play_fxanim_effect_for( effect, tag, player )
+{
+    player endon( "disconnect" );
+    player waittill( "spawned_player" );
+    playfxontagforclients( level._effect[effect], self, tag, player );
+}
+
+fxanim_sound_origin( tag )
+{
+    ent = spawn( "script_origin", self.origin );
+
+    if ( tag == "" )
+        ent linkto( self );
+    else
+        ent linkto( self, tag, ( 0, 0, 0 ), ( 0, 0, 0 ) );
+
+    return ent;
+}
+
+play_fxanim_loop_sound( alias, tag, time )
+{
+    ent = self fxanim_sound_origin( tag );
+
+    if ( time > 0 )
+        wait( time );
+
+    ent playloopsound( alias );
+}
+
+play_fxanim_sound( alias, tag, time, period )
+{
+    ent = self fxanim_sound_origin( tag );
+
+    for ( next = gettime() + time * 1000; ; next += period * 1000 )
+    {
+        wait( max( 0.05, ( next - gettime() ) / 1000 ) );
+        ent playsoundonmovingent( alias );
+    }
+}
+
+play_script_sound( alias, origin, time, seconds )
+{
+    wait( time );
+    ent = spawn( "script_origin", origin );
+    ent playloopsound( alias );
+    wait( seconds );
+    ent stoploopsound();
+    wait( 0.05 );
+    ent delete();
 }
 )";
 			}
@@ -1231,7 +1316,7 @@ rotate_object()
 			}
 
 			std::vector<std::string> dump_mp_level(const std::string& map, const std::string& bsp, const std::string& compass_material,
-				const std::vector<std::string>& fxanim_anims)
+				const std::vector<std::string>& fxanim_anims, const std::vector<scene_spawn>& fxanim_scenes, const std::vector<map_entities::entity>& ents)
 			{
 				zonetool::iw7::level_builder::dump_net_const_strings(fxanim_anims);
 
@@ -1268,12 +1353,54 @@ rotate_object()
 				const auto art_script = std::format("scripts/mp/maps/{}/gen/{}_art", map, map);
 				zonetool::iw7::level_builder::dump_script(art_script, "main()\n{\n}\n");
 
+				const auto sound_script = std::format("scripts/mp/maps/{}/gen/{}_sound", map, map);
+				const auto sound_rows = sound::dump_emitters(sound_script, ents);
+
+				std::string sound_cases;
+				for (const auto& scene : fxanim_scenes)
+				{
+					const auto period = scene.anim->numframes / scene.anim->framerate;
+					std::string played;
+					for (const auto& sound : scene_sounds(scene))
+					{
+						if (sound.loop)
+						{
+							played += std::format("            self thread play_fxanim_loop_sound( \"{}\", \"{}\", {:.3f} );\n", sound.name, sound.tag, sound.time);
+						}
+						else
+						{
+							played += std::format("            self thread play_fxanim_sound( \"{}\", \"{}\", {:.3f}, {:.3f} );\n", sound.name, sound.tag,
+								sound.time, period);
+						}
+					}
+					for (auto i = 0; i < scene.anim->notifyCount; i++)
+					{
+						const auto& note = scene.anim->notify[i];
+						const auto* type = SL_ConvertToString(note.type);
+						const auto* notify = SL_ConvertToString(note.param1);
+						const auto* script_sound = type && notify && std::strcmp(type, "level notify") == 0 ? sound::find_script_sound(notify) : nullptr;
+						if (const auto sound = script_sound ? sound::use(script_sound->alias, true) : std::nullopt)
+						{
+							played += std::format("            level thread play_script_sound( \"{}\", ( {}, {}, {} ), {:.3f}, {} );\n", sound->name,
+								script_sound->origin[0], script_sound->origin[1], script_sound->origin[2], note.time * period, script_sound->seconds);
+						}
+					}
+					if (!played.empty())
+					{
+						sound_cases += std::format("        case \"{}\":\n{}            break;\n", scene.anim->name, played);
+					}
+				}
+
 				const auto script = std::format("scripts/mp/maps/{}/{}", map, map);
 				std::string map_gsc;
 				map_gsc += "main()\n{\n";
 				for (const auto& anim : fxanim_anims)
 				{
 					map_gsc += std::format("    precachempanim( \"{}\" );\n", anim);
+				}
+				for (const auto& alias : sound::used())
+				{
+					map_gsc += std::format("    precachesound( \"{}\" );\n", alias);
 				}
 				map_gsc += std::format("    scripts\\mp\\maps\\{}\\gen\\{}_art::main();\n", map, map);
 				map_gsc += "    scripts\\mp\\load::main();\n";
@@ -1282,10 +1409,43 @@ rotate_object()
 				{
 					map_gsc += std::format("    scripts\\mp\\compass::setupminimap( \"{}\" );\n", compass_material);
 				}
+				if (!sound_rows.empty())
+				{
+					map_gsc += std::format("    scripts\\mp\\maps\\{}\\gen\\{}_sound::main();\n", map, map);
+				}
 				map_gsc += "    game[\"attackers\"] = \"allies\";\n";
 				map_gsc += "    game[\"defenders\"] = \"axis\";\n";
 				map_gsc += "    game[\"allies_outfit\"] = \"urban\";\n";
 				map_gsc += "    game[\"axis_outfit\"] = \"woodland\";\n";
+				std::set<std::string> effects;
+				std::string effect_cases;
+				for (const auto& scene : fxanim_scenes)
+				{
+					const auto played = scene_effects(scene);
+					if (played.empty())
+					{
+						continue;
+					}
+					effect_cases += std::format("        case \"{}\":\n", scene.anim->name);
+					for (const auto& effect : played)
+					{
+						if (effect.endless)
+						{
+							effect_cases += std::format("            self thread play_fxanim_endless_effect( \"{}\", \"{}\" );\n", effect.name, effect.tag);
+						}
+						else
+						{
+							effect_cases += std::format("            self thread play_fxanim_effect( \"{}\", \"{}\", {:.3f}, {:.3f} );\n", effect.name, effect.tag,
+								effect.time, scene.anim->numframes / scene.anim->framerate);
+						}
+						effects.insert(effect.name);
+					}
+					effect_cases += "            break;\n";
+				}
+				for (const auto& effect : effects)
+				{
+					map_gsc += std::format("    level._effect[\"{}\"] = loadfx( \"{}\" );\n", effect, map_effects::loadfx_path(effect));
+				}
 				if (!fxanim_anims.empty())
 				{
 					map_gsc += "    foreach ( ent in getentarray( \"t7_fxanim\", \"targetname\" ) )\n        ent thread play_fxanim( 0 );\n";
@@ -1299,6 +1459,17 @@ rotate_object()
 				if (!fxanim_anims.empty())
 				{
 					map_gsc += play_fxanim_script();
+					map_gsc += "\nplay_fxanim_effects()\n{\n";
+					if (!effect_cases.empty())
+					{
+						map_gsc += "    switch ( self.script_noteworthy )\n    {\n" + effect_cases + "    }\n";
+					}
+					map_gsc += "}\n\nplay_fxanim_sounds()\n{\n";
+					if (!sound_cases.empty())
+					{
+						map_gsc += "    switch ( self.script_noteworthy )\n    {\n" + sound_cases + "    }\n";
+					}
+					map_gsc += "}\n";
 				}
 				if (rotates)
 				{
@@ -1317,6 +1488,11 @@ rotate_object()
 				std::ranges::sort(rows);
 				rows.emplace_back("scriptfile," + art_script);
 				rows.emplace_back("scriptfile," + script);
+				rows.insert(rows.end(), sound_rows.begin(), sound_rows.end());
+				for (const auto& row : sound::dump_bank(map))
+				{
+					rows.push_back(row);
+				}
 				ZONETOOL_INFO("level: %s + %s with %zu script models in ncs_mdl_level%s", script.data(), art_script.data(), models.size(),
 					compass_material.empty() ? "" : (" (compass: " + compass_material + ")").data());
 				return rows;
@@ -1659,23 +1835,19 @@ rotate_object()
 			if (gfx_world && !zombies_map(gfx_world->name))
 			{
 				std::vector<std::string> fxanim_anims;
+				std::vector<scene_spawn> fxanim_scenes;
 				std::set<XAnimParts*> anims_seen;
 				for (const auto& e : ents)
 				{
-					if (!e.is("classname", "scriptbundle_scene") || !e.is("auto-run", "play"))
+					for (const auto& spawn : auto_run_scene(e))
 					{
-						continue;
-					}
-					const auto* bundle = e.get("scriptbundlename");
-					if (!bundle)
-					{
-						continue;
-					}
-					if (const auto spawn = resolve_scriptbundle_scene(*bundle); spawn.model && spawn.anim && anims_seen.insert(spawn.anim).second)
-					{
-						xanim::dump(spawn.anim, true);
-						fxanim_anims.emplace_back(spawn.anim->name);
-						map_rows.emplace_back("xanim," + std::string(spawn.anim->name));
+						if (anims_seen.insert(spawn.anim).second)
+						{
+							xanim::dump(spawn.anim, true);
+							fxanim_anims.emplace_back(spawn.anim->name);
+							fxanim_scenes.push_back(spawn);
+							map_rows.emplace_back("xanim," + std::string(spawn.anim->name));
+						}
 					}
 				}
 				std::ranges::sort(fxanim_anims);
@@ -1686,7 +1858,7 @@ rotate_object()
 				{
 					map_rows.emplace_back("material," + compass_mat);
 				}
-				const auto level_rows = dump_mp_level(iw7_map, bsp_name(gfx_world->name), compass_mat, fxanim_anims);
+				const auto level_rows = dump_mp_level(iw7_map, bsp_name(gfx_world->name), compass_mat, fxanim_anims, fxanim_scenes, ents);
 				map_rows.insert(map_rows.end(), level_rows.begin(), level_rows.end());
 			}
 
@@ -1738,6 +1910,7 @@ rotate_object()
 
 			xmodel_mesh::dump_remaining();
 			xmodel::clear();
+			sound::clear();
 			static_model_clusters::clear();
 		}
 
@@ -1856,68 +2029,132 @@ rotate_object()
 			}
 		}
 
-		scene_spawn resolve_scriptbundle_scene(const std::string& name)
+		std::vector<scene_spawn> resolve_scriptbundle_scene(const std::string& name)
 		{
-			scene_spawn out{};
+			std::vector<scene_spawn> out;
 			const auto* bundle = find_asset<ScriptBundle>(ASSET_TYPE_SCRIPTBUNDLE, name.data());
-			if (!bundle)
+			for (auto o = 0u; bundle && bundle->objects && o < bundle->objectCount; o++)
 			{
-				return out;
-			}
-			const auto scan_kvps = [&](const ScriptBundleKVP* kvps, const std::uint32_t count)
-			{
-				const auto had_anim = out.anim != nullptr;
-				auto delay_min = 0.0f;
-				auto delay_max = 0.0f;
-				for (auto i = 0u; kvps && i < count; i++)
+				const auto* kvps = bundle->objects[o].kvps;
+				const auto count = kvps ? bundle->objects[o].kvpCount : 0;
+				scene_spawn spawn{};
+				auto disabled = false;
+				for (auto i = 0u; i < count; i++)
 				{
 					const auto* key = SL_ConvertToString(kvps[i].key);
+					const auto* value = SL_ConvertToString(kvps[i].value);
 					if (!key)
 					{
 						continue;
 					}
-					if (std::strcmp(key, "model") == 0 && !out.model)
+					if (std::strcmp(key, "model") == 0)
 					{
-						if (kvps[i].type == SCRIPTBUNDLE_VALUE_XMODEL && kvps[i].asset.model)
-						{
-							out.model = kvps[i].asset.model;
-						}
-						else if (const auto* val = SL_ConvertToString(kvps[i].value))
-						{
-							out.model = find_asset<XModel>(ASSET_TYPE_XMODEL, val);
-						}
+						spawn.model = kvps[i].type == SCRIPTBUNDLE_VALUE_XMODEL && kvps[i].asset.model ? kvps[i].asset.model
+							: find_asset<XModel>(ASSET_TYPE_XMODEL, value);
 					}
-					else if (std::strcmp(key, "mainanim") == 0 && !out.anim)
+					else if (std::strcmp(key, "mainanim") == 0)
 					{
-						if ((kvps[i].type == SCRIPTBUNDLE_VALUE_XANIM || kvps[i].type == SCRIPTBUNDLE_VALUE_XANIM_2) && kvps[i].asset.anim)
-						{
-							out.anim = kvps[i].asset.anim;
-						}
-						else if (const auto* val = SL_ConvertToString(kvps[i].value))
-						{
-							out.anim = find_asset<XAnimParts>(ASSET_TYPE_XANIMPARTS, val);
-						}
+						const auto is_anim = kvps[i].type == SCRIPTBUNDLE_VALUE_XANIM || kvps[i].type == SCRIPTBUNDLE_VALUE_XANIM_2;
+						spawn.anim = is_anim && kvps[i].asset.anim ? kvps[i].asset.anim : find_asset<XAnimParts>(ASSET_TYPE_XANIMPARTS, value);
 					}
-					else if (const auto* val = SL_ConvertToString(kvps[i].value); val && std::strcmp(key, "maindelaymin") == 0)
+					else if (value && std::strcmp(key, "maindelaymin") == 0)
 					{
-						delay_min = std::strtof(val, nullptr);
+						spawn.delay_min = std::strtof(value, nullptr);
 					}
-					else if (val && std::strcmp(key, "maindelaymax") == 0)
+					else if (value && std::strcmp(key, "maindelaymax") == 0)
 					{
-						delay_max = std::strtof(val, nullptr);
+						spawn.delay_max = std::strtof(value, nullptr);
+					}
+					else if (value && std::strcmp(key, "disabled") == 0)
+					{
+						disabled = std::atoi(value) != 0;
 					}
 				}
-				if (!had_anim && out.anim)
+				if (!disabled && spawn.model && spawn.model->name && spawn.anim && spawn.anim->name)
 				{
-					out.delay_min = delay_min;
-					out.delay_max = delay_max;
+					out.push_back(spawn);
+				}
+			}
+			return out;
+		}
+
+		std::vector<scene_spawn> auto_run_scene(const map_entities::entity& ent)
+		{
+			const auto* bundle = ent.get("scriptbundlename");
+			if (!bundle || !ent.is("classname", "scriptbundle_scene") || !ent.is("auto-run", "play"))
+			{
+				return {};
+			}
+			return resolve_scriptbundle_scene(*bundle);
+		}
+
+		int bone_index(const XModel* model, const std::string& name)
+		{
+			for (auto i = 0; i < model->numBones + model->numCosmeticBones; i++)
+			{
+				if (const auto* bone = SL_ConvertToString(model->boneNames[i]); bone && name == bone)
+				{
+					return i;
+				}
+			}
+			return -1;
+		}
+
+		std::vector<scene_effect> scene_effects(const scene_spawn& spawn)
+		{
+			std::vector<scene_effect> out;
+			for (auto i = 0; i < spawn.anim->notifyCount; i++)
+			{
+				const auto& note = spawn.anim->notify[i];
+				const auto* type = SL_ConvertToString(note.type);
+				const auto* name = SL_ConvertToString(note.param1);
+				const auto* tag = SL_ConvertToString(note.param2);
+				if (!type || std::strcmp(type, "play fx") != 0 || !name || !tag)
+				{
+					continue;
+				}
+				const auto* effect = find_asset<FxEffectDef>(ASSET_TYPE_FX, name);
+				if (!effect || bone_index(spawn.model, tag) < 0)
+				{
+					ZONETOOL_WARNING("xanim \"%s\": effect \"%s\" on tag \"%s\" of \"%s\" is left out, its %s is not loaded", spawn.anim->name, name, tag,
+						spawn.model->name, effect ? "tag" : "effect");
+					continue;
+				}
+				out.push_back({ name, tag, note.time * spawn.anim->numframes / spawn.anim->framerate,
+					effect->msecLoopingLife == std::numeric_limits<int>::max() });
+			}
+			return out;
+		}
+
+		std::vector<scene_sound> scene_sounds(const scene_spawn& spawn)
+		{
+			std::vector<scene_sound> out;
+			const auto collect = [&](const XAnimNotifyInfo* notes, const int count, const bool startup)
+			{
+				for (auto i = 0; i < count; i++)
+				{
+					const auto* type = SL_ConvertToString(notes[i].type);
+					const auto* name = SL_ConvertToString(notes[i].param1);
+					const auto* note_tag = SL_ConvertToString(notes[i].param2);
+					const std::string tag = note_tag ? note_tag : "";
+					const auto loop = type && std::strcmp(type, "start looping sound") == 0;
+					if (!name || (!loop && (startup || !type || std::strcmp(type, "sound") != 0)))
+					{
+						continue;
+					}
+					if (!tag.empty() && bone_index(spawn.model, tag) < 0)
+					{
+						ZONETOOL_WARNING("xanim \"%s\": sound \"%s\" is left out, \"%s\" has no tag \"%s\"", spawn.anim->name, name, spawn.model->name, tag.data());
+						continue;
+					}
+					if (const auto sound = sound::use(name, loop))
+					{
+						out.push_back({ sound->name, tag, startup ? 0.0f : notes[i].time * spawn.anim->numframes / spawn.anim->framerate, sound->loop });
+					}
 				}
 			};
-			scan_kvps(bundle->kvps, bundle->kvpCount);
-			for (auto o = 0u; bundle->objects && o < bundle->objectCount; o++)
-			{
-				scan_kvps(bundle->objects[o].kvps, bundle->objects[o].kvpCount);
-			}
+			collect(spawn.anim->startupNotify, spawn.anim->startupNotifyCount, true);
+			collect(spawn.anim->notify, spawn.anim->notifyCount, false);
 			return out;
 		}
 

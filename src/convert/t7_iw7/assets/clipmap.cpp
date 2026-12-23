@@ -1495,46 +1495,43 @@ namespace zonetool::t7
 					file.close();
 				}
 				{
-					auto spawned_fxanims = 0u;
+					std::vector<map_entities::entity> more_objects;
 					for (auto& e : entities)
 					{
-						if (!e.is("classname", "scriptbundle_scene") || !e.is("auto-run", "play"))
-						{
-							continue;
-						}
-						const auto* bundle = e.get("scriptbundlename");
-						if (!bundle)
-						{
-							continue;
-						}
-						const auto spawn = map::resolve_scriptbundle_scene(*bundle);
-						if (!spawn.model || !spawn.model->name || !spawn.anim || !spawn.anim->name)
+						const auto spawns = map::auto_run_scene(e);
+						if (spawns.empty())
 						{
 							continue;
 						}
 						const auto origin = e.get("origin") ? *e.get("origin") : "0 0 0"s;
 						const auto angles = e.get("angles") ? *e.get("angles") : "0 0 0"s;
-						e.keys.clear();
-						e.keys.push_back({ "classname", "script_model" });
-						e.keys.push_back({ "model", xmodel::iw7_name(spawn.model->name) });
-						e.keys.push_back({ "targetname", xanim::has_root_motion(spawn.anim) ? "t7_fxanim_moving" : "t7_fxanim" });
-						e.keys.push_back({ "script_noteworthy", spawn.anim->name });
-						e.keys.push_back({ "origin", origin });
-						e.keys.push_back({ "angles", angles });
-						if (spawn.delay_min > 0.0f)
+						std::vector<map_entities::entity> fxanims;
+						for (const auto& spawn : spawns)
 						{
-							e.keys.push_back({ "script_delay_min", std::format("{:g}", spawn.delay_min) });
+							auto& fxanim = fxanims.emplace_back();
+							fxanim.keys.push_back({ "classname", "script_model" });
+							fxanim.keys.push_back({ "model", xmodel::iw7_name(spawn.model->name) });
+							fxanim.keys.push_back({ "targetname", xanim::has_root_motion(spawn.anim) ? "t7_fxanim_moving" : "t7_fxanim" });
+							fxanim.keys.push_back({ "script_noteworthy", spawn.anim->name });
+							fxanim.keys.push_back({ "origin", origin });
+							fxanim.keys.push_back({ "angles", angles });
+							if (spawn.delay_min > 0.0f)
+							{
+								fxanim.keys.push_back({ "script_delay_min", std::format("{:g}", spawn.delay_min) });
+							}
+							if (spawn.delay_max > spawn.delay_min)
+							{
+								fxanim.keys.push_back({ "script_delay_max", std::format("{:g}", spawn.delay_max) });
+							}
 						}
-						if (spawn.delay_max > spawn.delay_min)
-						{
-							e.keys.push_back({ "script_delay_max", std::format("{:g}", spawn.delay_max) });
-						}
-						spawned_fxanims++;
+						e = std::move(fxanims.front());
+						std::move(fxanims.begin() + 1, fxanims.end(), std::back_inserter(more_objects));
 					}
-					if (spawned_fxanims)
+					if (!more_objects.empty())
 					{
-						ZONETOOL_INFO("clipmap: %u auto-run scriptbundle_scene entities spawned as animated script_models", spawned_fxanims);
+						ZONETOOL_INFO("clipmap: %zu more script_models for the auto-run scenes with more than one object", more_objects.size());
 					}
+					std::ranges::move(more_objects, std::back_inserter(entities));
 				}
 				map_entities::keep_spawnable(entities);
 				const auto dynents = map::placed_dynents();
