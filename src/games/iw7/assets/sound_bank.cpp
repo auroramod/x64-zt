@@ -3048,7 +3048,7 @@ namespace zonetool::iw7
 
 		std::string create_path(SndBank* bank, bool streamed)
 		{
-			auto path = filesystem::get_zone_folder();
+			auto path = filesystem::get_output_path();
 			if (bank->soundLanguage && bank->soundLanguage != "all"s)
 			{
 				path.append(bank->soundLanguage);

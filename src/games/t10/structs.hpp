@@ -1553,10 +1553,13 @@ namespace zonetool::t10
 		unsigned int unknownC;
 		XPakFileType type;
 		unsigned int xsubIndexBits;
-		char unknown18[0x788];
+		char unknown18[0x10];
+		unsigned int xsubCount;
+		char unknown2C[0x774];
 		XPakFileSection index;
 		char unknown7B8[0x48];
 	}; assert_sizeof(XPakFileHeader, 0x800);
+	assert_offsetof(XPakFileHeader, xsubCount, 0x28);
 	assert_offsetof(XPakFileHeader, index, 0x7A0);
 
 #pragma pack(push, 4)
@@ -10052,7 +10055,11 @@ namespace zonetool::t10
 
 	struct TransientAssetReference
 	{
-		const char* name;
+		union
+		{
+			const char* name; // xmodel, attachment, weapon, compositemodel
+			XHash nameHash;
+		};
 		XAssetType type;
 		unsigned int unknownC;
 	}; assert_sizeof(TransientAssetReference, 0x10);
