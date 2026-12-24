@@ -47,5 +47,6 @@ namespace zonetool::iw7::converter::h1::material
 
 	std::string get_native_name(const Material* asset, techset::native::usage usage);
 	std::optional<native_material> convert_native(const Material* asset, const std::string& name, const material_variant& variant, native_stats& stats);
+	native_material dump_scene_copy_request();
 	void log_stats(const native_stats& stats);
 }

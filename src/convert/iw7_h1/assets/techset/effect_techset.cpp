@@ -24,6 +24,11 @@ namespace zonetool::iw7::converter::h1::techset::native
 	effect_type get_effect_type(const MaterialTechniqueSet* asset)
 	{
 		const std::string_view name(asset->name);
+		if (name.starts_with("particle_cloud"))
+		{
+			return effect_type::cloud;
+		}
+
 		const auto prefix = name.substr(0, name.find('_'));
 		return prefix == "eq" || prefix == "el" || prefix == "ev" ? effect_type::sprite : effect_type::none;
 	}

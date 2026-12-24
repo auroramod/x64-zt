@@ -10,7 +10,9 @@ namespace zonetool::iw7::converter::h1::techset::native
 	enum engine_buffer_slot : std::uint32_t
 	{
 		SLOT_LIGHTMAP_PRIMARY = 2,
+		SLOT_LIGHTMAP_SECONDARY = 3,
 		SLOT_LIGHTMAP_NORMAL = 4,
+		SLOT_PREVIOUS_POSITIONS = 5,
 		SLOT_MODEL_PROBES = 20,
 		SLOT_LIGHTS = 24,
 		SLOT_SPOT_SHADOWS = 25,
@@ -76,6 +78,7 @@ namespace zonetool::iw7::converter::h1::techset::native
 	bool has_input(shader_stage& stage, const char* name, std::uint32_t index);
 	alys::shader::operand_proxy::with_components position_input(shader_stage& stage);
 	std::uint32_t read_pixel_input(shader_stage& stage, const char* name, std::uint32_t index, std::uint8_t mask);
+	std::vector<source_arg> collect_args(const MaterialPass& pass, std::uint8_t stage);
 	std::uint32_t find_free_texture(shader_stage& stage);
 	std::uint32_t find_free_sampler(shader_stage& stage);
 

@@ -50,6 +50,11 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			return xmodel::find_material(material)->cameraRegion != CAMERA_REGION_NONE_2;
 		}
 
+		bool has_own_shadow_technique(const Material* material)
+		{
+			return xmodel::find_material(material)->info.gameFlags & MTL_GAMEFLAG_CASTS_SHADOW;
+		}
+
 		bool is_loaded(const XModel* model)
 		{
 			const auto& lod = model->lodInfo[0];
@@ -74,14 +79,23 @@ namespace zonetool::iw7::converter::h1::gfxworld
 
 		bool can_join_world(const GfxWorld* world, const GfxStaticModelDrawInst& inst, const XModel* model)
 		{
-			const auto has_probes = inst.probeCount && inst.firstProbe + inst.probeCount <= world->lightGrid.probeData.gpuVisibleProbesCount;
-			if (!has_probes || (inst.flags & STATIC_MODEL_FLAG_ALLOW_FXMARK) || model->numReactiveMotionParts || !is_loaded(model) || !is_far_model(inst, model))
+			if ((inst.flags & STATIC_MODEL_FLAG_ALLOW_FXMARK) || model->numReactiveMotionParts || !is_loaded(model) || !is_far_model(inst, model))
 			{
 				return false;
 			}
 
 			const auto materials = get_materials(model);
-			return std::ranges::all_of(materials, has_native_techset) && std::ranges::any_of(materials, is_drawn_in_view);
+			if (!std::ranges::all_of(materials, has_native_techset))
+			{
+				return false;
+			}
+
+			if (std::ranges::none_of(materials, is_drawn_in_view))
+			{
+				return std::ranges::any_of(materials, has_own_shadow_technique); // fills the H1 shadow lists (0x1405A8A70)
+			}
+
+			return inst.probeCount && inst.firstProbe + inst.probeCount <= world->lightGrid.probeData.gpuVisibleProbesCount;
 		}
 
 		std::vector<world_model> find_world_models(const GfxWorld* world)
@@ -271,8 +285,8 @@ namespace zonetool::iw7::converter::h1::gfxworld
 
 		GfxWorldTransientZone* allocate_zone(GfxWorld* world, const std::vector<world_model>& models, const unsigned char zone_index, utils::memory::allocator& allocator)
 		{
-			auto vertex_count = 0u;
-			auto index_count = world->draw.indexCount;
+			auto vertex_count = 3u; // scene copy request
+			auto index_count = world->draw.indexCount + 3;
 			for (const auto& model : models)
 			{
 				for (const auto& surface : get_surfaces(model.model))
@@ -295,7 +309,38 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			return zone;
 		}
 
-		model_geometry add_geometry(GfxWorld* world, std::vector<world_model>& models, const unsigned char zone_index, utils::memory::allocator& allocator)
+		void add_scene_copy_request(GfxWorld* world, Material* material, GfxWorldTransientZone* zone, model_geometry& geometry)
+		{
+			auto& draw = world->draw;
+			auto* vertices = zone->vd.vertices + zone->vertexCount;
+			for (auto i = 0; i < 3; i++)
+			{
+				for (auto axis = 0; axis < 3; axis++)
+				{
+					vertices[i].xyz[axis] = world->bounds.midPoint[axis] + (i ? world->bounds.halfSize[axis] : -world->bounds.halfSize[axis]); // no area
+				}
+
+				draw.indices[draw.indexCount + i] = static_cast<unsigned short>(i);
+			}
+
+			GfxSurface surface{};
+			surface.tris.firstVertex = zone->vertexCount;
+			surface.tris.vertexCount = 3;
+			surface.tris.triCount = 1;
+			surface.tris.baseIndex = draw.indexCount;
+			surface.material = material;
+			surface.lightmapIndex = 31;
+			surface.transientZone = static_cast<unsigned char>(zone->transientZoneIndex);
+			geometry.surfaces.emplace_back(surface);
+			geometry.bounds.emplace_back(make_bounds({vertices, 3}, 0.0f));
+			geometry.group_sizes.emplace_back(1);
+
+			zone->vertexCount += 3;
+			draw.indexCount += 3;
+		}
+
+		model_geometry add_geometry(GfxWorld* world, std::vector<world_model>& models, Material* scene_copy_request, const unsigned char zone_index,
+			utils::memory::allocator& allocator)
 		{
 			auto& draw = world->draw;
 			auto* zone = allocate_zone(world, models, zone_index, allocator);
@@ -309,7 +354,8 @@ namespace zonetool::iw7::converter::h1::gfxworld
 				for (auto i = 0u; i < surfaces.size(); i++)
 				{
 					auto* vertices = zone->vd.vertices + zone->vertexCount;
-					convert_vertices(surfaces[i], inst, techset::native::reads_probe_tuple(xmodel::find_native_techset(materials[i])), vertices);
+					const auto reads_probe_tuple = is_drawn_in_view(materials[i]) && techset::native::reads_probe_tuple(xmodel::find_native_techset(materials[i]));
+					convert_vertices(surfaces[i], inst, reads_probe_tuple, vertices);
 					std::memcpy(draw.indices + draw.indexCount, surfaces[i].triIndices, surfaces[i].triCount * sizeof(Face));
 
 					GfxSurface surface{};
@@ -327,6 +373,13 @@ namespace zonetool::iw7::converter::h1::gfxworld
 					zone->vertexCount += surfaces[i].vertCount;
 					draw.indexCount += surfaces[i].triCount * 3u;
 				}
+
+				geometry.group_sizes.emplace_back(static_cast<unsigned int>(surfaces.size()));
+			}
+
+			if (scene_copy_request)
+			{
+				add_scene_copy_request(world, scene_copy_request, zone, geometry);
 			}
 
 			return geometry;
@@ -409,6 +462,7 @@ namespace zonetool::iw7::converter::h1::gfxworld
 				}
 			}
 
+			const auto first_added_surface = world->dpvs.staticSurfaceCount - surface_count;
 			auto* lights = allocator.allocate_array<GfxShadowGeometry>(world->primaryLightCount);
 			for (auto light = 0u; light < world->primaryLightCount; light++)
 			{
@@ -416,7 +470,7 @@ namespace zonetool::iw7::converter::h1::gfxworld
 				std::vector<unsigned int> surfaces;
 				for (const auto surface : std::span(source.sortedSurfIndex, source.surfaceCount))
 				{
-					surfaces.emplace_back(surface < models.front().first_surface ? surface : surface + surface_count);
+					surfaces.emplace_back(surface < first_added_surface ? surface : surface + surface_count);
 				}
 
 				std::vector<unsigned short> static_models;
@@ -485,29 +539,31 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			node.smodelIndexes = copy_array(indexes, allocator);
 		}
 
-		void convert_tree(GfxWorld* world, const std::vector<world_model>& models, const model_geometry& geometry, const static_model_map& new_index,
-			const GfxWorldTransientZone* source, GfxWorldTransientZone* zone, utils::memory::allocator& allocator)
+		void convert_tree(GfxWorld* world, const model_geometry& geometry, const static_model_map& new_index, const GfxWorldTransientZone* source,
+			GfxWorldTransientZone* zone, utils::memory::allocator& allocator)
 		{
-			const auto first_model_surface = models.front().first_surface;
+			const auto surface_count = static_cast<unsigned int>(geometry.surfaces.size());
+			const auto first_added_surface = world->dpvs.staticSurfaceCount - surface_count;
 			const auto tree_index = world->cellTransientInfos->aabbTreeIndex;
 			const std::span tree(source->aabbTrees[tree_index].aabbTree, source->aabbTreeCounts[tree_index].aabbTreeCount);
 
-			box model_bounds;
+			box added_bounds;
+			auto first = 0u;
 			std::vector<GfxAabbTree> leaves;
-			for (const auto& model : models)
+			for (const auto size : geometry.group_sizes)
 			{
 				box bounds;
-				const auto surface_count = model.model->lodInfo[0].numsurfs;
-				for (const auto& surface : std::span(geometry.bounds).subspan(model.first_surface - first_model_surface, surface_count))
+				for (const auto& surface : std::span(geometry.bounds).subspan(first, size))
 				{
 					bounds.add(to_box(surface.bounds));
 				}
 
-				model_bounds.add(bounds);
-				leaves.emplace_back(make_node(bounds, model.first_surface, surface_count));
+				added_bounds.add(bounds);
+				leaves.emplace_back(make_node(bounds, first_added_surface + first, size));
+				first += size;
 			}
 
-			std::vector<GfxAabbTree> nodes(2); // root, world models, source tree, a leaf for each world model
+			std::vector<GfxAabbTree> nodes(2); // root, added surfaces, source tree, leaves of the added surfaces
 			nodes.insert(nodes.end(), tree.begin(), tree.end());
 			for (auto& node : nodes | std::views::drop(2))
 			{
@@ -515,12 +571,12 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			}
 
 			auto root_bounds = to_box(nodes[2].bounds);
-			root_bounds.add(model_bounds);
+			root_bounds.add(added_bounds);
 			nodes[0] = make_node(root_bounds, 0, world->dpvs.staticSurfaceCount);
 			nodes[0].smodelIndexCount = nodes[2].smodelIndexCount;
 			nodes[0].smodelIndexes = nodes[2].smodelIndexes;
 			set_children(nodes, 0, 1, 2);
-			nodes[1] = make_node(model_bounds, first_model_surface, static_cast<unsigned int>(geometry.surfaces.size()));
+			nodes[1] = make_node(added_bounds, first_added_surface, surface_count);
 			set_children(nodes, 1, nodes.size(), leaves.size());
 			nodes.insert(nodes.end(), leaves.begin(), leaves.end());
 
@@ -534,10 +590,10 @@ namespace zonetool::iw7::converter::h1::gfxworld
 		}
 	}
 
-	merged_world merge_static_models(GfxWorld* asset, utils::memory::allocator& allocator)
+	merged_world merge_static_models(GfxWorld* asset, Material* scene_copy_request, utils::memory::allocator& allocator)
 	{
 		auto models = find_world_models(asset);
-		if (models.empty())
+		if (models.empty() && !scene_copy_request)
 		{
 			return {asset};
 		}
@@ -552,7 +608,7 @@ namespace zonetool::iw7::converter::h1::gfxworld
 
 		auto* world = allocator.allocate<GfxWorld>();
 		*world = *asset;
-		const auto geometry = add_geometry(world, models, *zone_index, allocator);
+		const auto geometry = add_geometry(world, models, scene_copy_request, *zone_index, allocator);
 		if (asset->dpvs.staticSurfaceCount + geometry.surfaces.size() > std::numeric_limits<unsigned short>::max())
 		{
 			ZONETOOL_WARNING("GfxWorld \"%s\" keeps all static models, it has %u surfaces", asset->name, asset->dpvs.staticSurfaceCount);
@@ -564,7 +620,7 @@ namespace zonetool::iw7::converter::h1::gfxworld
 		const auto new_index = remove_static_models(world, models, allocator);
 		convert_shadow_geometry(world, models, surface_count, new_index, allocator);
 		auto* zone = world->draw.transientZones[*zone_index];
-		convert_tree(world, models, geometry, new_index, tree_zone, zone, allocator);
+		convert_tree(world, geometry, new_index, tree_zone, zone, allocator);
 		for (const auto& model : models)
 		{
 			xmodel::use_in_world(model.model);

@@ -21,6 +21,15 @@ namespace zonetool::iw7::converter::h1::techset::native
 				SAME_CONSTANT(MATERIAL_COLOR),
 				SAME_CONSTANT(TRANSPOSE_WORLD_MATRIX0),
 				SAME_CONSTANT(TRANSPOSE_WORLD_VIEW_MATRIX0),
+				SAME_CONSTANT(TRANSPOSE_WORLD_VIEW_MATRIX1),
+				SAME_CONSTANT(TRANSPOSE_WORLD_VIEW_MATRIX2),
+				SAME_CONSTANT(PARTICLE_CLOUD_COLOR),
+				SAME_CONSTANT(PARTICLE_CLOUD_MATRIX0),
+				SAME_CONSTANT(PARTICLE_CLOUD_MATRIX1),
+				SAME_CONSTANT(PARTICLE_CLOUD_MATRIX2),
+				SAME_CONSTANT(PARTICLE_CLOUD_SPARK_COLOR0),
+				SAME_CONSTANT(PARTICLE_CLOUD_SPARK_COLOR1),
+				SAME_CONSTANT(PARTICLE_CLOUD_SPARK_COLOR2),
 				SAME_CONSTANT(INVERSE_WORLD_VIEW_MATRIX0),
 				SAME_CONSTANT(TRANSPOSE_WORLD_VIEW_PROJECTION_MATRIX0),
 				SAME_CONSTANT(TRANSPOSE_VIEW_MATRIX),
@@ -80,7 +89,7 @@ namespace zonetool::iw7::converter::h1::techset::native
 				{CONST_SRC_CODE_MATERIAL_LOD_PARAMS, {}},
 				{CONST_SRC_CODE_VOLUMETRIC_DEPTH, {}},
 				{CONST_SRC_CODE_VOLUMETRIC_DEPTH_RCP, {}},
-				{CONST_SRC_CODE_SCREEN_SPACE_REFLECTION_FADE, {}},
+				{CONST_SRC_CODE_SCREEN_SPACE_REFLECTION_FADE, float_row(1.0f, 0.0f, 0.0f, 0.0f)},
 				{CONST_SRC_CODE_ENTITY_ID, {}},
 				{CONST_SRC_CODE_SSSS_MATERIAL_PARAMS, {}},
 			};
@@ -139,12 +148,21 @@ namespace zonetool::iw7::converter::h1::techset::native
 			});
 		}
 
-		struct row_range
+		void bind_reflection_buffer(shader_stage& stage) // sub_1400831E0
 		{
-			std::uint32_t buffer;
-			std::uint32_t first;
-			std::uint32_t count;
-		};
+			std::erase_if(stage.source_args, [&](const source_arg& source)
+			{
+				const auto is_texture = source.arg.type == MTL_ARG_CODE_TEXTURE;
+				if ((!is_texture && source.arg.type != MTL_ARG_CODE_SAMPLER) || source.arg.u.codeSampler != TEXTURE_SRC_CODE_RESOLVED_SCENE)
+				{
+					return false;
+				}
+
+				const auto bind = is_texture ? bind_code_texture : bind_code_sampler;
+				bind(stage, source.arg.dest, target::TEXTURE_SRC_CODE_SSR_BUFFER);
+				return true;
+			});
+		}
 
 		template <typename Arg>
 		std::optional<row_range> get_rows(const arg_group group, const Arg& arg)
@@ -327,6 +345,11 @@ namespace zonetool::iw7::converter::h1::techset::native
 			{
 				replace_constant(stage.program.get_instructions(), *constant, bind_material_constant(stage, name));
 			}
+		}
+
+		if (find_code_constant(stage, CONST_SRC_CODE_SCREEN_SPACE_REFLECTION_FADE))
+		{
+			bind_reflection_buffer(stage);
 		}
 
 		replace_literals(stage, literal_constants());

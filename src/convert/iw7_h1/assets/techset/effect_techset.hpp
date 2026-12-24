@@ -6,6 +6,7 @@ namespace zonetool::iw7::converter::h1::techset::native
 	{
 		none,
 		sprite,
+		cloud,
 	};
 
 	effect_type get_effect_type(const MaterialTechniqueSet* asset);

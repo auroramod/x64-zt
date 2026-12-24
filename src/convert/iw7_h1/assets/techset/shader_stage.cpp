@@ -252,6 +252,25 @@ namespace zonetool::iw7::converter::h1::techset::native
 		return element.register_;
 	}
 
+	std::vector<source_arg> collect_args(const MaterialPass& pass, const std::uint8_t stage)
+	{
+		std::vector<source_arg> result;
+		const auto counts = std::to_array<std::uint32_t>({pass.perPrimArgCount, pass.perObjArgCount, pass.stableArgCount});
+		const auto* arg = pass.args;
+		for (auto group = 0u; group < counts.size(); group++)
+		{
+			for (auto i = 0u; i < counts[group]; i++, arg++)
+			{
+				if (arg->shader & stage)
+				{
+					result.emplace_back(static_cast<arg_group>(group), *arg);
+				}
+			}
+		}
+
+		return result;
+	}
+
 	std::uint32_t find_free_texture(shader_stage& stage)
 	{
 		return find_free_slot(stage, D3D10_SB_OPERAND_TYPE_RESOURCE);

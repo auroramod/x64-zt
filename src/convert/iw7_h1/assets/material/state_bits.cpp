@@ -72,6 +72,18 @@ namespace zonetool::iw7::converter::h1::material
 			return result;
 		}
 
+		load_bits make_velocity_state(const load_bits& prepass, const bool writes_depth)
+		{
+			load_bits result{};
+			result[0] = prepass[0];
+			result[1] = target::GFXS1_DEPTHTEST_LESSEQUAL | target::GFXS1_STENCIL_FRONT_ENABLE | target::GFXS1_STENCILFUNC_FRONTBACK_MASK
+				| (target::GFXS_STENCILOP_REPLACE << target::GFXS1_STENCIL_FRONT_PASS_SHIFT) | (target::GFXS_STENCILOP_REPLACE << target::GFXS1_STENCIL_FRONT_FAIL_SHIFT)
+				| (prepass[1] & target::GFXS1_POLYGON_OFFSET_MASK) | (writes_depth ? target::GFXS1_DEPTHWRITE : 0);
+			result[2] = target::GFXS2_STENCIL_REF_BIT_2 | 0xFFFF;
+			result[3] = replace_blend() | (writes_depth ? target::GFXS3_BLEND_COLORWRITE_R | target::GFXS3_BLEND_COLORWRITE_G : target::GFXS3_BLEND_COLORWRITE_MASK);
+			return result;
+		}
+
 		std::optional<load_bits> find_state(const Material* asset, const std::int32_t h1_slot, const std::uint32_t pass)
 		{
 			const auto iw7_slot = techset::native::source_slot(asset->techniqueSet, h1_slot);
@@ -84,6 +96,11 @@ namespace zonetool::iw7::converter::h1::material
 			if (techset::native::is_light_slot(h1_slot))
 			{
 				return make_light_state(state);
+			}
+
+			if (techset::native::is_velocity_slot(h1_slot))
+			{
+				return make_velocity_state(state, h1_slot % target::TECHNIQUE_INSTANCED_BEGIN < target::TECHNIQUE_UNLIT);
 			}
 
 			if (is_lit_slot(h1_slot) && (state[1] & target::GFXS1_DEPTHTEST_MASK) == target::GFXS1_DEPTHTEST_EQUAL)
@@ -141,9 +158,20 @@ namespace zonetool::iw7::converter::h1::material
 		return entry == 0xFF ? nullptr : &this->states[entry];
 	}
 
+	load_bits default_state()
+	{
+		return {target::GFXS0_ATEST_DISABLE | target::GFXS0_CULL_BACK, target::GFXS1_DEPTHTEST_LESSEQUAL, 0xFFFF, replace_blend()};
+	}
+
 	bool is_solid(const load_bits& state)
 	{
 		return (state[0] & target::GFXS0_ATEST_DISABLE) && (state[1] & target::GFXS1_DEPTHWRITE) && !(state[1] & target::GFXS1_POLYGON_OFFSET_MASK);
+	}
+
+	bool is_free_decal(const Material* asset)
+	{
+		const auto state = find_state(asset, target::TECHNIQUE_LIT, 0);
+		return asset->cameraRegion == CAMERA_REGION_LIT_DECAL && state && !((*state)[1] & (target::GFXS1_POLYGON_OFFSET_MASK | target::GFXS1_DEPTHWRITE));
 	}
 
 	state_table convert_states(const Material* asset, const zonetool::h1::MaterialTechniqueSet* techset)

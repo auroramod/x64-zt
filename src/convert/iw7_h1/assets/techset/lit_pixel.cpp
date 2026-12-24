@@ -29,15 +29,6 @@ namespace zonetool::iw7::converter::h1::techset::native
 			});
 		}
 
-		bool writes_component(const instruction_t& instruction, const std::uint32_t temp, const std::uint8_t mask)
-		{
-			return !dxbc::is_declaration(instruction) && std::ranges::any_of(instruction.operands, [&](const operand_t& operand)
-			{
-				return operand.type == D3D10_SB_OPERAND_TYPE_TEMP && dxbc::is_destination(operand)
-					&& operand.indices[0].value.uint32 == temp && (operand.components.mask & mask);
-			});
-		}
-
 		bool redirect_to_temp(operand_t& operand, const constant_row& constant, const std::uint32_t temp)
 		{
 			if (operand.type != D3D10_SB_OPERAND_TYPE_CONSTANT_BUFFER || operand.indices[0].value.uint32 != constant.buffer
@@ -124,7 +115,7 @@ namespace zonetool::iw7::converter::h1::techset::native
 			for (auto i = load; i-- > 0;)
 			{
 				auto& instruction = instructions[i];
-				if (!writes_component(instruction, temp, mask))
+				if (!writes_temp(instruction, temp, mask))
 				{
 					continue;
 				}
@@ -874,7 +865,7 @@ namespace zonetool::iw7::converter::h1::techset::native
 		{
 			while (from != instructions.begin())
 			{
-				if (writes_component(*--from, operand.indices[0].value.uint32, static_cast<std::uint8_t>(1u << component)))
+				if (writes_temp(*--from, operand.indices[0].value.uint32, static_cast<std::uint8_t>(1u << component)))
 				{
 					return from;
 				}

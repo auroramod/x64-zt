@@ -4,6 +4,13 @@
 
 namespace zonetool::iw7::converter::h1::techset::native
 {
+	struct row_range
+	{
+		std::uint32_t buffer;
+		std::uint32_t first;
+		std::uint32_t count;
+	};
+
 	struct pass_args
 	{
 		std::vector<zonetool::h1::MaterialShaderArgument> args;

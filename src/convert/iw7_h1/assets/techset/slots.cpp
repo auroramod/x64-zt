@@ -2,6 +2,7 @@
 
 #include "../../include.hpp"
 #include "effect_techset.hpp"
+#include "shader_stage.hpp"
 #include "slots.hpp"
 
 namespace zonetool::iw7::converter::h1::techset::native
@@ -21,6 +22,27 @@ namespace zonetool::iw7::converter::h1::techset::native
 			}
 
 			return -1;
+		}
+
+		bool refracts_scene(const MaterialPass& pass)
+		{
+			auto reads_scene = false;
+			auto reflects = false;
+			for (const auto& [group, arg] : collect_args(pass, MTL_SHADER_STAGE_PS))
+			{
+				reads_scene |= arg.type == MTL_ARG_CODE_TEXTURE && arg.u.codeSampler == TEXTURE_SRC_CODE_RESOLVED_SCENE;
+				reflects |= arg.type == MTL_ARG_CODE_CONST && arg.u.codeConst.index == CONST_SRC_CODE_SCREEN_SPACE_REFLECTION_FADE;
+			}
+
+			return reads_scene && !reflects;
+		}
+
+		bool refracts_scene(const MaterialTechnique* technique)
+		{
+			return technique && std::ranges::any_of(std::span(technique->passArray, technique->hdr.passCount), [](const MaterialPass& pass)
+			{
+				return refracts_scene(pass);
+			});
 		}
 	}
 
@@ -53,6 +75,16 @@ namespace zonetool::iw7::converter::h1::techset::native
 		return slot >= target::TECHNIQUE_LIT && slot <= target::TECHNIQUE_LIT_SUN_DYNAMIC_BRANCHING_DFOG;
 	}
 
+	bool refracts_scene(const MaterialTechniqueSet* asset)
+	{
+		return get_effect_type(asset) == effect_type::none && refracts_scene(find_technique(asset, first_lit_slot(asset, 0)));
+	}
+
+	bool is_refracting_effect(const MaterialTechniqueSet* asset)
+	{
+		return get_effect_type(asset) != effect_type::none && refracts_scene(find_technique(asset, find_effect_slot(asset, target::TECHNIQUE_EMISSIVE)));
+	}
+
 	std::optional<light_type> get_light_type(const std::int32_t h1_slot)
 	{
 		switch (h1_slot % target::TECHNIQUE_INSTANCED_BEGIN)
@@ -68,6 +100,21 @@ namespace zonetool::iw7::converter::h1::techset::native
 		case target::TECHNIQUE_LIGHT_SPOT_SHADOW_DFOG:
 		case target::TECHNIQUE_LIGHT_SPOT_SHADOW_CUCOLORIS_DFOG:
 			return light_type::spot_shadow;
+		default:
+			return {};
+		}
+	}
+
+	std::optional<velocity_type> get_velocity_type(const std::int32_t h1_slot)
+	{
+		switch (h1_slot % target::TECHNIQUE_INSTANCED_BEGIN)
+		{
+		case target::TECHNIQUE_ZPREPASS_VELOCITY_RIGID:
+		case target::TECHNIQUE_VELOCITY_RIGID:
+			return velocity_type::rigid;
+		case target::TECHNIQUE_ZPREPASS_VELOCITY_SKINNED:
+		case target::TECHNIQUE_VELOCITY_SKINNED:
+			return velocity_type::skinned;
 		default:
 			return {};
 		}
@@ -99,6 +146,10 @@ namespace zonetool::iw7::converter::h1::techset::native
 		switch (h1_slot % target::TECHNIQUE_INSTANCED_BEGIN)
 		{
 		case target::TECHNIQUE_ZPREPASS:
+		case target::TECHNIQUE_ZPREPASS_VELOCITY_RIGID:
+		case target::TECHNIQUE_ZPREPASS_VELOCITY_SKINNED:
+		case target::TECHNIQUE_VELOCITY_RIGID:
+		case target::TECHNIQUE_VELOCITY_SKINNED:
 			slot = TECHNIQUE_DEPTH_PREPASS;
 			break;
 		case target::TECHNIQUE_BUILD_SHADOWMAP_DEPTH:
@@ -114,6 +165,11 @@ namespace zonetool::iw7::converter::h1::techset::native
 		case target::TECHNIQUE_EMISSIVE_DFOG:
 		case target::TECHNIQUE_EMISSIVE_SHADOW:
 		case target::TECHNIQUE_EMISSIVE_SHADOW_DFOG:
+			if (refracts_scene(asset))
+			{
+				return first_lit_slot(asset, begin);
+			}
+
 			slot = TECHNIQUE_EMISSIVE;
 			break;
 		case target::TECHNIQUE_THERMAL:

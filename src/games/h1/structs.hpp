@@ -1702,6 +1702,7 @@ namespace zonetool::h1
 		CUSTOM_BUFFER_REGULAR_PATCH_FLAGS = 0x1000,
 		CUSTOM_BUFFER_UNKNOWN2000 = 0x2000,
 		CUSTOM_BUFFER_UNKNOWN4000 = 0x4000,
+		CUSTOM_BUFFER_PREVIOUS_POSITIONS = 0x10000,
 		CUSTOM_BUFFER_SLF = 0x20000,
 	};
 
@@ -3750,6 +3751,11 @@ namespace zonetool::h1
 		float fadeOffsetRt[2];
 	};
 	assert_sizeof(FxOmniLightDef, 0x10);
+
+	enum FxFlareFlags : std::uint32_t
+	{
+		FX_FLARE_SEPARATE_RADIAL_SCALE_Y = 0x1,
+	};
 
 	struct FxFlareDef
 	{

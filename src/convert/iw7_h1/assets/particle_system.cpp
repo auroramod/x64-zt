@@ -4,7 +4,10 @@
 #include "particle_system.hpp"
 #include "material.hpp"
 #include "xmodel.hpp"
+#include "particle_system/distance_fade.hpp"
 #include "particle_system/emissive_color.hpp"
+#include "particle_system/flare.hpp"
+#include "particle_system/rotation.hpp"
 
 namespace zonetool::iw7::converter::h1::particle_system
 {
@@ -33,8 +36,10 @@ namespace zonetool::iw7::converter::h1::particle_system
 			case PARTICLE_ELEMENT_TYPE_SPARK_CLOUD: return target::FX_ELEM_TYPE_SPARK_CLOUD;
 			case PARTICLE_ELEMENT_TYPE_MODEL: return target::FX_ELEM_TYPE_MODEL;
 			case PARTICLE_ELEMENT_TYPE_LIGHT_OMNI: return target::FX_ELEM_TYPE_OMNI_LIGHT;
+			case PARTICLE_ELEMENT_TYPE_LIGHT_SPOT: return target::FX_ELEM_TYPE_SPOT_LIGHT;
 			case PARTICLE_ELEMENT_TYPE_DECAL: return target::FX_ELEM_TYPE_DECAL;
 			case PARTICLE_ELEMENT_TYPE_RUNNER: return target::FX_ELEM_TYPE_RUNNER;
+			case PARTICLE_ELEMENT_TYPE_FLARE: return target::FX_ELEM_TYPE_FLARE;
 			default: return std::nullopt;
 			}
 		}
@@ -44,9 +49,7 @@ namespace zonetool::iw7::converter::h1::particle_system
 			switch (type)
 			{
 			case PARTICLE_ELEMENT_TYPE_BEAM: return "beam";
-			case PARTICLE_ELEMENT_TYPE_FLARE: return "flare";
 			case PARTICLE_ELEMENT_TYPE_GEO_TRAIL: return "geo trail";
-			case PARTICLE_ELEMENT_TYPE_LIGHT_SPOT: return "spot light";
 			case PARTICLE_ELEMENT_TYPE_VECTOR_FIELD: return "vector field";
 			case PARTICLE_ELEMENT_TYPE_VOLUMETRIC: return "volumetric";
 			default: return "unknown";
@@ -56,7 +59,12 @@ namespace zonetool::iw7::converter::h1::particle_system
 		bool is_quad(const target::FxElemType type)
 		{
 			return type == target::FX_ELEM_TYPE_SPRITE_BILLBOARD || type == target::FX_ELEM_TYPE_SPRITE_ORIENTED
-				|| type == target::FX_ELEM_TYPE_TAIL || type == target::FX_ELEM_TYPE_LINE;
+				|| type == target::FX_ELEM_TYPE_TAIL || type == target::FX_ELEM_TYPE_LINE || type == target::FX_ELEM_TYPE_FLARE;
+		}
+
+		bool is_light(const target::FxElemType type)
+		{
+			return type == target::FX_ELEM_TYPE_OMNI_LIGHT || type == target::FX_ELEM_TYPE_SPOT_LIGHT;
 		}
 
 		bool is_sprite(const target::FxElemType type)
@@ -95,6 +103,7 @@ namespace zonetool::iw7::converter::h1::particle_system
 				}
 				return nullptr;
 			case target::FX_ELEM_TYPE_OMNI_LIGHT:
+			case target::FX_ELEM_TYPE_SPOT_LIGHT:
 				return nullptr;
 			default:
 				if (const auto material = source.find(PARTICLE_MODULE_INIT_MATERIAL, &ParticleModuleTypeDef::initMaterial))
@@ -119,7 +128,7 @@ namespace zonetool::iw7::converter::h1::particle_system
 		bool has_native_visuals(const emitter_source& source, const target::FxElemType type)
 		{
 			const auto* list = visual_list(source, type);
-			return is_quad(type) && list && list->assetList && list->numAssets > 0 && std::ranges::all_of(std::span(list->assetList, list->numAssets), [](const ParticleLinkedAssetDef& asset)
+			return is_sprite(type) && list && list->assetList && list->numAssets > 0 && std::ranges::all_of(std::span(list->assetList, list->numAssets), [](const ParticleLinkedAssetDef& asset)
 			{
 				return asset.material && asset.material->name && material::has_native_effect(asset.material->name);
 			});
@@ -140,6 +149,11 @@ namespace zonetool::iw7::converter::h1::particle_system
 
 		material::material_variant make_variant(const std::string& effect, const emitter_source& source, target::FxElemDef* elem)
 		{
+			if (!is_quad(elem->elemType))
+			{
+				return {techset::native::usage::effect};
+			}
+
 			material::material_variant variant{techset::native::usage::effect, pack_emissive_scale(effect, source, elem)};
 			if (!variant.constants.empty())
 			{
@@ -197,8 +211,9 @@ namespace zonetool::iw7::converter::h1::particle_system
 			utils::memory::allocator& allocator)
 		{
 			const auto list = visual_list(source, elem->elemType);
-			if (elem->elemType == target::FX_ELEM_TYPE_OMNI_LIGHT)
+			if (is_light(elem->elemType))
 			{
+				elem->visualCount = 1; // 0 is never drawn (sub_1402D7670)
 				return true;
 			}
 
@@ -496,6 +511,18 @@ namespace zonetool::iw7::converter::h1::particle_system
 			}
 		}
 
+		void scale_color(const sample_range& scale, target::FxElemVisStateSample& sample)
+		{
+			for (auto channel = 0; channel < 3; channel++)
+			{
+				auto& base = sample.base.color[channel];
+				auto& amplitude = sample.amplitude.color[channel];
+				const auto highest = (base + amplitude) * (scale.base + scale.amplitude);
+				base *= scale.base;
+				amplitude = highest - base;
+			}
+		}
+
 		void set_size(const emitter_source& source, const target::FxElemType type, const float time, target::FxElemVisStateSample& sample)
 		{
 			sample_range axes[3]{};
@@ -532,6 +559,13 @@ namespace zonetool::iw7::converter::h1::particle_system
 				sample.amplitude.size[0] = axes[0].amplitude;
 				sample.base.scale = axes[1].base;
 				sample.amplitude.scale = axes[1].amplitude;
+				break;
+			case target::FX_ELEM_TYPE_SPOT_LIGHT:
+				sample.base.size[0] = axes[0].base;
+				sample.amplitude.size[0] = axes[0].amplitude;
+				sample.base.size[1] = 1.0f;
+				sample.base.scale = 1.0f;
+				scale_color(axes[1], sample);
 				break;
 			default:
 				sample.base.size[0] = axes[0].base;
@@ -632,6 +666,26 @@ namespace zonetool::iw7::converter::h1::particle_system
 				: 0x7FFFFFFF;
 		}
 
+		void set_spot_light(const emitter_source& source, target::FxElemDef* elem, utils::memory::allocator& allocator)
+		{
+			const auto light = allocator.allocate<target::FxSpotLightDef>();
+			light->radius = 1.0f;
+			light->maxLength = std::numeric_limits<float>::max();
+			light->fadeOffsetRt[1] = 1.0f;
+			if (const auto spot = source.find(PARTICLE_MODULE_INIT_LIGHT_SPOT, &ParticleModuleTypeDef::initLightSpot))
+			{
+				light->halfFovOuter = spot->m_fovOuter;
+				light->halfFovInner = spot->m_fovInner;
+				light->brightness = spot->m_brightness;
+				light->exponent = spot->m_exponent;
+				light->nearClip = spot->m_shadowNearPlane;
+				light->bulbRadius = spot->m_bulbRadius;
+				light->bulbLength = spot->m_bulbLength;
+			}
+
+			elem->extended.spotLightDef = light;
+		}
+
 		bool convert_elem(const ParticleSystemDef* asset, const emitter_source& source, const bool looping, target::FxElemDef* elem, utils::memory::allocator& allocator)
 		{
 			const auto emitter = source.emitter;
@@ -661,11 +715,13 @@ namespace zonetool::iw7::converter::h1::particle_system
 			{
 				switch (module_type)
 				{
-				case PARTICLE_MODULE_INIT_ATLAS: case PARTICLE_MODULE_INIT_ATTRIBUTES: case PARTICLE_MODULE_INIT_DECAL:
+				case PARTICLE_MODULE_INIT_ATLAS: case PARTICLE_MODULE_INIT_ATTRIBUTES: case PARTICLE_MODULE_INIT_DECAL: case PARTICLE_MODULE_INIT_FLARE:
+				case PARTICLE_MODULE_INIT_OCCLUSION_QUERY:
 				case PARTICLE_MODULE_INIT_MATERIAL: case PARTICLE_MODULE_INIT_MODEL: case PARTICLE_MODULE_INIT_RELATIVE_VELOCITY:
-				case PARTICLE_MODULE_INIT_ROTATION: case PARTICLE_MODULE_INIT_RUNNER: case PARTICLE_MODULE_INIT_SPAWN:
+				case PARTICLE_MODULE_INIT_ROTATION: case PARTICLE_MODULE_INIT_ROTATION_3D: case PARTICLE_MODULE_INIT_RUNNER: case PARTICLE_MODULE_INIT_SPAWN:
 				case PARTICLE_MODULE_INIT_SPAWN_SHAPE_BOX: case PARTICLE_MODULE_INIT_SPAWN_SHAPE_CYLINDER: case PARTICLE_MODULE_INIT_SPAWN_SHAPE_SPHERE:
 				case PARTICLE_MODULE_INIT_ORIENTED_SPRITE: case PARTICLE_MODULE_INIT_TAIL: case PARTICLE_MODULE_INIT_CLOUD: case PARTICLE_MODULE_INIT_LIGHT_OMNI:
+				case PARTICLE_MODULE_INIT_LIGHT_SPOT:
 				case PARTICLE_MODULE_COLOR_GRAPH: case PARTICLE_MODULE_COLOR_LERP: case PARTICLE_MODULE_INTENSITY_GRAPH: case PARTICLE_MODULE_SIZE_GRAPH:
 				case PARTICLE_MODULE_EMISSIVE_GRAPH:
 				case PARTICLE_MODULE_SIZE_LERP: case PARTICLE_MODULE_ROTATION_GRAPH: case PARTICLE_MODULE_VELOCITY_GRAPH: case PARTICLE_MODULE_GRAVITY:
@@ -722,14 +778,28 @@ namespace zonetool::iw7::converter::h1::particle_system
 			}
 			if (elem->elemType == target::FX_ELEM_TYPE_OMNI_LIGHT)
 			{
-				elem->extended.omniLightDef = allocator.allocate<target::FxOmniLightDef>();
+				const auto light = allocator.allocate<target::FxOmniLightDef>();
+				light->bulbRadius = 1.0f;
+				light->fadeOffsetRt[1] = -1.0f;
+				elem->extended.omniLightDef = light;
+			}
+			else if (elem->elemType == target::FX_ELEM_TYPE_SPOT_LIGHT)
+			{
+				set_spot_light(source, elem, allocator);
+			}
+			else if (elem->elemType == target::FX_ELEM_TYPE_FLARE)
+			{
+				set_flare(source, elem, allocator);
 			}
 
 			set_atlas(source, native, elem);
 			set_spawn_shape(source, elem);
+			set_spawn_angles(source, elem);
 			set_run_relative(source, elem);
 			set_velocity_samples(source, elem, allocator);
 			set_child_effects(source, elem, allocator);
+			set_distance_fade(source, elem);
+			set_occlusion_query(asset, source, elem);
 			return true;
 		}
 
@@ -754,6 +824,14 @@ namespace zonetool::iw7::converter::h1::particle_system
 				if (elem.elemType == target::FX_ELEM_TYPE_OMNI_LIGHT && elem.extended.omniLightDef)
 				{
 					size += sizeof(target::FxOmniLightDef);
+				}
+				else if (elem.elemType == target::FX_ELEM_TYPE_SPOT_LIGHT)
+				{
+					size += sizeof(target::FxSpotLightDef);
+				}
+				else if (elem.elemType == target::FX_ELEM_TYPE_FLARE)
+				{
+					size += flare_size(elem.extended.flareDef);
 				}
 			}
 
@@ -791,8 +869,13 @@ namespace zonetool::iw7::converter::h1::particle_system
 				{
 					effect->flags |= target::FX_EFFECT_NEEDS_LIGHT_GRID_LIGHTING_AT_SPAWN;
 				}
+				if (effect->elemDefs[i].flags2 & target::FX_ELEM2_USE_EMISSIVE_DRAW)
+				{
+					effect->flags |= target::FX_EFFECT_NEEDS_EMISSIVE_DRAW;
+				}
 			}
 
+			set_occlusion_fade(asset, effect);
 			effect->totalSize = effect_size(effect, count);
 			return effect;
 		}

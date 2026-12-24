@@ -12,6 +12,8 @@
 #include "gfxworld/vertex_ranges.hpp"
 #include "gfxworld/world_models.hpp"
 #include "map_data/map_data.hpp"
+#include "map_data/texture.hpp"
+#include "material/decal_order.hpp"
 
 #include <h1/assets/gfxworld.hpp>
 
@@ -86,6 +88,7 @@ namespace zonetool::iw7::converter::h1::gfxworld
 
 		GfxWorld* pending_world = nullptr;
 		merged_world pending_merged_world{};
+		std::vector<std::array<std::string, 2>> dumped_lightmaps;
 		utils::memory::allocator merge_allocator;
 		std::array<GfxWorldTransientZone*, transient_zone_count> loaded_transient_zones{};
 		std::array<std::uint32_t, transient_zone_count> transient_vertex_base{};
@@ -1094,10 +1097,8 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			return gfximage::dump_texture(sun_visibility->name, image, target::MAPTYPE_2D);
 		}
 
-		unsigned int convert_lightmaps(const GfxWorld* asset, target::GfxWorld* world, utils::memory::allocator& allocator)
+		void dump_lightmaps(const GfxWorld* asset)
 		{
-			auto& draw = world->draw;
-			std::vector<target::GfxLightmapArray> lightmaps;
 			for (auto i = 0u; i < asset->draw.lightMapCount && i < 0x1F; i++)
 			{
 				const auto* lightmap = asset->draw.lightMaps[i];
@@ -1114,8 +1115,32 @@ namespace zonetool::iw7::converter::h1::gfxworld
 					break;
 				}
 
+				dumped_lightmaps.push_back({*primary, *secondary});
+			}
+
+			if (dumped_lightmaps.empty())
+			{
+				return;
+			}
+
+			if (dumped_lightmaps.size() > 1)
+			{
+				ZONETOOL_WARNING("GfxWorld \"%s\" has %zu lightmaps, refractive surfaces use the first", asset->name, dumped_lightmaps.size());
+			}
+
+			map_data::register_texture("lightmapPrimary", dumped_lightmaps.front()[0], map_data::SAMPLER_LINEAR);
+			map_data::register_texture("lightmapSecondary", dumped_lightmaps.front()[1], map_data::SAMPLER_LINEAR);
+		}
+
+		unsigned int convert_lightmaps(const GfxWorld* asset, target::GfxWorld* world, utils::memory::allocator& allocator)
+		{
+			auto& draw = world->draw;
+			std::vector<target::GfxLightmapArray> lightmaps;
+			for (const auto& [primary, secondary] : dumped_lightmaps)
+			{
 				if (lightmaps.empty())
 				{
+					const auto* lightmap = asset->draw.lightMaps[0];
 					draw.lightmapParameters.lightmapWidthPrimary = lightmap->textures[2]->width;
 					draw.lightmapParameters.lightmapHeightPrimary = lightmap->textures[2]->height;
 					draw.lightmapParameters.lightmapWidthSecondary = lightmap->textures[1]->width;
@@ -1123,7 +1148,7 @@ namespace zonetool::iw7::converter::h1::gfxworld
 					draw.lightmapParameters.lightmapModelUnitsPerTexel = 8;
 				}
 
-				lightmaps.push_back({make_stub<target::GfxImage>(*primary, allocator), make_stub<target::GfxImage>(*secondary, allocator)});
+				lightmaps.push_back({make_stub<target::GfxImage>(primary, allocator), make_stub<target::GfxImage>(secondary, allocator)});
 			}
 
 			draw.lightmapCount = static_cast<int>(lightmaps.size());
@@ -1706,6 +1731,20 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			}
 		}
 
+		Material* use_scene_copy_request(utils::memory::allocator& allocator)
+		{
+			if (!material::has_refracting_effect())
+			{
+				return nullptr;
+			}
+
+			const auto used = material::use_scene_copy_request();
+			auto* request = allocator.allocate<Material>();
+			request->name = allocator.duplicate_string(used.name);
+			world_materials.emplace(std::pair(request, techset::native::usage::world_model), used);
+			return request;
+		}
+
 		void reference_world_assets(const merged_world& source)
 		{
 			const auto* world = source.world;
@@ -1762,8 +1801,10 @@ namespace zonetool::iw7::converter::h1::gfxworld
 			add_loaded_transient_zones(pending_world);
 			add_com_world(pending_world);
 			map_data::build(pending_world, comworld::source_world());
+			material::decal_order::build(pending_world);
+			dump_lightmaps(pending_world);
 			add_reactive_probe_tuples(pending_world); // 16 bit tuple index
-			pending_merged_world = merge_static_models(pending_world, merge_allocator);
+			pending_merged_world = merge_static_models(pending_world, use_scene_copy_request(merge_allocator), merge_allocator);
 			reference_world_assets(pending_merged_world);
 		}
 
@@ -1782,11 +1823,13 @@ namespace zonetool::iw7::converter::h1::gfxworld
 		target::gfx_world::dump(world);
 		add_csv_row("gfx_map", world->name);
 		map_data::finish();
+		material::decal_order::clear();
 		clear_stubs();
 		probes.clear();
 		world_materials.clear();
 		static_models.clear();
 		pending_merged_world = {};
+		dumped_lightmaps.clear();
 		merge_allocator.clear();
 		pending_world = nullptr;
 		loaded_transient_zones = {};

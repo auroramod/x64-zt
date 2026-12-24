@@ -13,6 +13,7 @@ namespace zonetool::iw7::converter::h1::gfxworld
 	{
 		std::vector<GfxSurface> surfaces;
 		std::vector<GfxSurfaceBounds> bounds;
+		std::vector<unsigned int> group_sizes; // a leaf of the tree for each group
 	};
 
 	struct merged_world
@@ -27,5 +28,5 @@ namespace zonetool::iw7::converter::h1::gfxworld
 		}
 	};
 
-	merged_world merge_static_models(GfxWorld* asset, utils::memory::allocator& allocator);
+	merged_world merge_static_models(GfxWorld* asset, Material* scene_copy_request, utils::memory::allocator& allocator);
 }

@@ -4,15 +4,15 @@
 #include "native.hpp"
 
 #include "args.hpp"
+#include "conversion.hpp"
 #include "decls.hpp"
 #include "dynamic_light.hpp"
 #include "effect_light.hpp"
 #include "effect_techset.hpp"
 #include "effect_vertex.hpp"
-#include "lit_pixel.hpp"
 #include "lit_vertex.hpp"
 #include "scene_depth.hpp"
-#include "slots.hpp"
+#include "velocity.hpp"
 
 namespace zonetool::iw7::converter::h1::techset::native
 {
@@ -20,41 +20,15 @@ namespace zonetool::iw7::converter::h1::techset::native
 	{
 		namespace target = zonetool::h1;
 
-		constexpr auto lightmap_sampler_mask = 0x7u;
-
-		struct convert_options
+		conversion_state& get_state()
 		{
-			usage target_usage;
-			bool shader_fog;
-			bool shadow_only;
-			bool dual_source;
-			std::optional<alpha_test> test;
-			std::optional<light_type> light;
-		};
-
-		struct built_techset
-		{
-			target::MaterialTechniqueSet* asset;
-			bool dumped;
-		};
-
-		struct state
-		{
-			utils::memory::allocator allocator;
-			std::unordered_map<std::string, built_techset> techsets;
-			std::unordered_set<std::string> supported;
-			std::unordered_map<std::string, target::MaterialTechnique*> techniques;
-			std::unordered_map<std::string, void*> shaders;
-			std::unordered_map<std::string, std::string> failures;
-			std::unordered_map<std::string, std::string> light_failures;
-			std::unordered_map<std::string, bool> reactive;
-			std::unordered_set<std::string> dumped_shaders;
-		};
-
-		state& get_state()
-		{
-			static state instance;
+			static conversion_state instance;
 			return instance;
+		}
+
+		bool has_lightmap(const MaterialPass& pass)
+		{
+			return (pass.codeSamplerMask & 0x7) != 0;
 		}
 
 		template <typename Callback>
@@ -97,25 +71,6 @@ namespace zonetool::iw7::converter::h1::techset::native
 			{
 				result |= has_vertex_constant(pass, CONST_SRC_CODE_SH_PROBE_PARAMS);
 			});
-
-			return result;
-		}
-
-		std::vector<source_arg> collect_args(const MaterialPass& pass, const std::uint8_t stage)
-		{
-			std::vector<source_arg> result;
-			const auto counts = std::to_array<std::uint32_t>({pass.perPrimArgCount, pass.perObjArgCount, pass.stableArgCount});
-			const auto* arg = pass.args;
-			for (auto group = 0u; group < counts.size(); group++)
-			{
-				for (auto i = 0u; i < counts[group]; i++, arg++)
-				{
-					if (arg->shader & stage)
-					{
-						result.emplace_back(static_cast<arg_group>(group), *arg);
-					}
-				}
-			}
 
 			return result;
 		}
@@ -247,14 +202,23 @@ namespace zonetool::iw7::converter::h1::techset::native
 			}
 
 			patch_exposure(stage);
-			finish_stage(stage, true);
+			finish_stage(stage, true, options.velocity ? std::set<std::uint32_t>{SLOT_PREVIOUS_POSITIONS} : std::set<std::uint32_t>{});
+		}
+
+		void bind_lightmaps(shader_stage& stage) // the engine binds them for lit techniques only (0x14060AA30)
+		{
+			for (const auto& [slot, name] : {std::pair{SLOT_LIGHTMAP_PRIMARY, "lightmapPrimary"}, std::pair{SLOT_LIGHTMAP_SECONDARY, "lightmapSecondary"}})
+			{
+				bind_material_texture(stage, slot, name);
+				bind_material_sampler(stage, slot, name);
+			}
 		}
 
 		void convert_pixel_stage(shader_stage& stage, const MaterialPass& pass, const bool lit, const convert_options& options)
 		{
 			if (needs_lighting_patch(stage))
 			{
-				patch_lit_pixel(stage, pass.codeSamplerMask & lightmap_sampler_mask);
+				patch_lit_pixel(stage, has_lightmap(pass));
 			}
 
 			if (lit && options.test)
@@ -273,14 +237,20 @@ namespace zonetool::iw7::converter::h1::techset::native
 				stage.name += "_nofog";
 			}
 
+			if (options.refracts && has_lightmap(pass))
+			{
+				stage.name += "_scene";
+				bind_lightmaps(stage);
+			}
+
 			patch_scene_depth(stage);
 			patch_exposure(stage);
-			finish_stage(stage, options.shader_fog, pass.codeSamplerMask & lightmap_sampler_mask ? std::set<std::uint32_t>{2, 3} : std::set<std::uint32_t>{});
+			finish_stage(stage, options.shader_fog, has_lightmap(pass) ? std::set<std::uint32_t>{2, 3} : std::set<std::uint32_t>{});
 		}
 
-		unsigned int get_buffer_flags(const std::vector<shader_stage*>& stages)
+		unsigned int get_buffer_flags(const std::vector<shader_stage*>& stages, const std::optional<velocity_type> velocity)
 		{
-			auto result = 0u;
+			auto result = velocity == velocity_type::skinned ? target::CUSTOM_BUFFER_PREVIOUS_POSITIONS : 0u;
 			for (auto* stage : stages)
 			{
 				const auto usage = collect_usage(stage->program.get_instructions());
@@ -295,9 +265,9 @@ namespace zonetool::iw7::converter::h1::techset::native
 			return result;
 		}
 
-		std::uint8_t get_sampler_flags(shader_stage& pixel, const MaterialPass& pass)
+		std::uint8_t get_sampler_flags(shader_stage& pixel, const MaterialPass& pass, const bool refracts)
 		{
-			if (!(pass.codeSamplerMask & lightmap_sampler_mask))
+			if (refracts || !has_lightmap(pass))
 			{
 				return 0;
 			}
@@ -359,8 +329,7 @@ namespace zonetool::iw7::converter::h1::techset::native
 			auto rows = count_rows(pass);
 			auto vertex = make_stage(pass, pass.vertexShader, MTL_SHADER_STAGE_VS, target::MTL_SHADER_STAGE_VERTEX, rows);
 			const auto reactive = dxbc::declares_constant_buffer(vertex.program.get_instructions(), IW7_REACTIVE_MOTION_BUFFER);
-			const auto effect = is_effect(options.target_usage);
-			const auto decl = effect ? converted_decl{make_effect_decl(allocator), false, false}
+			const auto decl = options.sprite ? converted_decl{make_effect_decl(allocator), false, false}
 				: convert_decl(pass.vertexDecl, get_lighting_stream(options.target_usage, model_lighting, reactive), allocator);
 
 			std::vector<shader_stage*> stages{&vertex};
@@ -371,7 +340,7 @@ namespace zonetool::iw7::converter::h1::techset::native
 				stages.emplace_back(&*pixel);
 			}
 
-			if (effect)
+			if (options.sprite)
 			{
 				patch_effect(vertex, pixel, options.target_usage);
 			}
@@ -381,6 +350,17 @@ namespace zonetool::iw7::converter::h1::techset::native
 				patch_light_pixel(pixel.value(), *options.light);
 				convert_pixel_stage(*pixel, pass, true, options);
 				patch_light_vertex(vertex, pixel->program.get_instructions());
+			}
+
+			if (options.velocity)
+			{
+				if (!pixel)
+				{
+					pixel = make_velocity_pixel(rows);
+					stages.emplace_back(&*pixel);
+				}
+
+				patch_velocity(vertex, *pixel, *options.velocity);
 			}
 
 			convert_vertex_stage(vertex, decl, reactive, options);
@@ -399,7 +379,7 @@ namespace zonetool::iw7::converter::h1::techset::native
 			result.vertexDecl = decl.decl;
 			result.vertexShader = make_shader<target::MaterialVertexShader>(vertex);
 			result.pixelShader = pixel ? make_shader<target::MaterialPixelShader>(*pixel) : make_null_shader();
-			result.pixelOutputMask = h1_slot % target::TECHNIQUE_INSTANCED_BEGIN < target::TECHNIQUE_UNLIT ? 0 : 1;
+			result.pixelOutputMask = !options.velocity && h1_slot % target::TECHNIQUE_INSTANCED_BEGIN < target::TECHNIQUE_UNLIT ? 0 : 1;
 			result.perPrimArgCount = static_cast<unsigned char>(args.counts[ARG_GROUP_PER_PRIM]);
 			result.perObjArgCount = static_cast<unsigned char>(args.counts[ARG_GROUP_PER_OBJECT]);
 			result.stableArgCount = static_cast<unsigned char>(args.counts[ARG_GROUP_STABLE]);
@@ -407,9 +387,9 @@ namespace zonetool::iw7::converter::h1::techset::native
 			result.perObjArgSize = static_cast<unsigned short>(args.sizes[ARG_GROUP_PER_OBJECT]);
 			result.stableArgSize = static_cast<unsigned short>(args.sizes[ARG_GROUP_STABLE]);
 			result.zone = pass.zone;
-			result.customBufferFlags = get_buffer_flags(stages);
-			result.customSamplerFlags = pixel ? get_sampler_flags(*pixel, pass) : 0;
-			result.precompiledIndex = get_precompiled_index(args, lit, static_lighting, reactive);
+			result.customBufferFlags = get_buffer_flags(stages, options.velocity);
+			result.customSamplerFlags = pixel ? get_sampler_flags(*pixel, pass, options.refracts) : 0;
+			result.precompiledIndex = options.velocity == velocity_type::rigid ? target::PRECOMPILED_INDEX_UNLIT : get_precompiled_index(args, lit, static_lighting, reactive);
 			if (options.light && result.precompiledIndex != target::PRECOMPILED_INDEX_UNLIT)
 			{
 				throw std::runtime_error("light pass has more than the world matrix");
@@ -443,9 +423,9 @@ namespace zonetool::iw7::converter::h1::techset::native
 			});
 		}
 
-		std::uint16_t get_scene_flag(const usage target_usage)
+		std::uint16_t get_scene_flag(const convert_options& options)
 		{
-			return is_effect(target_usage) ? target::MTL_TECHFLAG_NEEDS_RESOLVED_POST_SUN : target::MTL_TECHFLAG_NEEDS_RESOLVED_SCENE;
+			return is_effect(options.target_usage) || options.refracts ? target::MTL_TECHFLAG_NEEDS_RESOLVED_POST_SUN : target::MTL_TECHFLAG_NEEDS_RESOLVED_SCENE;
 		}
 
 		std::string option_suffix(const convert_options& options, const bool lit)
@@ -455,7 +435,9 @@ namespace zonetool::iw7::converter::h1::techset::native
 			auto result = usages.at(options.target_usage);
 			result += (lit || options.light) && options.test ? test_suffix(*options.test) : "";
 			result += options.light ? light_suffix(*options.light) : "";
+			result += options.velocity ? velocity_suffix(*options.velocity) : "";
 			result += options.shader_fog ? "" : "_nofog";
+			result += options.refracts ? "_scene" : "";
 			return result;
 		}
 
@@ -478,7 +460,7 @@ namespace zonetool::iw7::converter::h1::techset::native
 			for (auto i = 0u; i < pass_count; i++)
 			{
 				result->passArray[i] = convert_pass(technique->passArray[i], h1_slot, options);
-				result->hdr.flags |= reads_scene(result->passArray[i]) ? get_scene_flag(options.target_usage) : 0;
+				result->hdr.flags |= reads_scene(result->passArray[i]) ? get_scene_flag(options) : 0;
 				result->hdr.flags |= reads_layer_data(result->passArray[i]) ? target::MTL_TECHFLAG_WORLD_VERTEX_FORMAT : 0;
 			}
 
@@ -517,22 +499,28 @@ namespace zonetool::iw7::converter::h1::techset::native
 
 		usage get_usage(const MaterialTechniqueSet* asset, const usage target_usage)
 		{
-			if (get_effect_type(asset) == effect_type::sprite)
+			switch (get_effect_type(asset))
 			{
+			case effect_type::sprite:
 				return target_usage == usage::effect_emissive ? target_usage : usage::effect;
+			case effect_type::cloud:
+				return usage::effect;
+			default:
+				return !is_effect(target_usage) && has_model_lighting(asset) ? target_usage : usage::world;
 			}
-
-			return !is_effect(target_usage) && has_model_lighting(asset) ? target_usage : usage::world;
 		}
 
-		convert_options get_options(const MaterialTechniqueSet* asset, const usage target_usage, const std::uint8_t camera_region)
+		convert_options get_options(const MaterialTechniqueSet* asset, const usage iw7_usage, const std::uint8_t camera_region)
 		{
+			const auto target_usage = get_usage(asset, iw7_usage);
 			return
 			{
-				.target_usage = get_usage(asset, target_usage),
+				.target_usage = target_usage,
+				.sprite = get_effect_type(asset) == effect_type::sprite,
 				.shader_fog = camera_region == CAMERA_REGION_LIT_TRANS || camera_region == CAMERA_REGION_EMISSIVE || !has_fog(asset), // others: sub_140084230
 				.shadow_only = camera_region == CAMERA_REGION_NONE_2 && find_source_slot(asset, target::TECHNIQUE_LIT) >= 0,
 				.dual_source = std::string_view(asset->name).contains("_blendaddrgb_"),
+				.refracts = target_usage != usage::static_model && refracts_scene(asset),
 				.test = find_prepass_test(asset),
 			};
 		}
@@ -620,6 +608,41 @@ namespace zonetool::iw7::converter::h1::techset::native
 			}
 		}
 
+		void add_velocity_techniques(const MaterialTechniqueSet* asset, target::MaterialTechniqueSet* result, const convert_options& options)
+		{
+			const auto moves = options.target_usage == usage::dynamic_model || options.target_usage == usage::world;
+			if (!moves || *asset->name != 'm')
+			{
+				return;
+			}
+
+			auto velocity_options = options;
+			for (auto slot = 0; slot < target::TECHNIQUE_COUNT; slot++)
+			{
+				velocity_options.velocity = get_velocity_type(slot);
+				const auto source = velocity_options.velocity ? find_source_slot(asset, slot) : -1;
+				if (source >= 0)
+				{
+					result->techniques[slot] = convert_technique(find_technique(asset, source), slot, velocity_options);
+				}
+			}
+		}
+
+		bool is_skipped_slot(const MaterialTechniqueSet* asset, const std::int32_t slot, const convert_options& options)
+		{
+			if (get_light_type(slot) || get_velocity_type(slot))
+			{
+				return true;
+			}
+
+			if (is_lit_slot(slot))
+			{
+				return options.shadow_only || options.refracts;
+			}
+
+			return !options.refracts && refracts_scene(asset) && find_source_slot(asset, slot) == find_source_slot(asset, target::TECHNIQUE_LIT);
+		}
+
 		target::MaterialTechniqueSet* build_techset(const MaterialTechniqueSet* asset, const std::string& name, const convert_options& options)
 		{
 			auto& allocator = get_state().allocator;
@@ -628,15 +651,15 @@ namespace zonetool::iw7::converter::h1::techset::native
 			result->worldVertFormat = asset->worldVertFormat;
 			for (auto slot = 0; slot < target::TECHNIQUE_COUNT; slot++)
 			{
-				const auto is_skipped = get_light_type(slot) || (options.shadow_only && is_lit_slot(slot));
-				const auto source = is_skipped ? -1 : find_source_slot(asset, slot);
+				const auto source = is_skipped_slot(asset, slot, options) ? -1 : find_source_slot(asset, slot);
 				if (source >= 0)
 				{
 					result->techniques[slot] = convert_technique(find_technique(asset, source), slot, options);
 				}
 			}
 
-			if (!options.shadow_only)
+			add_velocity_techniques(asset, result, options);
+			if (!options.shadow_only && !options.refracts)
 			{
 				add_light_techniques(asset, result, options);
 			}
@@ -680,17 +703,20 @@ namespace zonetool::iw7::converter::h1::techset::native
 
 	std::vector<usage> get_usages(const MaterialTechniqueSet* asset)
 	{
-		if (get_effect_type(asset) == effect_type::sprite)
+		switch (get_effect_type(asset))
 		{
+		case effect_type::sprite:
 			return {usage::effect, usage::effect_emissive};
+		case effect_type::cloud:
+			return {usage::effect};
+		default:
+			return {usage::world, usage::static_model, usage::dynamic_model, usage::world_model};
 		}
-
-		return {usage::world, usage::static_model, usage::dynamic_model, usage::world_model};
 	}
 
 	usage default_usage(const MaterialTechniqueSet* asset)
 	{
-		if (get_effect_type(asset) == effect_type::sprite)
+		if (get_effect_type(asset) != effect_type::none)
 		{
 			return usage::effect;
 		}
@@ -799,6 +825,11 @@ namespace zonetool::iw7::converter::h1::techset::native
 	bool is_light_slot(const std::int32_t h1_slot)
 	{
 		return get_light_type(h1_slot).has_value();
+	}
+
+	bool is_velocity_slot(const std::int32_t h1_slot)
+	{
+		return get_velocity_type(h1_slot).has_value();
 	}
 
 	void finish()

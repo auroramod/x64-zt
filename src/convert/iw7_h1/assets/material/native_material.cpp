@@ -4,6 +4,7 @@
 #include "../gfximage.hpp"
 #include "../map_data/map_data.hpp"
 #include "../techset/shader_stage.hpp"
+#include "decal_order.hpp"
 #include "native_material.hpp"
 #include "state_bits.hpp"
 
@@ -45,6 +46,14 @@ namespace zonetool::iw7::converter::h1::material
 			return moved == moved_keys.end() ? sort_key : static_cast<std::uint8_t>(moved->second);
 		}
 
+		bool reads_scene_copy(const target::MaterialTechniqueSet* techset)
+		{
+			return std::ranges::any_of(techset->techniques, [](const target::MaterialTechnique* technique)
+			{
+				return technique && (technique->hdr.flags & target::MTL_TECHFLAG_NEEDS_RESOLVED_POST_SUN);
+			});
+		}
+
 		std::uint8_t convert_camera_region(const std::uint8_t camera_region, const target::MaterialTechniqueSet* techset)
 		{
 			switch (camera_region)
@@ -55,7 +64,7 @@ namespace zonetool::iw7::converter::h1::material
 			case CAMERA_REGION_LIT_DECAL:
 				return target::CAMERA_REGION_LIT_DECAL;
 			case CAMERA_REGION_LIT_TRANS:
-				return target::CAMERA_REGION_LIT_TRANS;
+				return reads_scene_copy(techset) ? target::CAMERA_REGION_EMISSIVE : target::CAMERA_REGION_LIT_TRANS;
 			case CAMERA_REGION_EMISSIVE:
 				return techset->techniques[target::TECHNIQUE_EMISSIVE] ? target::CAMERA_REGION_EMISSIVE : target::CAMERA_REGION_LIT_TRANS;
 			default:
@@ -74,18 +83,10 @@ namespace zonetool::iw7::converter::h1::material
 			case target::CAMERA_REGION_LIT_TRANS:
 				return std::clamp<std::uint8_t>(sort_key, target::MTL_SORTKEY_HAIR, target::MTL_SORTKEY_UNKNOWN37);
 			case target::CAMERA_REGION_EMISSIVE:
-				return std::max<std::uint8_t>(sort_key, target::MTL_SORTKEY_UNKNOWN39);
+				return std::max<std::uint8_t>(sort_key, target::MTL_SORTKEY_UNKNOWN49);
 			default:
 				return sort_key == target::MTL_SORTKEY_2D ? sort_key : static_cast<std::uint8_t>(target::MTL_SORTKEY_UNKNOWN38);
 			}
-		}
-
-		bool reads_scene_copy(const target::MaterialTechniqueSet* techset)
-		{
-			return std::ranges::any_of(techset->techniques, [](const target::MaterialTechnique* technique)
-			{
-				return technique && (technique->hdr.flags & target::MTL_TECHFLAG_NEEDS_RESOLVED_POST_SUN);
-			});
 		}
 
 		std::uint8_t convert_effect_sort_key(const std::uint8_t sort_key, const target::MaterialTechniqueSet* techset)
@@ -482,7 +483,9 @@ namespace zonetool::iw7::converter::h1::material
 	{
 		const auto usage = variant.usage;
 		const auto effect = techset::native::is_effect(usage);
-		const auto* techset = techset::native::convert(asset->techniqueSet, usage, effect ? static_cast<std::uint8_t>(CAMERA_REGION_EMISSIVE) : asset->cameraRegion);
+		const auto free_decal = !effect && decal_order::is_free(asset);
+		const auto camera_region = static_cast<std::uint8_t>(effect ? CAMERA_REGION_EMISSIVE : free_decal ? CAMERA_REGION_LIT_TRANS : asset->cameraRegion);
+		const auto* techset = techset::native::convert(asset->techniqueSet, usage, camera_region);
 		if (!techset)
 		{
 			return {};
@@ -509,15 +512,25 @@ namespace zonetool::iw7::converter::h1::material
 		material->info.textureAtlasAsArray = asset->info.textureAtlasAsArray;
 		material->info.surfaceTypeBits = static_cast<target::SurfaceTypeBits>(convert_surface_type_bits(asset->info.surfaceTypeBits));
 		material->stateFlags = convert_state_flags(asset->stateFlags, states);
-		material->cameraRegion = convert_camera_region(asset->cameraRegion, techset);
+		material->cameraRegion = convert_camera_region(camera_region, techset);
 		if (effect)
 		{
 			material->info.sortKey = convert_effect_sort_key(asset->info.sortKey, techset);
 			material->cameraRegion = target::CAMERA_REGION_EMISSIVE;
 		}
+		else if (free_decal)
+		{
+			const auto decal_key = decal_order::find_sort_key(asset->name).value_or(asset->info.sortKey);
+			material->info.sortKey = std::clamp<std::uint8_t>(decal_key + 11, target::MTL_SORTKEY_HAIR, target::MTL_SORTKEY_WINDOW_INSIDE - 1); // below 28: no depth sort (0x1405B4D30)
+		}
+		else if (const auto decal_key = decal_order::find_sort_key(asset->name); decal_key && material->cameraRegion == target::CAMERA_REGION_LIT_DECAL)
+		{
+			material->info.sortKey = *decal_key;
+		}
 		else
 		{
-			material->info.sortKey = fit_sort_key(convert_sort_key(asset->info.sortKey, lit), material->cameraRegion);
+			material->info.sortKey = reads_scene_copy(techset) ? static_cast<std::uint8_t>(target::MTL_SORTKEY_UNKNOWN48)
+				: fit_sort_key(convert_sort_key(asset->info.sortKey, lit), material->cameraRegion);
 		}
 		material->materialType = convert_material_type(asset->techniqueSet->name);
 		material->assetFlags = asset->assetFlags;
@@ -537,6 +550,25 @@ namespace zonetool::iw7::converter::h1::material
 		const auto* prepass = states.find(target::TECHNIQUE_ZPREPASS);
 		const auto occluder = material->cameraRegion == target::CAMERA_REGION_LIT_OPAQUE && prepass && is_solid(*prepass) && !name.contains("non_occluder");
 		return native_material{name, material->cameraRegion, techset->worldVertFormat, occluder};
+	}
+
+	native_material dump_scene_copy_request()
+	{
+		target::MaterialTechniqueSet techset{};
+		techset.name = "scene_copy_request_iw7";
+		target::techset::dump(&techset);
+		add_csv_row("techset", techset.name);
+
+		target::Material material{};
+		material.info.name = "scene_copy_request";
+		material.info.sortKey = target::MTL_SORTKEY_UNKNOWN48; // copies the scene (0x1400EAA30)
+		material.cameraRegion = target::CAMERA_REGION_EMISSIVE;
+		material.techniqueSet = &techset;
+		std::ranges::fill(material.stateBitsEntry, static_cast<unsigned char>(0xFF));
+		target::material::dump(&material);
+		dump_statebits_map(techset.name, material.info.name, {default_state()});
+		add_csv_row("material", material.info.name);
+		return {material.info.name, material.cameraRegion, techset.worldVertFormat, false};
 	}
 
 	void log_stats(const native_stats& stats)

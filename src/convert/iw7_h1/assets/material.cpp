@@ -7,6 +7,7 @@
 #include "scriptfile.hpp"
 #include "material/native_material.hpp"
 #include "material/state_bits.hpp"
+#include "techset/slots.hpp"
 
 #include <utils/string.hpp>
 
@@ -97,40 +98,8 @@ namespace zonetool::iw7::converter::h1::material
 			return tokens.size() > 1 && tokens[1] == "sky";
 		}
 
-		std::optional<std::string> ocean_techset(const std::string_view mat_name)
-		{
-			if (mat_name == "w/water_dome_01" || mat_name == "wc/water_dome_01"
-				|| mat_name == "wc/water_dome_02" || mat_name == "wc/water_dome_03")
-			{
-				return "wc_l_sm_lmpb_ndw_ua_b0c0n0sd0_cltrans_nocast_frt_aat";
-			}
-
-			if (mat_name == "wc/water_dome_sea_foam")
-			{
-				return "wc_l_sm_lmpb_nofog_ndw_ua_b0c0n0_cltrans_nocast";
-			}
-
-			if (mat_name == "mopw/water_dome_01")
-			{
-				return "mc_l_sm_ndw_ua_b0c0_cltrans";
-			}
-
-			return {};
-		}
-
 		std::optional<std::string> select_techset(const Material* asset)
 		{
-			const std::string_view mat_name = asset->name ? asset->name : "";
-			if (mat_name == "w/greenhouse_glass_refractive_fn_01_privacy")
-			{
-				return "distortion_shade_legacydst_blurdst_dat";
-			}
-
-			if (const auto ocean_ts = ocean_techset(mat_name))
-			{
-				return ocean_ts;
-			}
-
 			const std::string iw7_techset = asset->techniqueSet->name;
 			auto [entry, inserted] = selected_techsets.try_emplace(iw7_techset);
 			if (inserted)
@@ -392,22 +361,25 @@ namespace zonetool::iw7::converter::h1::material
 				values.size() * sizeof(float)));
 		}
 
+		void add_native_material(const native_material& material)
+		{
+			camera_regions[material.name] = material.camera_region;
+			world_vert_formats[material.name] = material.world_vert_format;
+			if (material.occluder)
+			{
+				occluder_materials.insert(material.name);
+			}
+		}
+
 		bool convert_native_material(const Material* asset, const std::string& name, const material_variant& variant)
 		{
 			const auto material = convert_native(asset, name, variant, native);
-			if (!material)
+			if (material)
 			{
-				return false;
+				add_native_material(*material);
 			}
 
-			camera_regions[material->name] = material->camera_region;
-			world_vert_formats[material->name] = material->world_vert_format;
-			if (material->occluder)
-			{
-				occluder_materials.insert(material->name);
-			}
-
-			return true;
+			return material.has_value();
 		}
 
 		void use_donor(const std::string& name, const Material* asset)
@@ -487,6 +459,21 @@ namespace zonetool::iw7::converter::h1::material
 		const auto name = get_native_name(asset, usage);
 		pending.variants.try_emplace(name, material_variant{usage, {}});
 		return {name, true};
+	}
+
+	bool has_refracting_effect()
+	{
+		return std::ranges::any_of(pending_materials, [](const pending_material& pending)
+		{
+			return !pending.variants.empty() && is_native(pending.asset) && techset::native::is_refracting_effect(pending.asset->techniqueSet);
+		});
+	}
+
+	used_material use_scene_copy_request()
+	{
+		const auto material = dump_scene_copy_request();
+		add_native_material(material);
+		return {material.name, true};
 	}
 
 	std::string use_effect(const std::string& name, const material_variant& variant)
