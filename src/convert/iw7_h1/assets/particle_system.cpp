@@ -134,6 +134,15 @@ namespace zonetool::iw7::converter::h1::particle_system
 			});
 		}
 
+		bool refracts_scene(const emitter_source& source, const target::FxElemType type)
+		{
+			const auto* list = visual_list(source, type);
+			return is_sprite(type) && std::ranges::any_of(std::span(list->assetList, list->numAssets), [](const ParticleLinkedAssetDef& asset)
+			{
+				return material::refracts_scene(asset.material->name);
+			});
+		}
+
 		const Material* find_first_material(const emitter_source& source, const target::FxElemType type)
 		{
 			const auto* list = visual_list(source, type);
@@ -800,6 +809,11 @@ namespace zonetool::iw7::converter::h1::particle_system
 			set_child_effects(source, elem, allocator);
 			set_distance_fade(source, elem);
 			set_occlusion_query(asset, source, elem);
+			if (native && refracts_scene(source, elem->elemType))
+			{
+				elem->flags2 |= target::FX_ELEM2_USE_EMISSIVE_DRAW; // after the scene copy (sub_1402D3E90)
+			}
+
 			return true;
 		}
 

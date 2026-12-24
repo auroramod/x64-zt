@@ -159,6 +159,14 @@ namespace zonetool::iw7::converter::h1::gfximage
 				{
 					result.add({reinterpret_cast<const char*>(image->pixelData), static_cast<std::size_t>(image->dataLen1)});
 				}
+
+				if (image->streamed)
+				{
+					for (const auto& file : get_image_stream_files(image))
+					{
+						result.add_value(file.offset).add_value(file.offsetEnd).add_file_stamp(get_imagefile_path(file.fileIndex));
+					}
+				}
 			}
 
 			return result.value();
