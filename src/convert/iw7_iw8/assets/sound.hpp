@@ -30,7 +30,7 @@ namespace zonetool::iw7::converter::iw8::sound
 	};
 
 	int convert_volmod(int index);
-	unsigned int convert_channel(unsigned int index);
+	unsigned int convert_channel(unsigned int index, bool log_missing = true);
 	bool is_looping(const std::string& alias_name);
 	zonetool::iw8::SndAlias convert_alias(const SndAlias& alias, const zonetool::iw8::SndAssetBankEntry* entry, const SndGlobals* globals,
 		bool force_precached = false);

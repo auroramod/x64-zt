@@ -61,6 +61,7 @@ namespace zonetool::t7
 		void dump_all();
 
 		bool only_clustered(const XModel* model);
+		bool drawn_separately(const XModel* model);
 
 		void umbra_geometry(unsigned int iw7_index, std::vector<std::array<float, 6>>& member_bounds, std::vector<float>& vertices,
 			std::vector<std::uint32_t>& indices);

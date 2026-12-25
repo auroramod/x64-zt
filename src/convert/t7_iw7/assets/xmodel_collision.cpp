@@ -1,8 +1,10 @@
 #include <std_include.hpp>
 #include "../include.hpp"
 #include "xmodel_collision.hpp"
+#include "xmodel.hpp"
 
 #include "../convex.hpp"
+#include "../map_common.hpp"
 #include "../model_offset.hpp"
 #include "../surface_parms.hpp"
 
@@ -24,15 +26,15 @@ namespace zonetool::t7
 
 				using vec3 = std::array<float, 3>;
 
-				const PhysPreset* physics_preset(const XModel* asset)
+				const PhysPreset* physics_preset(const XModel* asset, const PhysPreset* preset)
 				{
-					const auto* preset = asset->physPreset;
 					if (preset && preset->name && preset->name[0] == ',')
 					{
+						const auto* reference = preset;
 						preset = find_asset<const PhysPreset>(ASSET_TYPE_PHYSPRESET, preset->name + 1);
 						if (!preset)
 						{
-							ZONETOOL_WARNING("xmodel \"%s\": physics preset \"%s\" is not loaded", asset->name, asset->physPreset->name + 1);
+							ZONETOOL_WARNING("xmodel \"%s\": physics preset \"%s\" is not loaded", asset->name, reference->name + 1);
 						}
 					}
 					return preset;
@@ -152,6 +154,43 @@ namespace zonetool::t7
 						const auto s = static_cast<float>(std::sin(angle));
 						const float n[3] = {c * u[0] + s * v[0], c * u[1] + s * v[1], c * u[2] + s * v[2]};
 						add_plane(planes, n[0], n[1], n[2], n[0] * centre[0] + n[1] * centre[1] + n[2] * centre[2] + radius);
+					}
+					return closed_hull(planes, out);
+				}
+
+				bool mesh_hull(const XModel* asset, convex::hull& out)
+				{
+					const auto meshes = xmodel::lod_meshes(asset);
+					if (meshes.empty() || !meshes.front().first)
+					{
+						return false;
+					}
+					std::vector<std::array<float, 6>> vertices;
+					xmodel_mesh::model_space_vertices(meshes.front().first, vertices);
+					if (vertices.empty())
+					{
+						return false;
+					}
+
+					std::vector<convex::plane> planes;
+					for (auto i = 0; i < 27; i++)
+					{
+						float n[3] = {static_cast<float>(i % 3 - 1), static_cast<float>(i / 3 % 3 - 1), static_cast<float>(i / 9 - 1)};
+						const auto length = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+						if (length == 0.0f)
+						{
+							continue;
+						}
+						auto dist = -FLT_MAX;
+						for (auto& axis : n)
+						{
+							axis /= length;
+						}
+						for (const auto& v : vertices)
+						{
+							dist = std::max(dist, v[0] * n[0] + v[1] * n[1] + v[2] * n[2]);
+						}
+						add_plane(planes, n[0], n[1], n[2], dist);
 					}
 					return closed_hull(planes, out);
 				}
@@ -386,13 +425,14 @@ namespace zonetool::t7
 					std::memcpy(model->physicsLODDataNames, shape_names.data(), shape_names.size() * sizeof(zonetool::iw7::scr_string_t));
 				}
 
-				const auto* preset = physics_preset(asset);
+				const auto* dynent_preset = map::dynent_physics_preset(asset);
+				const auto* preset = physics_preset(asset, asset->physPreset ? asset->physPreset : dynent_preset);
 
 				std::vector<std::uint8_t> blob;
-				if (preset && asset->numCollmaps && asset->collmaps)
+				if (preset && (dynent_preset || (asset->numCollmaps && asset->collmaps)))
 				{
 					builder::dynamic_physics_asset_input input{};
-					for (auto c = 0; c < asset->numCollmaps; c++)
+					for (auto c = 0; asset->collmaps && c < asset->numCollmaps; c++)
 					{
 						const auto& collmap = asset->collmaps[c];
 						if (collmap.boneIndex > 0)
@@ -430,6 +470,13 @@ namespace zonetool::t7
 							}
 							input.convexes.push_back(to_polytope(hull));
 						}
+					}
+
+					if (convex::hull hull{}; input.convexes.empty() && dynent_preset && mesh_hull(asset, hull))
+					{
+						ZONETOOL_INFO("xmodel \"%s\": no collmap, its dynent moves on the hull of its mesh (preset \"%s\", mass %g)", asset->name,
+							preset->name, preset->mass);
+						input.convexes.push_back(to_polytope(hull));
 					}
 
 					if (!input.convexes.empty())
@@ -527,8 +574,9 @@ namespace zonetool::t7
 						}
 					}
 				}
+				const auto* preset = physics_preset(asset, asset->physPreset ? asset->physPreset : map::dynent_physics_preset(asset));
 				auto collmap_geoms = false;
-				for (auto c = 0; physics_preset(asset) && asset->collmaps && c < asset->numCollmaps; c++)
+				for (auto c = 0; preset && asset->collmaps && c < asset->numCollmaps; c++)
 				{
 					collmap_geoms |= asset->collmaps[c].geomList && asset->collmaps[c].geomList->count > 0;
 				}

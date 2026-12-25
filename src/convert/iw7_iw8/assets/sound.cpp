@@ -177,7 +177,7 @@ namespace zonetool::iw7::converter::iw8::sound
 		return static_cast<int>(std::ranges::find(target::volmod_names, "default") - std::begin(target::volmod_names));
 	}
 
-	unsigned int convert_channel(const unsigned int index)
+	unsigned int convert_channel(const unsigned int index, const bool log_missing)
 	{
 		const std::string name = index < std::size(ENTCHANNELS) ? ENTCHANNELS[index] : "";
 		const auto find_channel = [](const std::string_view search)
@@ -206,12 +206,18 @@ namespace zonetool::iw7::converter::iw8::sound
 		{
 			if (const auto found = find_channel(candidate); found != std::end(target::entchannel_names))
 			{
-				ZONETOOL_WARNING("entchannel \"%s\" does not exist in IW8, using \"%s\"", name.data(), candidate.data());
+				if (log_missing)
+				{
+					ZONETOOL_WARNING("entchannel \"%s\" does not exist in IW8, using \"%s\"", name.data(), candidate.data());
+				}
 				return static_cast<unsigned int>(found - std::begin(target::entchannel_names));
 			}
 		}
 
-		ZONETOOL_WARNING("entchannel \"%s\" does not exist in IW8", name.data());
+		if (log_missing)
+		{
+			ZONETOOL_WARNING("entchannel \"%s\" does not exist in IW8", name.data());
+		}
 		return 0;
 	}
 

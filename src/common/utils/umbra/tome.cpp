@@ -93,6 +93,22 @@ namespace utils::umbra
 		constexpr std::uint32_t TOME_VERSION_MIN = 0x12;
 		constexpr std::uint32_t TOME_VERSION_MAX = 0x14;
 
+		void write_checksum(std::vector<unsigned char>& data)
+		{
+			tome_header header{};
+			std::memcpy(&header, data.data(), sizeof(header));
+
+			auto crc = 0xFFFFFFFFu;
+			for (std::size_t offset = offsetof(tome_header, m_size); offset + 4 <= header.m_size; offset += 4)
+			{
+				std::uint32_t value;
+				std::memcpy(&value, data.data() + offset, 4);
+				crc = _mm_crc32_u32(crc, value);
+			}
+			crc = ~crc;
+			std::memcpy(data.data() + offsetof(tome_header, m_crc32), &crc, 4);
+		}
+
 		std::string env_string(const char* name)
 		{
 			char* value = nullptr;
@@ -630,6 +646,64 @@ namespace utils::umbra
 		return ids;
 	}
 
+	bool replace_user_ids(std::vector<unsigned char>& data, const std::vector<std::uint32_t>& user_ids)
+	{
+		if (user_ids.empty() || read_user_ids(data.data(), data.size()).size() != user_ids.size())
+		{
+			return false;
+		}
+
+		tome_header header{};
+		std::memcpy(&header, data.data(), sizeof(header));
+		std::memcpy(data.data() + header.m_userIDs, user_ids.data(), user_ids.size() * 4);
+		write_checksum(data);
+		return true;
+	}
+
+	bool find_enclosing_user_id(const unsigned char* data, const std::size_t size, const float* mins, const float* maxs, std::uint32_t& user_id)
+	{
+		const auto ids = read_user_ids(data, size);
+		if (ids.empty())
+		{
+			return false;
+		}
+
+		tome_header header{};
+		std::memcpy(&header, data, sizeof(header));
+		if (!header.m_objBounds || header.m_objBounds + header.m_numObjects * 24ull > size)
+		{
+			return false;
+		}
+
+		for (auto i = 0; i < header.m_numObjects; i++)
+		{
+			float bounds[6];
+			std::memcpy(bounds, data + header.m_objBounds + i * 24ull, sizeof(bounds));
+			auto encloses = true;
+			for (auto axis = 0; axis < 3; axis++)
+			{
+				encloses &= bounds[axis] <= mins[axis] && bounds[3 + axis] >= maxs[axis];
+			}
+
+			if (encloses)
+			{
+				auto first = static_cast<std::uint32_t>(i);
+				if (header.m_userIDStarts)
+				{
+					std::memcpy(&first, data + header.m_userIDStarts + i * 4ull, 4);
+				}
+
+				if (first < ids.size() && std::ranges::count(ids, ids[first]) == 1)
+				{
+					user_id = ids[first];
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
 	bool add_user_ids(std::vector<unsigned char>& data, const std::vector<std::uint32_t>& user_ids, const std::uint32_t host_user_id)
 	{
 		auto ids = read_user_ids(data.data(), data.size());
@@ -669,15 +743,7 @@ namespace utils::umbra
 		std::memcpy(patched.data() + header.m_userIDStarts, starts.data(), starts.size() * 4);
 		std::memcpy(patched.data() + header.m_userIDs, ids.data(), ids.size() * 4);
 
-		auto crc = 0xFFFFFFFFu;
-		for (std::size_t offset = offsetof(tome_header, m_size); offset < patched.size(); offset += 4)
-		{
-			std::uint32_t value;
-			std::memcpy(&value, patched.data() + offset, 4);
-			crc = _mm_crc32_u32(crc, value);
-		}
-		crc = ~crc;
-		std::memcpy(patched.data() + offsetof(tome_header, m_crc32), &crc, 4);
+		write_checksum(patched);
 
 		std::string reason;
 		if (!is_tome_accepted_by_iw7(patched.data(), patched.size(), reason))

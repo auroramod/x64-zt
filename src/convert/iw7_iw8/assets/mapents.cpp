@@ -1044,7 +1044,7 @@ namespace zonetool::iw7::converter::iw8::mapents
 
 				if (!body_count)
 				{
-					ZONETOOL_WARNING("dynent \"%s\": physics asset is not converted, the dynent is static", model->name);
+					ZONETOOL_WARNING("dynent \"%s\": its physics asset has no motion data, the dynent is static", model->name);
 				}
 				else if (part_count > body_count)
 				{

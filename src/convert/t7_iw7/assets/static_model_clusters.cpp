@@ -63,7 +63,14 @@ namespace zonetool::t7
 
 			plan current_plan;
 			const GfxWorld* planned_world = nullptr;
+
+			bool keeps_static_models_separate()
+			{
+				return utils::flags::has_flag("separate_static_models");
+			}
+
 			std::unordered_set<const XModel*> models_left_single;
+			std::unordered_set<const XModel*> separate_models;
 
 			enum class caster_kind : char
 			{
@@ -1258,6 +1265,10 @@ namespace zonetool::t7
 			auto chosen_world = false;
 			std::size_t bytes = 0, surface_bytes = 0, delayed = 0;
 			std::string tried;
+			if (keeps_static_models_separate())
+			{
+				chosen = &groupings[0];
+			}
 			const auto any_world = !option("plan_no_world") && std::ranges::any_of(world_ok, [](const char ok) { return ok != 0; });
 			for (const auto world_mode : { false, true })
 			{
@@ -1460,7 +1471,8 @@ namespace zonetool::t7
 				if (p.cluster_of[i] < 0 && p.world_of[i] < 0)
 				{
 					p.iw7_index[i] = next++;
-					models_left_single.insert(asset->dpvs.smodelDrawInsts[i].model);
+					auto& models = keeps_static_models_separate() && eligible[i] ? separate_models : models_left_single;
+					models.insert(asset->dpvs.smodelDrawInsts[i].model);
 				}
 			}
 			auto merged = 0u, clamped = 0u;
@@ -1633,7 +1645,7 @@ namespace zonetool::t7
 				}
 				const auto posed = src.numPosedBones || src.posedBones;
 				const auto scripted = src.targetname || src.hidden || src.sanim;
-				if (posed || scripted || !info.eligible)
+				if (posed || scripted || !info.eligible || keeps_static_models_separate())
 				{
 					own_shadow++;
 					own_posed += posed ? 1 : 0;
@@ -3142,6 +3154,11 @@ namespace zonetool::t7
 			return planned_world && !models_left_single.contains(model);
 		}
 
+		bool drawn_separately(const XModel* model)
+		{
+			return separate_models.contains(model);
+		}
+
 		std::vector<std::string> model_names()
 		{
 			std::vector<std::string> out;
@@ -3161,6 +3178,7 @@ namespace zonetool::t7
 			current_plan = {};
 			planned_world = nullptr;
 			models_left_single.clear();
+			separate_models.clear();
 			model_infos.clear();
 			caster_kinds.clear();
 			probe_weight_names.clear();

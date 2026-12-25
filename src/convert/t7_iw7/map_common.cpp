@@ -1838,7 +1838,8 @@ rotate_object()
 				const std::unordered_set<const XModel*> placed_static(statics.begin(), statics.end());
 				const auto needed = [&](const XModel* model)
 				{
-					return by_entity.contains(model) || split_collision.contains(model) || !static_model_clusters::only_clustered(model);
+					return by_entity.contains(model) || split_collision.contains(model) || !static_model_clusters::only_clustered(model)
+						|| static_model_clusters::drawn_separately(model);
 				};
 
 				const auto name = bsp_name(gfx_world->name);
@@ -2319,6 +2320,18 @@ rotate_object()
 				}
 			}
 			return out;
+		}
+
+		const PhysPreset* dynent_physics_preset(const XModel* model)
+		{
+			for (const auto* def : placed_dynents().props)
+			{
+				if (loaded_model(def->xModel) == model)
+				{
+					return def->physPreset ? def->physPreset : model->physPreset;
+				}
+			}
+			return nullptr;
 		}
 
 		std::vector<std::string> supercar_companions(const std::string& model_name)

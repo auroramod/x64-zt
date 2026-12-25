@@ -86,6 +86,7 @@ namespace zonetool::t7
 			std::vector<const DynEntityDef*> jointed;
 		};
 		model_dynents placed_dynents();
+		const PhysPreset* dynent_physics_preset(const XModel* model);
 		std::vector<std::string> supercar_companions(const std::string& model_name);
 	}
 }
