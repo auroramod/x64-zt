@@ -4972,8 +4972,8 @@ namespace zonetool::iw9
 
 	enum MaterialShaderStageFlags : std::uint8_t
 	{
-		MTL_SHADER_STAGE_VS = 0x2,
-		MTL_SHADER_STAGE_PS = 0x10,
+		MTL_SHADER_STAGE_VS = 0x1,
+		MTL_SHADER_STAGE_PS = 0x2,
 	};
 
 	enum ShaderCodeConstants : std::uint16_t
@@ -5351,14 +5351,15 @@ namespace zonetool::iw9
 		};
 		MaterialTextureDef* textureTable;
 		MaterialConstantDef* constantTable;
-		char unknown40[0x18];
-		unsigned int unknown58;
+		std::uint32_t constantMask[3]; // MSB first
+		std::uint32_t textureMask[3];
+		unsigned int packedDataSize;
 		unsigned int unknown5C;
 	}; assert_sizeof(Material, 0x60);
 	assert_offsetof(Material, sortKey, 0x15);
 	assert_offsetof(Material, textureAtlasColumnCount, 0x1C);
 	assert_offsetof(Material, textureTable, 0x30);
-	assert_offsetof(Material, unknown58, 0x58);
+	assert_offsetof(Material, packedDataSize, 0x58);
 
 	struct GfxPlacement
 	{

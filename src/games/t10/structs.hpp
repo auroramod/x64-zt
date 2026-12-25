@@ -6177,7 +6177,9 @@ namespace zonetool::t10
 	struct MaterialShaderProgram
 	{
 		void* shader;
-		char unknown8[0x10];
+		std::uint64_t unknown8;
+		unsigned int bytecodeSize;
+		unsigned int unknown14;
 		GfxShaderLoadDef loadDef;
 		char unknown28[0x20];
 	}; assert_sizeof(MaterialShaderProgram, 0x48);
@@ -6381,7 +6383,9 @@ namespace zonetool::t10
 		XHash name;
 		std::uint64_t unknown8;
 		void* shader;
-		char unknown18[0x10];
+		std::uint64_t unknown18;
+		unsigned int bytecodeSize;
+		unsigned int unknown24;
 		GfxShaderLoadDef loadDef;
 		char unknown38[0x58];
 	}; assert_sizeof(MaterialShader, 0x90);

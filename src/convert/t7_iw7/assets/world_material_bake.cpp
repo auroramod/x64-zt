@@ -5,6 +5,7 @@
 #include "gfximage.hpp"
 #include "material_texture.hpp"
 #include "water_layers.hpp"
+#include "weather_grime.hpp"
 #include "world_techset_donors.hpp"
 #include "material.hpp"
 #include "../shader_eval.hpp"
@@ -824,6 +825,58 @@ namespace zonetool::t7
 				return channels;
 			}
 
+			bool uses_grime(const Material* material, const material_program& mp)
+			{
+				return !mp.forward && mp.program && mp.program->find_binding("gWeatherColorMap", sit_texture) && weather_grime::find(material);
+			}
+
+			material_program grime_program(const material_program& mp, const weather_grime::layer& layer)
+			{
+				auto out = mp;
+				for (auto& texture : out.textures)
+				{
+					if (texture.name == "gWeatherColorMap")
+					{
+						texture.image = layer.color_map;
+					}
+					else if (texture.name == "gWeatherNormalMap")
+					{
+						texture.image = layer.normal_map;
+					}
+					else if (texture.name == "gWeatherGlossMap")
+					{
+						texture.image = layer.gloss_map;
+					}
+				}
+				write_float(out, find_variable(out, "weatherHarshness"), 0, 0.0f);
+
+				const auto* lighting = mp.program->find_cbuffer("LightingGlobals");
+				const auto* binding = mp.program->find_binding("LightingGlobals", sit_cbuffer);
+				if (!lighting || !binding)
+				{
+					throw std::runtime_error("the weather layer has no LightingGlobals");
+				}
+				for (const auto& v : lighting->variables)
+				{
+					if (v.name != "weather")
+					{
+						continue;
+					}
+					CoreWeatherConsts weather{};
+					weather.weatherTile = layer.tiling;
+					weather.weatherVector[2] = 1.0f;
+					std::ranges::copy(layer.tint, weather.weatherTint);
+					for (auto& [slot, data] : out.cbuffers)
+					{
+						if (slot == binding->bind_point && v.offset + sizeof(weather) <= data.size())
+						{
+							std::memcpy(data.data() + v.offset, &weather, sizeof(weather));
+						}
+					}
+				}
+				return out;
+			}
+
 			bool reads_weather(const material_program& mp)
 			{
 				if (!mp.program)
@@ -1237,6 +1290,22 @@ namespace zonetool::t7
 					}
 				});
 				return out;
+			}
+
+			void blend_surface(surface& base, const surface& over, const float amount)
+			{
+				auto length = 0.0f;
+				for (auto c = 0; c < 3; c++)
+				{
+					base.albedo[c] = std::lerp(base.albedo[c], over.albedo[c], amount);
+					base.normal[c] = std::lerp(base.normal[c], over.normal[c], amount);
+					length += base.normal[c] * base.normal[c];
+				}
+				for (auto& c : base.normal)
+				{
+					c /= std::max(std::sqrt(length), 1e-6f);
+				}
+				base.gloss = std::lerp(base.gloss, over.gloss, amount);
 			}
 
 			std::vector<surface> decode_surface(const std::vector<texel_out>& same)
@@ -3175,7 +3244,7 @@ namespace zonetool::t7
 
 				p.decal = inf.cls == surface_class::decal;
 				p.alpha_test = mp.taint.discard_textures.any() || surface_alpha_test;
-				if (reads_weather(mp) || (p.forward_emissive && reads_weather(lit)))
+				if (!uses_grime(material, mp) && (reads_weather(mp) || (p.forward_emissive && reads_weather(lit))))
 				{
 					ZONETOOL_INFO("%s material %s: its shader reads BO3's weather constants (rain, wind), which the bake has at 0",
 						inf.model ? "model" : "world", describe_material(material).data());
@@ -6102,6 +6171,10 @@ namespace zonetool::t7
 				constexpr std::uint32_t bake_cache_revision = 7;
 				fingerprint fp;
 				fp.add_value(bake_cache_revision).add_value(max_image_size());
+				if (weather_grime::find(material))
+				{
+					fp.add_value(weather_grime::fingerprint_of(material));
+				}
 				if (material && readable(material, sizeof(Material)))
 				{
 					if (material->name)
@@ -6557,7 +6630,31 @@ namespace zonetool::t7
 			const grid top{ p.width, p.height, p.uv_origin[0], p.uv_origin[1], p.uv_span[0], p.uv_span[1], 0 };
 			const auto first_tile = tiles_of(p.width, p.height).front();
 			auto& pack_checked = wk.pack_checked[p.surface ? 1 : 0];
-			auto gpu_pack = gpu && eval.prepare(top, first_tile) && gpu->can_pack() && pack_checked >= 0;
+
+			std::optional<evaluator> grime_eval;
+			material_program grime_mp{};
+			std::vector<std::vector<float>> grime_levels;
+			if (!p.surface && !p.decal && uses_grime(material, mp))
+			{
+				grime_mp = grime_program(mp, *weather_grime::find(material));
+				grime_eval.emplace(wk, material, grime_mp, overrides);
+
+				std::vector<std::array<float, 3>> normals(static_cast<std::size_t>(p.width) * p.height);
+				for (const auto& t : tiles_of(p.width, p.height))
+				{
+					const auto surf = decode_gbuffer(eval.run(top, t), nullptr, t, false);
+					for (std::size_t i = 0; i < surf.size(); i++)
+					{
+						std::ranges::copy(surf[i].normal, normals[(t.y + i / t.width) * p.width + t.x + i % t.width].begin());
+					}
+				}
+				grime_levels = weather_grime::coverage_levels(material,
+					{ p.width, p.height, { p.uv_origin[0], p.uv_origin[1] }, { p.uv_span[0], p.uv_span[1] }, !p.windowed },
+					{ read_float(mp, find_variable(mp, "weatherThreshold"), 0), read_float(mp, find_variable(mp, "weatherHarshness"), 0) },
+					normals, levels);
+			}
+
+			auto gpu_pack = !grime_eval && gpu && eval.prepare(top, first_tile) && gpu->can_pack() && pack_checked >= 0;
 			if (gpu_pack && !pack_checked)
 			{
 				timed _(stage_ns.gpu);
@@ -6679,6 +6776,14 @@ namespace zonetool::t7
 
 						timed _(stage_ns.pack);
 						auto surf = p.surface ? decode_surface(same) : decode_gbuffer(same, p.coloured_specular ? &other : nullptr, t, p.decal);
+						if (grime_eval)
+						{
+							const auto grime = decode_gbuffer(grime_eval->run(g, t), nullptr, t, false);
+							for (std::size_t i = 0; i < surf.size(); i++)
+							{
+								blend_surface(surf[i], grime[i], grime_levels[level][(t.y + i / t.width) * w + t.x + i % t.width]);
+							}
+						}
 
 						parallel_for(t.height, [&](const std::uint32_t ly, std::uint32_t)
 						{

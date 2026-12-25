@@ -4486,16 +4486,33 @@ namespace zonetool::t7
 		float windSpeed;
 		float weatherPitch;
 		float weatherYaw;
+		float weatherPitch2;
+		float weatherYaw2;
 		float weatherTiling;
 		vec3_t weatherTint;
 		vec3_t weatherTint2;
-		char __pad0[8];
 		GfxImage* weatherGlossMap;
 		GfxImage* weatherColorMap;
 		GfxImage* weatherNormalMap;
 		GfxImage* weatherGlossMap2;
 		GfxImage* weatherColorMap2;
 		GfxImage* weatherNormalMap2;
+	};
+
+	struct CoreWeatherConsts
+	{
+		float rain;
+		float windSpeed;
+		float windDirSin;
+		float windDirCos;
+		float weatherTile;
+		float weatherVector[3];
+		float weatherVector2[3];
+		float padding0;
+		float weatherTint[3];
+		float padding1;
+		float weatherTint2[3];
+		float padding2;
 	};
 
 	struct GfxVisDynamic

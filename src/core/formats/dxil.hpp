@@ -25,6 +25,21 @@ namespace dxil
 		part_dxbc = 0x43425844,
 		part_dxil = 0x4C495844,
 		part_stat = 0x54415453,
+		part_shex = 0x58454853,
+		part_shdr = 0x52444853,
+	};
+
+	enum program_kind : std::uint32_t
+	{
+		program_pixel = 0,
+		program_vertex = 1,
+		program_geometry = 2,
+		program_hull = 3,
+		program_domain = 4,
+		program_compute = 5,
+		program_library = 6,
+		program_mesh = 13,
+		program_amplification = 14,
 	};
 
 	struct container_header
@@ -308,7 +323,10 @@ namespace dxil
 		bitcode_module module{};
 	};
 
-	std::optional<std::span<const std::uint8_t>> find_bitcode(const std::uint8_t* data, std::size_t size);
+	std::optional<std::string_view> find_container(std::string_view data);
+	const char* get_stage_name(std::string_view container);
+	void sign_container(std::string& container);
+	std::optional<std::span<const std::uint8_t>> find_bitcode(const std::uint8_t* data, std::size_t size, bool reflection = true);
 	bitcode_module read_module(const std::uint8_t* data, std::size_t size);
 	std::vector<cbuffer> read_cbuffers(const std::uint8_t* data, std::size_t size);
 	std::vector<cbuffer> read_structured_buffers(const std::uint8_t* data, std::size_t size);

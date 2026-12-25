@@ -46,6 +46,7 @@ namespace zonetool::t7
 				constexpr unsigned char iw7_sort_forward_opaque = 3;
 				constexpr unsigned char iw7_sort_trans_behind_glass = 25;
 				constexpr unsigned char iw7_sort_trans = 26;
+				constexpr unsigned char iw7_sort_trans_on_glass = 27;
 				constexpr unsigned char iw7_sort_emissive_fx = 30;
 				constexpr unsigned char iw7_sort_foam = 38;
 
@@ -141,6 +142,17 @@ namespace zonetool::t7
 					ZONETOOL_INFO("world materials: BO3 decal layer -> IW7 sort key%s", summary.data());
 				}
 
+				unsigned char blend_sort_key(const Material* material)
+				{
+					const auto bo3 = bake::bo3_template(material);
+					if (bo3.starts_with("glass"))
+					{
+						return iw7_sort_trans;
+					}
+
+					return bo3.starts_with("lit_transparent_advanced") ? iw7_sort_trans_on_glass : iw7_sort_trans_behind_glass;
+				}
+
 				info classify(const Material* material)
 				{
 					info result{};
@@ -186,7 +198,7 @@ namespace zonetool::t7
 					else if (bucket == t7_bucket_lit_trans || bucket == t7_bucket_lit_post_resolve)
 					{
 						result.cls = surface_class::trans;
-						result.sort_key = iw7_sort_trans;
+						result.sort_key = blend_sort_key(material);
 						result.camera_region = iw7_region_lit_trans;
 					}
 					else if (bucket == t7_bucket_emissive_fx)
@@ -321,7 +333,7 @@ namespace zonetool::t7
 					else if (bucket == t7_bucket_lit_trans || bucket == t7_bucket_lit_post_resolve)
 					{
 						result.cls = surface_class::trans;
-						result.sort_key = bake::bo3_template(material).starts_with("lit_transparent_nocull") ? iw7_sort_trans_behind_glass : iw7_sort_trans;
+						result.sort_key = blend_sort_key(material);
 						result.camera_region = bake::additive_decal(material) ? iw7_region_lit_decal : iw7_region_lit_trans;
 					}
 					else if (bucket == t7_bucket_emissive_fx)

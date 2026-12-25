@@ -5618,7 +5618,9 @@ namespace zonetool::jup
 	struct MaterialShaderProgram
 	{
 		void* shader;
-		char unknown8[0x10];
+		std::uint64_t unknown8;
+		unsigned int bytecodeSize;
+		unsigned int unknown14;
 		GfxShaderLoadDef loadDef;
 		char unknown28[0x20];
 	}; assert_sizeof(MaterialShaderProgram, 0x48);

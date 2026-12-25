@@ -6600,7 +6600,9 @@ namespace zonetool::sat
 		std::uint64_t unknown8;
 		void* shader;
 		GfxShaderLoadDef loadDef;
-		char unknown28[0x48];
+		unsigned int unknown28;
+		unsigned int bytecodeSize;
+		char unknown30[0x40];
 	}; assert_sizeof(MaterialShader, 0x70);
 
 	struct MaterialTechnique

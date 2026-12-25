@@ -1317,39 +1317,54 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 			{
 				const auto& a = volumes[left].dimensions;
 				const auto& b = volumes[right].dimensions;
-				return std::tie(a[2], a[1], a[0]) > std::tie(b[2], b[1], b[0]);
+				return a[0] * a[1] * a[2] > b[0] * b[1] * b[2];
 			});
 
-			auto x = 0u, y = 0u, z = 0u;
-			auto row_height = 0u, layer_depth = 0u;
+			std::vector<std::uint64_t> rows;
+			std::map<std::array<unsigned int, 3>, unsigned int> first_rows;
 			for (const auto index : order)
 			{
 				auto& volume = volumes[index];
-				if (x + volume.dimensions[0] > width)
+				const auto [size_x, size_y, size_z] = volume.dimensions;
+				auto& row = first_rows[{size_x, size_y, size_z}];
+				for (auto placed = false; !placed; row += placed ? 0 : 1)
 				{
-					x = 0;
-					y += row_height;
-					row_height = 0;
-				}
+					const auto y = row % width;
+					const auto z = row / width;
+					if (y + size_y > width)
+					{
+						continue;
+					}
 
-				if (y + volume.dimensions[1] > width)
-				{
-					x = 0;
-					y = 0;
-					z += layer_depth;
-					row_height = 0;
-					layer_depth = 0;
-				}
+					rows.resize(std::max<std::size_t>(rows.size(), (z + size_z) * width));
+					auto used = 0ull;
+					for (auto i = 0u; i < size_y * size_z; i++)
+					{
+						used |= rows[(z + i / size_y) * width + y + i % size_y];
+					}
 
-				volume.start[0] = x;
-				volume.start[1] = y;
-				volume.start[2] = z;
-				x += volume.dimensions[0];
-				row_height = std::max(row_height, volume.dimensions[1]);
-				layer_depth = std::max(layer_depth, volume.dimensions[2]);
+					for (auto x = 0u; x + size_x <= width && !placed; x++)
+					{
+						const auto cells = ((1ull << size_x) - 1) << x;
+						if (used & cells)
+						{
+							continue;
+						}
+
+						for (auto i = 0u; i < size_y * size_z; i++)
+						{
+							rows[(z + i / size_y) * width + y + i % size_y] |= cells;
+						}
+
+						volume.start[0] = x;
+						volume.start[1] = y;
+						volume.start[2] = z;
+						placed = true;
+					}
+				}
 			}
 
-			return z + layer_depth;
+			return static_cast<unsigned int>(rows.size() / width);
 		}
 
 		sh_probe sample_instance_probes(const std::vector<sh_probe>& probes, const GfxGpuLightGridProbePosition* positions,
@@ -1380,6 +1395,32 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 			for (auto& value : result)
 			{
 				value /= total;
+			}
+
+			return result;
+		}
+
+		std::array<float, 3> get_probe_variation(const std::vector<sh_probe>& probes, const GfxGpuLightGridProbePosition* positions,
+			const GfxStaticModelDrawInst& inst, const light_grid_volume& volume, const sh_probe& fallback)
+		{
+			std::array<float, 3> result{};
+			for (auto a = 0; a < 3; a++)
+			{
+				auto line = volume;
+				for (auto i = 0; i < 3; i++)
+				{
+					line.dimensions[i] = i == a ? 2 : 1;
+				}
+
+				const auto first = sample_instance_probes(probes, positions, inst, light_grid_volume_point(line, 0, 0, 0), fallback);
+				const auto last = sample_instance_probes(probes, positions, inst,
+					light_grid_volume_point(line, a == 0, a == 1, a == 2), fallback);
+				for (auto channel = 0u; channel < 3; channel++)
+				{
+					const auto low = std::min(first[channel * 9], last[channel * 9]);
+					const auto high = std::max(first[channel * 9], last[channel * 9]);
+					result[a] = std::max(result[a], high > 0.0f ? (high - low) / high : 0.0f);
+				}
 			}
 
 			return result;
@@ -1854,8 +1895,19 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 				baked_count += baked[i] ? 1u : 0u;
 			}
 
+			std::vector<std::array<float, 3>> variation(instance_count);
+			for (auto i = 0u; i < instance_count; i++)
+			{
+				const auto& inst = asset->dpvs.smodelDrawInsts[i];
+				if (inst.unk2 != 0)
+				{
+					variation[i] = get_probe_variation(probes, source.gpuVisibleProbePositions, inst, volumes[i], fallback);
+				}
+			}
+
 			const auto width = 64u;
 			auto spacing = 128.0f;
+			auto max_variation = 0.1f;
 			auto depth = 0u;
 			while (true)
 			{
@@ -1867,7 +1919,8 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 					for (auto a = 0; a < 3; a++)
 					{
 						const auto extent = volume.box_size[a] * volume.placement.scale;
-						volume.dimensions[a] = single_probe ? 1 : std::clamp(static_cast<unsigned int>(std::ceil(extent / volume_spacing)), 1u, 8u);
+						const auto min_dimension = variation[i][a] > max_variation ? 2u : 1u;
+						volume.dimensions[a] = single_probe ? 1 : std::clamp(static_cast<unsigned int>(std::ceil(extent / volume_spacing)), min_dimension, 8u);
 					}
 				}
 
@@ -1878,6 +1931,7 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 				}
 
 				spacing *= 1.25f;
+				max_variation *= 1.25f;
 			}
 
 			auto* atlas = allocator.allocate<target::GfxLightGridVolumeAtlasDataTemp>();
@@ -1960,8 +2014,8 @@ namespace zonetool::iw7::converter::iw8::gfxworld
 				vertex_lit_count += vertex_samples ? 1u : 0u;
 			}
 
-			ZONETOOL_INFO("gfxworld \"%s\": %u light grid volumes (%u from the world light grid), %u volume probes, atlas %ux%ux%u, spacing %.0f",
-				asset->name, instance_count, baked_count, first_probe, width, width, depth, spacing);
+			ZONETOOL_INFO("gfxworld \"%s\": %u light grid volumes (%u from the world light grid), %u volume probes, atlas %ux%ux%u, spacing %.0f, variation %.2f",
+				asset->name, instance_count, baked_count, first_probe, width, width, depth, spacing, max_variation);
 			ZONETOOL_INFO("gfxworld \"%s\": %u baked static models outside the world light grid use their own lighting (%u vertices)",
 				asset->name, vertex_lit_count, stats.vertices);
 			if (stats.outside_lightmap || stats.invalid_direction)

@@ -28,6 +28,7 @@
 #include <utils/io.hpp>
 #include <utils/string.hpp>
 #include "assets/static_model_clusters.hpp"
+#include "assets/weather_grime.hpp"
 #include "parallel.hpp"
 
 #include <iw7/assets/fxworld.hpp>
@@ -1784,6 +1785,7 @@ rotate_object()
 				}
 				auto* render_world = split_static_models(gfx_world, model_memory, split);
 				const auto& exposure = exposure_zones::build(gfx_world);
+				weather_grime::prepare(render_world);
 				gfxworld::dump(render_world);
 				world_material::dump_all(render_world);
 

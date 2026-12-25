@@ -4,11 +4,14 @@
 #include "material.hpp"
 
 #include "gfximage.hpp"
+#include "native_material.hpp"
 
 #include <iw9/zone/loader.hpp>
 
 #include <game.hpp>
 #include <io/game_files.hpp>
+#include <utils/flags.hpp>
+#include <formats/dxil_rebind.hpp>
 
 #include <DirectXPackedVector.h>
 #include <objidl.h>
@@ -152,8 +155,7 @@ namespace zonetool::iw8::converter::iw9::material
 			stock.sort_key = material->sortKey;
 			stock.unknown17 = material->unknown17;
 			stock.unknown1A = material->unknown1A;
-			std::memcpy(stock.unknown40, material->unknown40, sizeof(stock.unknown40));
-			stock.layer_count = popcount_layers(static_cast<unsigned char>(material->unknown40[3]));
+			stock.layer_count = popcount_layers(static_cast<unsigned char>(material->constantMask[0] >> 24));
 
 			for (auto i = 0; material->textureTable && i < material->textureCount; i++)
 			{
@@ -1153,7 +1155,7 @@ namespace zonetool::iw8::converter::iw9::material
 			result->sortKey = 6;
 			result->textureAtlasRowCount = 1;
 			result->textureAtlasColumnCount = 1;
-			result->unknown58 = 0x18;
+			result->packedDataSize = 0x18;
 
 			constexpr std::uint64_t techset_scope_ui_stencil = 0x5DE6A58CCCBD61BE;
 			result->techniqueSet = allocator.allocate<target::MaterialTechniqueSet>();
@@ -1191,9 +1193,7 @@ namespace zonetool::iw8::converter::iw9::material
 			result->sortKey = 0x1E;
 			result->textureAtlasRowCount = 1;
 			result->textureAtlasColumnCount = 1;
-			result->unknown40[10] = 0x08;
-			result->unknown40[22] = 0x04;
-			result->unknown58 = 0x2C;
+			result->packedDataSize = 0x2C;
 
 			constexpr std::uint64_t techset_2d = 0x64804A97DAD66DC8;
 			result->techniqueSet = allocator.allocate<target::MaterialTechniqueSet>();
@@ -1209,6 +1209,7 @@ namespace zonetool::iw8::converter::iw9::material
 			result->constantTable = allocator.allocate_array<target::MaterialConstantDef>(1);
 			result->constantTable[0].index = 0x4C;
 			std::fill_n(result->constantTable[0].literal, 4, 1.0f);
+			set_slot_masks(result);
 			return result;
 		}
 
@@ -2119,8 +2120,8 @@ namespace zonetool::iw8::converter::iw9::material
 			{
 				convert_layer_constants(asset, result, textures);
 			}
-			std::memcpy(result->unknown40, stock.unknown40, sizeof(result->unknown40));
-			result->unknown58 = 24 + 16 * result->constantCount + 4 * result->textureCount;
+			set_slot_masks(result);
+			result->packedDataSize = 24 + 16 * result->constantCount + 4 * result->textureCount;
 			return result;
 		}
 
@@ -2242,65 +2243,11 @@ float4 ps_main(ps_input input) : SV_Target0
 			return hash ? hash : 1u;
 		}
 
-		HMODULE load_dxcompiler()
-		{
-			if (const auto loaded = LoadLibraryW(L"dxcompiler.dll"))
-			{
-				LoadLibraryW(L"dxil.dll");
-				return loaded;
-			}
-
-			std::filesystem::path kits_root;
-			wchar_t reg_path[MAX_PATH]{};
-			DWORD reg_size = sizeof(reg_path);
-			if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows Kits\\Installed Roots", L"KitsRoot10",
-					RRF_RT_REG_SZ, nullptr, reg_path, &reg_size) == ERROR_SUCCESS)
-			{
-				kits_root = reg_path;
-			}
-			else if (wchar_t pf86[MAX_PATH]{}; GetEnvironmentVariableW(L"ProgramFiles(x86)", pf86, MAX_PATH))
-			{
-				kits_root = std::filesystem::path(pf86) / L"Windows Kits" / L"10";
-			}
-
-			const auto bin_dir = kits_root / L"bin";
-			std::vector<std::filesystem::path> versions;
-			std::error_code ec;
-			for (const auto& entry : std::filesystem::directory_iterator(bin_dir, ec))
-			{
-				if (entry.is_directory(ec))
-				{
-					const auto candidate = entry.path() / L"x64" / L"dxcompiler.dll";
-					if (std::filesystem::exists(candidate, ec))
-					{
-						versions.push_back(entry.path() / L"x64");
-					}
-				}
-			}
-
-			std::ranges::sort(versions, [](const auto& a, const auto& b) { return a.parent_path().filename() > b.parent_path().filename(); });
-			for (const auto& dir : versions)
-			{
-				const auto dxil_path = dir / L"dxil.dll";
-				if (std::filesystem::exists(dxil_path, ec))
-				{
-					LoadLibraryW(dxil_path.c_str());
-				}
-
-				if (const auto handle = LoadLibraryW((dir / L"dxcompiler.dll").c_str()))
-				{
-					return handle;
-				}
-			}
-
-			return nullptr;
-		}
-
 		const std::vector<std::uint8_t>& compile_smodel_effect_ps_dxil()
 		{
 			static const auto bytecode = []() -> std::vector<std::uint8_t>
 			{
-				const auto module = load_dxcompiler();
+				const auto module = dxil::load_compiler(iw9_folder());
 				if (!module)
 				{
 					throw std::runtime_error("cannot load dxcompiler.dll for IW9 effect shader compilation");
@@ -2691,7 +2638,7 @@ float4 ps_main(ps_input input) : SV_Target0
 
 		std::vector<std::uint8_t> compile_hlsl_ps_dxil(const char* source_text, const std::initializer_list<const wchar_t*> extra_args)
 		{
-			const auto module = load_dxcompiler();
+			const auto module = dxil::load_compiler(iw9_folder());
 			if (!module)
 			{
 				throw std::runtime_error("cannot load dxcompiler.dll for IW9 custom shader compilation");
@@ -3240,7 +3187,7 @@ ps_output ps_main(ps_input input)
 		std::vector<std::uint8_t> patch_dxil_shader(const void* program_data, const unsigned int program_size, const std::string& label,
 			const std::function<std::string(const std::string&)>& patch_ir)
 		{
-			const auto compiler_module = load_dxcompiler();
+			const auto compiler_module = dxil::load_compiler(iw9_folder());
 			const auto validator_module = GetModuleHandleW(L"dxil.dll");
 			if (!compiler_module || !validator_module)
 			{
@@ -3551,6 +3498,79 @@ ps_output ps_main(ps_input input)
 			return loaded ? loaded : asset;
 		}
 
+		const native_material* find_native(const Material* asset)
+		{
+			if (utils::flags::has_flag("stock_techsets") || is_h1_ocean_material(asset) || is_water_material(asset) || is_shadow_caster_material(asset)
+				|| (asset->surfaceFlags & SURFACE_FLAG_SKY) != 0 || has_flag_wind(asset, get_techset_features(asset)))
+			{
+				return nullptr;
+			}
+
+			const native_query query
+			{
+				.material_type = convert_material_type(asset->materialType),
+				.camera_region = convert_camera_region(asset->cameraRegion),
+				.two_sided = (get_techset_features(asset) & TECHSET_FEATURE_TWO_SIDED) != 0 || has_techset_substring(asset, "_2s"),
+				.layer_count = get_layer_count(get_textures(asset)),
+			};
+			return find_native_material(asset, query, stock_materials(), stock_techset_zone);
+		}
+
+		const GfxImage* find_texture(const Material* asset, const int index)
+		{
+			for (auto i = 0; asset->textureTable && i < asset->textureCount; i++)
+			{
+				if (asset->textureTable[i].index == index && asset->textureTable[i].image && asset->textureTable[i].image->name)
+				{
+					return asset->textureTable[i].image;
+				}
+			}
+
+			return nullptr;
+		}
+
+		target::Material* convert_native(const Material* asset, const native_material& native, utils::memory::allocator& allocator)
+		{
+			auto* result = convert(asset, native.stock, {}, allocator);
+			result->textureCount = static_cast<unsigned char>(native.textures.size());
+			result->textureTable = allocator.allocate_array<target::MaterialTextureDef>(result->textureCount);
+			for (std::size_t i = 0; i < native.textures.size(); i++)
+			{
+				const auto& slot = native.textures[i];
+				const auto* image = find_texture(asset, slot.source);
+				if (!image)
+				{
+					ZONETOOL_WARNING("material \"%s\": texture %u is missing", asset->name, static_cast<unsigned int>(slot.source));
+				}
+
+				result->textureTable[i].index = slot.target;
+				result->textureTable[i].image = image ? convert_image(image, allocator) : image_reference(builtin_image("$black"), allocator);
+			}
+
+			result->constantCount = static_cast<unsigned char>(native.constants.size() + 1);
+			result->constantTable = allocator.allocate_array<target::MaterialConstantDef>(result->constantCount);
+			for (std::size_t i = 0; i < native.constants.size(); i++)
+			{
+				const auto& slot = native.constants[i];
+				const auto* literal = find_constant<vec4_t>(asset, slot.source);
+				if (literal)
+				{
+					std::memcpy(result->constantTable[i].literal, literal, sizeof(vec4_t));
+				}
+				else
+				{
+					ZONETOOL_WARNING("material \"%s\": constant %u is missing", asset->name, static_cast<unsigned int>(slot.source));
+				}
+
+				result->constantTable[i].index = slot.target;
+			}
+
+			result->constantTable[native.constants.size()] = native.lighting_flags;
+			set_slot_masks(result);
+			result->packedDataSize = 24 + 16 * result->constantCount + 4 * result->textureCount;
+			return result;
+		}
+
 		const stock_material* find_stock_template(const Material* asset)
 		{
 			if (asset->decalVolumeMaterial || is_2d_material(asset) || is_compass_material(asset) || is_scope_ui_stencil_material(asset))
@@ -3558,7 +3578,8 @@ ps_output ps_main(ps_input input)
 				return nullptr;
 			}
 
-			return find_stock_material(asset, get_textures(asset));
+			const auto* native = find_native(asset);
+			return native ? &native->stock : find_stock_material(asset, get_textures(asset));
 		}
 	}
 
@@ -3582,6 +3603,11 @@ ps_output ps_main(ps_input input)
 		const auto result = allocator.allocate<target::Material>();
 		result->name = name(asset->name);
 		return result;
+	}
+
+	bool is_native(const Material* asset)
+	{
+		return asset && find_native(loaded_material(asset));
 	}
 
 	unsigned char camera_region(const Material* asset)
@@ -3647,6 +3673,11 @@ ps_output ps_main(ps_input input)
 		if (!asset->techniqueSet)
 		{
 			ZONETOOL_WARNING("material \"%s\": the source material is not loaded, it uses a stock template without textures", asset->name);
+		}
+
+		if (const auto* native = find_native(asset))
+		{
+			return convert_native(asset, *native, allocator);
 		}
 
 		warn_dropped_textures(asset);
@@ -3765,9 +3796,7 @@ ps_output ps_main(ps_input input)
 			result->unknown16 = 2;
 			result->textureAtlasRowCount = 1;
 			result->textureAtlasColumnCount = 1;
-			result->unknown40[10] = 0x01;
-			result->unknown40[23] = 0x03;
-			result->unknown58 = 0x30;
+			result->packedDataSize = 0x30;
 
 			constexpr std::uint64_t sky_techset = 0x0BCEC1A222D7854D;
 			result->techniqueSet = dump_alloc.allocate<target::MaterialTechniqueSet>();
@@ -3806,6 +3835,7 @@ ps_output ps_main(ps_input input)
 			result->constantTable[0].literal[0] = sky_intensity;
 			const auto mode = 3u;
 			std::memcpy(&result->constantTable[0].literal[1], &mode, sizeof(mode));
+			set_slot_masks(result);
 
 			target::material::dump(result);
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_MATERIAL), target::xhash_name(result->name));
@@ -3818,6 +3848,7 @@ ps_output ps_main(ps_input input)
 
 	void dump_donor_techsets()
 	{
+		finish_native_materials(dump_shaders);
 		if (donor_techsets.empty() && !needs_smodel_effect_techset && !needs_h1_ocean_techset
 			&& !needs_h1_ocean_foam_techset && !needs_world_blend_vc_techset && !needs_world_vertex_alpha_techset
 			&& !needs_world_vertex_add_techset && !needs_world_vertex_add_2s_techset)

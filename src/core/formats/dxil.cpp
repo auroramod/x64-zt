@@ -1,6 +1,8 @@
 #include <std_include.hpp>
 #include "dxil.hpp"
 
+#include <tomcrypt.h>
+
 namespace dxil
 {
 	namespace
@@ -1039,7 +1041,85 @@ namespace dxil
 		this->module.metadata.push_back(std::move(metadata));
 	}
 
-	std::optional<std::span<const std::uint8_t>> find_bitcode(const std::uint8_t* data, const std::size_t size)
+	std::optional<std::string_view> find_container(const std::string_view data)
+	{
+		constexpr auto stream_header_size = 0x18;
+		for (const auto offset : {0, stream_header_size})
+		{
+			if (data.size() < offset + sizeof(container_header))
+			{
+				continue;
+			}
+
+			const auto header = read_struct<container_header>(reinterpret_cast<const std::uint8_t*>(data.data()), data.size(), offset);
+			if (header.magic == part_dxbc && header.size <= data.size() - offset)
+			{
+				return data.substr(offset, header.size);
+			}
+		}
+
+		return {};
+	}
+
+	const char* get_stage_name(const std::string_view container)
+	{
+		const auto data = reinterpret_cast<const std::uint8_t*>(container.data());
+		const auto header = read_struct<container_header>(data, container.size(), 0);
+		for (auto i = 0u; i < header.part_count; i++)
+		{
+			const auto offset = read_struct<std::uint32_t>(data, container.size(), sizeof(container_header) + i * sizeof(std::uint32_t));
+			const auto part = read_struct<part_header>(data, container.size(), offset);
+			if (part.fourcc != part_dxil && part.fourcc != part_shex && part.fourcc != part_shdr)
+			{
+				continue;
+			}
+
+			switch (read_struct<std::uint32_t>(data, container.size(), offset + sizeof(part_header)) >> 16)
+			{
+			case program_pixel: return "ps";
+			case program_vertex: return "vs";
+			case program_geometry: return "gs";
+			case program_hull: return "hs";
+			case program_domain: return "ds";
+			case program_compute: return "cs";
+			case program_library: return "ls";
+			case program_mesh: return "ms";
+			case program_amplification: return "as";
+			}
+		}
+
+		throw error("container has no known program");
+	}
+
+	void sign_container(std::string& container)
+	{
+		if (container.size() < sizeof(container_header))
+		{
+			throw error("container is too small");
+		}
+
+		constexpr std::size_t block_size = 64;
+		const auto hashed = std::string_view(container).substr(offsetof(container_header, major_version));
+		const auto tail = hashed.substr(hashed.size() / block_size * block_size);
+		const auto bit_count = static_cast<std::uint32_t>(hashed.size() * 8);
+		const auto end_word = (bit_count >> 2) | 1;
+
+		std::string padding(tail.size() >= block_size - 8 ? block_size * 2 : block_size, '\0');
+		const auto length_offset = padding.size() - block_size;
+		const auto tail_offset = length_offset ? 0 : sizeof(bit_count);
+		std::memcpy(padding.data() + tail_offset, tail.data(), tail.size());
+		padding[tail_offset + tail.size()] = '\x80';
+		std::memcpy(padding.data() + length_offset, &bit_count, sizeof(bit_count));
+		std::memcpy(padding.data() + padding.size() - sizeof(end_word), &end_word, sizeof(end_word));
+
+		hash_state state;
+		md5_init(&state);
+		md5_process(&state, reinterpret_cast<const std::uint8_t*>(hashed.data()), static_cast<unsigned long>(hashed.size() - tail.size()));
+		md5_process(&state, reinterpret_cast<const std::uint8_t*>(padding.data()), static_cast<unsigned long>(padding.size()));
+		std::memcpy(container.data() + offsetof(container_header, digest), state.md5.state, sizeof(container_header::digest));
+	}
+
+	std::optional<std::span<const std::uint8_t>> find_bitcode(const std::uint8_t* data, const std::size_t size, const bool reflection)
 	{
 		const auto header = read_struct<container_header>(data, size, 0);
 		if (header.magic != part_dxbc || header.size > size)
@@ -1053,7 +1133,7 @@ namespace dxil
 			const auto offset = read_struct<std::uint32_t>(data, header.size, sizeof(container_header) + i * sizeof(std::uint32_t));
 			const auto part = read_struct<part_header>(data, header.size, offset);
 			const auto part_data = offset + sizeof(part_header);
-			if (part.size > header.size - part_data || (part.fourcc != part_stat && part.fourcc != part_dxil))
+			if (part.size > header.size - part_data || ((!reflection || part.fourcc != part_stat) && part.fourcc != part_dxil))
 			{
 				continue;
 			}
