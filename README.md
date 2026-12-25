@@ -11,7 +11,9 @@ Each arrow is one `--target` port. You can "chain" port stuff, so a IW7 map can 
 
 ![x64-zt conversion graph](.github/assets/conversion.svg)
 
-The [x64-zt documentation](https://docs.auroramod.dev/x64-zt#game-conversion-support) has more information about asset conversion.
+A star on an arrow marks a native shader conversion process, which basically means tldr it is converting the accurate DirectX shaders (including different versions DXBC) from the source engine to target engine in the highest quality achievable. This is a work in progress rework for most games to get rid of donors and low quality ports.
+
+The [x64-zt documentation](https://docs.auroramod.dev/x64-zt#game-conversion-support) has more information about asset conversion and how to get started very easily.
 
 ## Quick start
 
