@@ -201,6 +201,99 @@ namespace zonetool::iw7::converter::iw8::havok
 			return types;
 		}
 
+		std::vector<::havok::tagfile::type_info> make_fx_shape_schema()
+		{
+			std::vector<::havok::tagfile::type_info> types;
+			types.reserve(86);
+			types.emplace_back();
+			types.push_back({"hkTuple", {{"tT0", 2u}, {"tT1", 3u}, {"tT2", 4u}, {"tT3", 4u}, {"tT4", 4u}, {"tT5", 4u}, {"tT6", 4u}, {"tT7", 4u}}, 0u, 0x7u, 0u, 0u, 32u, 8u, 0x29u, 0u, 2u, 0x033a3034u, true, {{"0", 32u, 0u, 2u}, {"1", 32u, 16u, 3u}}});
+			types.push_back({"hkArray", {{"tT", 5u}, {"tAllocator", 6u}}, 0u, 0x8u, 5u, 0u, 16u, 8u, 0x2bu, 0u, 3u, 0xf8129717u, true, {{"m_data", 34u, 0u, 7u}, {"m_size", 34u, 8u, 8u}, {"m_capacityAndFlags", 34u, 12u, 8u}}});
+			types.push_back({"hkArray", {{"tT", 9u}, {"tAllocator", 6u}}, 0u, 0x8u, 9u, 0u, 16u, 8u, 0x2bu, 0u, 3u, 0x01575b94u, true, {{"m_data", 34u, 0u, 10u}, {"m_size", 34u, 8u, 8u}, {"m_capacityAndFlags", 34u, 12u, 8u}}});
+			types.push_back({"void", {}, 0u, 0x0u, 0u, 0u, 0u, 0u, 0x19u, 1u, 0u, 0x00000000u, false, {}});
+			types.push_back({"T*", {{"tT", 11u}}, 0u, 0x6u, 11u, 0u, 8u, 8u, 0x1bu, 0u, 0u, 0xf0164baeu, true, {}});
+			types.push_back({"hkContainerHeapAllocator", {}, 0u, 0x7u, 0u, 0u, 1u, 1u, 0x39u, 16u, 0u, 0x00000000u, false, {}});
+			types.push_back({"T*", {{"tT", 5u}}, 0u, 0x6u, 5u, 0u, 8u, 8u, 0x1bu, 64u, 0u, 0x00000000u, false, {}});
+			types.push_back({"int", {}, 0u, 0x8204u, 0u, 0u, 4u, 4u, 0x9u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"float", {}, 0u, 0x174605u, 0u, 0u, 4u, 4u, 0x9u, 0u, 0u, 0xbbff8fbcu, true, {}});
+			types.push_back({"T*", {{"tT", 9u}}, 0u, 0x6u, 9u, 0u, 8u, 8u, 0x1bu, 64u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hknpConvexShape", {}, 12u, 0x7u, 0u, 2u, 64u, 8u, 0x2du, 0u, 2u, 0x00000000u, false, {{"maxAllowedPenetration", 34u, 56u, 13u}, {"vertices", 34u, 58u, 14u}}});
+			types.push_back({"hknpShape", {}, 15u, 0x7u, 0u, 4u, 56u, 8u, 0x2du, 0u, 7u, 0x00000000u, false, {{"flags", 34u, 24u, 16u}, {"type", 34u, 26u, 17u}, {"numShapeKeyBits", 34u, 27u, 18u}, {"dispatchType", 32u, 28u, 19u}, {"convexRadius", 32u, 32u, 20u}, {"userData", 32u, 40u, 21u}, {"properties", 34u, 48u, 22u}}});
+			types.push_back({"hkHalf16", {}, 0u, 0x74605u, 0u, 0u, 2u, 2u, 0x29u, 0u, 1u, 0x00000000u, false, {{"value", 36u, 0u, 23u}}});
+			types.push_back({"hkRelArray", {{"tT", 24u}}, 0u, 0x8u, 24u, 0u, 4u, 2u, 0x2bu, 0u, 2u, 0x2b264726u, true, {{"size", 34u, 0u, 25u}, {"offset", 34u, 2u, 25u}}});
+			types.push_back({"hkReferencedObject", {}, 26u, 0x7u, 0u, 3u, 24u, 8u, 0x2du, 0u, 3u, 0x00000000u, false, {{"propertyBag", 36u, 8u, 27u}, {"memSizeAndFlags", 37u, 16u, 25u}, {"refCount", 37u, 18u, 25u}}});
+			types.push_back({"hkFlags", {{"tBITS", 28u}, {"tSTORAGE", 25u}}, 0u, 0x4004u, 0u, 0u, 2u, 2u, 0x29u, 0u, 1u, 0x00000000u, false, {{"storage", 34u, 0u, 25u}}});
+			types.push_back({"hkEnum", {{"tENUM", 29u}, {"tSTORAGE", 18u}}, 0u, 0x2004u, 0u, 0u, 1u, 1u, 0x29u, 0u, 1u, 0x00000000u, false, {{"storage", 36u, 0u, 18u}}});
+			types.push_back({"hkUint8", {}, 30u, 0x0u, 0u, 0u, 0u, 0u, 0x0u, 0u, 0u, 0xddd4337bu, true, {}});
+			types.push_back({"hkEnum", {{"tENUM", 31u}, {"tSTORAGE", 18u}}, 0u, 0x2004u, 0u, 0u, 1u, 1u, 0x29u, 0u, 1u, 0x00000000u, false, {{"storage", 36u, 0u, 18u}}});
+			types.push_back({"hkReal", {}, 9u, 0x0u, 0u, 0u, 0u, 0u, 0x0u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkUint64", {}, 32u, 0x0u, 0u, 0u, 0u, 0u, 0x0u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkRefPtr", {{"tTYPE", 33u}}, 0u, 0x6u, 33u, 0u, 8u, 8u, 0x2bu, 0u, 1u, 0x2f88000fu, true, {{"ptr", 36u, 0u, 34u}}});
+			types.push_back({"hkInt16", {}, 35u, 0x0u, 0u, 0u, 0u, 0u, 0x0u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkVector4f", {}, 0u, 0x428u, 9u, 0u, 16u, 16u, 0xbu, 0u, 0u, 0xb54aa116u, true, {}});
+			types.push_back({"hkUint16", {}, 36u, 0x0u, 0u, 0u, 0u, 0u, 0x0u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkBaseObject", {}, 0u, 0x7u, 0u, 0u, 8u, 8u, 0x39u, 144u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkPropertyBag", {}, 0u, 0x8u, 37u, 0u, 8u, 8u, 0x2bu, 0u, 1u, 0x00000000u, false, {{"bag", 35u, 0u, 38u}}});
+			types.push_back({"hknpShape::FlagsEnum", {}, 0u, 0x8204u, 0u, 0u, 4u, 4u, 0x9u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hknpShapeType::Enum", {}, 0u, 0x8204u, 0u, 0u, 4u, 4u, 0x9u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"unsigned char", {}, 0u, 0x2004u, 0u, 0u, 1u, 1u, 0x9u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hknpCollisionDispatchType::Enum", {}, 0u, 0x8204u, 0u, 0u, 4u, 4u, 0x9u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"unsigned long long", {}, 0u, 0x10004u, 0u, 0u, 8u, 8u, 0x9u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkRefCountedProperties", {}, 15u, 0x7u, 0u, 2u, 40u, 8u, 0x2du, 0u, 1u, 0x9d3e5900u, true, {{"entries", 34u, 24u, 39u}}});
+			types.push_back({"T*", {{"tT", 33u}}, 0u, 0x6u, 33u, 0u, 8u, 8u, 0x1bu, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"short", {}, 0u, 0x4204u, 0u, 0u, 2u, 2u, 0x9u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"unsigned short", {}, 0u, 0x4004u, 0u, 0u, 2u, 2u, 0x9u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkDefaultPropertyBag", {}, 0u, 0x7u, 0u, 1u, 72u, 8u, 0x2du, 0u, 3u, 0x00000000u, false, {{"propertyMap", 34u, 0u, 42u}, {"transientPropertyMap", 35u, 32u, 42u}, {"locked", 33u, 64u, 43u}}});
+			types.push_back({"T*", {{"tT", 37u}}, 0u, 0x6u, 37u, 0u, 8u, 8u, 0x1bu, 64u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkArray", {{"tT", 40u}, {"tAllocator", 6u}}, 0u, 0x8u, 40u, 0u, 16u, 8u, 0x2bu, 0u, 3u, 0xda43f5ffu, true, {{"m_data", 34u, 0u, 41u}, {"m_size", 34u, 8u, 8u}, {"m_capacityAndFlags", 34u, 12u, 8u}}});
+			types.push_back({"hkRefCountedProperties::Entry", {}, 0u, 0x7u, 0u, 0u, 16u, 8u, 0x29u, 0u, 3u, 0xf31715cau, true, {{"object", 32u, 0u, 44u}, {"key", 32u, 8u, 25u}, {"flags", 32u, 10u, 25u}}});
+			types.push_back({"T*", {{"tT", 40u}}, 0u, 0x6u, 40u, 0u, 8u, 8u, 0x1bu, 64u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkHashMap", {{"tKEY", 46u}, {"tVALUE", 47u}}, 45u, 0x7u, 0u, 0u, 32u, 8u, 0x39u, 16u, 0u, 0x00000000u, false, {}});
+			types.push_back({"bool", {}, 0u, 0x2002u, 0u, 0u, 1u, 1u, 0x9u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkRefPtr", {{"tTYPE", 15u}}, 0u, 0x6u, 15u, 0u, 8u, 8u, 0x2bu, 0u, 1u, 0x5a986a75u, true, {{"ptr", 36u, 0u, 48u}}});
+			types.push_back({"hkHashBase", {{"tITEM", 49u}}, 0u, 0x7u, 0u, 0u, 32u, 8u, 0x29u, 0u, 2u, 0x00000000u, false, {{"items", 34u, 0u, 50u}, {"index", 35u, 16u, 51u}}});
+			types.push_back({"hkPropertyId", {}, 0u, 0x7u, 0u, 0u, 8u, 8u, 0x29u, 0u, 196609u, 0x00000000u, false, {{"desc", 37u, 0u, 52u}}});
+			types.push_back({"hkReflect::Any", {}, 0u, 0x8u, 0u, 0u, 32u, 16u, 0x2bu, 0u, 3u, 0x00000000u, false, {{"type", 36u, 0u, 53u}, {"status", 36u, 8u, 30u}, {"buf", 36u, 16u, 54u}}});
+			types.push_back({"T*", {{"tT", 15u}}, 0u, 0x6u, 15u, 0u, 8u, 8u, 0x1bu, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkHashMapDetail::MapTuple", {{"tKEY", 46u}, {"tVALUE", 47u}}, 55u, 0x7u, 0u, 0u, 48u, 16u, 0x39u, 16u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkArray", {{"tT", 49u}, {"tAllocator", 6u}}, 0u, 0x8u, 49u, 0u, 16u, 8u, 0x2bu, 0u, 3u, 0x00000000u, false, {{"m_data", 34u, 0u, 56u}, {"m_size", 34u, 8u, 8u}, {"m_capacityAndFlags", 34u, 12u, 8u}}});
+			types.push_back({"hkHashMapDetail::Index", {}, 0u, 0x7u, 0u, 0u, 16u, 8u, 0x29u, 0u, 2u, 0x00000000u, false, {{"entries", 32u, 0u, 57u}, {"hashMod", 32u, 8u, 8u}}});
+			types.push_back({"hkPtrAndInt", {{"tPTYPE", 58u}, {"tITYPE", 59u}, {"vMASK", 1u}}, 0u, 0x7u, 0u, 0u, 8u, 8u, 0x39u, 1u, 1u, 0x00000000u, false, {{"ptrAndInt", 36u, 0u, 60u}}});
+			types.push_back({"hkReflect::QualifiedType", {{"tTYPE", 61u}}, 0u, 0x6u, 61u, 0u, 8u, 8u, 0x2bu, 0u, 1u, 0x00000000u, false, {{"type", 36u, 0u, 62u}}});
+			types.push_back({"T[N]", {{"tT", 63u}, {"vN", 4u}}, 0u, 0x428u, 63u, 0u, 16u, 4u, 0xbu, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkTuple", {{"tT0", 46u}, {"tT1", 47u}, {"tT2", 4u}, {"tT3", 4u}, {"tT4", 4u}, {"tT5", 4u}, {"tT6", 4u}, {"tT7", 4u}}, 0u, 0x7u, 0u, 0u, 48u, 16u, 0x29u, 0u, 2u, 0x00000000u, false, {{"0", 32u, 0u, 46u}, {"1", 32u, 16u, 47u}}});
+			types.push_back({"T*", {{"tT", 49u}}, 0u, 0x6u, 49u, 0u, 8u, 8u, 0x1bu, 64u, 0u, 0x00000000u, false, {}});
+			types.push_back({"T*", {{"tT", 4u}}, 0u, 0x6u, 4u, 0u, 8u, 8u, 0x1bu, 64u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkPropertyDesc", {}, 0u, 0x7u, 0u, 0u, 24u, 8u, 0x29u, 0u, 3u, 0x00000000u, false, {{"type", 32u, 0u, 62u}, {"name", 32u, 8u, 64u}, {"flags", 32u, 16u, 65u}}});
+			types.push_back({"unsigned int", {}, 0u, 0x8004u, 0u, 0u, 4u, 4u, 0x9u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"T*", {{"tT", 58u}}, 0u, 0x6u, 58u, 0u, 8u, 8u, 0x1bu, 64u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkReflect::Type", {}, 0u, 0x1u, 0u, 0u, 0u, 0u, 0x9u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"T*", {{"tT", 61u}}, 0u, 0x6u, 61u, 0u, 8u, 8u, 0x1bu, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkUintReal", {}, 59u, 0x0u, 0u, 0u, 0u, 0u, 0x0u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"const char*", {}, 0u, 0x83u, 0u, 0u, 8u, 8u, 0x9u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkFlags", {{"tBITS", 66u}, {"tSTORAGE", 67u}}, 0u, 0x8004u, 0u, 0u, 4u, 4u, 0x29u, 0u, 1u, 0x00000000u, false, {{"storage", 34u, 0u, 67u}}});
+			types.push_back({"hkPropertyFlags::Enum", {}, 0u, 0x8204u, 0u, 0u, 4u, 4u, 0x9u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkUint32", {}, 59u, 0x0u, 0u, 0u, 0u, 0u, 0x0u, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hknpConvexPolytopeShape", {}, 11u, 0x7u, 0u, 4u, 88u, 8u, 0x2du, 0u, 4u, 0xf1bd170du, true, {{"planes", 34u, 64u, 69u}, {"faces", 34u, 68u, 70u}, {"indices", 34u, 72u, 71u}, {"connectivity", 34u, 80u, 72u}}});
+			types.push_back({"hkRelArray", {{"tT", 73u}}, 0u, 0x8u, 73u, 0u, 4u, 2u, 0x2bu, 0u, 2u, 0x0f6842f4u, true, {{"size", 34u, 0u, 25u}, {"offset", 34u, 2u, 25u}}});
+			types.push_back({"hkRelArray", {{"tT", 74u}}, 0u, 0x8u, 74u, 0u, 4u, 2u, 0x2bu, 0u, 2u, 0x025fb763u, true, {{"size", 34u, 0u, 25u}, {"offset", 34u, 2u, 25u}}});
+			types.push_back({"hkRelArray", {{"tT", 18u}}, 0u, 0x8u, 18u, 0u, 4u, 2u, 0x2bu, 0u, 2u, 0x452b9f92u, true, {{"size", 34u, 0u, 25u}, {"offset", 34u, 2u, 25u}}});
+			types.push_back({"hkRefPtr", {{"tTYPE", 75u}}, 0u, 0x6u, 75u, 0u, 8u, 8u, 0x2bu, 0u, 1u, 0x21a464bdu, true, {{"ptr", 36u, 0u, 76u}}});
+			types.push_back({"hkVector4", {}, 24u, 0x0u, 0u, 0u, 0u, 0u, 0x0u, 0u, 0u, 0xc2b7e409u, true, {}});
+			types.push_back({"hknpConvexPolytopeShape::Face", {}, 0u, 0x7u, 0u, 0u, 4u, 2u, 0x29u, 0u, 3u, 0xeaad8c84u, true, {{"firstIndex", 32u, 0u, 25u}, {"numIndices", 32u, 2u, 18u}, {"minHalfAngle", 32u, 3u, 18u}}});
+			types.push_back({"hknpConvexPolytopeShape::Connectivity", {}, 15u, 0x7u, 0u, 0u, 56u, 8u, 0x29u, 0u, 2u, 0xa12ddce7u, true, {{"vertexEdges", 32u, 24u, 77u}, {"faceLinks", 32u, 40u, 77u}}});
+			types.push_back({"T*", {{"tT", 75u}}, 0u, 0x6u, 75u, 0u, 8u, 8u, 0x1bu, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hkArray", {{"tT", 78u}, {"tAllocator", 6u}}, 0u, 0x8u, 78u, 0u, 16u, 8u, 0x2bu, 0u, 3u, 0x9b6a2731u, true, {{"m_data", 34u, 0u, 79u}, {"m_size", 34u, 8u, 8u}, {"m_capacityAndFlags", 34u, 12u, 8u}}});
+			types.push_back({"hknpConvexPolytopeShape::Connectivity::Edge", {}, 0u, 0x7u, 0u, 0u, 4u, 2u, 0x29u, 0u, 3u, 0xa816b6f7u, true, {{"faceIndex", 32u, 0u, 25u}, {"edgeIndex", 32u, 2u, 18u}, {"padding", 33u, 3u, 80u}}});
+			types.push_back({"T*", {{"tT", 78u}}, 0u, 0x6u, 78u, 0u, 8u, 8u, 0x1bu, 64u, 0u, 0x00000000u, false, {}});
+			types.push_back({"T[N]", {{"tT", 18u}, {"vN", 1u}}, 0u, 0x128u, 18u, 0u, 1u, 1u, 0xbu, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"hknpShapeMassProperties", {}, 15u, 0x7u, 0u, 0u, 56u, 8u, 0x29u, 0u, 1u, 0xb770ab38u, true, {{"compressedMassProperties", 32u, 24u, 82u}}});
+			types.push_back({"hkCompressedMassProperties", {}, 0u, 0x7u, 0u, 1u, 32u, 12296u, 0x2du, 0u, 5u, 0x00000000u, false, {{"centerOfMass", 32u, 0u, 83u}, {"inertia", 32u, 8u, 83u}, {"majorAxisSpace", 32u, 16u, 84u}, {"mass", 32u, 24u, 20u}, {"volume", 32u, 28u, 20u}}});
+			types.push_back({"hkPackedVector3", {}, 0u, 0x7u, 0u, 0u, 8u, 8u, 0x29u, 0u, 1u, 0x00000000u, false, {{"values", 32u, 0u, 85u}}});
+			types.push_back({"T[N]", {{"tT", 35u}, {"vN", 4u}}, 0u, 0x428u, 35u, 0u, 8u, 2u, 0xbu, 0u, 0u, 0x00000000u, false, {}});
+			types.push_back({"T[N]", {{"tT", 23u}, {"vN", 4u}}, 0u, 0x428u, 23u, 0u, 8u, 2u, 0xbu, 0u, 0u, 0x00000000u, false, {}});
+			return types;
+		}
+
 		std::vector<::havok::tagfile::type_info> make_physics_asset_schema()
 		{
 			std::vector<::havok::tagfile::type_info> types;
@@ -429,6 +522,12 @@ namespace zonetool::iw7::converter::iw8::havok
 	const std::vector<::havok::tagfile::type_info>& schema()
 	{
 		static const auto types = make_schema();
+		return types;
+	}
+
+	const std::vector<::havok::tagfile::type_info>& fx_shape_schema()
+	{
+		static const auto types = make_fx_shape_schema();
 		return types;
 	}
 

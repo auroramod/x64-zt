@@ -664,29 +664,63 @@ namespace zonetool::iw7
 		char __pad0[4]; // unused
 	}; assert_sizeof(PhysicsAsset, 0x50);
 
-	struct unk_1453E1188
+	enum PhysicsFXEffectType : std::int32_t
 	{
-		char __pad0[68];
-	}; assert_sizeof(unk_1453E1188, 68);
+		PHYSICS_FX_EFFECT_SOLVE_SPHERE_CONTACTS = 5,
+		PHYSICS_FX_EFFECT_SOLVE_CONVEX_CONTACTS = 6,
+		PHYSICS_FX_EFFECT_INTEGRATE = 8,
+		PHYSICS_FX_EFFECT_COLLISION_FLAGS = 9,
+	};
 
-	struct unk_1453E1068
+	struct PhysicsFXEffectSolveContacts
 	{
-		int numUnk;
-		unk_1453E1188* unk;
-	}; assert_sizeof(unk_1453E1068, 16);
+		float friction;
+		float restitution;
+	};
+
+	struct PhysicsFXEffectIntegrate
+	{
+		float linearDamping;
+		float maxLinearVelocity;
+		float angularDamping;
+		float maxAngularVelocity;
+	};
+
+	struct PhysicsFXEffectCollisionFlags
+	{
+		bool unknown0;
+		bool unknown1;
+		bool particleCollisions;
+	};
+
+	union PhysicsFXEffectData
+	{
+		PhysicsFXEffectSolveContacts solveContacts;
+		PhysicsFXEffectIntegrate integrate;
+		PhysicsFXEffectCollisionFlags collisionFlags;
+		char __pad0[64];
+	};
+
+	struct PhysicsFXEffect
+	{
+		PhysicsFXEffectType type;
+		PhysicsFXEffectData u;
+	}; assert_sizeof(PhysicsFXEffect, 68);
 
 	struct PhysicsFXPipeline
 	{
 		const char* name;
-		char __pad0[8];
-		unk_1453E1068 unk;
+		float unknown8;
+		int maxParticles;
+		int numEffects;
+		PhysicsFXEffect* effects;
 	}; assert_sizeof(PhysicsFXPipeline, 0x20);
 
 	struct PhysicsFXShape
 	{
 		const char* name;
-		unsigned int size;
-		vec3_t* vecs;
+		unsigned int numPoints;
+		vec3_t* points;
 	}; assert_sizeof(PhysicsFXShape, 0x18);
 
 	union XAnimIndices

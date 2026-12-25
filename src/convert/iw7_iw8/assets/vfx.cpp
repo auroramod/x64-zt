@@ -4,6 +4,7 @@
 #include "vfx.hpp"
 #include "lightdef.hpp"
 #include "material.hpp"
+#include "physics_fx.hpp"
 #include "xmodel.hpp"
 
 #include <iw8/assets/vfx.hpp>
@@ -164,6 +165,20 @@ namespace zonetool::iw7::converter::iw8::vfx
 						converted.lightDef = allocator.allocate<target::GfxLightDef>();
 						converted.lightDef->name = asset.lightDef->name;
 						lightdef::dump(asset.lightDef);
+					}
+					break;
+				case PARTICLE_MODULE_PHYSICS_LIGHT:
+					if (const auto pipeline = asset.physicsFXData.physicsFXPipeline)
+					{
+						converted.physicsFXData.physicsFXPipeline = allocator.allocate<target::PhysicsFXPipeline>();
+						converted.physicsFXData.physicsFXPipeline->name = pipeline->name;
+						physics_fx::dump(pipeline);
+					}
+					if (const auto shape = asset.physicsFXData.physicsFXShape)
+					{
+						converted.physicsFXData.physicsFXShape = allocator.allocate<target::PhysicsFXShape>();
+						converted.physicsFXData.physicsFXShape->name = shape->name;
+						physics_fx::dump(shape);
 					}
 					break;
 				case PARTICLE_MODULE_INIT_SOUND:
@@ -643,6 +658,11 @@ namespace zonetool::iw7::converter::iw8::vfx
 				converted.m_ignoreContentItem = ray_cast.m_ignoreContentItem;
 				return target::PARTICLE_MODULE_PHYSICS_RAY_CAST;
 			}
+			case PARTICLE_MODULE_PHYSICS_LIGHT:
+				result.physicsLight.m_ignoreEmitterOrientation = data.physicsLight.m_ignoreEmitterOrientation;
+				result.physicsLight.m_useSurfaceType = data.physicsLight.m_useSurfaceType;
+				convert_linked_assets(data.physicsLight.m_linkedAssetList, module.moduleType, result.physicsLight.m_linkedAssetList, allocator);
+				return target::PARTICLE_MODULE_PHYSICS_LIGHT;
 			case PARTICLE_MODULE_POSITION_GRAPH:
 				convert_curves(data.positionGraph.m_curves, result.positionGraph.m_curves, allocator);
 				return target::PARTICLE_MODULE_POSITION_GRAPH;

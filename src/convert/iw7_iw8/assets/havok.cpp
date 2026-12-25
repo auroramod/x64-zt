@@ -725,6 +725,75 @@ namespace zonetool::iw7::converter::iw8::havok
 			}
 
 		}
+
+		tag_writer::reference write_convex_hull(tag_writer& writer, const std::vector<tag_type>& types, const convex_result& hull,
+			const std::vector<std::array<float, 4>>& vertices, const std::vector<std::uint8_t>& half_angles, const std::uint16_t max_allowed_penetration)
+		{
+			const auto t_hull = writer.type_id("hknpConvexPolytopeShape");
+			const auto t_connectivity = writer.type_id("hknpConvexPolytopeShape::Connectivity");
+			const auto t_edge = writer.type_id("hknpConvexPolytopeShape::Connectivity::Edge");
+
+			std::vector<std::byte> hull_bytes(writer.type_size(t_hull), std::byte{0});
+			put(hull_bytes, member(types, t_hull, "flags").offset, static_cast<std::uint16_t>(0x0943));
+			put(hull_bytes, member(types, t_hull, "type").offset, static_cast<std::uint8_t>(1));
+			put(hull_bytes, member(types, t_hull, "dispatchType").offset, static_cast<std::uint8_t>(2));
+			put(hull_bytes, member(types, t_hull, "maxAllowedPenetration").offset, max_allowed_penetration);
+			const auto hull_offset = writer.add_object(t_hull, hull_bytes.data());
+
+			std::vector<std::array<float, 4>> planes;
+			std::vector<std::array<std::uint8_t, 4>> faces;
+			std::vector<std::uint8_t> indices;
+			for (auto i = 0u; i < hull.faces.size(); i++)
+			{
+				const auto& face = hull.faces[i];
+				planes.push_back({face.normal.x, face.normal.y, face.normal.z, face.distance});
+				faces.push_back({static_cast<std::uint8_t>(indices.size()), static_cast<std::uint8_t>(indices.size() >> 8),
+					static_cast<std::uint8_t>(face.vertices.size()), half_angles[i]});
+				for (const auto vertex : face.vertices)
+				{
+					indices.push_back(static_cast<std::uint8_t>(vertex));
+				}
+			}
+
+			const auto set_member = [&](const tag_writer::reference& object, const std::uint32_t type, const std::string_view name,
+				const tag_writer::reference& target)
+			{
+				const auto& field = member(types, type, name);
+				writer.set_pointer(object.offset + field.offset, field.type, target.item);
+			};
+
+			const auto vertices_item = writer.add_array(writer.type_id("hkVector4f"), vertices.data(), vertices.size());
+			const auto planes_item = writer.add_array(writer.type_id("hkVector4"), planes.data(), planes.size());
+			const auto faces_item = writer.add_array(writer.type_id("hknpConvexPolytopeShape::Face"), faces.data(), faces.size());
+			const auto indices_item = writer.add_array(writer.type_id("hkUint8"), indices.data(), indices.size());
+			set_member(hull_offset, t_hull, "vertices", vertices_item);
+			set_member(hull_offset, t_hull, "planes", planes_item);
+			set_member(hull_offset, t_hull, "faces", faces_item);
+			set_member(hull_offset, t_hull, "indices", indices_item);
+
+			std::vector<connectivity_edge> vertex_edges;
+			std::vector<connectivity_edge> face_links;
+			add_connectivity(hull, vertex_edges, face_links);
+
+			const auto add_edges = [&](const std::vector<connectivity_edge>& edges)
+			{
+				std::vector<std::array<std::uint8_t, 4>> bytes;
+				for (const auto& edge : edges)
+				{
+					bytes.push_back({static_cast<std::uint8_t>(edge.face), static_cast<std::uint8_t>(edge.face >> 8), edge.index, 0});
+				}
+				return writer.add_array(t_edge, bytes.data(), bytes.size());
+			};
+
+			const auto vertex_edges_item = add_edges(vertex_edges);
+			const auto face_links_item = add_edges(face_links);
+			const std::vector<std::byte> connectivity_bytes(writer.type_size(t_connectivity), std::byte{0});
+			const auto connectivity_offset = writer.add_object(t_connectivity, connectivity_bytes.data());
+			set_member(connectivity_offset, t_connectivity, "vertexEdges", vertex_edges_item);
+			set_member(connectivity_offset, t_connectivity, "faceLinks", face_links_item);
+			set_member(hull_offset, t_hull, "connectivity", connectivity_offset);
+			return hull_offset;
+		}
 	}
 
 	namespace
@@ -1447,19 +1516,12 @@ namespace zonetool::iw7::converter::iw8::havok
 			const auto t_shape = writer.type_id("hknpCompressedMeshShape");
 			const auto t_data = writer.type_id("hknpCompressedMeshShapeData");
 			const auto t_instance = writer.type_id("hknpShapeInstance");
-			const auto t_hull = writer.type_id("hknpConvexPolytopeShape");
-			const auto t_face = writer.type_id("hknpConvexPolytopeShape::Face");
-			const auto t_connectivity = writer.type_id("hknpConvexPolytopeShape::Connectivity");
-			const auto t_edge = writer.type_id("hknpConvexPolytopeShape::Connectivity::Edge");
 			const auto t_section = writer.type_id("hkcdStaticMeshTree::Section");
 			const auto t_primitive = writer.type_id("hkcdStaticMeshTree::Primitive");
 			const auto t_run = writer.type_id("hkcdDefaultStaticMeshTree::PrimitiveDataRun");
 			const auto t_top_node = writer.type_id("hkcdCompressedAabbCodecs::Aabb5BytesCodec");
 			const auto t_section_node = writer.type_id("hkcdCompressedAabbCodecs::Aabb4BytesCodec");
 			const auto t_simd_node = writer.type_id("hkcdSimdTree::Node");
-			const auto t_vector4f = writer.type_id("hkVector4f");
-			const auto t_vector4 = writer.type_id("hkVector4");
-			const auto t_uint8 = writer.type_id("hkUint8");
 			const auto t_uint16 = writer.type_id("hkUint16");
 			const auto t_uint32 = writer.type_id("unsigned int");
 			const auto t_uint64 = writer.type_id("unsigned long long");
@@ -1470,86 +1532,14 @@ namespace zonetool::iw7::converter::iw8::havok
 			{
 				const auto& hull = hulls[i];
 
-				auto hull_bytes = std::vector<std::byte>(writer.type_size(t_hull), std::byte{0});
-				put_member(hull_bytes, t_hull, "flags", static_cast<std::uint16_t>(0x0943));
-				put_member(hull_bytes, t_hull, "type", static_cast<std::uint8_t>(1));
-				put_member(hull_bytes, t_hull, "numShapeKeyBits", static_cast<std::uint8_t>(0));
-				put_member(hull_bytes, t_hull, "dispatchType", static_cast<std::uint8_t>(2));
-				put_member(hull_bytes, t_hull, "convexRadius", 0.0f);
-				put_member(hull_bytes, t_hull, "userData", static_cast<std::uint64_t>(0));
-				put_member(hull_bytes, t_hull, "maxAllowedPenetration", static_cast<std::uint16_t>(0x3EC6));
-
-				const auto hull_offset = writer.add_object(t_hull, hull_bytes.data());
-
 				std::vector<std::array<float, 4>> vertices;
 				vertices.reserve(hull.vertices.size());
 				for (const auto& vertex : hull.vertices)
 				{
 					vertices.push_back({vertex.x, vertex.y, vertex.z, 0.5f});
 				}
-				const auto vertices_item = writer.add_array(t_vector4f, vertices.data(), vertices.size());
 
-				std::vector<std::array<float, 4>> planes;
-				planes.reserve(hull.faces.size());
-				std::vector<std::array<std::uint8_t, 4>> faces;
-				std::vector<std::uint8_t> indices;
-				std::uint16_t first_index = 0;
-				for (const auto& face : hull.faces)
-				{
-					planes.push_back({face.normal.x, face.normal.y, face.normal.z, face.distance});
-					faces.push_back({static_cast<std::uint8_t>(first_index), static_cast<std::uint8_t>(first_index >> 8),
-						static_cast<std::uint8_t>(face.vertices.size()), 127});
-					for (const auto vertex : face.vertices)
-					{
-						indices.push_back(static_cast<std::uint8_t>(vertex));
-					}
-					first_index = static_cast<std::uint16_t>(first_index + face.vertices.size());
-				}
-
-				const auto planes_item = writer.add_array(t_vector4, planes.data(), planes.size());
-				const auto faces_item = writer.add_array(t_face, faces.data(), faces.size());
-				const auto indices_item = writer.add_array(t_uint8, indices.data(), indices.size());
-
-				writer.set_pointer(hull_offset.offset + member(t_hull, "vertices").offset, member(t_hull, "vertices").type,
-					vertices_item.item);
-				writer.set_pointer(hull_offset.offset + member(t_hull, "planes").offset, member(t_hull, "planes").type,
-					planes_item.item);
-				writer.set_pointer(hull_offset.offset + member(t_hull, "faces").offset, member(t_hull, "faces").type,
-					faces_item.item);
-				writer.set_pointer(hull_offset.offset + member(t_hull, "indices").offset, member(t_hull, "indices").type,
-					indices_item.item);
-
-				std::vector<connectivity_edge> vertex_edges;
-				std::vector<connectivity_edge> face_links;
-				add_connectivity(hull, vertex_edges, face_links);
-				std::vector<std::array<std::uint8_t, 4>> vertex_edge_bytes;
-				std::vector<std::array<std::uint8_t, 4>> face_link_bytes;
-				for (const auto& edge : vertex_edges)
-				{
-					vertex_edge_bytes.push_back({static_cast<std::uint8_t>(edge.face), static_cast<std::uint8_t>(edge.face >> 8),
-						edge.index, 0});
-				}
-				for (const auto& edge : face_links)
-				{
-					face_link_bytes.push_back({static_cast<std::uint8_t>(edge.face), static_cast<std::uint8_t>(edge.face >> 8),
-						edge.index, 0});
-				}
-
-				const auto vertex_edges_item = writer.add_array(t_edge, vertex_edge_bytes.data(), vertex_edge_bytes.size());
-				const auto face_links_item = writer.add_array(t_edge, face_link_bytes.data(), face_link_bytes.size());
-
-				auto connectivity_bytes = std::vector<std::byte>(writer.type_size(t_connectivity), std::byte{0});
-				const auto connectivity_offset = writer.add_object(t_connectivity, connectivity_bytes.data());
-				const auto& connectivity_vertex_edges = member(t_connectivity, "vertexEdges");
-				const auto& connectivity_face_links = member(t_connectivity, "faceLinks");
-				writer.set_pointer(connectivity_offset.offset + connectivity_vertex_edges.offset,
-					connectivity_vertex_edges.type, vertex_edges_item.item);
-				writer.set_pointer(connectivity_offset.offset + connectivity_face_links.offset,
-					connectivity_face_links.type, face_links_item.item);
-
-				writer.set_pointer(hull_offset.offset + member(t_hull, "connectivity").offset,
-					member(t_hull, "connectivity").type, connectivity_offset.item);
-				hull_items.push_back(hull_offset);
+				hull_items.push_back(write_convex_hull(writer, schema(), hull, vertices, std::vector<std::uint8_t>(hull.faces.size(), 127), 0x3EC6));
 			}
 
 			std::vector<std::byte> instance_bytes(writer.type_size(t_instance) * hulls.size(), std::byte{0});
@@ -3325,5 +3315,303 @@ namespace zonetool::iw7::converter::iw8::havok
 
 		result.havok_data = writer.finish(asset_offset.item);
 		return result;
+	}
+
+	namespace
+	{
+		using matrix3 = std::array<std::array<float, 3>, 3>;
+
+		struct hull_mass
+		{
+			float volume;
+			vec3 center;
+			vec3 inertia;
+			std::array<float, 4> axes;
+		};
+
+		matrix3 diagonalize(matrix3& tensor)
+		{
+			matrix3 axes{{{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}}};
+			for (auto sweep = 0; sweep < 16; sweep++)
+			{
+				for (const auto [p, q] : {std::pair{0, 1}, std::pair{0, 2}, std::pair{1, 2}})
+				{
+					if (std::abs(tensor[p][q]) <= 1e-7f * (std::abs(tensor[p][p]) + std::abs(tensor[q][q])))
+					{
+						continue;
+					}
+
+					const auto theta = (tensor[q][q] - tensor[p][p]) / (2.0f * tensor[p][q]);
+					const auto t = (theta < 0.0f ? -1.0f : 1.0f) / (std::abs(theta) + std::sqrt(theta * theta + 1.0f));
+					const auto c = 1.0f / std::sqrt(t * t + 1.0f);
+					const auto s = t * c;
+					for (auto k = 0; k < 3; k++)
+					{
+						const auto a = tensor[k][p];
+						const auto b = tensor[k][q];
+						tensor[k][p] = c * a - s * b;
+						tensor[k][q] = s * a + c * b;
+					}
+					for (auto k = 0; k < 3; k++)
+					{
+						const auto a = tensor[p][k];
+						const auto b = tensor[q][k];
+						tensor[p][k] = c * a - s * b;
+						tensor[q][k] = s * a + c * b;
+
+						const auto x = axes[k][p];
+						const auto y = axes[k][q];
+						axes[k][p] = c * x - s * y;
+						axes[k][q] = s * x + c * y;
+					}
+				}
+			}
+
+			return axes;
+		}
+
+		std::array<float, 4> make_quaternion(const matrix3& m)
+		{
+			std::array<float, 4> result{};
+			const auto trace = m[0][0] + m[1][1] + m[2][2];
+			if (trace > 0.0f)
+			{
+				const auto s = std::sqrt(trace + 1.0f) * 2.0f;
+				result = {(m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s, s * 0.25f};
+				return result;
+			}
+
+			const auto i = m[0][0] > m[1][1] && m[0][0] > m[2][2] ? 0 : m[1][1] > m[2][2] ? 1 : 2;
+			const auto j = (i + 1) % 3;
+			const auto k = (i + 2) % 3;
+			const auto s = std::sqrt(1.0f + m[i][i] - m[j][j] - m[k][k]) * 2.0f;
+			result[i] = s * 0.25f;
+			result[j] = (m[j][i] + m[i][j]) / s;
+			result[k] = (m[k][i] + m[i][k]) / s;
+			result[3] = (m[k][j] - m[j][k]) / s;
+			return result;
+		}
+
+		hull_mass get_hull_mass(const convex_result& hull)
+		{
+			hull_mass result{};
+			matrix3 covariance{};
+			const auto add_product = [&](const vec3& v, const float scale)
+			{
+				const std::array<float, 3> values{v.x, v.y, v.z};
+				for (auto i = 0; i < 3; i++)
+				{
+					for (auto j = 0; j < 3; j++)
+					{
+						covariance[i][j] += values[i] * values[j] * scale;
+					}
+				}
+			};
+
+			for (const auto& face : hull.faces)
+			{
+				for (auto i = 1u; i + 1 < face.vertices.size(); i++)
+				{
+					const auto& a = hull.vertices[face.vertices[0]];
+					const auto& b = hull.vertices[face.vertices[i]];
+					const auto& c = hull.vertices[face.vertices[i + 1]];
+					const auto determinant = dot(a, cross(b, c));
+					const auto sum = a + b + c;
+					result.volume += determinant / 6.0f;
+					result.center = result.center + sum * (determinant / 24.0f);
+					for (const auto& point : {sum, a, b, c})
+					{
+						add_product(point, determinant / 120.0f);
+					}
+				}
+			}
+
+			result.center = result.center * (1.0f / result.volume);
+			add_product(result.center, -result.volume);
+
+			const auto trace = covariance[0][0] + covariance[1][1] + covariance[2][2];
+			matrix3 tensor{};
+			for (auto i = 0; i < 3; i++)
+			{
+				for (auto j = 0; j < 3; j++)
+				{
+					tensor[i][j] = (i == j ? trace : 0.0f) - covariance[i][j];
+				}
+			}
+
+			result.axes = make_quaternion(diagonalize(tensor));
+			result.inertia = {tensor[0][0], tensor[1][1], tensor[2][2]};
+			return result;
+		}
+
+		float get_inner_radius(const convex_result& hull)
+		{
+			const auto& faces = hull.faces;
+			const auto count = faces.size();
+			auto best = 0.0f;
+			for (auto a = 0u; a < count; a++)
+			{
+				for (auto b = a + 1; b < count; b++)
+				{
+					for (auto c = b + 1; c < count; c++)
+					{
+						const auto x = faces[b].normal - faces[a].normal;
+						const auto y = faces[c].normal - faces[a].normal;
+						const auto axis = cross(x, y);
+						for (auto d = c + 1; d < count; d++)
+						{
+							const auto z = faces[d].normal - faces[a].normal;
+							const auto determinant = dot(axis, z);
+							if (std::abs(determinant) < 1e-5f)
+							{
+								continue;
+							}
+
+							const auto center = (cross(y, z) * (faces[a].distance - faces[b].distance)
+								+ cross(z, x) * (faces[a].distance - faces[c].distance)
+								+ axis * (faces[a].distance - faces[d].distance)) * (1.0f / determinant);
+							const auto radius = -faces[a].distance - dot(faces[a].normal, center);
+							if (radius > best && std::ranges::all_of(faces, [&](const hull_face& face)
+								{
+									return dot(face.normal, center) + face.distance + radius < 1e-4f * (1.0f + radius);
+								}))
+							{
+								best = radius;
+							}
+						}
+					}
+				}
+			}
+
+			return best;
+		}
+
+		std::vector<std::uint8_t> get_half_angles(const convex_result& hull)
+		{
+			std::vector<std::uint8_t> result;
+			for (const auto& face : hull.faces)
+			{
+				auto angle = std::numbers::pi_v<float>;
+				for (const auto& other : hull.faces)
+				{
+					const auto shared = std::ranges::count_if(face.vertices, [&](const std::uint32_t vertex)
+					{
+						return std::ranges::find(other.vertices, vertex) != other.vertices.end();
+					});
+					if (&face != &other && shared >= 2)
+					{
+						angle = std::min(angle, std::acos(std::clamp(dot(face.normal, other.normal), -1.0f, 1.0f)));
+					}
+				}
+				result.push_back(static_cast<std::uint8_t>(angle / std::numbers::pi_v<float> * 255.0f));
+			}
+
+			return result;
+		}
+
+		void pack_vector(const vec3& value, short (&result)[4])
+		{
+			auto exponent = 0;
+			std::frexp(std::max({std::abs(value.x), std::abs(value.y), std::abs(value.z)}), &exponent);
+			const std::array<float, 3> values{value.x, value.y, value.z};
+			for (auto i = 0; i < 3; i++)
+			{
+				result[i] = static_cast<short>(std::clamp(std::round(std::ldexp(values[i], 15 - exponent)), -32767.0f, 32767.0f));
+			}
+			result[3] = static_cast<short>(std::bit_cast<std::uint32_t>(std::ldexp(1.0f, exponent - 31)) >> 16);
+		}
+
+		iw7::hkCompressedMassProperties pack_mass(const hull_mass& mass, const float scale)
+		{
+			iw7::hkCompressedMassProperties result{};
+			result.volume = mass.volume * scale * scale * scale;
+			result.mass = result.volume * 1000.0f;
+			pack_vector(mass.center * scale, result.centerOfMass);
+			pack_vector(mass.inertia * (1.5f * 1000.0f * std::pow(scale, 5.0f)), result.inertia); // stock inertia factor
+			for (auto i = 0; i < 4; i++)
+			{
+				result.majorAxisSpace[i] = static_cast<short>(static_cast<int>(std::round(mass.axes[i] * 30000.0f)) ^ 0x8000);
+			}
+			return result;
+		}
+	}
+
+	std::string convert_fx_shape(const PhysicsFXShape* shape)
+	{
+		constexpr std::array scales{1.0f, 0.75187969f, 0.56532305f, 0.42505491f, 0.31959015f, 0.24029334f, 0.18067168f, 0.13584337f, 0.10213786f,
+			1.33f, 1.7689002f, 2.3526373f, 3.1290078f, 4.1615806f, 5.5349021f, 7.3614202f, 9.7906895f};
+
+		std::vector<vec3> points;
+		for (const auto& point : std::span(shape->points, shape->numPoints))
+		{
+			points.push_back({point[0], point[1], point[2]});
+		}
+
+		const auto source = make_convex_hull(points);
+		const auto mass = get_hull_mass(source);
+		const auto inner_radius = get_inner_radius(source);
+		const auto half_angles = get_half_angles(source);
+
+		const auto& types = fx_shape_schema();
+		tag_writer writer(types);
+		const auto t_list = writer.type_id("hkTuple");
+		const auto t_hull = writer.type_id("hknpConvexPolytopeShape");
+		const auto t_properties = writer.type_id("hkRefCountedProperties");
+		const auto t_entry = writer.type_id("hkRefCountedProperties::Entry");
+		const auto t_mass = writer.type_id("hknpShapeMassProperties");
+
+		const auto set_member = [&](const std::size_t offset, const std::uint32_t type, const std::string_view name, const std::uint32_t item)
+		{
+			const auto& field = member(types, type, name);
+			writer.set_pointer(offset + field.offset, field.type, item);
+		};
+
+		const std::vector<std::byte> list_bytes(writer.type_size(t_list), std::byte{0});
+		const auto list = writer.add_object(t_list, list_bytes.data());
+		const std::array<std::uint64_t, scales.size()> null_shapes{};
+		const auto t_shape = types[member(types, t_list, "0").type].subtype;
+		const auto shapes = writer.add_array(t_shape, null_shapes.data(), null_shapes.size());
+		set_member(list.offset, t_list, "0", shapes.item);
+		set_member(list.offset, t_list, "1", writer.add_array(writer.type_id("float"), scales.data(), scales.size()).item);
+
+		for (auto i = 0u; i < scales.size(); i++)
+		{
+			const auto scale = scales[i] / 32.0f;
+			auto hull = source;
+			std::vector<std::array<float, 4>> vertices;
+			for (auto& vertex : hull.vertices)
+			{
+				vertex = vertex * scale;
+				vertices.push_back({vertex.x, vertex.y, vertex.z, std::bit_cast<float>(0x3F000000u | static_cast<std::uint32_t>(vertices.size()))});
+			}
+			while (vertices.size() % 4)
+			{
+				vertices.push_back(vertices.back());
+			}
+			for (auto& face : hull.faces)
+			{
+				face.distance *= scale;
+			}
+
+			const auto penetration = static_cast<std::uint16_t>(std::bit_cast<std::uint32_t>(0.33f * inner_radius * scale) >> 16);
+			const auto hull_offset = write_convex_hull(writer, types, hull, vertices, half_angles, penetration);
+			writer.set_pointer(shapes.offset + i * sizeof(std::uint64_t), t_shape, hull_offset.item);
+
+			std::vector<std::byte> mass_bytes(writer.type_size(t_mass), std::byte{0});
+			put(mass_bytes, member(types, t_mass, "compressedMassProperties").offset, pack_mass(mass, scale));
+			const auto mass_offset = writer.add_object(t_mass, mass_bytes.data());
+
+			std::vector<std::byte> entry_bytes(writer.type_size(t_entry), std::byte{0});
+			put(entry_bytes, member(types, t_entry, "key").offset, static_cast<std::uint16_t>(0xF100));
+			const auto entry = writer.add_array(t_entry, entry_bytes.data(), 1);
+			set_member(entry.offset, t_entry, "object", mass_offset.item);
+
+			const std::vector<std::byte> properties_bytes(writer.type_size(t_properties), std::byte{0});
+			const auto properties = writer.add_object(t_properties, properties_bytes.data());
+			set_member(properties.offset, t_properties, "entries", entry.item);
+			set_member(hull_offset.offset, t_hull, "properties", properties.item);
+		}
+
+		return writer.finish(list.item);
 	}
 }
