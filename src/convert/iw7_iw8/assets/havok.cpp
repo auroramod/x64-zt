@@ -2818,9 +2818,86 @@ namespace zonetool::iw7::converter::iw8::havok
 			return motion.inverseMass > 0.0f ? 1.0f / motion.inverseMass : body.mass;
 		}
 
-		bool is_polytope_body(const iw7::havok::binary::packfile_reader& reader, const iw7::hknpBodyCinfo& body)
+		bool is_polytope(const iw7::havok::binary::packfile_reader& reader, const void* shape)
 		{
-			return body.shape && reader.class_name(body.shape) == "hknpConvexPolytopeShape";
+			return shape && reader.class_name(shape) == "hknpConvexPolytopeShape";
+		}
+
+		std::span<const iw7::hknpShapeInstance> compound_instances(const iw7::hknpDynamicCompoundShape* shape)
+		{
+			return {shape->instances.data, static_cast<std::size_t>(std::max(shape->instances.size, 0))};
+		}
+
+		bool is_supported_shape(const iw7::havok::binary::packfile_reader& reader, const void* shape)
+		{
+			if (!shape || reader.class_name(shape) != "hknpDynamicCompoundShape")
+			{
+				return is_polytope(reader, shape);
+			}
+
+			const auto instances = compound_instances(static_cast<const iw7::hknpDynamicCompoundShape*>(shape));
+			return !instances.empty() && std::ranges::all_of(instances, [&](const iw7::hknpShapeInstance& instance)
+			{
+				return is_polytope(reader, instance.shape);
+			});
+		}
+
+		bool is_supported_constraint(const iw7::havok::binary::packfile_reader& reader, const iw7::hknpConstraintCinfo& constraint)
+		{
+			const auto name = constraint.constraintData ? reader.class_name(constraint.constraintData) : "";
+			return name == "hkpLimitedHingeConstraintData" || name == "hkpHingeConstraintData";
+		}
+
+		std::uint16_t get_max_allowed_penetration(const iw7::hknpConvexPolytopeShape* shape)
+		{
+			auto width = std::numeric_limits<float>::max();
+			for (const auto& plane : std::span(shape->planes.data(), shape->planes.size))
+			{
+				const auto normal = to_vec3(&plane.x);
+				if (dot(normal, normal) < 0.5f)
+				{
+					continue;
+				}
+
+				auto low = std::numeric_limits<float>::max();
+				auto high = std::numeric_limits<float>::lowest();
+				for (const auto& vertex : std::span(shape->vertices.data(), shape->vertices.size))
+				{
+					const auto distance = dot(normal, to_vec3(&vertex.x));
+					low = std::min(low, distance);
+					high = std::max(high, distance);
+				}
+
+				width = std::min(width, high - low);
+			}
+
+			const auto penetration = 0.33f * (width * 0.5f + shape->convexRadius);
+			return static_cast<std::uint16_t>(std::bit_cast<std::uint32_t>(penetration) >> 16);
+		}
+
+		std::vector<std::uint32_t> get_simd_leaf_order(const std::vector<std::byte>& nodes, const std::size_t count)
+		{
+			std::vector<std::uint32_t> order(count);
+			auto next = 0u;
+			for (auto base = 0u; base < nodes.size(); base += 128)
+			{
+				if (nodes[base + 112] == std::byte{0})
+				{
+					continue;
+				}
+
+				std::array<std::uint32_t, 4> keys{};
+				std::memcpy(keys.data(), &nodes[base + 96], sizeof(keys));
+				for (const auto key : keys)
+				{
+					if (key != 0xFFFFFFFF)
+					{
+						order[key] = next++;
+					}
+				}
+			}
+
+			return order;
 		}
 	}
 
@@ -2841,8 +2918,9 @@ namespace zonetool::iw7::converter::iw8::havok
 
 		const auto body_count = static_cast<std::size_t>(system->bodyCinfos.size);
 		const std::span bodies(system->bodyCinfos.data, body_count);
-		if (!std::ranges::all_of(bodies, [&](const iw7::hknpBodyCinfo& body) { return is_polytope_body(reader, body); }))
+		if (!std::ranges::all_of(bodies, [&](const iw7::hknpBodyCinfo& body) { return is_supported_shape(reader, body.shape); }))
 		{
+			ZONETOOL_WARNING("physicsasset \"%s\": the body shapes are not converted", name.data());
 			return {};
 		}
 
@@ -2858,11 +2936,14 @@ namespace zonetool::iw7::converter::iw8::havok
 		physics_asset result{};
 		result.dynamic = dynamic_count > 0;
 
-		if (system->constraintCinfos.size > 0)
+		const std::span constraints(system->constraintCinfos.data, static_cast<std::size_t>(std::max(system->constraintCinfos.size, 0)));
+		if (!std::ranges::all_of(constraints, [&](const iw7::hknpConstraintCinfo& constraint) { return is_supported_constraint(reader, constraint); }))
 		{
-			ZONETOOL_WARNING("physicsasset \"%s\": %d constraints are not converted", name.data(), system->constraintCinfos.size);
+			ZONETOOL_WARNING("physicsasset \"%s\": the constraints are not converted", name.data());
 			return {};
 		}
+
+		result.constraint_count = constraints.size();
 
 		const auto& types = physics_asset_schema();
 		const auto field = [&](const std::uint32_t type, const std::string_view member_name) -> const tag_member&
@@ -2893,6 +2974,13 @@ namespace zonetool::iw7::converter::iw8::havok
 		const auto t_int = writer.type_id("int");
 		const auto t_char = writer.type_id("char");
 		const auto t_string = writer.type_id("hkStringPtr");
+		const auto t_compound = writer.type_id("hknpCompoundShape");
+		const auto t_instances = writer.type_id("hkFreeListArray");
+		const auto t_instance = writer.type_id("hkFreeListArrayElement");
+		const auto t_volume = writer.type_id("hknpCompoundShapeData");
+		const auto t_simd_tree = writer.type_id("hknpCompoundShapeSimdTree");
+		const auto t_simd_node = writer.type_id("hkcdSimdTree::Node");
+		const auto t_constraint = writer.type_id("hknpConstraintCinfo");
 
 		std::vector<std::byte> asset_bytes(writer.type_size(t_asset), std::byte{0});
 		put_field(asset_bytes, 0, t_asset, "useCategory",
@@ -2937,6 +3025,7 @@ namespace zonetool::iw7::converter::iw8::havok
 		set_int_array("simulationCategories", std::vector<std::int32_t>(body_count, result.dynamic
 			? zonetool::iw8::PhysicsAssetSimulationCategory_DynamicEntity
 			: zonetool::iw8::PhysicsAssetSimulationCategory_Custom));
+		set_int_array("constraintServerUsage", std::vector<std::int32_t>(constraints.size(), 0));
 
 		std::vector<std::byte> system_bytes(writer.type_size(t_system), std::byte{0});
 		put_field(system_bytes, 0, t_system, "microStepMultiplier", static_cast<std::uint8_t>(1));
@@ -2977,15 +3066,47 @@ namespace zonetool::iw7::converter::iw8::havok
 			put_field(body_bytes, base, t_body, "attachedBody", static_cast<std::int32_t>(-1));
 		}
 
-		const auto bodies_offset = writer.add_array(t_body, body_bytes.data(), body_count);
-		set_field(system_offset, 0, t_system, "bodyCinfos", bodies_offset.item);
-
-		for (auto i = 0u; i < body_count; i++)
+		const auto add_properties = [&](const iw7::hkRefCountedProperties* properties) -> std::uint32_t
 		{
-			const auto& body = bodies[i];
-			const auto* shape = static_cast<const iw7::hknpConvexPolytopeShape*>(body.shape);
-			const auto base = i * body_size;
-			set_field(bodies_offset, base, t_body, "name", add_string(body.name ? body.name : "tag_origin"));
+			if (!properties || properties->entries.size < 1)
+			{
+				return 0;
+			}
+
+			const std::span entries(properties->entries.data, static_cast<std::size_t>(properties->entries.size));
+			const auto mass_entry = std::ranges::find_if(entries, [](const iw7::hkRefCountedPropertiesEntry& entry)
+			{
+				return entry.object && entry.key == 0xF100;
+			});
+			if (mass_entry == entries.end())
+			{
+				return 0;
+			}
+
+			const auto* mass = static_cast<const iw7::hknpShapeMassProperties*>(mass_entry->object);
+			std::vector<std::byte> mass_bytes(writer.type_size(t_mass), std::byte{0});
+			put_field(mass_bytes, 0, t_mass, "compressedMassProperties", mass->compressedMassProperties);
+			const auto mass_offset = writer.add_object(t_mass, mass_bytes.data());
+
+			std::vector<std::byte> entry_bytes(writer.type_size(t_entry), std::byte{0});
+			put_field(entry_bytes, 0, t_entry, "key", mass_entry->key);
+			put_field(entry_bytes, 0, t_entry, "flags", mass_entry->flags);
+			const auto entry_offset = writer.add_array(t_entry, entry_bytes.data(), 1);
+			set_field(entry_offset, 0, t_entry, "object", mass_offset.item);
+
+			std::vector<std::byte> properties_bytes(writer.type_size(t_properties), std::byte{0});
+			const auto properties_offset = writer.add_object(t_properties, properties_bytes.data());
+			set_field(properties_offset, 0, t_properties, "entries", entry_offset.item);
+			return properties_offset.item;
+		};
+
+		std::unordered_map<const void*, std::uint32_t> hull_items;
+		const auto add_hull = [&](const iw7::hknpConvexPolytopeShape* shape) -> std::uint32_t
+		{
+			if (const auto found = hull_items.find(shape); found != hull_items.end())
+			{
+				return found->second;
+			}
 
 			std::vector<std::byte> hull_bytes(writer.type_size(t_hull), std::byte{0});
 			put_field(hull_bytes, 0, t_hull, "flags", static_cast<std::uint16_t>(result.dynamic ? 0x0943 : 0x01C3));
@@ -2994,9 +3115,9 @@ namespace zonetool::iw7::converter::iw8::havok
 			put_field(hull_bytes, 0, t_hull, "dispatchType", static_cast<std::uint8_t>(2));
 			put_field(hull_bytes, 0, t_hull, "convexRadius", shape->convexRadius);
 			put_field(hull_bytes, 0, t_hull, "userData", convert_user_data(shape->userData));
-			put_field(hull_bytes, 0, t_hull, "maxAllowedPenetration", static_cast<std::uint16_t>(0x3EC6));
+			put_field(hull_bytes, 0, t_hull, "maxAllowedPenetration", get_max_allowed_penetration(shape));
 			const auto hull_offset = writer.add_object(t_hull, hull_bytes.data());
-			set_field(bodies_offset, base, t_body, "shape", hull_offset.item);
+			hull_items.emplace(shape, hull_offset.item);
 
 			set_field(hull_offset, 0, t_hull, "vertices", writer.add_array(t_vector4f, shape->vertices.data(), shape->vertices.size).item);
 			set_field(hull_offset, 0, t_hull, "planes", writer.add_array(t_vector4, shape->planes.data(), shape->planes.size).item);
@@ -3014,36 +3135,192 @@ namespace zonetool::iw7::converter::iw8::havok
 				set_field(hull_offset, 0, t_hull, "connectivity", connectivity_offset.item);
 			}
 
-			if (!shape->properties || shape->properties->entries.size < 1)
+			if (const auto properties = add_properties(shape->properties))
 			{
-				continue;
+				set_field(hull_offset, 0, t_hull, "properties", properties);
 			}
 
-			const std::span entries(shape->properties->entries.data, static_cast<std::size_t>(shape->properties->entries.size));
-			const auto mass_entry = std::ranges::find_if(entries, [](const iw7::hkRefCountedPropertiesEntry& entry)
+			return hull_offset.item;
+		};
+
+		const auto add_compound = [&](const iw7::hknpDynamicCompoundShape* shape)
+		{
+			const auto instances = compound_instances(shape);
+			const auto count = static_cast<std::uint32_t>(instances.size());
+
+			auto domain = empty_bounds();
+			std::vector<simd_item> items;
+			for (auto i = 0u; i < count; i++)
 			{
-				return entry.object && entry.key == 0xF100;
-			});
-			if (mass_entry == entries.end())
-			{
-				continue;
+				simd_item item{empty_bounds(), i};
+				for (const auto& point : read_instance_points(instances[i]))
+				{
+					include(item.box, point);
+					include(domain, point);
+				}
+
+				items.push_back(item);
 			}
 
-			const auto* mass = static_cast<const iw7::hknpShapeMassProperties*>(mass_entry->object);
-			std::vector<std::byte> mass_bytes(writer.type_size(t_mass), std::byte{0});
-			put_field(mass_bytes, 0, t_mass, "compressedMassProperties", mass->compressedMassProperties);
-			const auto mass_offset = writer.add_object(t_mass, mass_bytes.data());
+			const auto nodes = make_simd_tree(items);
+			const auto order = get_simd_leaf_order(nodes, count);
 
-			std::vector<std::byte> entry_bytes(writer.type_size(t_entry), std::byte{0});
-			put_field(entry_bytes, 0, t_entry, "key", mass_entry->key);
-			put_field(entry_bytes, 0, t_entry, "flags", mass_entry->flags);
-			const auto entry_offset = writer.add_array(t_entry, entry_bytes.data(), 1);
-			set_field(entry_offset, 0, t_entry, "object", mass_offset.item);
+			const auto instance_size = writer.type_size(t_instance);
+			std::vector<std::byte> instance_bytes(instance_size * count, std::byte{0});
+			std::vector<iw7::hkVector4> points(count);
+			for (auto i = 0u; i < count; i++)
+			{
+				const auto& instance = instances[i];
+				const auto base = i * instance_size;
+				std::array<iw7::hkVector4, 4> transform{instance.rotation[0], instance.rotation[1], instance.rotation[2], instance.translation};
+				transform[1].w = 0.0f;
+				transform[2].w = 0.0f;
+				transform[3].w = std::bit_cast<float>(0x3F000000u | order[i]);
+				put_field(instance_bytes, base, t_instance, "transform", transform);
+				put_field(instance_bytes, base, t_instance, "scale", iw7::hkVector4{instance.scale.x, instance.scale.y, instance.scale.z, 1.0f});
+				put_field(instance_bytes, base, t_instance, "shapeTag", instance.shapeTag);
+				put_field(instance_bytes, base, t_instance, "destructionTag", instance.destructionTag);
 
-			std::vector<std::byte> properties_bytes(writer.type_size(t_properties), std::byte{0});
-			const auto properties_offset = writer.add_object(t_properties, properties_bytes.data());
-			set_field(properties_offset, 0, t_properties, "entries", entry_offset.item);
-			set_field(hull_offset, 0, t_hull, "properties", properties_offset.item);
+				const auto& box = items[i].box;
+				points[order[i]] = {box.min[0] + box.max[0], box.min[1] + box.max[1], box.min[2] + box.max[2], 0.5f};
+			}
+
+			const vec3 half{(domain.max[0] - domain.min[0]) * 0.5f, (domain.max[1] - domain.min[1]) * 0.5f, (domain.max[2] - domain.min[2]) * 0.5f};
+			const iw7::hkAabb aabb{{domain.min[0], domain.min[1], domain.min[2], 0.0f}, {domain.max[0], domain.max[1], domain.max[2], 0.0f}};
+			const auto instances_base = field(t_compound, "instances").offset;
+			const auto volume_base = field(t_compound, "boundingVolumeData").offset;
+			const auto simd_base = volume_base + field(t_volume, "simdTree").offset;
+
+			std::vector<std::byte> compound_bytes(writer.type_size(t_compound), std::byte{0});
+			put_field(compound_bytes, 0, t_compound, "flags", static_cast<std::uint16_t>(4));
+			put_field(compound_bytes, 0, t_compound, "type", static_cast<std::uint8_t>(12));
+			put_field(compound_bytes, 0, t_compound, "numShapeKeyBits", static_cast<std::uint8_t>(std::bit_width(count)));
+			put_field(compound_bytes, 0, t_compound, "dispatchType", static_cast<std::uint8_t>(3));
+			put_field(compound_bytes, 0, t_compound, "convexRadius", shape->convexRadius);
+			put_field(compound_bytes, 0, t_compound, "userData", convert_user_data(shape->userData));
+			put_field(compound_bytes, 0, t_compound, "shapeTagCodecInfo", static_cast<std::uint32_t>(0xFFFFFFFF));
+			put_field(compound_bytes, instances_base, t_instances, "firstFree", static_cast<std::int32_t>(-1));
+			put_field(compound_bytes, instances_base, t_instances, "numAllocated", static_cast<std::int32_t>(count));
+			put_field(compound_bytes, 0, t_compound, "aabb", aabb);
+			put_field(compound_bytes, 0, t_compound, "boundingRadius", std::sqrt(dot(half, half)));
+			put_field(compound_bytes, 0, t_compound, "estimatedNumShapeKeys", static_cast<std::int32_t>(count));
+			put_field(compound_bytes, simd_base, t_simd_tree, "isCompact", static_cast<std::uint8_t>(1));
+			put_field(compound_bytes, volume_base, t_volume, "type", static_cast<std::uint32_t>(2));
+			const auto compound_offset = writer.add_object(t_compound, compound_bytes.data());
+
+			const auto instances_offset = writer.add_array(t_instance, instance_bytes.data(), count);
+			set_field(compound_offset, instances_base, t_instances, "elements", instances_offset.item);
+			set_field(compound_offset, simd_base, t_simd_tree, "nodes",
+				writer.add_array(t_simd_node, nodes.data(), nodes.size() / writer.type_size(t_simd_node)).item);
+			set_field(compound_offset, simd_base, t_simd_tree, "points", writer.add_array(t_vector4, points.data(), points.size()).item);
+			for (auto i = 0u; i < count; i++)
+			{
+				set_field(instances_offset, i * instance_size, t_instance, "shape",
+					add_hull(static_cast<const iw7::hknpConvexPolytopeShape*>(instances[i].shape)));
+			}
+
+			if (const auto properties = add_properties(static_cast<const iw7::hkRefCountedProperties*>(shape->properties)))
+			{
+				set_field(compound_offset, 0, t_compound, "properties", properties);
+			}
+
+			return compound_offset.item;
+		};
+
+		const auto put_hinge_atoms = [&](std::vector<std::byte>& object, const std::uint32_t t_atoms, const auto* source_data)
+		{
+			const auto atoms_base = field(writer.type_id("hkpLimitedHingeConstraintData"), "atoms").offset;
+			const auto t_ang2d = writer.type_id("hkp2dAngConstraintAtom");
+			const auto t_ball_socket = writer.type_id("hkpBallSocketConstraintAtom");
+			put_field(object, atoms_base, t_atoms, "transforms", source_data->transforms);
+			put_field(object, atoms_base, t_atoms, "setupStabilization", source_data->setupStabilization);
+
+			const auto ang2d_base = atoms_base + field(t_atoms, "2dAng").offset;
+			put_field(object, ang2d_base, t_ang2d, "type", source_data->ang2d.type);
+			put_field(object, ang2d_base, t_ang2d, "freeRotationAxis", source_data->ang2d.freeRotationAxis);
+			put_field(object, ang2d_base, t_ang2d, "tauFactor", -1.0f);
+			put_field(object, ang2d_base, t_ang2d, "dampingFactor", -1.0f);
+
+			const auto ball_base = atoms_base + field(t_atoms, "ballSocket").offset;
+			const auto& ball = source_data->ballSocket;
+			put_field(object, ball_base, t_ball_socket, "type", ball.type);
+			put_field(object, ball_base, t_ball_socket, "solvingMethod", ball.solvingMethod);
+			put_field(object, ball_base, t_ball_socket, "bodiesToNotify", ball.bodiesToNotify);
+			put_field(object, ball_base, t_ball_socket, "velocityStabilizationFactor", ball.velocityStabilizationFactor);
+			put_field(object, ball_base, t_ball_socket, "enableLinearImpulseLimit", ball.enableLinearImpulseLimit);
+			put_field(object, ball_base, t_ball_socket, "breachImpulse", ball.breachImpulse);
+			put_field(object, ball_base, t_ball_socket, "tauFactor", 1.0f);
+			put_field(object, ball_base, t_ball_socket, "dampingFactor", 1.0f);
+			put_field(object, ball_base, t_ball_socket, "inertiaStabilizationFactor", ball.inertiaStabilizationFactor);
+		};
+
+		const auto add_hinge = [&](const iw7::hkpHingeConstraintData* data)
+		{
+			const auto t_hinge = writer.type_id("hkpHingeConstraintData");
+			std::vector<std::byte> hinge_bytes(writer.type_size(t_hinge), std::byte{0});
+			put_hinge_atoms(hinge_bytes, writer.type_id("hkpHingeConstraintData::Atoms"), data);
+			return writer.add_object(t_hinge, hinge_bytes.data()).item;
+		};
+
+		const auto add_limited_hinge = [&](const iw7::hkpLimitedHingeConstraintData* data)
+		{
+			const auto t_hinge = writer.type_id("hkpLimitedHingeConstraintData");
+			const auto t_atoms = writer.type_id("hkpLimitedHingeConstraintData::Atoms");
+			const auto atoms_base = field(t_hinge, "atoms").offset;
+			std::vector<std::byte> hinge_bytes(writer.type_size(t_hinge), std::byte{0});
+			put_hinge_atoms(hinge_bytes, t_atoms, data);
+
+			auto motor = data->angMotor;
+			motor.motor = nullptr;
+			put_field(hinge_bytes, atoms_base, t_atoms, "angMotor", motor);
+			put_field(hinge_bytes, atoms_base, t_atoms, "angFriction", data->angFriction);
+			put_field(hinge_bytes, atoms_base, t_atoms, "angLimit", data->angLimit);
+			return writer.add_object(t_hinge, hinge_bytes.data()).item;
+		};
+
+		const auto bodies_offset = writer.add_array(t_body, body_bytes.data(), body_count);
+		set_field(system_offset, 0, t_system, "bodyCinfos", bodies_offset.item);
+
+		for (auto i = 0u; i < body_count; i++)
+		{
+			const auto& body = bodies[i];
+			const auto base = i * body_size;
+			set_field(bodies_offset, base, t_body, "name", add_string(body.name ? body.name : "tag_origin"));
+			set_field(bodies_offset, base, t_body, "shape", is_polytope(reader, body.shape)
+				? add_hull(static_cast<const iw7::hknpConvexPolytopeShape*>(body.shape))
+				: add_compound(static_cast<const iw7::hknpDynamicCompoundShape*>(body.shape)));
+		}
+
+		if (!constraints.empty())
+		{
+			const auto constraint_size = writer.type_size(t_constraint);
+			std::vector<std::byte> constraint_bytes(constraint_size * constraints.size(), std::byte{0});
+			const auto convert_body_id = [](const std::uint32_t id)
+			{
+				return id == iw7::HKNP_BODY_ID_WORLD ? 0x00FFFFFFu : id;
+			};
+
+			for (auto i = 0u; i < constraints.size(); i++)
+			{
+				const auto base = i * constraint_size;
+				put_field(constraint_bytes, base, t_constraint, "bodyA", convert_body_id(constraints[i].bodyA));
+				put_field(constraint_bytes, base, t_constraint, "bodyB", convert_body_id(constraints[i].bodyB));
+				put_field(constraint_bytes, base, t_constraint, "flags", static_cast<std::uint16_t>(4));
+				put_field(constraint_bytes, base, t_constraint, "desiredConstraintId", static_cast<std::uint32_t>(0x7FFFFFFF));
+				put_field(constraint_bytes, base, t_constraint, "constraintGroupId", static_cast<std::uint32_t>(0x7FFFFFFF));
+			}
+
+			const auto constraints_offset = writer.add_array(t_constraint, constraint_bytes.data(), constraints.size());
+			set_field(system_offset, 0, t_system, "constraintCinfos", constraints_offset.item);
+			for (auto i = 0u; i < constraints.size(); i++)
+			{
+				const auto base = i * constraint_size;
+				set_field(constraints_offset, base, t_constraint, "name", add_string(constraints[i].name ? constraints[i].name : ""));
+				set_field(constraints_offset, base, t_constraint, "constraintData",
+					reader.class_name(constraints[i].constraintData) == "hkpLimitedHingeConstraintData"
+						? add_limited_hinge(static_cast<const iw7::hkpLimitedHingeConstraintData*>(constraints[i].constraintData))
+						: add_hinge(static_cast<const iw7::hkpHingeConstraintData*>(constraints[i].constraintData)));
+			}
 		}
 
 		result.havok_data = writer.finish(asset_offset.item);

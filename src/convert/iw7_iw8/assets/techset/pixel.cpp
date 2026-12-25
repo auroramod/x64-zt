@@ -126,6 +126,11 @@ namespace zonetool::iw7::converter::iw8::techset::native
 				return true;
 			});
 
+			std::erase_if(stage.instructions(), [&](const instruction_t& instruction)
+			{
+				return dxbc::is_declaration(instruction) && !instruction.operands.empty() && dxbc::is_resource(instruction.operands[0], *slot);
+			});
+
 			std::erase_if(stage.source_args, [&](const source_arg& entry)
 			{
 				return entry.arg.type == MTL_ARG_CODE_TEXTURE && entry.arg.u.codeSampler == static_cast<std::uint32_t>(source);
@@ -509,7 +514,7 @@ namespace zonetool::iw7::converter::iw8::techset::native
 				{
 					auto sample = instruction;
 					sample.operands[0] = value.select("x").mask();
-					sample.operands[2] = asm_::t(IW8_TEXTURE_AMBIENT_OCCLUSION).select("xyzw");
+					sample.operands[2] = asm_::t(IW8_TEXTURE_AMBIENT_OCCLUSION).select("xyzw").swz();
 					a(sample);
 					a.mul_sat(value.select("x"), value.select("x"), occlusion.select("y"));
 					a.add(value.select("x"), value.select("x"), asm_::l(-1.0f));
@@ -531,7 +536,7 @@ namespace zonetool::iw7::converter::iw8::techset::native
 				{
 					auto sample = instruction;
 					sample.operands[0] = value.select("x").mask();
-					sample.operands[2] = asm_::t(IW8_TEXTURE_VOLUMETRIC_EXTINCTION).select("xyzw");
+					sample.operands[2] = asm_::t(IW8_TEXTURE_VOLUMETRIC_EXTINCTION).select("xyzw").swz();
 					emit_volumetric_coords(a, sample, temps);
 					a(sample);
 					a.mov(instruction.operands[0], value.select("xxxx"));
@@ -550,7 +555,7 @@ namespace zonetool::iw7::converter::iw8::techset::native
 
 				auto sample = instruction;
 				sample.operands[0] = value.select("x").mask();
-				sample.operands[2] = asm_::t(IW8_TEXTURE_SUN_SHADOW_MASK).select("xyzw");
+				sample.operands[2] = asm_::t(IW8_TEXTURE_SUN_SHADOW_MASK).select("xyzw").swz();
 				a(sample);
 				a.mul(scratch.select("xy"), position.select("xyxx"), constant_operand({IW8_BUFFER_STABLE, STABLE_ROW_RESOLUTION_SCALE}).select("xxxx"));
 				a.ftou(scratch.select("xy"), scratch.select("xyxx"));
@@ -623,7 +628,7 @@ namespace zonetool::iw7::converter::iw8::techset::native
 
 				auto sample = instruction;
 				sample.operands[0] = value.select("xyzw").mask();
-				sample.operands[2] = asm_::t(scene ? LOCAL_SLOT_SCENE_COLOR : LOCAL_SLOT_EFFECT_LIGHTMAP).select("xyzw");
+				sample.operands[2] = asm_::t(scene ? LOCAL_SLOT_SCENE_COLOR : LOCAL_SLOT_EFFECT_LIGHTMAP).select("xyzw").swz();
 				a(sample);
 				if (scene)
 				{

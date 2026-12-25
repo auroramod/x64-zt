@@ -79,7 +79,7 @@ namespace zonetool::iw7::converter::iw8::techset::native
 			case CONST_SRC_CODE_CLIP_SPACE_LOOKUP_SCALE_AND_OFFSET:
 				return float_row(0.5f, -0.5f, 0.5f, 0.5f);
 			case CONST_SRC_CODE_CLIP_SPACE_LOOKUP_SCALE:
-				return float_row(0.5f, -0.5f, 0.0f, 0.0f);
+				return float_row(0.5f, -0.5f, 0.0f, 1.0f);
 			case CONST_SRC_CODE_CLIP_SPACE_LOOKUP_OFFSET:
 				return float_row(0.5f, 0.5f, 0.0f, 0.0f);
 			case CONST_SRC_CODE_SUNSHADOW_SWITCH_PARTITION_NEAR:

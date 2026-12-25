@@ -599,6 +599,8 @@ namespace zonetool::iw7::converter::iw8::techset::native
 			const auto suffix = utils::cryptography::sha1::compute(techset.name, true).substr(0, 16);
 			auto* empty_pixel_shader = make_empty_pixel_shader(allocator);
 			auto alpha_test = false;
+			auto animated_verts = false;
+			auto directional_effect = false;
 			for (const auto& pass : passes)
 			{
 				const auto vertex_program = pass.vertex->program.serialize();
@@ -636,9 +638,19 @@ namespace zonetool::iw7::converter::iw8::techset::native
 					return arg.type == target::MTL_ARG_CODE_CONST && (arg.index == target::CONST_SRC_CODE_OBJECT_ID || arg.index == target::CONST_SRC_CODE_HDR_OUTPUT_TRANSFORM);
 				});
 
+				directional_effect |= std::ranges::any_of(args, [](const target::MaterialShaderArgument& arg)
+				{
+					return arg.type == target::MTL_ARG_CODE_TEXTURE && arg.index == CODE_TEXTURE_EFFECT_LIGHTMAP_SH;
+				});
+				const auto moves_with_time = std::ranges::any_of(args, [](const target::MaterialShaderArgument& arg)
+				{
+					return arg.type == target::MTL_ARG_CODE_CONST && (arg.shader & target::MTL_SHADER_STAGE_VS) != 0 && arg.index == target::CONST_SRC_CODE_GAME_TIME;
+				});
+
 				for (const auto& plan : pass.plans)
 				{
 					alpha_test |= (plan.state.depth_stencil_rasterizer & IW8_DEPTH_ALPHA_TEST) != 0;
+					animated_verts |= plan.type == target::TECHNIQUE_DEPTH_PREPASS && moves_with_time;
 					const technique_definition definition
 					{
 						.type = plan.type,
@@ -662,6 +674,16 @@ namespace zonetool::iw7::converter::iw8::techset::native
 			auto* asset = allocator.allocate<target::MaterialTechniqueSet>();
 			asset->name = allocator.duplicate_string(techset.name);
 			asset->flags = get_flags(techset, type, alpha_test);
+			if (directional_effect)
+			{
+				asset->flags |= target::TECHNIQUE_SET_EFFECT_LIGHTMAP_SH;
+			}
+
+			if (animated_verts)
+			{
+				asset->flags = (asset->flags & ~target::TECHNIQUE_SET_SHARED_STATIC_DEPTH) | target::TECHNIQUE_SET_ANIMATED_VERTS;
+			}
+
 			asset->materialType = techset.type;
 			asset->maskedTechniques = allocator.allocate_array<target::MaterialTechnique*>(techniques.size());
 			auto index = 0u;

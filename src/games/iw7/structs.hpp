@@ -4452,6 +4452,118 @@ namespace zonetool::iw7
 		char __pad1[8];
 	}; assert_sizeof(hknpBodyCinfo, 0xA0);
 
+	enum hknpBodyIdValue : std::uint32_t
+	{
+		HKNP_BODY_ID_WORLD = 0x7FFFFFFF,
+	};
+
+	struct hknpConstraintCinfo
+	{
+		void* constraintData;
+		unsigned int bodyA;
+		unsigned int bodyB;
+		unsigned int flags;
+		const char* name;
+	}; assert_sizeof(hknpConstraintCinfo, 32);
+
+	struct hkpSetLocalTransformsConstraintAtom
+	{
+		unsigned short type;
+		char __pad0[14];
+		hkVector4 transformA[4];
+		hkVector4 transformB[4];
+	}; assert_sizeof(hkpSetLocalTransformsConstraintAtom, 0x90);
+
+	struct hkpSetupStabilizationAtom
+	{
+		unsigned short type;
+		bool enabled;
+		float maxLinImpulse;
+		float maxAngImpulse;
+		float maxAngle;
+	}; assert_sizeof(hkpSetupStabilizationAtom, 16);
+
+	struct hkpAngMotorConstraintAtom
+	{
+		unsigned short type;
+		bool isEnabled;
+		unsigned char motorAxis;
+		short initializedOffset;
+		short previousTargetAngleOffset;
+		void* motor;
+		float targetAngle;
+		short correspondingAngLimitSolverResultOffset;
+		char __pad0[8];
+	}; assert_sizeof(hkpAngMotorConstraintAtom, 32);
+
+	struct hkpAngFrictionConstraintAtom
+	{
+		unsigned short type;
+		unsigned char isEnabled;
+		unsigned char firstFrictionAxis;
+		unsigned char numFrictionAxes;
+		float maxFrictionTorque;
+		char __pad0[4];
+	}; assert_sizeof(hkpAngFrictionConstraintAtom, 16);
+
+	struct hkpAngLimitConstraintAtom
+	{
+		unsigned short type;
+		unsigned char isEnabled;
+		unsigned char limitAxis;
+		unsigned char cosineAxis;
+		float minAngle;
+		float maxAngle;
+		float angularLimitsTauFactor;
+		float angularLimitsDampFactor;
+		char __pad0[8];
+	}; assert_sizeof(hkpAngLimitConstraintAtom, 32);
+
+	struct hkp2dAngConstraintAtom
+	{
+		unsigned short type;
+		unsigned char freeRotationAxis;
+		char __pad0[13];
+	}; assert_sizeof(hkp2dAngConstraintAtom, 16);
+
+	struct hkpBallSocketConstraintAtom
+	{
+		unsigned short type;
+		unsigned char solvingMethod;
+		unsigned char bodiesToNotify;
+		unsigned char velocityStabilizationFactor;
+		bool enableLinearImpulseLimit;
+		float breachImpulse;
+		float inertiaStabilizationFactor;
+	}; assert_sizeof(hkpBallSocketConstraintAtom, 16);
+
+	struct hkpHingeConstraintData
+	{
+		void* vtable;
+		unsigned int memSizeAndRefCount;
+		char __pad0[12];
+		unsigned long long userData;
+		hkpSetLocalTransformsConstraintAtom transforms;
+		hkpSetupStabilizationAtom setupStabilization;
+		hkp2dAngConstraintAtom ang2d;
+		hkpBallSocketConstraintAtom ballSocket;
+	}; assert_sizeof(hkpHingeConstraintData, 224);
+
+	struct hkpLimitedHingeConstraintData
+	{
+		void* vtable;
+		unsigned int memSizeAndRefCount;
+		char __pad0[12];
+		unsigned long long userData;
+		hkpSetLocalTransformsConstraintAtom transforms;
+		hkpSetupStabilizationAtom setupStabilization;
+		hkpAngMotorConstraintAtom angMotor;
+		hkpAngFrictionConstraintAtom angFriction;
+		hkpAngLimitConstraintAtom angLimit;
+		hkp2dAngConstraintAtom ang2d;
+		hkpBallSocketConstraintAtom ballSocket;
+	}; assert_sizeof(hkpLimitedHingeConstraintData, 304);
+
 	struct hknpPhysicsSystemData
 	{
 		void* vtable;
@@ -4461,7 +4573,7 @@ namespace zonetool::iw7
 		hkArray<void> motionProperties;
 		hkArray<hknpMotionCinfo> motionCinfos;
 		hkArray<hknpBodyCinfo> bodyCinfos;
-		hkArray<void> constraintCinfos;
+		hkArray<hknpConstraintCinfo> constraintCinfos;
 		hkArray<void*> referencedObjects;
 		const char* name;
 	}; assert_sizeof(hknpPhysicsSystemData, 0x78);

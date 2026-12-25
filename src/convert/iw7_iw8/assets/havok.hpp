@@ -14,6 +14,7 @@ namespace zonetool::iw7::converter::iw8::havok
 	{
 		std::string havok_data;
 		std::vector<std::uint32_t> body_contents;
+		std::size_t constraint_count;
 		bool dynamic;
 	};
 

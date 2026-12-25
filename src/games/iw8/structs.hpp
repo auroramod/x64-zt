@@ -4240,6 +4240,13 @@ namespace zonetool::iw8
 		unsigned __int64 mask[4];
 	};
 
+	enum MaterialTechniqueSetFlags : std::uint64_t
+	{
+		TECHNIQUE_SET_ANIMATED_VERTS = 0x4,
+		TECHNIQUE_SET_EFFECT_LIGHTMAP_SH = 0x800, // sub_1802800
+		TECHNIQUE_SET_SHARED_STATIC_DEPTH = 0x1000, // sub_18D7B00
+	};
+
 	struct MaterialTechniqueSet
 	{
 		const char* name;
