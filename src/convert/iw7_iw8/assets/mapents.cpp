@@ -661,13 +661,7 @@ namespace zonetool::iw7::converter::iw8::mapents
 				return std::string(unquote(next_token(source, pos)));
 			}
 
-			return source_context().token_name(id);
-		}
-
-		std::uint32_t convert_key(const std::string_view source, std::size_t& pos)
-		{
-			const auto name = read_key(source, pos);
-			return name.starts_with("_id_") ? 0 : target_context().token_id(name);
+			return id == 0x13AC ? "_primarylightcount" : source_context().token_name(id); // no name in gsc-tool
 		}
 
 		std::vector<std::unordered_map<std::string, std::string>> read_entities(const MapEnts* asset)
@@ -783,11 +777,18 @@ namespace zonetool::iw7::converter::iw8::mapents
 							break;
 						}
 
-						const auto key = convert_key(source, pos);
+						const auto name = read_key(source, pos);
 						const auto value = unquote(next_token(source, pos));
-						if (!key)
+						if (name.starts_with("_id_"))
 						{
 							dropped_keys++;
+							continue;
+						}
+
+						const auto key = target_context().token_id(name);
+						if (!key)
+						{
+							converted.append(std::format(" 0 \"{}\" \"{}\"", name, value));
 							continue;
 						}
 
@@ -806,7 +807,7 @@ namespace zonetool::iw7::converter::iw8::mapents
 
 			if (dropped_keys)
 			{
-				ZONETOOL_WARNING("mapents \"%s\": %u keys have no IW8 id", asset->name, dropped_keys);
+				ZONETOOL_WARNING("mapents \"%s\": %u keys have no known name", asset->name, dropped_keys);
 			}
 
 			return converted;

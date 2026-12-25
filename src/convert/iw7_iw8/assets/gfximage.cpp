@@ -10,6 +10,11 @@
 
 namespace zonetool::iw7::converter::iw8::gfximage
 {
+	float srgb_to_linear(const float srgb)
+	{
+		return srgb <= 0.04045f ? srgb / 12.92f : std::pow((srgb + 0.055f) / 1.055f, 2.4f);
+	}
+
 	namespace
 	{
 		namespace target = zonetool::iw8;
@@ -148,11 +153,6 @@ namespace zonetool::iw7::converter::iw8::gfximage
 		std::uint8_t linear_to_srgb(const float linear)
 		{
 			return to_byte(linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f);
-		}
-
-		float srgb_to_linear(const float srgb)
-		{
-			return srgb <= 0.04045f ? srgb / 12.92f : std::pow((srgb + 0.055f) / 1.055f, 2.4f);
 		}
 
 		void decode_srgb_color(const DirectX::Image& image)

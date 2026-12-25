@@ -22,6 +22,7 @@ namespace zonetool::iw7::converter::iw8::scriptable
 			switch (event.type)
 			{
 			case Scriptable_EventType_Model:
+			case Scriptable_EventType_Collision:
 			case Scriptable_EventType_Wait:
 			case Scriptable_EventType_Sound:
 			case Scriptable_EventType_ApplyForce:
@@ -197,6 +198,21 @@ namespace zonetool::iw7::converter::iw8::scriptable
 			model.activatePhysics = event.activatePhysics;
 		}
 
+		void convert_collision_event(const ScriptableEventCollisionDef& event, target::ScriptableEventDef& result)
+		{
+			result.type = target::Scriptable_EventType_Collision;
+
+			auto& collision = result.data.collision;
+			collision.base = &result.base;
+			collision.collmapName = event.collmapName;
+			collision.aiObstacle = event.aiObstacle;
+			collision.clipmapCModelIndex = event.clipmapCModelIndex;
+			collision.neverMoves = event.neverMoves;
+			collision.canPush = event.canPush;
+			collision.canTouch = event.canTouch;
+			collision.destroyOnExit = true; // IW7 always does (0x140BF5730)
+		}
+
 		void convert_wait_event(const ScriptableEventWaitDef& event, target::ScriptableEventDef& result)
 		{
 			result.type = target::Scriptable_EventType_Wait;
@@ -331,6 +347,9 @@ namespace zonetool::iw7::converter::iw8::scriptable
 				{
 				case Scriptable_EventType_Model:
 					convert_model_event(event.data.model, result[i], allocator);
+					break;
+				case Scriptable_EventType_Collision:
+					convert_collision_event(event.data.collision, result[i]);
 					break;
 				case Scriptable_EventType_Wait:
 					convert_wait_event(event.data.wait, result[i]);

@@ -6,6 +6,8 @@ namespace zonetool::iw7::converter::iw8::gfximage
 
 	inline constexpr auto model_data_name = "iw7_static_model_data";
 
+	float srgb_to_linear(float srgb);
+
 	struct lightmap_texels
 	{
 		std::size_t width;
