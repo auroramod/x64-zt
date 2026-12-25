@@ -178,7 +178,7 @@ namespace zonetool::iw7::converter::iw8::techset::native
 
 				bind_pixel_resources(*result.pixel, get_sampler_states(asset), options);
 				convert_lighting(*result.pixel, options);
-				convert_constants(*result.pixel, options.fogged);
+				convert_constants(*result.pixel, options.fogged, options.fogged ? add_atmosphere(*result.pixel) : std::nullopt);
 			}
 			else if (prepass)
 			{
@@ -697,6 +697,17 @@ namespace zonetool::iw7::converter::iw8::techset::native
 			target::pixel_shader::dump(empty_pixel_shader);
 		}
 
+		const char* find_sprite_techset(const std::string_view name) // IW7 sprite with the pixel math of the spark cloud
+		{
+			const auto cloud = name.starts_with(',') ? name.substr(1) : name;
+			if (cloud == "particle_cloud_spark_blend_ct_lin")
+			{
+				return "effect_blend_lin_ct_nofog_ndw_nocast";
+			}
+
+			return nullptr;
+		}
+
 		bool is_shadow_only(const Material* asset)
 		{
 			return asset->cameraRegion == CAMERA_REGION_NONE_2;
@@ -879,6 +890,14 @@ namespace zonetool::iw7::converter::iw8::techset::native
 	const MaterialTechniqueSet* find_loaded_techset(const Material* asset)
 	{
 		const auto* techset = asset->techniqueSet;
+		if (const auto* sprite_name = techset ? find_sprite_techset(techset->name) : nullptr)
+		{
+			if (const auto* loaded = static_cast<const MaterialTechniqueSet*>(db_find_asset(ASSET_TYPE_TECHNIQUE_SET, sprite_name)))
+			{
+				return loaded;
+			}
+		}
+
 		if (techset && !techset->techniques)
 		{
 			if (const auto* loaded = static_cast<const MaterialTechniqueSet*>(db_find_asset(ASSET_TYPE_TECHNIQUE_SET, techset->name)))

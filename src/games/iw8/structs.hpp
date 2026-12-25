@@ -5196,6 +5196,7 @@ namespace zonetool::iw8
 
 	enum PARTICLE_MODULE_FLAG : std::uint32_t
 	{
+		PARTICLE_MODULE_FLAG_RANDOMIZE_BETWEEN_CURVES = 0x10,
 		PARTICLE_MODULE_FLAG_USE_OCCLUSION_QUERY_WORLD_SIZE = 0x4000,
 	};
 
@@ -6304,6 +6305,12 @@ namespace zonetool::iw8
 		Scriptable_ShaderParamType_Placeholder3 = 0xC,
 		Scriptable_ShaderParamType_Placeholder4 = 0xD,
 		Scriptable_ShaderParamType_Count = 0xE,
+	};
+
+	enum ScriptableFlag : std::uint32_t
+	{
+		SCRIPTABLE_FLAG_ANIMATION = 0x20,
+		SCRIPTABLE_FLAG_CLIENT_ANIMATION = 0x10000,
 	};
 
 	enum Scriptable_TeamFilter : std::int32_t

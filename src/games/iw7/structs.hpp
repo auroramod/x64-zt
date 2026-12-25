@@ -4440,6 +4440,36 @@ namespace zonetool::iw7
 		hknpConvexPolytopeShapeConnectivity* connectivity;
 	}; assert_sizeof(hknpConvexPolytopeShape, 0x58);
 
+	enum ConvexPrimitiveFlags
+	{
+		CONVEX_PRIMITIVE_SMALL_VERTICES = 0x10,
+		CONVEX_PRIMITIVE_RADIUS = 0x40,
+	};
+
+	struct hknpCapsuleShape
+	{
+		hknpConvexPolytopeShape polytope;
+		char __pad0[8];
+		hkVector4 a;
+		hkVector4 b;
+	}; assert_sizeof(hknpCapsuleShape, 0x80);
+
+	struct hknpSphereShape
+	{
+		void* vtable;
+		unsigned int memSizeAndRefCount;
+		char __pad0[4];
+		hknpShapeFlags flags;
+		unsigned char numShapeKeyBits;
+		hknpShapeDispatchType dispatchType;
+		float convexRadius;
+		unsigned long long userData;
+		hkRefCountedProperties* properties;
+		char __pad1[8];
+		hkRelArray<hkVector4> vertices;
+		char __pad2[12];
+	}; assert_sizeof(hknpSphereShape, 0x40);
+
 	struct hknpMotionCinfo
 	{
 		unsigned short motionPropertiesId;
@@ -4597,6 +4627,91 @@ namespace zonetool::iw7
 		hkp2dAngConstraintAtom ang2d;
 		hkpBallSocketConstraintAtom ballSocket;
 	}; assert_sizeof(hkpLimitedHingeConstraintData, 304);
+
+	struct hkpSetLocalTranslationsConstraintAtom
+	{
+		unsigned short type;
+		char __pad0[14];
+		hkVector4 translationA;
+		hkVector4 translationB;
+	}; assert_sizeof(hkpSetLocalTranslationsConstraintAtom, 48);
+
+	struct hkpStiffSpringConstraintAtom
+	{
+		unsigned short type;
+		char __pad0[14];
+		float length;
+		float maxLength;
+		float springConstant;
+		float springDamping;
+	}; assert_sizeof(hkpStiffSpringConstraintAtom, 32);
+
+	struct hkpStiffSpringConstraintData
+	{
+		void* vtable;
+		unsigned int memSizeAndRefCount;
+		char __pad0[12];
+		unsigned long long userData;
+		hkpSetLocalTranslationsConstraintAtom pivots;
+		hkpSetupStabilizationAtom setupStabilization;
+		hkpStiffSpringConstraintAtom spring;
+	}; assert_sizeof(hkpStiffSpringConstraintData, 128);
+
+	struct hkpRagdollMotorConstraintAtom
+	{
+		unsigned short type;
+		bool isEnabled;
+		short initializedOffset;
+		short previousTargetAnglesOffset;
+		char __pad0[8];
+		hkVector4 target_bRca[3];
+		void* motors[3];
+		char __pad1[8];
+	}; assert_sizeof(hkpRagdollMotorConstraintAtom, 96);
+
+	struct hkpTwistLimitConstraintAtom
+	{
+		unsigned short type;
+		unsigned char isEnabled;
+		unsigned char twistAxis;
+		unsigned char refAxis;
+		float minAngle;
+		float maxAngle;
+		float angularLimitsTauFactor;
+		float angularLimitsDampFactor;
+		char __pad0[8];
+	}; assert_sizeof(hkpTwistLimitConstraintAtom, 32);
+
+	struct hkpConeLimitConstraintAtom
+	{
+		unsigned short type;
+		unsigned char isEnabled;
+		unsigned char twistAxisInA;
+		unsigned char refAxisInB;
+		unsigned char angleMeasurementMode;
+		unsigned short memOffsetToAngleOffset;
+		float minAngle;
+		float maxAngle;
+		float angularLimitsTauFactor;
+		float angularLimitsDampFactor;
+		char __pad0[8];
+	}; assert_sizeof(hkpConeLimitConstraintAtom, 32);
+
+	struct hkpRagdollConstraintData
+	{
+		void* vtable;
+		unsigned int memSizeAndRefCount;
+		char __pad0[12];
+		unsigned long long userData;
+		hkpSetLocalTransformsConstraintAtom transforms;
+		hkpSetupStabilizationAtom setupStabilization;
+		hkpRagdollMotorConstraintAtom ragdollMotors;
+		hkpAngFrictionConstraintAtom angFriction;
+		hkpTwistLimitConstraintAtom twistLimit;
+		hkpConeLimitConstraintAtom coneLimit;
+		hkpConeLimitConstraintAtom planesLimit;
+		hkpBallSocketConstraintAtom ballSocket;
+	}; assert_sizeof(hkpRagdollConstraintData, 416);
 
 	struct hknpPhysicsSystemData
 	{
@@ -9861,7 +9976,8 @@ namespace zonetool::iw7
 
 	struct ParticleModuleInitCloud : ParticleModule
 	{
-		unsigned int m_pad[2];
+		unsigned int m_sparkBuffer;
+		unsigned int m_pointCountShift; // 1024 >> shift
 		ParticleCurveDef curves[2];
 	}; assert_sizeof(ParticleModuleInitCloud, 48);
 
@@ -11857,9 +11973,6 @@ namespace zonetool::iw7
 	{
 		ScriptableEventBaseDef* base;
 		XModel* model;
-		char hudOutlineColor;
-		bool hudOutlineActive;
-		bool hudOutlineFill;
 		bool neverMoves;
 		bool dynamicSimulation;
 		bool activatePhysics;
@@ -11983,16 +12096,14 @@ namespace zonetool::iw7
 		FxCombinedDef effectDef;
 		float loopRate;
 		bool oneshotLooping;
-		unsigned short eventStreamBufferOffsetClient;
+		unsigned int eventStreamBufferOffsetClient;
 		bool allowMissingTag;
 		bool useRootOnMissingTag;
-		bool allowNearestVehicleVelocity;
 		bool isViewmodel;
 		bool killOnExit;
 		bool useDynamicScriptedBeamLength;
 		int beamBoneAxis;
 		float beamLength;
-		char __pad0[8];
 	}; assert_sizeof(ScriptableEventPFXDef, 104);
 
 	struct ScriptableEventSoundDef
@@ -12182,20 +12293,19 @@ namespace zonetool::iw7
 
 	enum Scriptable_TeamFilter
 	{
-		Scriptable_Team_Filter_All = 0x0,
-		Scriptable_Team_Filter_Bad = 0x1,
-		Scriptable_Team_Filter_Axis = 0x2,
-		Scriptable_Team_Filter_Allies = 0x3,
-		Scriptable_Team_Filter_Three = 0x4,
-		Scriptable_Team_Filter_Neutral = 0x5,
-		Scriptable_Team_Filter_Dead = 0x6,
-		Scriptable_Team_Filter_My_Team = 0x7,
-		Scriptable_Team_Filter_Enemy_Team = 0x8,
-		Scriptable_Team_Filter_All_But_My_Team = 0x9,
-		Scriptable_Team_Filter_All_But_Enemy_Team = 0xA,
-		Scriptable_Team_Filter_Enemy_Team_And_Me = 0xB,
-		Scriptable_Team_Filter_Just_Me = 0xC,
-		Scriptable_Team_Filter_Count = 0xD,
+		Scriptable_Team_Filter_Bad = 0x0,
+		Scriptable_Team_Filter_Axis = 0x1,
+		Scriptable_Team_Filter_Allies = 0x2,
+		Scriptable_Team_Filter_Three = 0x3,
+		Scriptable_Team_Filter_Neutral = 0x4,
+		Scriptable_Team_Filter_Dead = 0x5,
+		Scriptable_Team_Filter_My_Team = 0x6,
+		Scriptable_Team_Filter_Enemy_Team = 0x7,
+		Scriptable_Team_Filter_All_But_My_Team = 0x8,
+		Scriptable_Team_Filter_All_But_Enemy_Team = 0x9,
+		Scriptable_Team_Filter_Enemy_Team_And_Me = 0xA,
+		Scriptable_Team_Filter_Just_Me = 0xB,
+		Scriptable_Team_Filter_Count = 0xC,
 	};
 
 	struct ScriptableEventTeamSelectorDef

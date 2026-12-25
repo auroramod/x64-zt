@@ -27,8 +27,6 @@ namespace zonetool::iw7::converter::iw8::techset::native
 				return SCENE_ROW_SUN_COLOR;
 			case CONST_SRC_CODE_PREV_EYEPOSITION_TRANSFORM:
 				return SCENE_ROW_REFLECTION_CAMERA;
-			case CONST_SRC_CODE_SCREEN_SPACE_REFLECTION_FADE:
-				return SCENE_ROW_REFLECTION_FADE;
 			case CONST_SRC_CODE_VOLUMETRIC_DEPTH:
 				return SCENE_ROW_VOLUMETRIC_DEPTH;
 			case CONST_SRC_CODE_VOLUMETRIC_DEPTH_RCP:
@@ -157,6 +155,9 @@ namespace zonetool::iw7::converter::iw8::techset::native
 				a.itof(value.select("xyzw"), stable(STABLE_ROW_CAMERA_OFFSET).select("xyzw"));
 				a.mul(value.select("xyz"), value.select("xyzx"), asm_::l(1.0f / 4096.0f, 1.0f / 4096.0f, 1.0f / 4096.0f, 0.0f));
 				break;
+			case CONST_SRC_CODE_SCREEN_SPACE_REFLECTION_FADE:
+				a.mov_sat(value.select("xyzw"), scene(SCENE_ROW_REFLECTION_FADE).select("xyzw")); // above 1 after the fade-in
+				break;
 			case CONST_SRC_CODE_TRANSPOSE_VIEW_PROJECTION_MATRIX:
 			case CONST_SRC_CODE_TRANSPOSE_VIEW_PROJECTION_MATRIX + 1:
 			case CONST_SRC_CODE_TRANSPOSE_VIEW_PROJECTION_MATRIX + 2:
@@ -232,7 +233,30 @@ namespace zonetool::iw7::converter::iw8::techset::native
 			}
 		}
 
-		void convert_row(shader_stage& stage, const constant_row& constant, const std::uint32_t source, const bool fogged)
+		void select_atmosphere(alys::shader::assembler& a, const std::uint32_t source, const std::uint32_t temp, const std::uint32_t atmosphere)
+		{
+			const auto value = asm_::r(temp);
+			const auto result = asm_::r(atmosphere);
+			const auto mode = asm_::r(atmosphere + 1);
+			switch (source)
+			{
+			case CONST_SRC_CODE_FOG:
+				a.movc(value.select("y"), mode.select("x"), result.select("w"), value.select("y"));
+				a.movc(value.select("w"), mode.select("x"), asm_::l(-1000.0f), value.select("w"));
+				break;
+			case CONST_SRC_CODE_FOG_SUN_CONSTS:
+				a.movc(value.select("xyzw"), mode.select("xxxx"), asm_::l(0.0f, 0.0f, 0.0f, 0.0f), value.select("xyzw"));
+				break;
+			case CONST_SRC_CODE_FOG_SUN_COLOR:
+			case CONST_SRC_CODE_FOG_COLOR:
+				a.movc(value.select("xyz"), mode.select("xxxx"), result.select("xyzx"), value.select("xyzx"));
+				break;
+			default:
+				break;
+			}
+		}
+
+		void convert_row(shader_stage& stage, const constant_row& constant, const std::uint32_t source, const bool fogged, const std::optional<std::uint32_t> atmosphere)
 		{
 			auto& instructions = stage.instructions();
 			if (const auto literal = find_literal_row(source, fogged))
@@ -253,6 +277,11 @@ namespace zonetool::iw7::converter::iw8::techset::native
 				{
 					emit_constant(a, stage, source, temp, fogged);
 				}
+
+				if (atmosphere)
+				{
+					select_atmosphere(a, source, temp, *atmosphere);
+				}
 			});
 		}
 
@@ -264,7 +293,7 @@ namespace zonetool::iw7::converter::iw8::techset::native
 		}
 	}
 
-	void convert_constants(shader_stage& stage, const bool fogged)
+	void convert_constants(shader_stage& stage, const bool fogged, const std::optional<std::uint32_t> atmosphere)
 	{
 		const auto usage = collect_usage(stage.instructions());
 		for (const auto& [group, arg] : stage.source_args)
@@ -293,7 +322,7 @@ namespace zonetool::iw7::converter::iw8::techset::native
 			{
 				if (rows->second.contains(arg.dest + row))
 				{
-					convert_row(stage, {group, arg.dest + row}, arg.u.codeConst.index + arg.u.codeConst.firstRow + row, fogged);
+					convert_row(stage, {group, arg.dest + row}, arg.u.codeConst.index + arg.u.codeConst.firstRow + row, fogged, atmosphere);
 				}
 			}
 		}
