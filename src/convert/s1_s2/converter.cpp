@@ -11,6 +11,9 @@ namespace zonetool::convert::s1_s2
 		namespace target = zonetool::h1::converter::s2;
 
 		utils::memory::allocator deferred_allocator;
+		std::unordered_map<std::string, zonetool::h1::MaterialTechniqueSet*> converted_techsets;
+		std::unordered_map<const source::Material*, zonetool::h1::Material*> converted_materials;
+		std::unordered_set<const void*> converted_sounds;
 
 		template <typename S>
 		S* header_as(void* header)
@@ -18,22 +21,67 @@ namespace zonetool::convert::s1_s2
 			return static_cast<S*>(header);
 		}
 
-		zonetool::h1::Material* material_view(const source::Material* asset)
+		zonetool::h1::MaterialTechniqueSet* convert_techset(source::MaterialTechniqueSet* asset)
 		{
-			static_assert(sizeof(source::MaterialInfo) == sizeof(zonetool::h1::MaterialInfo));
-			static_assert(sizeof(source::MaterialTextureDef) == sizeof(zonetool::h1::MaterialTextureDef));
-			static_assert(sizeof(source::MaterialConstantDef) == sizeof(zonetool::h1::MaterialConstantDef));
+			const auto [entry, inserted] = converted_techsets.try_emplace(asset->name);
+			if (inserted)
+			{
+				auto* loaded = source::db_find_x_asset_header_safe(source::ASSET_TYPE_TECHNIQUE_SET, asset->name).techniqueSet;
+				entry->second = zonetool::s1::converter::h1::techset::convert(loaded ? loaded : asset, deferred_allocator);
+				db_add_asset(zonetool::h1::ASSET_TYPE_TECHNIQUE_SET, entry->second->name, entry->second); // read by h1_s2
+			}
+			return entry->second;
+		}
 
-			const auto view = deferred_allocator.allocate<zonetool::h1::Material>();
-			std::memcpy(&view->info, &asset->info, sizeof(view->info));
-			view->textureCount = asset->textureCount;
-			view->constantCount = asset->constantCount;
-			view->stateFlags = asset->stateFlags;
-			view->layerCount = asset->layerCount;
-			view->techniqueSet = reinterpret_cast<zonetool::h1::MaterialTechniqueSet*>(asset->techniqueSet);
-			view->textureTable = reinterpret_cast<zonetool::h1::MaterialTextureDef*>(asset->textureTable);
-			view->constantTable = reinterpret_cast<zonetool::h1::MaterialConstantDef*>(asset->constantTable);
-			return view;
+		zonetool::h1::Material* convert_material(source::Material* asset)
+		{
+			const auto [entry, inserted] = converted_materials.try_emplace(asset);
+			if (inserted)
+			{
+				entry->second = zonetool::s1::converter::h1::material::convert(asset, deferred_allocator);
+				if (asset->techniqueSet)
+				{
+					entry->second->techniqueSet = convert_techset(asset->techniqueSet);
+				}
+			}
+			return entry->second;
+		}
+
+		void dump_xmodel(zonetool::h1::XModel* asset)
+		{
+			const auto model = deferred_allocator.allocate<zonetool::h1::XModel>();
+			*model = *asset;
+			if (asset->materialHandles)
+			{
+				model->materialHandles = deferred_allocator.allocate_array<zonetool::h1::Material*>(asset->numsurfs);
+				for (auto i = 0; i < asset->numsurfs; i++)
+				{
+					if (asset->materialHandles[i])
+					{
+						model->materialHandles[i] = convert_material(reinterpret_cast<source::Material*>(asset->materialHandles[i]));
+					}
+				}
+			}
+			target::xmodel::dump(model);
+		}
+
+		void convert_sounds()
+		{
+			std::vector<source::snd_alias_list_t*> sounds;
+			db_enum_assets(source::ASSET_TYPE_SOUND, [&](void* header)
+			{
+				if (!converted_sounds.contains(header))
+				{
+					sounds.emplace_back(header_as<source::snd_alias_list_t>(header));
+				}
+			});
+
+			for (const auto sound : sounds)
+			{
+				const auto converted = zonetool::s1::converter::h1::sound::convert(sound, deferred_allocator, false);
+				db_add_asset(zonetool::h1::ASSET_TYPE_SOUND, converted->name, converted); // read by h1_s2
+				converted_sounds.emplace(converted);
+			}
 		}
 
 		bool is_unnamed_key_line(const std::string& line)
@@ -69,7 +117,15 @@ namespace zonetool::convert::s1_s2
 
 		void dump_gfxworld(source::GfxWorld* asset)
 		{
-			target::gfxworld::dump(zonetool::s1::converter::h1::gfxworld::convert(asset, deferred_allocator));
+			const auto world = zonetool::s1::converter::h1::gfxworld::convert(asset, deferred_allocator);
+			for (auto i = 0u; i < asset->surfaceCount; i++)
+			{
+				if (const auto material = asset->dpvs.surfaces[i].material)
+				{
+					world->dpvs.surfaces[i].material = convert_material(material);
+				}
+			}
+			target::gfxworld::dump(world);
 		}
 
 		void dump_asset(const std::int32_t type, void* header)
@@ -80,15 +136,16 @@ namespace zonetool::convert::s1_s2
 				target::gfximage::dump(header_as<zonetool::h1::GfxImage>(header));
 				break;
 			case source::ASSET_TYPE_MATERIAL:
-				target::material::dump(material_view(header_as<source::Material>(header)));
+				target::material::dump(convert_material(header_as<source::Material>(header)));
 				break;
 			case source::ASSET_TYPE_XMODEL:
-				target::xmodel::dump(header_as<zonetool::h1::XModel>(header));
+				dump_xmodel(header_as<zonetool::h1::XModel>(header));
 				break;
 			case source::ASSET_TYPE_XMODEL_SURFS:
 				target::xsurface::dump(header_as<zonetool::h1::XModelSurfs>(header));
 				break;
 			case source::ASSET_TYPE_CLIPMAP:
+				convert_sounds();
 				target::clipmap::dump(header_as<zonetool::h1::clipMap_t>(header));
 				break;
 			case source::ASSET_TYPE_COMWORLD:
@@ -104,6 +161,7 @@ namespace zonetool::convert::s1_s2
 				target::glassworld::dump(header_as<zonetool::h1::GlassWorld>(header));
 				break;
 			case source::ASSET_TYPE_MAP_ENTS:
+				convert_sounds();
 				dump_mapents(header_as<source::MapEnts>(header));
 				break;
 			case source::ASSET_TYPE_PHYSWORLDMAP:
@@ -122,6 +180,25 @@ namespace zonetool::convert::s1_s2
 		void finish(const std::string& zone_name)
 		{
 			target::finish(zone_name);
+			for (const auto& [name, techset] : converted_techsets)
+			{
+				db_remove_asset(zonetool::h1::ASSET_TYPE_TECHNIQUE_SET, techset->name);
+			}
+			std::vector<std::string> sound_names;
+			db_enum_assets(zonetool::h1::ASSET_TYPE_SOUND, [&](void* header)
+			{
+				if (converted_sounds.contains(header))
+				{
+					sound_names.emplace_back(header_as<zonetool::h1::snd_alias_list_t>(header)->name);
+				}
+			});
+			for (const auto& name : sound_names)
+			{
+				db_remove_asset(zonetool::h1::ASSET_TYPE_SOUND, name);
+			}
+			converted_sounds.clear();
+			converted_techsets.clear();
+			converted_materials.clear();
 			deferred_allocator.clear();
 		}
 	}

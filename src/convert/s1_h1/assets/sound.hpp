@@ -6,7 +6,7 @@ namespace zonetool::s1
 	{
 		namespace sound
 		{
-			zonetool::h1::snd_alias_list_t* convert(snd_alias_list_t* asset, utils::memory::allocator& allocator);
+			zonetool::h1::snd_alias_list_t* convert(snd_alias_list_t* asset, utils::memory::allocator& allocator, bool extract_streamed = true);
 			void dump(snd_alias_list_t* asset);
 		}
 	}
