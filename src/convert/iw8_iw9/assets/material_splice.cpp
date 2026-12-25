@@ -1140,6 +1140,11 @@ namespace zonetool::iw8::converter::iw9::material
 				{
 					this->cleared.emplace(read, value);
 				}
+
+				if (!this->lighting.coverage.empty())
+				{
+					this->cleared.emplace(this->lighting.coverage, one);
+				}
 			}
 
 			std::string write_lighting(const std::string& surface)
@@ -1361,11 +1366,39 @@ namespace zonetool::iw8::converter::iw9::material
 			return {};
 		}
 
+		std::string find_coverage(const function_text& function, const std::size_t mask_block)
+		{
+			std::string coverage;
+			for_each_instruction(function, [&](const instruction& entry)
+			{
+				const auto has_value = [&](const std::string_view value)
+				{
+					return std::ranges::contains(entry.inputs, value, &dxil::phi_input::value);
+				};
+
+				const auto constant = std::ranges::all_of(entry.inputs, [](const dxil::phi_input& input) { return input.value == zero || input.value == one; });
+				if (entry.block > mask_block || !constant || !has_value(zero) || !has_value(one))
+				{
+					return;
+				}
+
+				if (!coverage.empty())
+				{
+					unsupported("the lighting shader has more than one surface coverage");
+				}
+
+				coverage = entry.result;
+			});
+
+			return coverage;
+		}
+
 		void find_lighting_roles(lighting_shader& shader)
 		{
 			const auto& function = *shader.function;
 			const auto mask_block = find_decal_mask_block(function);
 			const auto values = read_surface_values(function, mask_block);
+			shader.coverage = find_coverage(function, mask_block);
 			const auto count = values.size();
 			if (count < 9)
 			{

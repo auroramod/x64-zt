@@ -1347,6 +1347,27 @@ namespace zonetool::iw8::converter::iw9::havok
 			return writer;
 		}
 
+		target::hknpConstraintType get_constraint_type(const std::string_view name)
+		{
+			static const std::unordered_map<std::string_view, target::hknpConstraintType> types =
+			{
+				{"hknpBallAndSocketConstraintData", target::HKNP_CONSTRAINT_BALL_AND_SOCKET},
+				{"hknpHingeConstraintData", target::HKNP_CONSTRAINT_HINGE},
+				{"hknpLimitedHingeConstraintData", target::HKNP_CONSTRAINT_LIMITED_HINGE},
+				{"hknpRagdollConstraintData", target::HKNP_CONSTRAINT_RAGDOLL},
+				{"hknpStiffSpringConstraintData", target::HKNP_CONSTRAINT_STIFF_SPRING},
+				{"hknpPrismaticConstraintData", target::HKNP_CONSTRAINT_PRISMATIC},
+			};
+
+			const auto type = types.find(name);
+			if (type == types.end())
+			{
+				throw std::runtime_error(std::format("constraint type {} has no proven IW9 value", name));
+			}
+
+			return type->second;
+		}
+
 		class physics_transcoder
 		{
 		public:
@@ -1607,6 +1628,10 @@ namespace zonetool::iw8::converter::iw9::havok
 				else if (name == "hkRefCountedProperties::Entry")
 				{
 					mapped = "hknpShapeProperties::Entry";
+				}
+				else if (name.starts_with("hkp") && name.contains("Constraint"))
+				{
+					mapped = "hknp" + mapped.substr(3);
 				}
 
 				try
@@ -1904,6 +1929,26 @@ namespace zonetool::iw8::converter::iw9::havok
 						}
 					}
 
+					return true;
+				}
+
+				if (owner == "hknpConstraintCinfo" && (member.name == "bodyA" || member.name == "bodyB"))
+				{
+					const auto body = this->find_source_member(source_type, source_offset, member.name);
+					const auto index = (body ? this->read<std::uint32_t>(body->offset) : 0x00FFFFFFu) & 0x00FFFFFFu;
+					put(out, base, index == 0x00FFFFFFu ? ~0ull : static_cast<std::uint64_t>(index));
+					return true;
+				}
+
+				if (owner == "hknpConstraintCinfo" && member.name == "desiredConstraintIndex")
+				{
+					put(out, base, 0x7FFFFFFFu);
+					return true;
+				}
+
+				if (owner == "hknpConstraintData" && member.name == "type")
+				{
+					put(out, base, get_constraint_type(full_name(this->target_types_, target_type)));
 					return true;
 				}
 

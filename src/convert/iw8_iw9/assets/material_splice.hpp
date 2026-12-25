@@ -62,6 +62,7 @@ namespace zonetool::iw8::converter::iw9::material
 		std::unordered_map<int, std::string> samplers;
 		std::string material_buffer;
 		std::string material_offset;
+		std::string coverage;
 		int texture_range;
 		int sampler_range;
 		std::size_t block;

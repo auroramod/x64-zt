@@ -14652,6 +14652,16 @@ namespace zonetool::iw9
 		int capacityAndFlags;
 	}; assert_sizeof(hkArray, 0x10);
 
+	enum hknpConstraintType : std::uint8_t
+	{
+		HKNP_CONSTRAINT_BALL_AND_SOCKET = 0,
+		HKNP_CONSTRAINT_HINGE = 1,
+		HKNP_CONSTRAINT_LIMITED_HINGE = 2,
+		HKNP_CONSTRAINT_RAGDOLL = 4,
+		HKNP_CONSTRAINT_STIFF_SPRING = 6,
+		HKNP_CONSTRAINT_PRISMATIC = 7,
+	};
+
 	struct HavokPhysicsXModelLOD
 	{
 		hkArray shapes;
