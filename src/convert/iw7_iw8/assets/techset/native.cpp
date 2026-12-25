@@ -442,7 +442,7 @@ namespace zonetool::iw7::converter::iw8::techset::native
 			}
 
 			result.lit = *slot == (TECHNIQUE_LIT + 5);
-			result.reads_scene = reads_scene_color(*converted.pixel);
+			result.reads_scene = result.blended && reads_scene_color(*converted.pixel);
 			const auto single_target = multiply_pass || result.reads_scene || is_dual_source_blend(get_source_state(asset, *slot).loadBits[2]);
 			if (result.blended && !single_target)
 			{

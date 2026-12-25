@@ -25,6 +25,10 @@ namespace zonetool::iw7::converter::iw8::techset::native
 				return SCENE_ROW_SUN_DIRECTION;
 			case CONST_SRC_CODE_SUN_LIGHT_COLOR_AND_UV:
 				return SCENE_ROW_SUN_COLOR;
+			case CONST_SRC_CODE_PREV_EYEPOSITION_TRANSFORM:
+				return SCENE_ROW_REFLECTION_CAMERA;
+			case CONST_SRC_CODE_SCREEN_SPACE_REFLECTION_FADE:
+				return SCENE_ROW_REFLECTION_FADE;
 			case CONST_SRC_CODE_VOLUMETRIC_DEPTH:
 				return SCENE_ROW_VOLUMETRIC_DEPTH;
 			case CONST_SRC_CODE_VOLUMETRIC_DEPTH_RCP:
@@ -93,10 +97,6 @@ namespace zonetool::iw7::converter::iw8::techset::native
 			case CONST_SRC_CODE_FOG_HEIGHT:
 			case CONST_SRC_CODE_RIM_LIGHT_PARAMS: // no rim in IW8
 				return literal_row{};
-			case CONST_SRC_CODE_PREV_EYEPOSITION_TRANSFORM: // the reflections use the scene of this frame
-				return literal_row{};
-			case CONST_SRC_CODE_SCREEN_SPACE_REFLECTION_FADE:
-				return float_row(fogged ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
 			case CONST_SRC_CODE_SSR_CLIP_TO_FADE_SCALE_OFFSET_PS:
 				return float_row(1.0f, 1.0f, 0.0f, 0.0f);
 			case CONST_SRC_CODE_ZPLANES:
@@ -115,7 +115,15 @@ namespace zonetool::iw7::converter::iw8::techset::native
 
 			if (fogged)
 			{
-				return {};
+				switch (source) // the reflections of blended surfaces use the scene of this frame
+				{
+				case CONST_SRC_CODE_PREV_EYEPOSITION_TRANSFORM:
+					return literal_row{};
+				case CONST_SRC_CODE_SCREEN_SPACE_REFLECTION_FADE:
+					return float_row(1.0f, 0.0f, 0.0f, 0.0f);
+				default:
+					return {};
+				}
 			}
 
 			switch (source)
@@ -133,7 +141,7 @@ namespace zonetool::iw7::converter::iw8::techset::native
 			}
 		}
 
-		void emit_constant(alys::shader::assembler& a, shader_stage& stage, const std::uint32_t source, const std::uint32_t temp)
+		void emit_constant(alys::shader::assembler& a, shader_stage& stage, const std::uint32_t source, const std::uint32_t temp, const bool fogged)
 		{
 			const auto value = asm_::r(temp);
 			const auto ln2 = 0.693147f;
@@ -159,6 +167,12 @@ namespace zonetool::iw7::converter::iw8::techset::native
 			case CONST_SRC_CODE_SSR_PREV_FRAME_VIEWPROJECTION_MATRIX_R1:
 			case CONST_SRC_CODE_SSR_PREV_FRAME_VIEWPROJECTION_MATRIX_R2:
 			case CONST_SRC_CODE_SSR_PREV_FRAME_VIEWPROJECTION_MATRIX_R3:
+				if (!fogged)
+				{
+					a.mov(value.select("xyzw"), scene(SCENE_ROW_REFLECTION_PROJECTION + source - CONST_SRC_CODE_SSR_PREV_FRAME_VIEWPROJECTION_MATRIX_R0).select("xyzw"));
+					break;
+				}
+
 				for (auto i = 0u; i < 4; i++)
 				{
 					const std::string component(4, "xyzw"[source - CONST_SRC_CODE_SSR_PREV_FRAME_VIEWPROJECTION_MATRIX_R0]);
@@ -237,7 +251,7 @@ namespace zonetool::iw7::converter::iw8::techset::native
 				}
 				else
 				{
-					emit_constant(a, stage, source, temp);
+					emit_constant(a, stage, source, temp, fogged);
 				}
 			});
 		}

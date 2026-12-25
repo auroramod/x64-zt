@@ -581,7 +581,7 @@ namespace zonetool::iw7::converter::iw8::techset::native
 			}
 		}
 
-		void convert_scene_images(shader_stage& stage, const pixel_temps& temps)
+		void convert_scene_images(shader_stage& stage, const pixel_temps& temps, const bool previous_frame)
 		{
 			const auto value = asm_::r(temps.value);
 			const auto coord = asm_::r(temps.coord);
@@ -630,7 +630,11 @@ namespace zonetool::iw7::converter::iw8::techset::native
 				sample.operands[0] = value.select("xyzw").mask();
 				sample.operands[2] = asm_::t(scene ? LOCAL_SLOT_SCENE_COLOR : LOCAL_SLOT_EFFECT_LIGHTMAP).select("xyzw").swz();
 				a(sample);
-				if (scene)
+				if (scene && previous_frame)
+				{
+					a.mul(value.select("xyz"), value.select("xyzx"), exposure.select("wwww"));
+				}
+				else if (scene)
 				{
 					a.div(value.select("xyz"), value.select("xyzx"), exposure.select("xxxx"));
 				}
@@ -858,11 +862,6 @@ namespace zonetool::iw7::converter::iw8::techset::native
 		replace_texture_with_constant(stage, TEXTURE_SRC_CODE_SUN_TRANSMITTANCE, 1.0f);
 		replace_texture_with_constant(stage, TEXTURE_SRC_CODE_SUN_EXTINCTION, 0.0f);
 		replace_texture_with_constant(stage, TEXTURE_SRC_CODE_SUN_HEIGHTFIELD, 0.0f);
-		if (!options.fogged)
-		{
-			replace_texture_with_constant(stage, TEXTURE_SRC_CODE_RESOLVED_SCENE, 0.0f);
-		}
-
 		replace_texture_with_constant(stage, TEXTURE_SRC_CODE_DUST_COLOR, 0.0f);
 		replace_texture_with_constant(stage, TEXTURE_SRC_CODE_DUST_NORMAL, 0.5f);
 		if (!options.fogged)
@@ -892,7 +891,7 @@ namespace zonetool::iw7::converter::iw8::techset::native
 
 		bind_textures(stage, sampler_states, {});
 		const auto first = add_temps(stage.instructions(), 5);
-		convert_scene_images(stage, {first, first + 1, first + 2, first + 3, first + 4});
+		convert_scene_images(stage, {first, first + 1, first + 2, first + 3, first + 4}, false);
 		declare_resources(stage);
 	}
 
@@ -905,7 +904,7 @@ namespace zonetool::iw7::converter::iw8::techset::native
 		convert_lights(stage, temps);
 		convert_spot_shadows(stage, temps);
 		convert_screen_images(stage, temps);
-		convert_scene_images(stage, temps);
+		convert_scene_images(stage, temps, !options.fogged);
 		if (options.lightmapped)
 		{
 			convert_lightmaps(stage, temps);

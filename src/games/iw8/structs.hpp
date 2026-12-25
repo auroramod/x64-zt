@@ -4199,6 +4199,7 @@ namespace zonetool::iw8
 
 	enum MaterialTechniqueFlags : std::uint16_t
 	{
+		TECHNIQUE_FLAG_PREVIOUS_SCENE = 0x1,
 		TECHNIQUE_FLAG_RESOLVED_SCENE = 0x2,
 	};
 
