@@ -99,12 +99,12 @@ namespace umbra_tome
 
 		UmbraTomeHeader header{};
 		header.version = 0xD6000014;
-		header.unitsPerMeter = 128.0f;
-		header.treeDepth = 33;
+		header.lodBaseDistance = 128.0f;
+		header.nodeCountAndMapWidth = 33;
 		header.objectCount = object_count;
-		header.objectCount2 = object_count;
-		header.indexWidth = index_width;
-		header.cellCount = 1;
+		header.objectListSize = object_count;
+		header.listWidths = index_width;
+		header.leafTileCount = 1;
 		header.tileCount = 1;
 		for (auto i = 0; i < 3; i++)
 		{
@@ -175,8 +175,8 @@ namespace umbra_tome
 		UmbraTomeTile tile{};
 		std::memcpy(tile.boundsMin, minimum, sizeof(tile.boundsMin));
 		std::memcpy(tile.boundsMax, maximum, sizeof(tile.boundsMax));
-		tile.depth = 33;
-		tile.unk0x34 = 1;
+		tile.nodeCountAndMapWidth = 33;
+		tile.cellAndClusterCount = 1;
 		tile.scale = get_tile_scale(minimum, maximum);
 		tile.inverseScale = 1.0f / tile.scale;
 
@@ -194,10 +194,10 @@ namespace umbra_tome
 		const auto cell_offset = allocate(tome, sizeof(UmbraTomeCell));
 		UmbraTomeCell cell{};
 		cell.objectCount = object_count;
-		cell.unk0x10 = 0xFFFFFFFFu;
-		cell.unk0x14 = 0x80000000u;
-		cell.unk0x1C = 0xFFFFu;
-		cell.unk0x20 = 0xFFFFFFFFu;
+		cell.clusterIndex = 0xFFFFFFFFu;
+		cell.portalExpandAndFlags = 0x80000000u;
+		cell.packedBounds[1] = 0xFFFFu;
+		cell.packedBounds[2] = 0xFFFFFFFFu;
 		std::memcpy(tome.data() + cell_offset, &cell, sizeof(cell));
 		tile.cell = cell_offset - tile_offset;
 
