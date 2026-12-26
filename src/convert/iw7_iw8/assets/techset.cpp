@@ -5,7 +5,7 @@
 
 #include <iw8/assets/material.hpp>
 
-#include <formats/iw7_iw8_shader.hpp>
+#include <formats/shaders/iw7_iw8_shader.hpp>
 
 namespace zonetool::iw7::converter::iw8::techset
 {

@@ -4,7 +4,7 @@
 #include "gfximage.hpp"
 #include "streamed_data.hpp"
 
-#include <formats/xpak.hpp>
+#include <formats/archives/xpak.hpp>
 
 #include <DirectXTex.h>
 

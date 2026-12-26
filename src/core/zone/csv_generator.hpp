@@ -1,6 +1,6 @@
 #pragma once
 
-#include "mapents.hpp"
+#include <formats/maps/mapents.hpp>
 #include "../game_mode.hpp"
 
 namespace csv_generator

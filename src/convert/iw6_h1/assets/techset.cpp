@@ -13,7 +13,7 @@
 #include <h1/assets/vertexdecl.hpp>
 #include <h1/assets/pixelshader.hpp>
 
-#include <formats/dxbc.hpp>
+#include <formats/shaders/dxbc.hpp>
 
 #include <utils/cryptography.hpp>
 

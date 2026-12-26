@@ -7,7 +7,7 @@
 #include <io/game_files.hpp>
 #include <utils/flags.hpp>
 
-#include <formats/image_compress.hpp>
+#include <formats/images/image_compress.hpp>
 
 #include <DirectXTex.h>
 

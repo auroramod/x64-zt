@@ -1,6 +1,6 @@
 #include <std_include.hpp>
 #include "dxbc_analysis.hpp"
-#include "../shared.hpp"
+#include "../../shared.hpp"
 
 #include <utils/shader_compiler.hpp>
 #include <utils/string.hpp>

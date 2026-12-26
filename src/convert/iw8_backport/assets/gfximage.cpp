@@ -4,7 +4,7 @@
 #include "material.hpp"
 
 #include <DirectXTex.h>
-#include <formats/image_compress.hpp>
+#include <formats/images/image_compress.hpp>
 #include <utils/flags.hpp>
 
 namespace zonetool::iw8::converter::backport::gfximage

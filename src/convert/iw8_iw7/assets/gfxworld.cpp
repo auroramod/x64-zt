@@ -15,7 +15,7 @@
 #include <iw7/assets/gfxworld.hpp>
 #include <iw7/assets/gfxworld_tr.hpp>
 
-#include <formats/umbra_tome.hpp>
+#include <formats/maps/umbra_tome.hpp>
 #include <utils/umbra/tome.hpp>
 #include <log.hpp>
 

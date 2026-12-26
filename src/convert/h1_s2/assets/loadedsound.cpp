@@ -3,7 +3,7 @@
 #include "../include.hpp"
 #include "loadedsound.hpp"
 
-#include <formats/audio.hpp>
+#include <formats/audio/audio.hpp>
 
 namespace zonetool::h1::converter::s2::loaded_sound
 {

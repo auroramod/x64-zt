@@ -11,8 +11,8 @@
 #include "../parallel.hpp"
 #include "../triangle_bvh.hpp"
 
-#include <formats/lightgrid/probes.hpp>
-#include <formats/lightgrid/sh.hpp>
+#include <formats/lighting/lightgrid/probes.hpp>
+#include <formats/lighting/lightgrid/sh.hpp>
 
 #include <utils/string.hpp>
 

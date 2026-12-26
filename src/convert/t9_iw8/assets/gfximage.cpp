@@ -5,7 +5,7 @@
 
 #include <io/output_cache.hpp>
 
-#include <formats/image_compress.hpp>
+#include <formats/images/image_compress.hpp>
 
 #include <utils/flags.hpp>
 

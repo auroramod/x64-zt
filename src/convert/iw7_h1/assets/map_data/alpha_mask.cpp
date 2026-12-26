@@ -4,7 +4,7 @@
 #include "../gfximage.hpp"
 #include "alpha_mask.hpp"
 
-#include <formats/dxbc.hpp>
+#include <formats/shaders/dxbc.hpp>
 
 namespace zonetool::iw7::converter::h1::map_data
 {

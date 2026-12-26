@@ -10,8 +10,8 @@
 #include <iw8/xpak.hpp>
 #include <iw9/zone/loader.hpp>
 
-#include <formats/image_compress.hpp>
-#include <formats/umbra_tome.hpp>
+#include <formats/images/image_compress.hpp>
+#include <formats/maps/umbra_tome.hpp>
 
 namespace zonetool::iw8::converter::iw9
 {

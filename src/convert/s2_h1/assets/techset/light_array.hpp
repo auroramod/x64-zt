@@ -1,6 +1,6 @@
 #pragma once
 
-#include <formats/dxbc_analysis.hpp>
+#include <formats/shaders/dxbc_analysis.hpp>
 #include "slots.hpp"
 
 namespace zonetool::s2::converter::h1::techset

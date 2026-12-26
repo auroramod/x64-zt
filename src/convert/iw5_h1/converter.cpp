@@ -3,7 +3,7 @@
 #include "include.hpp"
 
 #include <game.hpp>
-#include <formats/iwd.hpp>
+#include <formats/archives/iwd.hpp>
 
 #include "assets/clipmap.hpp"
 #include "assets/comworld.hpp"

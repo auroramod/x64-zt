@@ -4,7 +4,7 @@
 #include <sat/xpak.hpp>
 #include <t10/xpak.hpp>
 
-#include <formats/xpak.hpp>
+#include <formats/archives/xpak.hpp>
 #include <io/game_files.hpp>
 #include <utils/io.hpp>
 

@@ -4,7 +4,7 @@
 #include "gfximage.hpp"
 #include "material.hpp"
 
-#include <formats/image_compress.hpp>
+#include <formats/images/image_compress.hpp>
 
 #include <DirectXTex.h>
 

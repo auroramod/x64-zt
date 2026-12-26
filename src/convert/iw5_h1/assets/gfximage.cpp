@@ -4,7 +4,7 @@
 
 #include <h1/assets/gfximage.hpp>
 
-#include <formats/iwd.hpp>
+#include <formats/archives/iwd.hpp>
 
 namespace zonetool::iw5::converter::h1
 {

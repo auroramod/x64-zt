@@ -2,7 +2,7 @@
 #include "h1.hpp"
 #include "zone.hpp"
 #include "loader.hpp"
-#include <formats/imagefile.hpp>
+#include <formats/archives/imagefile.hpp>
 
 #include <utils/flags.hpp>
 #include <utils/io.hpp>

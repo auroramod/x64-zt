@@ -4,7 +4,7 @@
 #include "xmodel.hpp"
 #include "light_grid.hpp"
 
-#include <formats/probe_volume.hpp>
+#include <formats/lighting/probe_volume.hpp>
 #include <shared.hpp>
 
 #include <DirectXPackedVector.h>

@@ -3,8 +3,8 @@
 #include "../include.hpp"
 #include "sound.hpp"
 
-#include <formats/audio.hpp>
-#include <formats/iwd.hpp>
+#include <formats/audio/audio.hpp>
+#include <formats/archives/iwd.hpp>
 #include <iw7/assets/sound_bank.hpp>
 #include <iw7/assets/sound_globals.hpp>
 #include <iw7/common/sound.hpp>

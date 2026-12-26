@@ -4,7 +4,7 @@
 
 #include <utils/io.hpp>
 #include <utils/string.hpp>
-#include <formats/compression.hpp>
+#include <formats/archives/compression.hpp>
 #include <io/game_files.hpp>
 
 #pragma warning( push )

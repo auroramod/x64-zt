@@ -225,8 +225,9 @@ The cache makes a second `dumpzone` or `buildzone` of the same zone faster. It d
 ```
 src/common/            utils: io, string, compression, crypto, flags
 src/core/xfile/        container: header, stream file table, signed blocks, zlib, LZ4, Oodle
-src/core/zone/         zone_reader, zone_buffer, asset database, script strings
-src/core/formats/      csv, iwi, imagefile, mapents, ddl, cast, havok tagfile, vcdiff, dxil
+src/core/zone/         zone_reader, zone_buffer, asset database, script strings, csv generator
+src/core/formats/      csv, ddl, havok tagfile, and one folder for each topic:
+                       archives, audio, cast, images, lighting, maps, shaders
 src/core/assets/       asset templates that more than one game uses
 src/core/io/           filesystem, game files (folder or CASC), assetmanager (binary dump format), output cache
 src/games/<game>/      game.cpp, structs.hpp, <game>.hpp, assets/, zone/, dump.cpp, build.cpp
@@ -743,7 +744,7 @@ Study a material:
 Shaders:
 
 - IW7 and IW8 1.20 shaders are DXBC (SM 5 / 5.1). Disassemble them with `fxc /dumpbin`. `dxc` cannot read them.
-- T9, S4 and IW9 shaders are DXIL (SM 6.x). Extract the raw container starting at the `DXBC` magic inside `.pixelshaderb` or `.vertexshaderb` and disassemble with the Windows SDK `dxc -dumpbin`. `src/core/formats/dxil.cpp` reads the constant buffer reflection.
+- T9, S4 and IW9 shaders are DXIL (SM 6.x). Extract the raw container starting at the `DXBC` magic inside `.pixelshaderb` or `.vertexshaderb` and disassemble with the Windows SDK `dxc -dumpbin`. `src/core/formats/shaders/dxil.cpp` reads the constant buffer reflection.
 - In DXIL disassembly, read four things first: the input/output signatures (`ISG1`/`OSG1`, e.g. `LMAP_COORDS` vs `SH_RED/GREEN/BLUE` vs `AMBIENT_COLOR`), the `Resource Bindings` table, the bit tests on material constant flags, and the LLVM `!noalias` metadata at the bottom (which often retains mangled HLSL helper names such as `LGV_GetTransformAndPackingParams`).
 - Disassemble both the vertex shader and the pixel shader when debugging vertex colors, UVs or lighting. A vertex shader can swizzle `COLOR` bytes (for example routing byte 3 to wind and byte 0 to layer-1 weight) before the pixel shader sees them.
 - When borrowing a stock donor material, check every flag bit that the target pixel shader tests (secondary UV, blend map, alpha-test) and strip donor-only bits that do not match the source data.

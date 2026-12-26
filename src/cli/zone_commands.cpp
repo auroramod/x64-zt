@@ -2,7 +2,7 @@
 #include "commands.hpp"
 #include "game_registry.hpp"
 
-#include <formats/csv_generator.hpp>
+#include <zone/csv_generator.hpp>
 #include <game_mode.hpp>
 #include <io/filesystem.hpp>
 #include <utils/flags.hpp>

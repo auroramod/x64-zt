@@ -3,7 +3,7 @@
 
 #include <game.hpp>
 #include <utils/string.hpp>
-#include <formats/iwd.hpp>
+#include <formats/archives/iwd.hpp>
 
 #include <iw4_iw5/assets/clipmap.hpp>
 #include <iw4_iw5/assets/comworld.hpp>

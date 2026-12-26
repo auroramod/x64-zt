@@ -4,7 +4,7 @@
 
 #include "../log.hpp"
 #include "../io/filesystem.hpp"
-#include "../formats/compression.hpp"
+#include "../formats/archives/compression.hpp"
 
 namespace zonetool
 {

@@ -3,7 +3,7 @@
 #include "records.hpp"
 #include "static_model_order.hpp"
 
-#include "core/formats/umbra_tome.hpp"
+#include "core/formats/maps/umbra_tome.hpp"
 
 namespace zonetool::t10::converter::sat::gfxumbratome
 {

@@ -3,7 +3,7 @@
 #include "../include.hpp"
 #include "sound.hpp"
 
-#include <formats/audio.hpp>
+#include <formats/audio/audio.hpp>
 
 namespace zonetool::s2::converter::h1::sound
 {

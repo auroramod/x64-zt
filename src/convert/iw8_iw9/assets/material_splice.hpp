@@ -1,6 +1,6 @@
 #pragma once
 
-#include <formats/dxil_text.hpp>
+#include <formats/shaders/dxil_text.hpp>
 
 namespace zonetool::iw8::converter::iw9::material
 {

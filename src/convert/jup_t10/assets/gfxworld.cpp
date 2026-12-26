@@ -11,7 +11,7 @@
 #include <cmath>
 #include <zlib.h>
 
-#include <formats/xpak.hpp>
+#include <formats/archives/xpak.hpp>
 #include <io/filesystem.hpp>
 #include <jup/xpak.hpp>
 #include <utils/io.hpp>

@@ -3,7 +3,7 @@
 #include "../include.hpp"
 #include "material_splice.hpp"
 
-#include <formats/dxil.hpp>
+#include <formats/shaders/dxil.hpp>
 
 namespace zonetool::iw8::converter::iw9::material
 {

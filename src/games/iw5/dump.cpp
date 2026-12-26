@@ -5,7 +5,7 @@
 #include <game.hpp>
 #include <io/game_files.hpp>
 #include <io/output_cache.hpp>
-#include <formats/iwd.hpp>
+#include <formats/archives/iwd.hpp>
 
 namespace zonetool::iw5
 {

@@ -7,7 +7,7 @@
 
 #include <iw8/zone/loader.hpp>
 
-#include <formats/dxil.hpp>
+#include <formats/shaders/dxil.hpp>
 #include <io/game_files.hpp>
 #include <xfile/oodle.hpp>
 

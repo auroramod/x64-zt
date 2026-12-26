@@ -2,7 +2,7 @@
 #include "../include.hpp"
 #include "loadedsound.hpp"
 
-#include <formats/audio.hpp>
+#include <formats/audio/audio.hpp>
 
 namespace zonetool::iw5::converter::h1
 {

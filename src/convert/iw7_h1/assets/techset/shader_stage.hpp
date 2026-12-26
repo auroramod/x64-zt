@@ -1,6 +1,6 @@
 #pragma once
 
-#include <formats/dxbc_analysis.hpp>
+#include <formats/shaders/dxbc_analysis.hpp>
 
 namespace zonetool::iw7::converter::h1::techset::native
 {

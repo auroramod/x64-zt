@@ -2,7 +2,7 @@
 #include "converter.hpp"
 
 #include <game.hpp>
-#include <formats/iwd.hpp>
+#include <formats/archives/iwd.hpp>
 
 #include <iw3_iw4/assets/xanim_parts.hpp>
 #include <iw4_iw5/assets/xanim_parts.hpp>

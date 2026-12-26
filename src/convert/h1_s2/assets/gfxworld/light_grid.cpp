@@ -4,8 +4,8 @@
 #include "../comworld.hpp"
 #include "light_grid.hpp"
 
-#include <formats/light_grid.hpp>
-#include <formats/probe_volume.hpp>
+#include <formats/lighting/light_grid.hpp>
+#include <formats/lighting/probe_volume.hpp>
 
 namespace zonetool::h1::converter::s2::gfxworld
 {

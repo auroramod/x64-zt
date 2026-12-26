@@ -11,7 +11,7 @@
 #include <game.hpp>
 #include <io/game_files.hpp>
 #include <utils/flags.hpp>
-#include <formats/dxil_rebind.hpp>
+#include <formats/shaders/dxil_rebind.hpp>
 
 #include <DirectXPackedVector.h>
 #include <objidl.h>

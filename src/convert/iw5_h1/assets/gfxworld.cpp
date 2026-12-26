@@ -2,8 +2,8 @@
 #include "../include.hpp"
 #include "gfxworld.hpp"
 
-#include <formats/lightgrid/sh.hpp>
-#include <formats/lightgrid/tree.hpp>
+#include <formats/lighting/lightgrid/sh.hpp>
+#include <formats/lighting/lightgrid/tree.hpp>
 #include <h1/assets/gfxworld.hpp>
 
 namespace zonetool::iw5::converter::h1

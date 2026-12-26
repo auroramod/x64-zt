@@ -11,10 +11,10 @@
 #include <iw8/assets/gfxworld.hpp>
 #include <iw8/assets/gfxworldtransientzone.hpp>
 
-#include <formats/umbra_tome.hpp>
+#include <formats/maps/umbra_tome.hpp>
 #include <utils/umbra/tome.hpp>
-#include <formats/lightgrid/probes.hpp>
-#include <formats/lightgrid/sh.hpp>
+#include <formats/lighting/lightgrid/probes.hpp>
+#include <formats/lighting/lightgrid/sh.hpp>
 
 #include <DirectXPackedVector.h>
 

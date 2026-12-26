@@ -5,7 +5,7 @@
 #include "material.hpp"
 #include "techset_pairs.hpp"
 
-#include <formats/xpak.hpp>
+#include <formats/archives/xpak.hpp>
 #include <io/game_files.hpp>
 #include <jup/zone/loader.hpp>
 #include <t10/xpak.hpp>

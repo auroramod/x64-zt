@@ -2,7 +2,7 @@
 #include "s2.hpp"
 #include "common/json_fields.hpp"
 
-#include <formats/audio.hpp>
+#include <formats/audio/audio.hpp>
 #include <io/game_files.hpp>
 
 namespace zonetool::s2

@@ -3,7 +3,7 @@
 #include "gfxworld.hpp"
 
 #include <h1/assets/gfxworld.hpp>
-#include <formats/light_grid.hpp>
+#include <formats/lighting/light_grid.hpp>
 
 namespace zonetool::iw6
 {

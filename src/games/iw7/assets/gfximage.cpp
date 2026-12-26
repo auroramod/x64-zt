@@ -6,7 +6,7 @@
 #include <DirectXTex.h>
 #pragma warning( pop )
 
-#include <formats/iwi/iwi.hpp>
+#include <formats/images/iwi.hpp>
 
 #include <utils/io.hpp>
 #include <utils/cryptography.hpp>

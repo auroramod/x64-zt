@@ -3,7 +3,7 @@
 
 #include "techset.hpp"
 
-#include <formats/iwi/iwi.hpp>
+#include <formats/images/iwi.hpp>
 
 #define MATERIAL_DUMP_STRING(entry) \
 	matdata[#entry] = std::string(asset->entry);

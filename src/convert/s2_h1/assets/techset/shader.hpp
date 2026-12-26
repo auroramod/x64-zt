@@ -1,6 +1,6 @@
 #pragma once
 
-#include <formats/dxbc_analysis.hpp>
+#include <formats/shaders/dxbc_analysis.hpp>
 #include "light_array.hpp"
 #include "sun_shadow.hpp"
 

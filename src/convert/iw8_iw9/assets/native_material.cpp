@@ -3,7 +3,7 @@
 #include "../include.hpp"
 #include "native_material.hpp"
 
-#include <formats/dxil_rebind.hpp>
+#include <formats/shaders/dxil_rebind.hpp>
 #include <game.hpp>
 #include <io/game_files.hpp>
 

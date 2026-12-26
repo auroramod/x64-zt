@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../zonetool.hpp"
+#include "../../zonetool.hpp"
 #include "compression.hpp"
 
 #include <io/output_cache.hpp>

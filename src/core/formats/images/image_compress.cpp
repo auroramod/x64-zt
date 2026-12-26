@@ -6,9 +6,9 @@
 
 #include "image_compress.hpp"
 
-#include "../parallel.hpp"
-#include "../timing.hpp"
-#include "../zonetool.hpp"
+#include "../../parallel.hpp"
+#include "../../timing.hpp"
+#include "../../zonetool.hpp"
 
 #include <BCDirectCompute.h>
 #include <utils/flags.hpp>

@@ -3,7 +3,7 @@
 #include "../include.hpp"
 #include "xsurface.hpp"
 
-#include <formats/xpak.hpp>
+#include <formats/archives/xpak.hpp>
 #include <jup/xpak.hpp>
 #include <utils/io.hpp>
 

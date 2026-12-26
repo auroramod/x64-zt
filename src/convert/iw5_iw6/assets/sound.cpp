@@ -2,7 +2,7 @@
 #include "../include.hpp"
 #include "sound.hpp"
 
-#include <formats/iwd.hpp>
+#include <formats/archives/iwd.hpp>
 
 #include <iw6/assets/sound.hpp>
 

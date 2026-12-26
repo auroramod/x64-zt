@@ -1,6 +1,6 @@
 #pragma once
 
-#include <formats/dxbc.hpp>
+#include <formats/shaders/dxbc.hpp>
 
 namespace zonetool::s2::converter::h1::techset
 {

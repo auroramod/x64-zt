@@ -6,7 +6,7 @@
 #include "../log.hpp"
 #include "../parallel.hpp"
 
-#include <formats/vcdiff.hpp>
+#include <formats/archives/vcdiff.hpp>
 #include <io/game_files.hpp>
 #include <utils/cryptography.hpp>
 #include <utils/compression.hpp>

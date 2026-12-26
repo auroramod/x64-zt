@@ -1,6 +1,6 @@
 #include <std_include.hpp>
 #include "iw3.hpp"
-#include <formats/iwd.hpp>
+#include <formats/archives/iwd.hpp>
 #include "zone/loader.hpp"
 
 #include <game.hpp>
