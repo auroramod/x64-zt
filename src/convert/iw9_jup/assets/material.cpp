@@ -132,9 +132,14 @@ namespace zonetool::iw9::converter::jup::material
 
 		std::string full_signature(const Material* material)
 		{
-			return std::format("{}|{}|{}|{}|{}|{}|{}|{}|{}", slot_signature(material), static_cast<unsigned int>(material->unknown10), material->cameraRegion,
-				material->sortKey, material->unknown16, material->unknown17, std::string_view(material->unknown40, sizeof(material->unknown40)),
-				material->unknown58, material->unknown5C);
+			auto signature = std::format("{}|{}|{}|{}|{}|{}|{}|{}", slot_signature(material), static_cast<unsigned int>(material->unknown10), material->cameraRegion,
+				material->sortKey, material->unknown16, material->unknown17, material->packedDataSize, material->unknown5C);
+			for (auto i = 0; i < 3; i++)
+			{
+				signature += std::format("|{}|{}", material->constantMask[i], material->textureMask[i]);
+			}
+
+			return signature;
 		}
 
 		control_material make_control_material(const Material* material)
