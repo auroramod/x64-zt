@@ -4,6 +4,7 @@
 #include "techset.hpp"
 
 #include <formats/images/iwi.hpp>
+#include <assets/water_map.hpp>
 
 #define MATERIAL_DUMP_STRING(entry) \
 	matdata[#entry] = std::string(asset->entry);
@@ -196,6 +197,12 @@ namespace zonetool::h1
 			mat[i].nameHash = matdata[i]["typeHash"].get<unsigned int>();
 
 			std::string img = matdata[i]["image"].get<std::string>();
+			if (mat[i].semantic == TS_WATER_MAP)
+			{
+				mat[i].u.water = water_map::parse<water_t>(matdata[i]["waterinfo"], img, mem);
+				continue;
+			}
+
 			mat[i].u.image = mem->allocate<GfxImage>();
 			mat[i].u.image->name = mem->duplicate_string(img.data());
 		}
@@ -453,6 +460,12 @@ namespace zonetool::h1
 
 		for (auto i = 0; i < data->textureCount; i++)
 		{
+			if (data->textureTable[i].semantic == TS_WATER_MAP)
+			{
+				water_map::load_depending(zone, data->textureTable[i].u.water, ASSET_TYPE_IMAGE);
+				continue;
+			}
+
 			if (data->textureTable[i].u.image)
 			{
 				zone->add_asset_of_type(ASSET_TYPE_IMAGE, data->textureTable[i].u.image->name);
@@ -532,9 +545,13 @@ namespace zonetool::h1
 		{
 			for (auto i = 0; i < asset->textureCount; i++)
 			{
-				if (textures[i].semantic == TS_WATER_MAP && textures[i].u.water)
+				if (textures[i].semantic == TS_WATER_MAP)
 				{
-					throw std::runtime_error(std::format("material \"{}\" has a water map", asset->name));
+					if (const auto water = reader.read_single(textures[i].u.water, 3))
+					{
+						water_map::read(reader, water, ASSET_TYPE_IMAGE);
+					}
+					continue;
 				}
 
 				reader.read_asset(ASSET_TYPE_IMAGE, textures[i].u.image);
@@ -599,10 +616,11 @@ namespace zonetool::h1
 
 			for (auto i = 0; i < data->textureCount; i++)
 			{
-				if (data->textureTable[i].semantic == 11)
+				if (data->textureTable[i].semantic == TS_WATER_MAP)
 				{
-					ZONETOOL_ERROR("Watermaps are not supported.");
-					destmaps[i].u.water = nullptr;
+					buf->align(3);
+					water_map::write(zone, buf, data->textureTable[i].u.water, ASSET_TYPE_IMAGE);
+					buf->clear_pointer(&destmaps[i].u.water);
 				}
 				else
 				{
@@ -745,10 +763,10 @@ namespace zonetool::h1
 			for (auto i = 0; i < asset->textureCount; i++)
 			{
 				ordered_json image;
-				if (asset->textureTable[i].semantic == 11)
+				if (asset->textureTable[i].semantic == TS_WATER_MAP)
 				{
-					ZONETOOL_ERROR("Water texture found in material %s", asset->name);
-					image["image"] = "";
+					image["image"] = asset->textureTable[i].u.water->image->name;
+					image["waterinfo"] = water_map::dump(asset->textureTable[i].u.water);
 				}
 				else
 				{
