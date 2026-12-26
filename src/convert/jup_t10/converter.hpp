@@ -9,6 +9,7 @@
 #include "assets/gfximage.hpp"
 #include "assets/gfxworld.hpp"
 #include "assets/mapents.hpp"
+#include "assets/mapinfo.hpp"
 #include "assets/fxworld.hpp"
 #include "assets/streaminginfo.hpp"
 #include "assets/volumetriccloud.hpp"

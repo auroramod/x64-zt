@@ -179,6 +179,11 @@ namespace zonetool::convert::t10_sat
 		void finish(const std::string& zone_name)
 		{
 			dump_required_assets(zone_name);
+			if (!converted_types.contains(zonetool::t10::ASSET_TYPE_MAPINFO))
+			{
+				converters::mapinfo::dump_missing(zone_name, dump_asset);
+			}
+
 			converters::shared_assets::dump_missing(zone_name, dump_asset);
 			for (const auto& [type, count] : skipped_types)
 			{

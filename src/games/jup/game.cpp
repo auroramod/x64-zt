@@ -3,6 +3,8 @@
 #include <game.hpp>
 #include <xfile/oodle.hpp>
 
+#include <utils/flags.hpp>
+
 namespace zonetool::jup
 {
 	void dump_zone(const std::filesystem::path& zone_folder, const std::filesystem::path& zone_path, const converter* converter);
@@ -31,25 +33,16 @@ namespace zonetool::jup
 			std::vector<std::string> list(const std::string_view extension) const override
 			{
 				std::vector<std::string> names;
-				for (const auto& entry : std::filesystem::directory_iterator(this->game_path_))
-				{
-					if (entry.is_regular_file() && entry.path().extension() == extension)
-					{
-						names.emplace_back(entry.path().filename().string());
-					}
-				}
-
-				for (const auto* folder : {"cod23", "zone", "xpak_cache"})
-				{
-					for (const auto& name : game_files::open_folder(this->game_path_ / folder)->list(extension))
-					{
-						names.emplace_back((std::filesystem::path(folder) / name).string());
-					}
-				}
+				list_install(this->game_path_, {}, extension, names);
 
 				if (extension == ".xpak")
 				{
 					this->list_usermaps(extension, names);
+
+					if (const auto stream_path = utils::flags::get_flag("stream_path"))
+					{
+						list_install(*stream_path, std::filesystem::absolute(*stream_path), extension, names);
+					}
 				}
 
 				return names;
@@ -76,6 +69,26 @@ namespace zonetool::jup
 			}
 
 		private:
+			static void list_install(const std::filesystem::path& install, const std::filesystem::path& prefix, const std::string_view extension,
+				std::vector<std::string>& names)
+			{
+				for (const auto& entry : std::filesystem::directory_iterator(install))
+				{
+					if (entry.is_regular_file() && entry.path().extension() == extension)
+					{
+						names.emplace_back((prefix / entry.path().filename()).string());
+					}
+				}
+
+				for (const auto* folder : {"cod23", "zone", "xpak_cache"})
+				{
+					for (const auto& name : game_files::open_folder(install / folder)->list(extension))
+					{
+						names.emplace_back((prefix / folder / name).string());
+					}
+				}
+			}
+
 			void list_usermaps(const std::string_view extension, std::vector<std::string>& names) const
 			{
 				std::error_code error;

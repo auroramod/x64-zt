@@ -27,6 +27,7 @@ namespace zonetool::iw8::converter::iw9::material
 		bool alpha_test;
 		bool wind;
 		bool two_sided;
+		bool blend;
 		bool no_cull;
 		bool sky;
 		bool atlas;

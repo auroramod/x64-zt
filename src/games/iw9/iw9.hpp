@@ -38,6 +38,9 @@
 	x(ASSET_TYPE_XMODEL, xmodel, XModel) \
 	x(ASSET_TYPE_MATERIAL, material, Material) \
 	x(ASSET_TYPE_TECHNIQUE_SET, technique_set, MaterialTechniqueSet) \
+	x(ASSET_TYPE_CALLOUTMARKERPINGMETADATA, callout_marker_ping_metadata, CalloutMarkerPingMetadata) \
+	x(ASSET_TYPE_COMPUTESHADER, compute_shader, ComputeShader) \
+	x(ASSET_TYPE_LIBSHADER, lib_shader, MaterialLibShader) \
 	x(ASSET_TYPE_VERTEXSHADER, vertex_shader, MaterialVertexShader) \
 	x(ASSET_TYPE_HULLSHADER, hull_shader, MaterialHullShader) \
 	x(ASSET_TYPE_DOMAINSHADER, domain_shader, MaterialDomainShader) \
@@ -140,6 +143,8 @@
 	x(ASSET_TYPE_IMPACTFXTABLE, impact_fx_table, ImpactFxTable) \
 	x(ASSET_TYPE_IMPACTTYPETOIMPACTFXTABLE, impact_type_to_impact_fx_table, ImpactTypeToImpactFxTable) \
 	x(ASSET_TYPE_SCRIPT_BUNDLE, script_bundle, ScriptBundle) \
+	x(ASSET_TYPE_MAPINFO, map_info, MapInfo) \
+	x(ASSET_TYPE_MAPTABLE, map_table, MapTable) \
 	x(ASSET_TYPE_XANIMPARTS, xanim_parts, XAnimParts) \
 	x(ASSET_TYPE_SOUND_BANK, sound_bank, SndBank) \
 	x(ASSET_TYPE_SOUND_BANK_TRANSIENT, sound_bank_transient, SndBankTransient) \

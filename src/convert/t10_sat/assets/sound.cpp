@@ -106,7 +106,7 @@ namespace zonetool::t10::converter::sat::sound
 			copy_field(result.unknown28, source.unknown20);
 			result.count = source.count;
 			copy_field(result.unknown36, source.unknown2E);
-			std::memcpy(result.unknown42, source.unknown39, sizeof(result.unknown42));
+			std::memcpy(result.unknown42, &source.playFlags, sizeof(result.unknown42));
 		}
 
 		void convert_bank(const SndBank& source, target::SndBank& result, utils::memory::allocator& allocator)
@@ -145,7 +145,7 @@ namespace zonetool::t10::converter::sat::sound
 		result->occlusionSetting = convert_occlusion(source->occlusionSetting, allocator);
 		copy_field(result->unknown28, source->unknown28);
 		result->modifiers = convert_modifier(source->modifier, allocator);
-		copy_field(result->unknown40, source->unknown38);
+		std::memcpy(result->unknown40, source->unknown38, sizeof(result->unknown40));
 		result->volModIndex = convert_vol_mod(source->volModIndex);
 		result->unknown106 = convert_unknown_fe(source->unknownFE);
 		result->unknown108 = source->unknown100;

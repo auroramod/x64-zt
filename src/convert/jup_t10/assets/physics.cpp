@@ -2,6 +2,7 @@
 
 #include "../include.hpp"
 #include "havok.hpp"
+#include "fxworld.hpp"
 #include "physics.hpp"
 #include "xmodel.hpp"
 
@@ -43,7 +44,7 @@ namespace zonetool::jup::converter::t10::physics
 			target::FxCombinedDef converted{};
 			if (effect.particleSystemDef)
 			{
-				converted.particleSystemDef = name_reference<target::ParticleSystemDef>(effect.particleSystemDef->name.value, allocator);
+				converted.particleSystemDef = fxworld::reference(effect.particleSystemDef, allocator);
 			}
 
 			return converted;

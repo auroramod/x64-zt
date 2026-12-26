@@ -360,6 +360,7 @@ namespace zonetool::convert::iw8_iw9
 		{
 			dump_transient_zones();
 			dump_used_assets();
+			zonetool::iw8::converter::iw9::mapinfo::dump(zone_name);
 			zonetool::iw8::converter::iw9::material::dump_donor_techsets();
 			zonetool::iw8::converter::iw9::scriptable::dump_anim_trees();
 			zonetool::iw8::converter::iw9::netconststrings::dump_level_strings();

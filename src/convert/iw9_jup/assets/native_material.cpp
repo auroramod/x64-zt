@@ -4,6 +4,7 @@
 #include "native_material.hpp"
 
 #include <formats/dxil.hpp>
+#include <formats/dxil_rebind.hpp>
 #include <game.hpp>
 #include <io/game_files.hpp>
 
@@ -20,6 +21,7 @@ namespace zonetool::iw9::converter::jup::material
 
 		std::unique_ptr<donor_library> library;
 		std::unordered_map<std::string, std::optional<native_material>> native_materials;
+		std::unordered_set<std::string> additive_techsets;
 
 		std::uint64_t hash_value(const std::uint64_t hash)
 		{
@@ -244,7 +246,7 @@ namespace zonetool::iw9::converter::jup::material
 			technique->pixelShader = shader;
 		}
 
-		void dump_techset(const donor_techset& donor, const std::string& name, const std::map<std::size_t, std::string>& programs)
+		void dump_techset(const donor_techset& donor, const std::string& name, const std::map<std::size_t, std::string>& programs, const bool two_sided, const bool decal)
 		{
 			utils::memory::allocator allocator;
 			auto* techset = copy_array(donor.techset, 1, allocator);
@@ -256,6 +258,11 @@ namespace zonetool::iw9::converter::jup::material
 				technique = copy_array(technique, 1, allocator);
 				technique->name.value = hash_value(target::xhash(std::format("{}_t{}", name, index)).value);
 				set_pixel_shader(technique, std::format("{}_ps_{}", name, index), program, allocator);
+				if (two_sided)
+				{
+					technique->stateBits.depthStencilRasterizerBits &= ~static_cast<std::uint64_t>(target::GFX_RASTERIZER_CULL_BACK);
+				}
+
 				const auto states = static_cast<std::size_t>(technique->pipelineStateInputLayoutCount) * technique->renderTargetFormatCount;
 				technique->pipelineStates = states ? allocator.allocate_array<target::Packed128>(states) : nullptr;
 				for (std::size_t state = 0; state < states; state++)
@@ -264,8 +271,76 @@ namespace zonetool::iw9::converter::jup::material
 				}
 			}
 
+			if (decal)
+			{
+				techset = make_decal_techset(techset, name, allocator);
+			}
+
 			target::technique_set::dump(techset);
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_TECHNIQUE_SET), target::asset_name_string(techset->name));
+		}
+
+		std::string make_additive_source(const buffer_layout& layout) // TODO: the donor vertex shader has no vertex color
+		{
+			const auto constant_offset = [&](const unsigned char slot)
+			{
+				return sizeof(target::MaterialBufferLayout::constantMask) + sizeof(target::MaterialBufferLayout::textureMask) + 16 * (std::ranges::find(layout.constants, slot) - layout.constants.begin());
+			};
+			const auto texture_offset = sizeof(target::MaterialBufferLayout::constantMask) + sizeof(target::MaterialBufferLayout::textureMask) + 16 * layout.constants.size()
+				+ 4 * (std::ranges::find(layout.textures, 0) - layout.textures.begin());
+
+			return std::format("#define TINT_OFFSET {}\n#define UV_ANIM_OFFSET {}\n#define COLOR_OFFSET {}\n", constant_offset(4), constant_offset(8), texture_offset) + R"(
+cbuffer scene : register(b3)
+{
+	float4 scene_data[399];
+};
+
+SamplerState material_samplers[4] : register(s7);
+Texture2D<float4> bindless_textures[270336] : register(t0, space3);
+ByteAddressBuffer material_data : register(t39, space1);
+
+struct ps_input
+{
+	float4 position : SV_Position;
+	nointerpolation uint4 pipeline_id : GPU_PIPELINE_ID0;
+	float2 texcoords : TEXCOORDS0;
+	float3 lmapcoords : LMAPCOORDS0;
+	float3 normal : NORMAL0;
+	float4 tangent : TANGENT0;
+};
+
+struct ps_output
+{
+	float4 target0 : SV_Target0;
+	float4 target1 : SV_Target1;
+};
+
+ps_output ps_main(ps_input input)
+{
+	const uint base = input.pipeline_id.x;
+	const float4 tint = asfloat(material_data.Load4(base + TINT_OFFSET));
+	const float4 uv_anim = asfloat(material_data.Load4(base + UV_ANIM_OFFSET));
+	const uint color_texture = material_data.Load(base + COLOR_OFFSET);
+
+	const float time = scene_data[398].w;
+	float s, c;
+	sincos(time * uv_anim.z, s, c);
+	const float2 offset = input.texcoords - 0.5;
+	const float2 uv = float2(c * offset.x - s * offset.y, c * offset.y + s * offset.x) + 0.5 + uv_anim.xy * time;
+
+	const float4 texel = bindless_textures[NonUniformResourceIndex(color_texture)].Sample(material_samplers[1], uv);
+	const float3 color = texel.rgb * texel.a * tint.rgb * scene_data[22].x;
+	if (max(color.r, max(color.g, color.b)) <= 0.000061)
+	{
+		discard;
+	}
+
+	ps_output output;
+	output.target0 = float4(min(color, 32255.0), 0.0);
+	output.target1 = float4(0.0, 0.0, 0.0, 0.0);
+	return output;
+}
+)";
 		}
 
 		buffer_layout read_layout(const Material* asset)
@@ -379,7 +454,7 @@ namespace zonetool::iw9::converter::jup::material
 						native_material result{};
 						const auto programs = splice_techniques(materials, *donor, result.route);
 						const auto name = std::format("iw9_jup_{:016x}", hash_value(target::xhash(key).value));
-						dump_techset(*donor, name, programs);
+						dump_techset(*donor, name, programs, false, has_decal_offset(techset));
 						result.techset = hash_value(target::xhash(name).value);
 						result.donor = donor->material;
 						return result;
@@ -400,6 +475,45 @@ namespace zonetool::iw9::converter::jup::material
 			ZONETOOL_WARNING("techset \"%s\": no native JUP shader (%s)", xhash_name(techset->name).data(), reasons.empty() ? "no lighting donor" : reasons.data());
 			return std::nullopt;
 		}
+	}
+
+	std::optional<std::uint64_t> find_additive_techset(const Material* asset, const std::uint64_t donor_techset)
+	{
+		const auto techset = asset->techniqueSet ? hash_value(asset->techniqueSet->name.value) : 0;
+		const auto two_sided = techset == hash_value(xhash("iw8_iw9_world_vertex_add_2s").value);
+		if ((!two_sided && techset != hash_value(xhash("iw8_iw9_world_vertex_add").value)) || !library)
+		{
+			return std::nullopt;
+		}
+
+		const auto donor = std::ranges::find_if(library->techsets, [&](const converter::jup::material::donor_techset& entry)
+		{
+			return hash_value(entry.techset->name.value) == donor_techset;
+		});
+		if (donor == library->techsets.end())
+		{
+			ZONETOOL_WARNING("material \"%s\": the JUP donor of the additive techset is missing", xhash_name(asset->name).data());
+			return std::nullopt;
+		}
+
+		const auto name = std::format("iw9_jup_world_add{}_{:016x}", two_sided ? "_2s" : "", donor_techset);
+		if (additive_techsets.emplace(name).second)
+		{
+			const auto program = dxil::compile_pixel_shader(make_additive_source(donor->layout));
+			std::map<std::size_t, std::string> programs;
+			for (std::size_t i = 0; i < target::get_technique_count(donor->techset); i++)
+			{
+				const auto* technique = donor->techset->maskedTechniques[i];
+				if (technique && technique->pixelShader)
+				{
+					programs.emplace(i, program);
+				}
+			}
+
+			dump_techset(*donor, name, programs, two_sided, false);
+		}
+
+		return hash_value(target::xhash(name).value);
 	}
 
 	const native_material* find_native_material(const Material* asset, const donor_materials& donors, const std::vector<std::string>& techset_zones)
@@ -441,6 +555,49 @@ namespace zonetool::iw9::converter::jup::material
 		return entry->second ? &*entry->second : nullptr;
 	}
 
+	bool has_decal_offset(const MaterialTechniqueSet* techset)
+	{
+		for (std::size_t i = 0; techset->maskedTechniques && i < get_technique_count(techset); i++)
+		{
+			const auto* technique = techset->maskedTechniques[i];
+			if (technique && static_cast<unsigned int>(technique->stateBits.blendBits)
+				&& (technique->stateBits.depthStencilRasterizerBits & GFX_RASTERIZER_OFFSET_MASK) == GFX_RASTERIZER_OFFSET_DECAL)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	target::MaterialTechniqueSet* make_decal_techset(const target::MaterialTechniqueSet* donor, const std::string& name, utils::memory::allocator& allocator)
+	{
+		const auto count = static_cast<std::size_t>(target::get_technique_count(donor));
+		auto* techset = copy_array(donor, 1, allocator);
+		techset->name.value = hash_value(target::xhash(name).value);
+		techset->maskedTechniques = copy_array(donor->maskedTechniques, count, allocator);
+		for (std::size_t i = 0; i < count; i++)
+		{
+			auto*& technique = techset->maskedTechniques[i];
+			if (!technique || !static_cast<unsigned int>(technique->stateBits.blendBits))
+			{
+				continue;
+			}
+
+			technique = copy_array(technique, 1, allocator);
+			technique->name.value = hash_value(target::xhash(std::format("{}_decal_t{}", name, i)).value);
+			technique->stateBits.depthStencilRasterizerBits |= target::GFX_RASTERIZER_OFFSET_DECAL;
+			const auto states = static_cast<std::size_t>(technique->pipelineStateInputLayoutCount) * technique->renderTargetFormatCount;
+			technique->pipelineStates = states ? allocator.allocate_array<target::Packed128>(states) : nullptr;
+			for (std::size_t state = 0; state < states; state++)
+			{
+				technique->pipelineStates[state].p0 = hash_value(target::xhash(std::format("{}_decal_pso_{}_{}", name, i, state)).value);
+			}
+		}
+
+		return techset;
+	}
+
 	void finish_native_materials()
 	{
 		if (library)
@@ -450,6 +607,7 @@ namespace zonetool::iw9::converter::jup::material
 		}
 
 		native_materials.clear();
+		additive_techsets.clear();
 		library.reset();
 	}
 }

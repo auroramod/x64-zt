@@ -19994,7 +19994,11 @@ namespace zonetool::sat
 		GfxImage* image;
 		const char* unknown40;
 		const char* unknown48;
-		char unknown50[0x50];
+		char unknown50[0x8];
+		float unknown58[7];
+		unsigned int unknown74[6];
+		unsigned int unknown8C;
+		char unknown90[0x10];
 		MapInfoSpawnSettingsList spawnSettings;
 		std::uint64_t numUnknownC0;
 		MapInfoSpawnSettingsList* unknownC0;

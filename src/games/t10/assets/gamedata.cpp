@@ -682,14 +682,14 @@ namespace zonetool::t10
 	template <typename Walk>
 	void map_info::walk(Walk walk, MapInfo& asset)
 	{
-		walk.keyed_string(asset.unknown8);
-		walk.keyed_string(asset.unknown10);
-		walk.keyed_string(asset.unknown18);
+		walk.keyed_string(asset.mapName);
+		walk.keyed_string(asset.gameTypes);
+		walk.keyed_string(asset.scriptFolder);
 		walk.keyed_string(asset.unknown20);
-		walk.keyed_string(asset.unknown28);
-		walk.keyed_string(asset.unknown30);
+		walk.keyed_string(asset.constBaselines);
+		walk.keyed_string(asset.loadingImage);
 		walk.asset(ASSET_TYPE_IMAGE, asset.unknown38);
-		walk.keyed_string(asset.unknown40);
+		walk.keyed_string(asset.previewImage);
 		walk.keyed_string(asset.unknown48);
 		if (const auto values98 = walk.array(asset.unknown98, asset.unknown90, 7))
 		{
@@ -714,7 +714,7 @@ namespace zonetool::t10
 				}
 			}
 		}
-		walk_bundle_data(walk, asset.unknownB0);
+		walk_bundle_data(walk, asset.data);
 	}
 
 	template class walked_asset<map_info, MapInfo, ASSET_TYPE_MAPINFO>;

@@ -321,22 +321,137 @@ namespace zonetool::jup::converter::t10::gfxworld
 			read_vision_float(vision, "#x090db71099e9df4a6", fog.sunBlend);
 			read_vision_float(vision, "#x062c8f547e67a3753", fog.sunStartAngle);
 			read_vision_float(vision, "#x0fea33e4ef0b55969", fog.sunEndAngle);
-			fog.unknown2C = 1.0f;
+			fog.unknown2C = parse_vision_float(vision, "#x0e0ff0e14ef0b5b5d").value_or(1.0f);
 
 			if (const auto direction = parse_vision_vec3(vision, "#x0909e0343c33f0296"))
 			{
 				constexpr auto rad_to_deg = 180.0f / 3.14159265358979323846f;
 				const auto& d = *direction;
-				fog.sunPitch = std::asin(std::clamp(d[2], -1.0f, 1.0f)) * rad_to_deg;
-				fog.sunYaw = std::atan2(-d[1], -d[0]) * rad_to_deg;
+				fog.sunPitch = -std::asin(std::clamp(d[2], -1.0f, 1.0f)) * rad_to_deg;
+				fog.sunYaw = std::atan2(d[1], d[0]) * rad_to_deg;
 			}
+		}
+
+		const GfxFogSpline* find_fog_spline(const GfxWorld* world)
+		{
+			if (!world->baseName || !*world->baseName)
+			{
+				return nullptr;
+			}
+
+			const auto name = bare_hash(xhash_from_name(std::format("vision/{}.vision", world->baseName)).value);
+			const GfxFogSpline* found = nullptr;
+			db_enum_assets(ASSET_TYPE_FOG_SPLINE, [&](void* header)
+			{
+				const auto* spline = static_cast<const GfxFogSpline*>(header);
+				if (bare_hash(spline->name.value) == name)
+				{
+					found = spline;
+				}
+			});
+
+			return found;
+		}
+
+		std::vector<float> read_fog_curve(const GfxFogSpline* spline)
+		{
+			const auto* image = spline ? spline->image : nullptr;
+			if (!image || image->format != GFX_PF_R16F || image->streamedPartCount || !image->pixels.residentData ||
+				image->width < 2 || image->totalSize < image->width * sizeof(std::uint16_t))
+			{
+				return {};
+			}
+
+			std::vector<std::uint16_t> texels(image->width);
+			std::memcpy(texels.data(), image->pixels.residentData, texels.size() * sizeof(std::uint16_t));
+
+			std::vector<float> curve(texels.size());
+			std::ranges::transform(texels, curve.begin(), half_float::half_to_float);
+			return curve;
+		}
+
+		float fogged_distance(const std::vector<float>& curve, const float distance, const float max_distance)
+		{
+			const auto ratio = std::clamp(distance / max_distance, 0.0f, 1.0f);
+			const auto u = (2.0f - ratio) * ratio * 0.9921875f + 0.00390625f;
+			const auto last = static_cast<float>(curve.size() - 1);
+			const auto texel = std::clamp(u * static_cast<float>(curve.size()) - 0.5f, 0.0f, last);
+			const auto index = std::min(static_cast<std::size_t>(texel), curve.size() - 2);
+			const auto value = std::lerp(curve[index], curve[index + 1], texel - static_cast<float>(index));
+			return std::max(ratio - value, 0.0f) * max_distance;
+		}
+
+		void fit_fog_curve(const GfxFogSpline* spline, target::GfxPbgAtmosphericFog& fog) // T10 binds no curve (sub_68C7170)
+		{
+			const auto curve = read_fog_curve(spline);
+			if (curve.empty() || spline->data.fogMaxDistance <= 0.0f || spline->data.fogHalfPlaneDistance <= 0.0f)
+			{
+				return;
+			}
+
+			const auto start = spline->data.fogStartDist;
+			const auto max_distance = spline->data.fogMaxDistance;
+			constexpr auto sample_count = 256;
+			constexpr auto start_count = 256;
+
+			std::array<float, sample_count> distances{};
+			std::array<float, sample_count> fogged{};
+			const auto first = std::max(start * 1.05f, max_distance * 0.001f);
+			for (auto i = 0; i < sample_count; i++)
+			{
+				distances[i] = first * std::pow(max_distance / first, static_cast<float>(i) / (sample_count - 1));
+				fogged[i] = fogged_distance(curve, distances[i] - start, max_distance);
+			}
+
+			auto best_error = std::numeric_limits<float>::max();
+			auto best_start = start;
+			auto best_slope = 1.0f;
+			for (auto i = 0; i < start_count; i++)
+			{
+				const auto candidate = std::lerp(start, std::max(start, max_distance * 0.3f), static_cast<float>(i) / (start_count - 1));
+				auto xt = 0.0f;
+				auto xx = 0.0f;
+				for (auto j = 0; j < sample_count; j++)
+				{
+					const auto x = std::max(distances[j] - candidate, 0.0f);
+					xt += x * fogged[j] / distances[j];
+					xx += x * x / distances[j];
+				}
+
+				const auto slope = xt / xx;
+				auto error = 0.0f;
+				for (auto j = 0; j < sample_count; j++)
+				{
+					const auto delta = slope * std::max(distances[j] - candidate, 0.0f) - fogged[j];
+					error += delta * delta / distances[j];
+				}
+
+				if (error < best_error)
+				{
+					best_error = error;
+					best_start = candidate;
+					best_slope = slope;
+				}
+			}
+
+			if (!(best_slope > 0.0f))
+			{
+				return;
+			}
+
+			fog.skyDistance = fogged_distance(curve, fog.skyDistance, max_distance) / best_slope;
+			fog.startDistance = best_start;
+			fog.halfDistance = spline->data.fogHalfPlaneDistance / best_slope;
+			fog.maxDistance = fogged_distance(curve, max_distance, max_distance) / best_slope;
+			ZONETOOL_INFO("fog curve %016llX: start %.0f, half %.0f, max %.0f, sky %.0f", bare_hash(spline->name.value),
+				fog.startDistance, fog.halfDistance, fog.maxDistance, fog.skyDistance);
 		}
 
 		void convert_volumetric_fog(const std::string& vision, target::GfxPbgVolumetricFog& fog)
 		{
 			read_vision_float(vision, "#x04990438cf2a8553d", fog.density);
-			read_vision_float(vision, "#x076b0f04ffbf82174", fog.baseHeight);
-			read_vision_float(vision, "#x0ce13b28db3e95954", fog.halfHeight);
+			fog.baseHeight = parse_vision_float(vision, "#x076b0f04ffbf82174").value_or(0.0f);
+			fog.halfHeight = parse_vision_float(vision, "#x0ce13b28db3e95954").value_or(0.0f);
 			read_vision_color(vision, "#x09b31889c6fbe799c", fog.color);
 			read_vision_float(vision, "#x0509dc618c2d756d5", fog.anisotropy);
 			fog.scale = parse_vision_float(vision, "#x0235f7a0a2d539f42").value_or(1.0f);
@@ -530,9 +645,11 @@ namespace zonetool::jup::converter::t10::gfxworld
 			}
 
 			const auto text = find_map_vision_text(world);
+			const auto* fog_spline = find_fog_spline(world);
 			for (auto i = 0u; i < result->atmosphericFogCount; i++)
 			{
 				convert_atmospheric_fog(text, result->atmosphericFogs[i]);
+				fit_fog_curve(fog_spline, result->atmosphericFogs[i]);
 			}
 
 			for (auto i = 0u; i < result->volumetricFogCount; i++)
@@ -1360,6 +1477,11 @@ namespace zonetool::jup::converter::t10::gfxworld
 				result[i].transientGfxWorldPlaced = source[i].transientGfxWorldPlaced;
 				result[i].clutterIndex = source[i].clutterIndex;
 				result[i].flags = source[i].flags & ~target::STATIC_MODEL_COLLECTION_FLAG_UNKNOWN_40;
+				if (!(result[i].flags & target::STATIC_MODEL_COLLECTION_FLAG_CLUTTER))
+				{
+					result[i].flags |= target::STATIC_MODEL_COLLECTION_FLAG_SUN_SHADOW;
+				}
+
 				result[i].pad = source[i].pad;
 				stripped += (source[i].flags & STATIC_MODEL_COLLECTION_FLAG_UNKNOWN_40) != 0;
 			}
@@ -1793,7 +1915,8 @@ namespace zonetool::jup::converter::t10::gfxworld
 			}
 
 			const auto* src_pages = reinterpret_cast<const target::GfxDataBlobPage*>(source->buffer.blocks);
-			if (src_pages[0].stride != 16 || src_pages[0].count != source->topCount
+			if (src_pages[0].stride != sizeof(target::GfxLightGridTopLevelNode) || src_pages[0].count != source->dim[0] * source->dim[1]
+				|| src_pages[1].stride != sizeof(unsigned int) || src_pages[1].count != source->topCount
 				|| src_pages[7].stride != 4 || src_pages[7].count != source->probeCount)
 			{
 				ZONETOOL_WARNING("gfxworldtransientzone \"%s\": unexpected neural light grid page layout", zone_name.data());
@@ -1823,7 +1946,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 				src_pages[5].stride, src_pages[6].stride, src_pages[8].stride,
 			};
 			const std::array<unsigned int, 8> counts = {
-				source->topCount, source->topCount,
+				src_pages[0].count, source->topCount,
 				src_pages[2].count, src_pages[3].count, src_pages[4].count,
 				src_pages[5].count, src_pages[6].count, src_pages[8].count,
 			};
@@ -1843,16 +1966,26 @@ namespace zonetool::jup::converter::t10::gfxworld
 			const auto total_size = (offset + 31u) & ~31u;
 			const auto blob_data = allocator.allocate_array<unsigned char>(total_size);
 
-			auto* dst_top = reinterpret_cast<std::uint32_t*>(blob_data + pages[0].offset);
-			auto* dst_col2 = reinterpret_cast<std::uint32_t*>(blob_data + pages[1].offset);
-			const auto* src_top = reinterpret_cast<const std::uint32_t*>(source->buffer.data + src_pages[0].offset);
-			for (auto k = 0u; k < source->topCount; k++)
+			const auto* source_nodes = reinterpret_cast<const target::GfxLightGridTopLevelNode*>(source->buffer.data + src_pages[0].offset);
+			const auto* source_roots = reinterpret_cast<const unsigned int*>(source->buffer.data + src_pages[1].offset);
+			auto* nodes = reinterpret_cast<target::GfxLightGridTopLevelNode*>(blob_data + pages[0].offset);
+			auto* roots = reinterpret_cast<unsigned int*>(blob_data + pages[1].offset);
+			auto root_count = 0u;
+			for (auto i = 0u; i < src_pages[0].count; i++)
 			{
-				dst_top[k * 4 + 0] = 0;
-				dst_top[k * 4 + 1] = 0;
-				dst_top[k * 4 + 2] = k;
-				dst_top[k * 4 + 3] = 0;
-				dst_col2[k] = src_top[k * 4 + 2];
+				nodes[i] = source_nodes[i];
+				nodes[i].firstRoot = root_count;
+				for (auto z = source_nodes[i].minLayer; z <= source_nodes[i].maxLayer; z++)
+				{
+					const auto source_root = source_nodes[i].firstRoot + (z - source_nodes[i].minLayer);
+					if (source_root >= source->topCount || root_count >= source->topCount)
+					{
+						ZONETOOL_WARNING("gfxworldtransientzone \"%s\": the light grid top level nodes do not match the root count", zone_name.data());
+						return nullptr;
+					}
+
+					roots[root_count++] = source_roots[source_root];
+				}
 			}
 
 			const std::array<unsigned int, 6> copy_src = {2u, 3u, 4u, 5u, 6u, 8u};

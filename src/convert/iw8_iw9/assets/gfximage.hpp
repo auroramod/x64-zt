@@ -8,6 +8,7 @@ namespace zonetool::iw8::converter::iw9::gfximage
 	void dump(GfxImage* asset);
 	void dump_octahedron_sky(GfxImage* asset);
 	zonetool::iw9::GfxImage* dump_multiply_alpha(const GfxImage* asset, utils::memory::allocator& allocator);
+	zonetool::iw9::GfxImage* dump_mask_height(const GfxImage* asset, utils::memory::allocator& allocator);
 	zonetool::iw9::GfxImage* dump_water_normal(const GfxImage* asset, utils::memory::allocator& allocator);
 	std::pair<zonetool::iw9::GfxImage*, zonetool::iw9::GfxImage*> dump_additive_emissive_mask(const GfxImage* asset,
 		utils::memory::allocator& allocator);

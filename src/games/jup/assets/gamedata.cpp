@@ -499,13 +499,13 @@ namespace zonetool::jup
 	template <typename Walk>
 	void map_info::walk(Walk walk, MapInfo& asset)
 	{
-		walk.string(asset.unknown8);
-		walk.string(asset.unknown10);
+		walk.string(asset.mapName);
+		walk.string(asset.displayName);
 		walk.string(asset.unknown18);
-		walk.string(asset.unknown20);
-		walk.string(asset.unknown28);
+		walk.string(asset.gameTypes);
+		walk.string(asset.loadingImage);
 		walk.asset(ASSET_TYPE_IMAGE, asset.image);
-		walk.string(asset.unknown38);
+		walk.string(asset.previewImage);
 		if (const auto influencers = walk.array(asset.influencers, asset.numInfluencers, 7))
 		{
 			for (auto i = 0ull; i < asset.numInfluencers; i++)

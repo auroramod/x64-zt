@@ -800,6 +800,14 @@ namespace zonetool::iw8::converter::iw9::gfximage
 		}, allocator);
 	}
 
+	zonetool::iw9::GfxImage* dump_mask_height(const GfxImage* asset, utils::memory::allocator& allocator)
+	{
+		return dump_remapped(asset, "_height", zonetool::iw9::TS_2D, [](const std::uint8_t* source, std::uint8_t* target, const bool)
+		{
+			std::memset(target, source[1], 4);
+		}, allocator);
+	}
+
 	zonetool::iw9::GfxImage* dump_water_normal(const GfxImage* asset, utils::memory::allocator& allocator)
 	{
 		return dump_remapped(asset, "_water_nog", zonetool::iw9::TS_NORMAL_OCCLUSION_GLOSS_MAP, [](const std::uint8_t* source, std::uint8_t* target, bool)

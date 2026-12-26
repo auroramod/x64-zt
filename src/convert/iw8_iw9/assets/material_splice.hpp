@@ -61,6 +61,7 @@ namespace zonetool::iw8::converter::iw9::material
 		std::string material_offset;
 		std::string coverage;
 		dxil::ambient_term ambient;
+		std::optional<dxil::probe_gloss> probe_gloss;
 		int texture_range;
 		int sampler_range;
 		std::size_t block;

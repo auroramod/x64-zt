@@ -860,6 +860,19 @@ namespace zonetool::iw9::converter::jup::material
 					return dxil::write_ambient_instruction(ambient, entry, replace);
 				}
 
+				if (!this->material.sharpened_probes && this->lighting.probe_gloss && this->lighting.probe_gloss->sharpened == &entry)
+				{
+					return dxil::write_probe_gloss(*this->lighting.probe_gloss, replace);
+				}
+
+				const auto& decal_masks = this->lighting.decal_masks;
+				const auto mask = decal_masks.products.find(entry.result);
+				if (this->material.squared_decal_masks && !decal_masks.squared && mask != decal_masks.products.end())
+				{
+					return std::format("  %k{} = {}\n  {} = fmul fast float %k{}, {}\n", entry.result.substr(1),
+						dxil::replace_values(entry.body, replace), lighting_name(entry.result), entry.result.substr(1), replace(mask->second));
+				}
+
 				auto text = dxil::replace_values(entry.body, replace);
 
 				for (const auto& input : entry.inputs)
@@ -986,6 +999,8 @@ namespace zonetool::iw9::converter::jup::material
 		shader.inputs = shader.function->read_signature("Input");
 		find_material_surface(shader);
 		shader.specular_occlusion = dxil::find_ambient_term(*shader.function).specular_only;
+		shader.sharpened_probes = dxil::find_probe_gloss(*shader.function).has_value();
+		shader.squared_decal_masks = dxil::find_decal_mask_term(*shader.function).squared;
 
 		std::vector<std::string> roots;
 		std::ranges::copy_if(shader.surface, std::back_inserter(roots), [](const std::string& value) { return value.starts_with('%'); });
@@ -1001,6 +1016,8 @@ namespace zonetool::iw9::converter::jup::material
 		shader.inputs = shader.function->read_signature("Input");
 		find_lighting_surface(shader);
 		shader.ambient = dxil::find_ambient_term(*shader.function);
+		shader.probe_gloss = dxil::find_probe_gloss(*shader.function);
+		shader.decal_masks = dxil::find_decal_mask_term(*shader.function);
 		const std::unordered_set<std::size_t> blocks(shader.prelude.blocks.begin(), shader.prelude.blocks.end());
 		shader.slots = read_slots(*shader.function, target_format, layout, [&](const instruction& entry)
 		{

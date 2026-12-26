@@ -216,13 +216,13 @@ namespace zonetool::iw9::converter::jup::sound
 			std::memcpy(&dst->distMin, &src->distMin,
 				offsetof(SndAliasModifiers, unknownB0) - offsetof(SndAliasModifiers, distMin));
 
-			dst->unknownBC = static_cast<float>(src->unknownAC);
+			dst->priority = static_cast<float>(src->unknownAC);
 			dst->unknownC0 = 0.0f;
 			dst->unknownC4 = 1.0f;
 			dst->unknownC8 = src->unknownB0;
 			dst->fadeMsec = 0;
 			dst->loopFadeMsec = src->loopFadeMsec;
-			dst->maxDurationDsec = src->maxDurationDsec;
+			dst->unknownD0 = src->maxDurationDsec;
 
 			std::memcpy(dst->tailBytes, src->tailBytes, sizeof(dst->tailBytes));
 			const auto channel = src->tailBytes[0];
@@ -285,7 +285,7 @@ namespace zonetool::iw9::converter::jup::sound
 						const auto* modifiers = src_list.head->modifiers;
 						if (modifiers && (modifiers->flagsBytes[5] & SND_ALIAS_PRECACHED))
 						{
-							dst->alias[i].unknown20[2] |= 4; // precached (0x7FF74669299E)
+							dst->alias[i].flags |= target::SND_ALIAS_LIST_SERVER;
 						}
 					}
 				}

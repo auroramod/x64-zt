@@ -15,6 +15,7 @@ namespace zonetool::jup::converter::t10
 	{
 		std::vector<std::string> csv_rows;
 		std::vector<std::pair<std::string, std::string>> server_assets;
+		std::vector<std::string> world_rows;
 		std::filesystem::path target_folder;
 
 		int csv_type_tier(const std::string_view type)
@@ -128,6 +129,40 @@ namespace zonetool::jup::converter::t10
 		}
 	}
 
+	bool has_csv_row(const std::string_view type, const std::string_view name)
+	{
+		return std::ranges::find(csv_rows, std::format("{},{}", type, name)) != csv_rows.end();
+	}
+
+	void visit_common_assets(const XAssetType type, const std::function<bool()>& is_done, const std::function<void(void*)>& visit)
+	{
+		for (const auto& zone_name : jup_common_zones)
+		{
+			if (is_done())
+			{
+				return;
+			}
+
+			const auto path = game_files::find_zone(zone_name);
+			if (!path)
+			{
+				continue;
+			}
+
+			auto db = db_create();
+			db_scope scope(*db);
+			const auto zone = zonetool::jup::load_zone(*path);
+
+			for (const auto& loaded : zone->assets)
+			{
+				if (!loaded.referenced && loaded.type == type)
+				{
+					visit(loaded.header);
+				}
+			}
+		}
+	}
+
 	void add_server_asset(const std::string_view type, const std::string_view name)
 	{
 		server_assets.emplace_back(type, name);
@@ -153,6 +188,31 @@ namespace zonetool::jup::converter::t10
 
 		write_text("srv_" + zone_name + ".csv", text);
 		server_assets.clear();
+	}
+
+	void add_world_asset(const std::string_view type, const std::string_view name)
+	{
+		world_rows.emplace_back(std::format("{},{}", type, name));
+	}
+
+	void write_world_csv(const std::string& zone_name)
+	{
+		if (world_rows.empty())
+		{
+			return;
+		}
+
+		std::string text;
+		for (const auto& row : world_rows)
+		{
+			if (std::erase(csv_rows, row))
+			{
+				text += row + "\n";
+			}
+		}
+
+		write_text("ww_" + zone_name + ".csv", text);
+		world_rows.clear();
 	}
 
 	void write_csv(const std::string& zone_name)
@@ -323,6 +383,8 @@ namespace zonetool::convert::jup_t10
 			case source::ASSET_TYPE_SURFACE_FX:
 				target::impactfx::dump(header_as<source::SurfaceFxTable>(header));
 				break;
+			case source::ASSET_TYPE_MAPINFO:
+				break;
 			default:
 				skipped_types[type]++;
 				break;
@@ -343,12 +405,16 @@ namespace zonetool::convert::jup_t10
 
 			skipped_types.clear();
 			zonetool::jup::converter::t10::netconststrings::dump_t10_level_tables();
+			zonetool::jup::converter::t10::fxworld::dump_missing_jup_effects();
+			zonetool::jup::converter::t10::mapents::dump_sound_banks();
 			zonetool::jup::converter::t10::material::dump_missing_jup_materials();
+			zonetool::jup::converter::t10::mapinfo::dump(zone_name);
 			zonetool::jup::converter::t10::material::dump_missing_jup_images();
 			zonetool::jup::converter::t10::material::dump_minimap_alias(zone_name);
 			zonetool::jup::converter::t10::material::dump_donor_techsets(zone_name);
 			zonetool::jup::converter::t10::gfximage::reset();
 			zonetool::jup::converter::t10::write_server_csv(zone_name);
+			zonetool::jup::converter::t10::write_world_csv(zone_name);
 			zonetool::jup::converter::t10::write_csv(zone_name);
 		}
 

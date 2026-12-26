@@ -24,6 +24,7 @@ namespace zonetool::cli
 		{
 			option{"-dds", "write images as DDS too"},
 			option{"-dump_streamed_image", "read & write imagefile*.pak (streamed images)"},
+			option{"-stream_path <folder>", "adds the .xpak files of a second install of the source game (jup)"},
 			option{"-dump_streamed_sound", "writes soundfile*.pak streams as loaded sounds (h1)"},
 			option{"-dump_shaders", "writes the DXIL of each technique to techsets/<stage>/ (jup, t10 and sat)"},
 			option{"-castdump", "writes .cast next to each xmodel/xanim"},

@@ -71,7 +71,7 @@ namespace zonetool::t10
 
 			walk.array(system.unknown60, system.initGeoDataCount, 1);
 			walk.array(system.initPieceStates, system.initPieceCount, 3);
-			walk.array(system.unknown8, system.initPieceCount, 1);
+			walk.array(system.initPieceGridCells, system.initPieceCount, 1);
 		}
 
 		template <typename Walk>

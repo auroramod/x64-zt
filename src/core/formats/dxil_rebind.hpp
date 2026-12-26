@@ -31,6 +31,7 @@ namespace dxil
 	std::string lift_dxbc(std::string_view container);
 	std::string disassemble(std::string_view container);
 	std::string assemble(std::string_view text);
+	std::string compile_pixel_shader(const std::string& source);
 	std::string rebind_text(std::string_view text, const rebind_function& rebind);
 	std::string rebind(std::string_view container, const rebind_function& rebind);
 }

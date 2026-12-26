@@ -212,11 +212,6 @@ namespace zonetool::jup::converter::t10::xmodel
 
 		void warn_dropped_fields(const std::string& name, const XModel* asset)
 		{
-			if (asset->scriptableMoverDef)
-			{
-				ZONETOOL_WARNING("xmodel \"%s\": the scriptable mover def has no T10 conversion", name.data());
-			}
-
 			if (asset->reactiveMotionInfo || asset->blendShapeInfo || asset->mdaoVolumes || asset->materialAnimation || asset->unknownD8
 				|| asset->numUnknownA0)
 			{
@@ -316,6 +311,9 @@ namespace zonetool::jup::converter::t10::xmodel
 		std::memcpy(result->unknownB0, asset->unknownB8, sizeof(result->unknownB0));
 		result->decalVolumesInfo = convert_decal_volumes(name, asset->decalVolumesInfo, allocator);
 		result->blendMapInfo = convert_blend_map(asset->blendMapInfo, allocator);
+
+		result->scriptableMoverDef = asset->scriptableMoverDef
+			? name_reference<target::ScriptableDef>(asset->scriptableMoverDef->name.value, allocator) : nullptr;
 
 		warn_dropped_fields(name, asset);
 		return result;

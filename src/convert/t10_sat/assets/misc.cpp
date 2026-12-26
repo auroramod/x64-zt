@@ -77,16 +77,6 @@ namespace zonetool::t10::converter::sat::misc
 			}
 		}
 
-		void convert_bundle_data(const ScriptBundleData& source, target::ScriptBundleData& result, utils::memory::allocator& allocator)
-		{
-			copy_field(result, source);
-			result.values = convert_array<target::ScriptBundleValue>(source.values, source.count, allocator,
-				[&](const ScriptBundleValue& value, target::ScriptBundleValue& target_value)
-			{
-				convert_bundle_value(value, target_value, allocator);
-			});
-		}
-
 		target::ScriptBundleData* convert_bundle_object(const ScriptBundleData* source, utils::memory::allocator& allocator)
 		{
 			if (!source)
@@ -146,6 +136,16 @@ namespace zonetool::t10::converter::sat::misc
 			const std::string_view pack = asset->keyValuePairs[2].value;
 			return region_pack.ends_with(pack) ? std::string(region_pack.substr(0, region_pack.size() - pack.size())) : std::string{};
 		}
+	}
+
+	void convert_bundle_data(const ScriptBundleData& source, target::ScriptBundleData& result, utils::memory::allocator& allocator)
+	{
+		copy_field(result, source);
+		result.values = convert_array<target::ScriptBundleValue>(source.values, source.count, allocator,
+			[&](const ScriptBundleValue& value, target::ScriptBundleValue& target_value)
+		{
+			convert_bundle_value(value, target_value, allocator);
+		});
 	}
 
 	void dump(KeyValuePairs* asset)

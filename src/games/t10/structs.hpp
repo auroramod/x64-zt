@@ -410,6 +410,10 @@ namespace zonetool::t10
 
 	enum ScriptBundleValueType : std::uint8_t
 	{
+		SCRIPT_BUNDLE_VALUE_INT_1 = 1,
+		SCRIPT_BUNDLE_VALUE_INT_2 = 2,
+		SCRIPT_BUNDLE_VALUE_FLOAT = 3,
+		SCRIPT_BUNDLE_VALUE_LOCALIZED = 4,
 		SCRIPT_BUNDLE_VALUE_STRING = 5,
 		SCRIPT_BUNDLE_VALUE_OBJECT = 6,
 		SCRIPT_BUNDLE_VALUE_ARRAY = 7,
@@ -3281,6 +3285,14 @@ namespace zonetool::t10
 		unsigned short flags;
 	}; assert_sizeof(GfxLightGridAtlasTransform, 0x20);
 
+	struct GfxLightGridTopLevelNode
+	{
+		int minLayer;
+		int maxLayer;
+		unsigned int firstRoot;
+		unsigned int unknownC;
+	}; assert_sizeof(GfxLightGridTopLevelNode, 0x10);
+
 	struct GfxLightGridChunk
 	{
 		DataBlob blob;
@@ -5290,7 +5302,15 @@ namespace zonetool::t10
 		SndOcclusionSetting* occlusionSetting;
 		char unknown28[8];
 		SndModifier* modifier;
-		char unknown38[0xC6];
+		char unknown38[0xA0];
+		float priority;
+		float priorityMin;
+		float priorityMax;
+		float priorityThresholdMin;
+		float priorityThresholdMax;
+		char unknownEC[0xE];
+		unsigned short unknownFA;
+		char unknownFC[0x2];
 		unsigned short volModIndex : 7;
 		unsigned short unknownFE : 9;
 		unsigned char unknown100;
@@ -5323,9 +5343,17 @@ namespace zonetool::t10
 		char unknown20[0xC];
 		unsigned short count;
 		char unknown2E[0xB];
-		char unknown39[7];
+		unsigned char playFlags;
+		unsigned char flags;
+		char unknown3B[5];
 	}; assert_sizeof(SndAliasList, 0x40);
 	assert_offsetof(SndAliasList, count, 0x2C);
+	assert_offsetof(SndAliasList, flags, 0x3A);
+
+	enum SndAliasListFlags
+	{
+		SND_ALIAS_LIST_SERVER = 0x2,
+	};
 
 	struct SndBankEntry10
 	{
@@ -8492,6 +8520,7 @@ namespace zonetool::t10
 		SCRIPTABLE_EVENT_SCREENSHAKE = 0x18,
 		SCRIPTABLE_EVENT_PART_DAMAGE = 0x19,
 		SCRIPTABLE_EVENT_CLIENT_VIEW_SELECTOR = 0x1E,
+		SCRIPTABLE_EVENT_UNKNOWN_1F = 0x1F,
 		SCRIPTABLE_EVENT_APPLY_FORCE = 0x23,
 		SCRIPTABLE_EVENT_APPLY_ANGULAR_FORCE = 0x24,
 		SCRIPTABLE_EVENT_UNKNOWN_28 = 0x28,
@@ -8589,6 +8618,16 @@ namespace zonetool::t10
 		ScriptableEventDef* events3p;
 		char unknown20[8];
 	}; assert_sizeof(ScriptableEventClientViewSelectorDef, 0x28);
+
+	struct ScriptableEventData1F
+	{
+		char unknown0[0x8];
+		unsigned int eventACount;
+		ScriptableEventDef* eventsA;
+		unsigned int eventBCount;
+		ScriptableEventDef* eventsB;
+		char unknown28[0x8];
+	}; assert_sizeof(ScriptableEventData1F, 0x30);
 
 	struct ScriptableEventCollisionDef
 	{
@@ -11453,7 +11492,7 @@ namespace zonetool::t10
 		STATIC_MODEL_COLLECTION_FLAG_CLUTTER = 0x20,
 		STATIC_MODEL_COLLECTION_FLAG_SPLINED = 0x40,
 		STATIC_MODEL_COLLECTION_FLAG_UNKNOWN_40 = 0x40,
-		STATIC_MODEL_COLLECTION_FLAG_UNKNOWN_80 = 0x80,
+		STATIC_MODEL_COLLECTION_FLAG_SUN_SHADOW = 0x80, // 0x657160A
 	};
 
 	struct StreamMtlImgInfo
@@ -12759,14 +12798,16 @@ namespace zonetool::t10
 		unsigned short transientIndexStored;
 		unsigned char scriptableMaxPartCount;
 		bool spawnActive;
-		char unknown44[0x3];
+		bool noPhysics;
+		bool distantShadows; // 0x2ABE8EF
+		bool noSpotShadows; // 0x2ABE8FC
 		char collisionFlags;
 		bool isTransient;
 		bool transientZoneLoaded;
 		char unknown4A;
 		unsigned char unknown4B;
 		char clientActiveMask;
-		unsigned char unknown4D;
+		unsigned char basis;
 		DynEntityType type;
 		unsigned char priority;
 	}; assert_sizeof(DynEntityDef, 0x50);
@@ -12792,7 +12833,7 @@ namespace zonetool::t10
 
 	struct FxGlassDef
 	{
-		char unknown0[0x18];
+		std::uint64_t unknown0[3];
 		Material* material;
 		Material* materialShattered;
 		PhysicsAsset* physicsAsset;
@@ -12802,8 +12843,23 @@ namespace zonetool::t10
 		FxCombinedDef shatterEffect;
 		FxCombinedDef shatterSmallEffect;
 		FxCombinedDef crackDecalEffect;
-		char unknown60[0x40];
+		float halfThickness; // 0x2B56F4A
+		vec2_t texVecs[2];
+		unsigned int color;
+		float unknown78;
+		float unknown7C;
+		unsigned int unknown80;
+		unsigned int unknown84;
+		float unknown88;
+		float unknown8C;
+		float unknown90;
+		float unknown94;
+		unsigned char unknown98;
+		unsigned char unknown99;
+		char unknown9A[6];
 	}; assert_sizeof(FxGlassDef, 0xA0);
+	assert_offsetof(FxGlassDef, halfThickness, 0x60);
+	assert_offsetof(FxGlassDef, unknown88, 0x88);
 
 	struct FxGlassTransientLookup
 	{
@@ -12818,7 +12874,10 @@ namespace zonetool::t10
 		float* distances;
 		unsigned int defCount;
 		unsigned int glassTransientLookupCount;
-		char unknown20[0x10];
+		unsigned char useGlassNG; // 0x2B54B00
+		float unknown24;
+		float unknown28;
+		unsigned int gpuBufferSizeMB; // 0x3C33D11
 	}; assert_sizeof(FxGlassGlobals, 0x30);
 
 	struct FxSpatialFrame
@@ -12907,6 +12966,11 @@ namespace zonetool::t10
 		char unknown33[5];
 	}; assert_sizeof(FxGlassInitPieceState, 0x38);
 
+	struct FxGlassGridCells
+	{
+		unsigned short cells[4];
+	}; assert_sizeof(FxGlassGridCells, 0x8);
+
 	struct FxGlassPieceSubEntry
 	{
 		char* unknown0;
@@ -12930,7 +12994,7 @@ namespace zonetool::t10
 	struct FxGlassSystem
 	{
 		FxGlassInitPieceState* initPieceStates;
-		std::uint64_t* unknown8;
+		FxGlassGridCells* initPieceGridCells;
 		char* unknown10;
 		char* unknown18;
 		char* unknown20;
@@ -12970,9 +13034,16 @@ namespace zonetool::t10
 		FxWorldTransientZone* transientZones[2016];
 		FxGlassGlobals glassGlob;
 		FxGlassSystem glassSys;
-		char unknown3FD0[0x118];
+		unsigned int unknown3FD0;
+		char unknown3FD4[0xC];
+		unsigned int glassInitPieceCount; // 0x2B56DEB
+		unsigned int transientZoneCount;
+		unsigned int loadedTransientZones[63];
+		unsigned int glassPieceLimit;
 	}; assert_sizeof(FxWorld, 0x40E8);
 	assert_offsetof(FxWorld, glassGlob, 0x3F08);
+	assert_offsetof(FxWorld, glassInitPieceCount, 0x3FE0);
+	assert_offsetof(FxWorld, glassPieceLimit, 0x40E4);
 
 	enum EdgeQueryType : std::uint8_t
 	{
@@ -19713,21 +19784,24 @@ namespace zonetool::t10
 	struct MapInfo
 	{
 		XHash name;
-		const char* unknown8;
-		const char* unknown10;
-		const char* unknown18;
+		const char* mapName;
+		const char* gameTypes;
+		const char* scriptFolder;
 		const char* unknown20;
-		const char* unknown28;
-		const char* unknown30;
+		const char* constBaselines;
+		const char* loadingImage;
 		GfxImage* unknown38;
-		const char* unknown40;
+		const char* previewImage;
 		const char* unknown48;
-		char unknown50[0x40];
+		float unknown50[7];
+		char unknown6C[0x14];
+		unsigned int unknown80;
+		char unknown84[0xC];
 		unsigned long long unknown90;
 		MapInfoUnknown98* unknown98;
 		unsigned long long unknownA0;
 		MapInfoUnknownA8* unknownA8;
-		ScriptBundleData unknownB0;
+		ScriptBundleData data;
 	}; assert_sizeof(MapInfo, 0xD0);
 
 	struct MapTable

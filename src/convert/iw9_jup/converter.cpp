@@ -123,6 +123,9 @@ namespace zonetool::convert::iw9_jup
 			case source::ASSET_TYPE_LIGHT_DEF:
 				target::lightdef::dump(header_as<source::GfxLightDef>(header));
 				break;
+			case source::ASSET_TYPE_MAPINFO:
+				target::mapinfo::dump(header_as<source::MapInfo>(header));
+				break;
 			case source::ASSET_TYPE_MAP_ENTS:
 				target::mapents::dump(header_as<source::MapEnts>(header));
 				break;

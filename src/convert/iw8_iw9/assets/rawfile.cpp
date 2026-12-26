@@ -104,6 +104,7 @@ namespace zonetool::iw8::converter::iw9::rawfile
 			{"QPQQTNMS", "r_dustSmoothMax"},
 			{"MMQLTMKTPK", "veilStrength"},
 			{"NSKNLMKQSR", "volumetricAirDensity"},
+			{"MQMPKLKK", "volumetricAbsorption"},
 			{"NKKRQROOQK", "volumetricAlbedo"},
 			{"LKNNNKTPTM", "volumetricSunBrightness"},
 			{"MQSQOLLMRM", "volumetricSpotBrightness"},
@@ -114,6 +115,7 @@ namespace zonetool::iw8::converter::iw9::rawfile
 			{"MTNSRNMTKN", "volumetricSunAnisotropy"},
 			{"MKLRNTOLRK", "cloudShadowScale"},
 			{"MKLOMPOMMT", "cloudShadowScrollRate"},
+			{"QMSKSTQKR", "cloudShadowScrollHeading"},
 			{"MMTPPOTOLL", "cloudShadowOpacity"},
 			{"PNSKMLSLN", "cloudShadowLowThreshold"},
 			{"OLOQMTPPLT", "cloudShadowHighThreshold"},
@@ -398,7 +400,6 @@ namespace zonetool::iw8::converter::iw9::rawfile
 			std::vector<std::string> dropped;
 			std::unordered_map<std::string_view, std::string> named;
 			std::unordered_map<std::string_view, std::string> white_balance;
-			auto volumetric_count = 0;
 			std::istringstream stream(text);
 			std::string line;
 			while (std::getline(stream, line))
@@ -416,18 +417,14 @@ namespace zonetool::iw8::converter::iw9::rawfile
 
 				const auto key = line.substr(0, separator);
 				const auto field = vision_field_names.find(key);
-				if (field != vision_field_names.end() && field->second.starts_with("volumetric"))
-				{
-					++volumetric_count;
-				}
-				else if (field != vision_field_names.end() && field->second.starts_with("whiteBalance"))
+				if (field != vision_field_names.end() && field->second.starts_with("whiteBalance"))
 				{
 					white_balance[field->second] = line.substr(separator + 1);
 				}
 				else if (field != vision_field_names.end())
 				{
 					named[field->second] = line.substr(separator + 1);
-					if (field->second != "fogAtmosphericScattering" && field->second != "fogSunDir" && !is_legacy_fog_key(field->second))
+					if (field->second != "fogAtmosphericScattering" && field->second != "volumetricAbsorption" && field->second != "fogSunDir" && !is_legacy_fog_key(field->second))
 					{
 						converted += std::format("{}{}\n", vision_key(field->second), line.substr(separator));
 					}
@@ -458,14 +455,14 @@ namespace zonetool::iw8::converter::iw9::rawfile
 			converted += legacy_fog;
 			converted += convert_white_balance(name, std::move(white_balance));
 
+			if (vision_number(named, "volumetricAbsorption", 0.0) != 0.0)
+			{
+				ZONETOOL_WARNING("rawfile \"%s\": IW9 has no volumetricAbsorption, the value is dropped", name);
+			}
+
 			if (!dropped.empty())
 			{
 				ZONETOOL_WARNING("rawfile \"%s\": %zu vision keys have no known name and are dropped", name, dropped.size());
-			}
-
-			if (volumetric_count)
-			{
-				ZONETOOL_WARNING("rawfile \"%s\": %d volumetric fog keys are not converted, the IW9 units are not proven", name, volumetric_count);
 			}
 
 			return converted;

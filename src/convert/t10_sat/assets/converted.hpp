@@ -17,6 +17,7 @@
 #include "lightstate.hpp"
 #include "map_objects.hpp"
 #include "mapents.hpp"
+#include "mapinfo.hpp"
 #include "mapvoxelizedstateformat.hpp"
 #include "material.hpp"
 #include "misc.hpp"
@@ -63,6 +64,7 @@
 	x(ASSET_TYPE_KEY_VALUE_PAIRS, misc, KeyValuePairs) \
 	x(ASSET_TYPE_LIGHTSTATE, lightstate, LightState) \
 	x(ASSET_TYPE_MAPVOXELIZEDSTATEFORMAT, mapvoxelizedstateformat, MapVoxelizedStateFormat) \
+	x(ASSET_TYPE_MAPINFO, mapinfo, MapInfo) \
 	x(ASSET_TYPE_MAP_ENTS, mapents, MapEnts) \
 	x(ASSET_TYPE_MAP_ENTS_TRZONE, mapents, MapEntsTrZone) \
 	x(ASSET_TYPE_MAP_FX_OBJECTS, map_objects, MapFxObjects) \

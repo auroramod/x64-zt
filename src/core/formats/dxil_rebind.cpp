@@ -282,6 +282,30 @@ namespace dxil
 		return assemble_blob(create_blob(text, CP_UTF8).Get());
 	}
 
+	std::string compile_pixel_shader(const std::string& source)
+	{
+		ComPtr<IDxcCompiler3> compiler;
+		check(get_compiler()(CLSID_DxcCompiler, IID_PPV_ARGS(&compiler)), "DxcCompiler3");
+
+		const DxcBuffer buffer{source.data(), source.size(), DXC_CP_UTF8};
+		std::array<const wchar_t*, 5> arguments{L"-E", L"ps_main", L"-T", L"ps_6_1", L"-O3"};
+		ComPtr<IDxcResult> operation;
+		check(compiler->Compile(&buffer, arguments.data(), static_cast<UINT32>(arguments.size()), nullptr, IID_PPV_ARGS(&operation)), "compilation");
+
+		HRESULT status{};
+		check(operation->GetStatus(&status), "compilation status");
+		if (FAILED(status))
+		{
+			ComPtr<IDxcBlobEncoding> errors;
+			operation->GetErrorBuffer(&errors);
+			throw std::runtime_error("dxil: compilation failed: " + (errors ? to_string(errors.Get()) : std::string{}));
+		}
+
+		ComPtr<IDxcBlob> container;
+		check(operation->GetResult(&container), "compilation result");
+		return to_string(container.Get());
+	}
+
 	std::vector<std::pair<resource_binding, std::int32_t>> read_bindings(const std::string_view text)
 	{
 		std::vector<std::pair<resource_binding, std::int32_t>> bindings;

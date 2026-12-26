@@ -2,6 +2,7 @@
 
 #include "../include.hpp"
 #include "fxworld.hpp"
+#include "mapents.hpp"
 #include "material.hpp"
 #include "xmodel.hpp"
 
@@ -11,12 +12,112 @@ namespace zonetool::jup::converter::t10::fxworld
 	{
 		namespace target = zonetool::t10;
 
-		void convert_glass_system(const FxGlassSystem& source, target::FxGlassSystem& system, const std::string& name)
+		std::unordered_set<std::uint64_t> requested_effects;
+		auto is_common_effect = false;
+
+		void convert_glass_defs(const FxGlassGlobals& source, target::FxGlassGlobals& globals, utils::memory::allocator& allocator)
+		{
+			if (!source.defs || !source.defCount)
+			{
+				return;
+			}
+
+			const auto convert_material = [&](const Material* material)
+			{
+				return material ? name_reference<target::Material>(material->name.value, allocator) : nullptr;
+			};
+			const auto convert_damage_material = [&](const Material* material) -> target::Material*
+			{
+				const auto name = material ? material::dump_glass_damage_material(material) : 0ull;
+				return name ? name_reference<target::Material>(name, allocator) : nullptr;
+			};
+			const auto convert_effect = [&](const FxCombinedDef& effect)
+			{
+				return target::FxCombinedDef{effect.particleSystemDef ? reference(effect.particleSystemDef, allocator) : nullptr};
+			};
+
+			globals.useGlassNG = 2;
+			globals.unknown24 = 20.0f;
+			globals.unknown28 = 20.0f;
+			globals.gpuBufferSizeMB = 32;
+			globals.defCount = source.defCount;
+			globals.defs = allocator.allocate_array<target::FxGlassDef>(source.defCount);
+			globals.distances = allocator.allocate_array<float>(source.defCount);
+			for (auto i = 0u; i < source.defCount; i++)
+			{
+				const auto& def = source.defs[i];
+				auto& converted = globals.defs[i];
+				std::memcpy(&converted.halfThickness, def.unknown0, sizeof(def.unknown0));
+				std::memcpy(converted.unknown0, def.unknown50, sizeof(converted.unknown0));
+				std::memcpy(&converted.unknown78, def.unknown50 + sizeof(converted.unknown0), sizeof(def.unknown50) - sizeof(converted.unknown0));
+				converted.unknown88 = 48.0f;
+				converted.unknown8C = 0.5f;
+				converted.unknown90 = 1.0f;
+				converted.unknown98 = 1;
+				converted.unknown99 = 2;
+				converted.material = convert_material(def.material);
+				converted.materialShattered = convert_material(def.materialShattered);
+				converted.unknown30 = convert_damage_material(def.material);
+				converted.unknown38 = convert_damage_material(def.materialShattered);
+				converted.physicsAsset = def.physicsAsset ? name_reference<target::PhysicsAsset>(def.physicsAsset->name.value, allocator) : nullptr;
+				converted.pieceBreakEffect = convert_effect(def.pieceBreakEffect);
+				converted.shatterEffect = convert_effect(def.shatterEffect);
+				converted.shatterSmallEffect = convert_effect(def.shatterSmallEffect);
+				converted.crackDecalEffect = convert_effect(def.crackDecalEffect);
+			}
+
+			if (source.glassTransientLookup && source.glassTransientLookupCount)
+			{
+				globals.glassTransientLookupCount = source.glassTransientLookupCount;
+				globals.glassTransientLookup = allocator.allocate_array<target::FxGlassTransientLookup>(source.glassTransientLookupCount);
+				std::memcpy(globals.glassTransientLookup, source.glassTransientLookup, source.glassTransientLookupCount * sizeof(target::FxGlassTransientLookup));
+			}
+		}
+
+		void convert_glass_system(const FxGlassSystem& source, target::FxGlassSystem& system, utils::memory::allocator& allocator)
 		{
 			system.firstFreePiece = source.firstFreePiece;
-			if (source.pieceLimit || source.initPieceCount || source.geoDataLimit)
+			system.pieceLimit = source.pieceLimit;
+			system.pieceWordCount = source.pieceWordCount;
+			system.activePieceCount = source.activePieceCount;
+			system.geoDataLimit = source.geoDataLimit;
+			system.geoDataCount = source.geoDataCount;
+			system.initGeoDataCount = source.initGeoDataCount;
+			system.initPieceCount = source.initPieceCount;
+
+			system.unknown10 = allocator.allocate_array<char>(system.pieceLimit * 0x20);
+			system.unknown18 = allocator.allocate_array<char>(system.pieceLimit * 0x20);
+			system.unknown20 = allocator.allocate_array<char>(system.pieceLimit * 0x30);
+			system.unknown28 = allocator.allocate_array<unsigned int>(system.geoDataLimit);
+			system.unknown40 = allocator.allocate_array<unsigned int>(system.pieceWordCount);
+			system.unknown50 = allocator.allocate_array<char>((system.pieceLimit + 15) & ~15u);
+			system.unknown58 = allocator.allocate_array<float>((system.pieceLimit + 3) & ~3u);
+
+			if (source.unknown40 && source.pieceLimit)
 			{
-				ZONETOOL_WARNING("fx_map \"%s\": %u glass pieces are not converted", name.data(), source.pieceLimit);
+				system.unknown38 = allocator.allocate_array<unsigned short>(source.pieceLimit);
+				std::memcpy(system.unknown38, source.unknown40, source.pieceLimit * sizeof(unsigned short));
+			}
+
+			if (source.unknown60 && source.initGeoDataCount)
+			{
+				system.unknown60 = allocator.allocate_array<unsigned int>(source.initGeoDataCount);
+				std::memcpy(system.unknown60, source.unknown60, source.initGeoDataCount * sizeof(unsigned int));
+			}
+
+			if (source.unknown78 && source.initPieceCount)
+			{
+				system.initPieceStates = allocator.allocate_array<target::FxGlassInitPieceState>(source.initPieceCount);
+				std::memcpy(system.initPieceStates, source.unknown78, source.initPieceCount * sizeof(target::FxGlassInitPieceState));
+			}
+
+			if (source.unknown80 && source.initPieceCount)
+			{
+				system.initPieceGridCells = allocator.allocate_array<target::FxGlassGridCells>(source.initPieceCount);
+				for (auto i = 0u; i < source.initPieceCount; i++)
+				{
+					system.initPieceGridCells[i] = {source.unknown80[i], 0xFFFF, 0xFFFF, 0xFFFF};
+				}
 			}
 		}
 
@@ -26,7 +127,7 @@ namespace zonetool::jup::converter::t10::fxworld
 			result->name.value = asset->name.value;
 			result->unknown8 = allocator.allocate<std::uint64_t>();
 			std::memcpy(result->unknown10, &asset->unknown10, sizeof(result->unknown10)); // {hash, transientZoneIndex}
-			convert_glass_system(asset->glassSys, result->glassSys, xhash_name(asset->name));
+			convert_glass_system(asset->glassSys, result->glassSys, allocator);
 			return result;
 		}
 	}
@@ -34,7 +135,6 @@ namespace zonetool::jup::converter::t10::fxworld
 	void dump(FxWorld* asset)
 	{
 		utils::memory::allocator allocator;
-		const auto name = xhash_name(asset->name);
 		const auto result = allocator.allocate<target::FxWorld>();
 		result->name.value = asset->name.value;
 
@@ -47,12 +147,21 @@ namespace zonetool::jup::converter::t10::fxworld
 			}
 		}
 
-		if (asset->glassGlob.defCount)
+		convert_glass_defs(asset->glassGlob, result->glassGlob, allocator);
+		convert_glass_system(asset->glassSys, result->glassSys, allocator);
+		result->unknown3FD0 = asset->unknown8;
+		result->transientZoneCount = asset->transientZoneCount;
+		result->glassInitPieceCount = asset->glassSys.initPieceCount;
+		result->glassPieceLimit = asset->glassSys.pieceLimit;
+		for (auto i = 0u; i < count; i++)
 		{
-			ZONETOOL_WARNING("fx_map \"%s\": %u glass defs are not converted", name.data(), asset->glassGlob.defCount);
+			if (const auto zone = asset->transientZones[i])
+			{
+				result->glassInitPieceCount += zone->glassSys.initPieceCount;
+				result->glassPieceLimit += zone->glassSys.pieceLimit;
+			}
 		}
 
-		convert_glass_system(asset->glassSys, result->glassSys, name);
 		target::fx_world::dump(result);
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_FXWORLD), target::get_asset_name(target::ASSET_TYPE_FXWORLD, result));
 	}
@@ -71,9 +180,35 @@ namespace zonetool::jup::converter::t10::fxworld
 		const auto result = allocator.allocate<target::GlassWorld>();
 		result->name.value = asset->name.value;
 		result->g_glassData = allocator.allocate<target::G_GlassData>();
-		if (asset->g_glassData && (asset->g_glassData->pieceCount || asset->g_glassData->glassNameCount))
+		if (const auto source = asset->g_glassData)
 		{
-			ZONETOOL_WARNING("glass_map \"%s\": %u glass pieces are not converted", xhash_name(asset->name).data(), asset->g_glassData->pieceCount);
+			auto& data = *result->g_glassData;
+			data.pieceCount = source->pieceCount;
+			data.damageToWeaken = source->damageToWeaken;
+			data.damageToDestroy = source->damageToDestroy;
+			if (source->glassPieces && source->pieceCount)
+			{
+				data.glassPieces = allocator.allocate_array<target::G_GlassPiece>(source->pieceCount);
+				std::memcpy(data.glassPieces, source->glassPieces, source->pieceCount * sizeof(target::G_GlassPiece));
+			}
+
+			if (source->glassNames && source->glassNameCount)
+			{
+				data.glassNameCount = source->glassNameCount;
+				data.glassNames = allocator.allocate_array<target::G_GlassName>(source->glassNameCount);
+				for (auto i = 0u; i < source->glassNameCount; i++)
+				{
+					const auto& glass = source->glassNames[i];
+					auto& converted = data.glassNames[i];
+					converted.nameStr = glass.nameStr ? allocator.duplicate_string(glass.nameStr) : nullptr;
+					converted.name = glass.name;
+					converted.pieceCount = glass.pieceCount;
+					converted.pieceIndices = allocator.allocate_array<unsigned short>(glass.pieceCount);
+					std::memcpy(converted.pieceIndices, glass.pieceIndices, glass.pieceCount * sizeof(unsigned short));
+				}
+			}
+
+			data.spatialTree = mapents::convert_spatial_tree(source->spatialTree, allocator);
 		}
 
 		target::glass_world::dump(result);
@@ -275,7 +410,7 @@ namespace zonetool::jup::converter::t10::fxworld
 		for (auto i = 0u; i < std::size(asset->effects); i++)
 		{
 			result->effects[i].particleSystemDef = asset->effects[i].particleSystemDef
-				? name_reference<target::ParticleSystemDef>(asset->effects[i].particleSystemDef->name.value, allocator)
+				? reference(asset->effects[i].particleSystemDef, allocator)
 				: nullptr;
 		}
 
@@ -353,7 +488,7 @@ namespace zonetool::jup::converter::t10::fxworld
 
 		target::Material* convert_material(const Material* source, const bool is_gpu, utils::memory::allocator& allocator)
 		{
-			return source ? name_reference<target::Material>(material::reference_effect_material(source, is_gpu), allocator) : nullptr;
+			return source ? name_reference<target::Material>(material::reference_effect_material(source, is_gpu, is_common_effect), allocator) : nullptr;
 		}
 
 		std::uint64_t sound_alias_hash(const char* alias)
@@ -391,7 +526,7 @@ namespace zonetool::jup::converter::t10::fxworld
 				case 0x1A:
 				case 0x42: case 0x43: case 0x44: case 0x45:
 				case 0x46: case 0x47: case 0x48: case 0x49:
-					da.particleSystem = sa.particleSystem ? name_reference<target::ParticleSystemDef>(sa.particleSystem->name.value, allocator) : nullptr;
+					da.particleSystem = sa.particleSystem ? reference(sa.particleSystem, allocator) : nullptr;
 					break;
 				case 0x05:
 					for (auto k = 0u; k < 3u; k++)
@@ -415,6 +550,7 @@ namespace zonetool::jup::converter::t10::fxworld
 					break;
 				case 0x1C:
 					da.soundAliasHash = sound_alias_hash(sa.sound);
+					mapents::request_sound_alias(da.soundAliasHash);
 					break;
 				case 0x25:
 					da.vectorField = sa.vectorField ? name_reference<target::VectorField>(sa.vectorField->name.value, allocator) : nullptr;
@@ -516,6 +652,24 @@ namespace zonetool::jup::converter::t10::fxworld
 			default:
 				return src;
 			}
+		}
+
+		const std::uint8_t* reset_size(const std::uint16_t jup_type, const std::uint8_t* src, utils::memory::allocator& allocator)
+		{
+			if (!src || jup_type != 0x01)
+			{
+				return src;
+			}
+
+			auto* copy = allocator.allocate_array<std::uint8_t>(0x90);
+			std::memcpy(copy, src, 0x90);
+			for (const auto offset : {0x10, 0x20})
+			{
+				auto* size = reinterpret_cast<float*>(copy + offset);
+				size[0] = size[1] = size[2] = 1.0f;
+			}
+
+			return copy;
 		}
 
 		std::uint8_t* convert_module_data(const std::uint16_t jup_type, const std::uint8_t* src, utils::memory::allocator& allocator)
@@ -951,6 +1105,50 @@ namespace zonetool::jup::converter::t10::fxworld
 		}
 	}
 
+	target::ParticleSystemDef* reference(const ParticleSystemDef* asset, utils::memory::allocator& allocator)
+	{
+		requested_effects.insert(bare_hash(asset->name.value));
+		return name_reference<target::ParticleSystemDef>(asset->name.value, allocator);
+	}
+
+	void dump_missing_jup_effects()
+	{
+		is_common_effect = true;
+		const auto _ = gsl::finally([]
+		{
+			is_common_effect = false;
+			requested_effects.clear();
+		});
+
+		const auto remove_dumped = []
+		{
+			std::erase_if(requested_effects, [](const std::uint64_t hash)
+			{
+				return has_csv_row(target::type_to_string(target::ASSET_TYPE_VFX), xhash_name(XHash{hash}));
+			});
+		};
+
+		remove_dumped();
+		for (auto previous = std::numeric_limits<std::size_t>::max(); !requested_effects.empty() && requested_effects.size() != previous;)
+		{
+			previous = requested_effects.size();
+			visit_common_assets(ASSET_TYPE_VFX, [] { return requested_effects.empty(); }, [&](void* header)
+			{
+				const auto effect = static_cast<ParticleSystemDef*>(header);
+				if (requested_effects.contains(bare_hash(effect->name.value)))
+				{
+					dump(effect);
+					remove_dumped();
+				}
+			});
+		}
+
+		for (const auto hash : requested_effects)
+		{
+			ZONETOOL_WARNING("vfx \"%s\" was not found in the JUP common zones", xhash_name(XHash{hash}).data());
+		}
+	}
+
 	void dump(ParticleSystemDef* asset)
 	{
 		utils::memory::allocator allocator;
@@ -1086,6 +1284,15 @@ namespace zonetool::jup::converter::t10::fxworld
 									if (ds.elementType == target::PARTICLE_ELEMENT_TYPE_MODEL)
 									{
 										source_data = make_size_uniform(sm.moduleType, source_data, allocator); // t10 scales models per axis (0x855C0D0)
+									}
+									else if (ds.elementType == target::PARTICLE_ELEMENT_TYPE_MAYHEM)
+									{
+										if (sm.moduleType == 0x3B || sm.moduleType == 0x3C)
+										{
+											continue;
+										}
+
+										source_data = reset_size(sm.moduleType, source_data, allocator); // t10 scales mayhem by size (0x85585F9)
 									}
 
 									auto* mdata = convert_module_data(sm.moduleType, source_data, allocator);

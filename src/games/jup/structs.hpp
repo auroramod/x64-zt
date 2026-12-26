@@ -4692,20 +4692,20 @@ namespace zonetool::jup
 		unsigned int unknownB0;
 		unsigned int unknownB4;
 		unsigned int unknownB8;
-		float unknownBC;
+		float priority;
 		float unknownC0;
 		float unknownC4;
 		unsigned int unknownC8;
 		unsigned short fadeMsec;
 		unsigned short loopFadeMsec;
-		unsigned short maxDurationDsec;
+		unsigned short unknownD0;
 		unsigned char tailBytes[0x1E];
 	}; assert_sizeof(SndAliasModifiers, 0xF0);
 	assert_offsetof(SndAliasModifiers, flagsBytes, 0x20);
 	assert_offsetof(SndAliasModifiers, distMin, 0x28);
-	assert_offsetof(SndAliasModifiers, unknownBC, 0xBC);
+	assert_offsetof(SndAliasModifiers, priority, 0xBC);
 	assert_offsetof(SndAliasModifiers, loopFadeMsec, 0xCE);
-	assert_offsetof(SndAliasModifiers, maxDurationDsec, 0xD0);
+	assert_offsetof(SndAliasModifiers, unknownD0, 0xD0);
 	assert_offsetof(SndAliasModifiers, tailBytes, 0xD2);
 
 	struct SndAlias
@@ -4728,14 +4728,23 @@ namespace zonetool::jup
 		float distMax;
 		unsigned short count;
 		unsigned short sequence;
-		char unknown1C[3];
+		char unknown1C[2];
+		unsigned char unknown1E;
 		unsigned char looping;
-		char unknown20[0x10];
+		char unknown20[2];
+		unsigned char flags;
+		char unknown23[0xD];
 	}; assert_sizeof(SndAliasList, 0x30);
 	assert_offsetof(SndAliasList, aliasHash, 0x08);
 	assert_offsetof(SndAliasList, distMin, 0x10);
 	assert_offsetof(SndAliasList, count, 0x18);
 	assert_offsetof(SndAliasList, looping, 0x1F);
+	assert_offsetof(SndAliasList, flags, 0x22);
+
+	enum SndAliasListFlags
+	{
+		SND_ALIAS_LIST_SERVER = 0x4,
+	};
 
 	struct SndBankEntry10
 	{
@@ -5790,6 +5799,8 @@ namespace zonetool::jup
 		GFX_RASTERIZER_CULL_BACK = 0x1,
 		GFX_RASTERIZER_CULL_FRONT = 0x2,
 		GFX_RASTERIZER_CULL_MASK = 0x3,
+		GFX_RASTERIZER_OFFSET_DECAL = 0x10,
+		GFX_RASTERIZER_OFFSET_MASK = 0x30,
 	};
 
 	struct GfxStateBits
@@ -5876,8 +5887,7 @@ namespace zonetool::jup
 		char unknown76[2];
 		MaterialRenderTargetFormat* renderTargetFormats;
 		char unknown80[8];
-		unsigned int unknown88; // bit 0: backface cull (0=two-sided)
-		char unknown8C[0xC];
+		GfxStateBits stateBits;
 		MaterialShaderArgument* args;
 		char unknownA0[8];
 	}; assert_sizeof(MaterialTechnique, 0xA8);
@@ -8378,6 +8388,8 @@ namespace zonetool::jup
 		SCRIPTABLE_EVENT_RUMBLE = 0x15,
 		SCRIPTABLE_EVENT_SCREENSHAKE = 0x16,
 		SCRIPTABLE_EVENT_PART_DAMAGE = 0x17,
+		SCRIPTABLE_EVENT_CLIENT_VIEW_SELECTOR = 0x1C,
+		SCRIPTABLE_EVENT_UNKNOWN_1D = 0x1D,
 		SCRIPTABLE_EVENT_APPLY_FORCE = 0x21,
 		SCRIPTABLE_EVENT_APPLY_ANGULAR_FORCE = 0x22,
 		SCRIPTABLE_EVENT_UNKNOWN_26 = 0x26,
@@ -14144,7 +14156,8 @@ namespace zonetool::jup
 
 	struct MapEntsSoundUser30
 	{
-		char unknown0[0x20];
+		char unknown0[0x18];
+		std::uint64_t soundAlias;
 		MapEntsSoundList* sounds;
 		char priority;
 		char unknown29;
@@ -14154,7 +14167,8 @@ namespace zonetool::jup
 
 	struct MapEntsSoundUser38
 	{
-		char unknown0[0x20];
+		char unknown0[0x18];
+		std::uint64_t soundAlias;
 		MapEntsSoundList* sounds;
 		char priority;
 		char unknown29;
@@ -14164,7 +14178,8 @@ namespace zonetool::jup
 
 	struct MapEntsSoundUser40
 	{
-		char unknown0[0x20];
+		char unknown0[0x18];
+		std::uint64_t soundAlias;
 		MapEntsSoundList* sounds;
 		char priority;
 		char unknown29;
@@ -14174,7 +14189,8 @@ namespace zonetool::jup
 
 	struct MapEntsSoundUser1C8
 	{
-		char unknown0[0x20];
+		char unknown0[0x18];
+		std::uint64_t soundAlias;
 		MapEntsSoundList* sounds;
 		char priority;
 		char unknown29;
@@ -19124,14 +19140,17 @@ namespace zonetool::jup
 	struct MapInfo
 	{
 		XHash name;
-		const char* unknown8;
-		const char* unknown10;
+		const char* mapName;
+		const char* displayName;
 		const char* unknown18;
-		const char* unknown20;
-		const char* unknown28;
+		const char* gameTypes;
+		const char* loadingImage;
 		GfxImage* image;
-		const char* unknown38;
-		char unknown40[0x30];
+		const char* previewImage;
+		float unknown40[5];
+		char unknown54[0x14];
+		unsigned int unknown68;
+		char unknown6C[0x4];
 		std::uint64_t numInfluencers;
 		MapInfoInfluencer* influencers;
 		ScriptBundleData data;

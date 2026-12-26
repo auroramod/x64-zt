@@ -23,11 +23,13 @@ namespace zonetool::jup::xpak
 			bool compressed;
 		};
 
-		std::unordered_map<std::uint64_t, entry_location> load_index()
+		using entry_index = std::unordered_multimap<std::uint64_t, entry_location>;
+
+		entry_index load_index()
 		{
 			const auto& files = game_files::get();
 
-			std::unordered_map<std::uint64_t, entry_location> index;
+			entry_index index;
 			for (const auto& pak : files.list(".xpak"))
 			{
 				XPakFileHeader header{};
@@ -56,14 +58,14 @@ namespace zonetool::jup::xpak
 
 					if (header.type == XPAK_FILE_CACHE)
 					{
-						index.try_emplace(entry.key, entry_location{base + ".xpakdata", static_cast<std::uint64_t>(entry.location) << 7, entry.storedSize, entry.size,
+						index.emplace(entry.key, entry_location{base + ".xpakdata", static_cast<std::uint64_t>(entry.location) << 7, entry.storedSize, entry.size,
 							entry.compressed != 0});
 						continue;
 					}
 
 					const auto xsub = entry.location >> offset_bits;
 					const auto offset = static_cast<std::uint64_t>(entry.location & ((1u << offset_bits) - 1)) << 7;
-					index.try_emplace(entry.key, entry_location{std::format("{}-{:05}.xsub", base, xsub), offset, entry.storedSize, entry.size,
+					index.emplace(entry.key, entry_location{std::format("{}-{:05}.xsub", base, xsub), offset, entry.storedSize, entry.size,
 						entry.compressed != 0});
 				}
 			}
@@ -72,10 +74,27 @@ namespace zonetool::jup::xpak
 			return index;
 		}
 
-		const std::unordered_map<std::uint64_t, entry_location>& get_index()
+		const entry_index& get_index()
 		{
 			static const auto index = load_index();
 			return index;
+		}
+
+		constexpr std::size_t record_chunk_size = 0x100000;
+
+		bool has_valid_chunks(const std::uint64_t key, const std::string_view data)
+		{
+			for (std::size_t offset = 0; offset < data.size(); offset += record_chunk_size)
+			{
+				const auto chunk = data.substr(offset, record_chunk_size);
+				const auto header = reinterpret_cast<const XSubRecordHeader*>(chunk.data());
+				if (chunk.size() < sizeof(XSubRecordHeader) || header->magic != 0xF01D || header->key != key)
+				{
+					return false;
+				}
+			}
+
+			return !data.empty();
 		}
 
 		void decompress_chunk(const std::uint64_t key, const std::string_view data, std::string& output)
@@ -118,9 +137,9 @@ namespace zonetool::jup::xpak
 
 		void decompress_record(const std::uint64_t key, const std::string_view data, std::string& output)
 		{
-			for (std::size_t offset = 0; offset < data.size(); offset += 0x100000)
+			for (std::size_t offset = 0; offset < data.size(); offset += record_chunk_size)
 			{
-				decompress_chunk(key, data.substr(offset, 0x100000), output);
+				decompress_chunk(key, data.substr(offset, record_chunk_size), output);
 			}
 		}
 
@@ -163,29 +182,34 @@ namespace zonetool::jup::xpak
 
 	std::optional<std::string> read(const std::uint64_t key)
 	{
-		const auto& index = get_index();
-		const auto location = index.find(key);
-		if (location == index.end())
+		const auto [begin, end] = get_index().equal_range(key);
+		for (auto location = begin; location != end; ++location)
 		{
-			return {};
+			const auto& entry = location->second;
+			std::string data(entry.stored_size, '\0');
+			if (!game_files::get().read(entry.xsub, entry.offset, data.size(), data.data()))
+			{
+				continue;
+			}
+
+			if (!entry.compressed)
+			{
+				data.resize(std::min(data.size(), entry.size));
+				return data;
+			}
+
+			if (!has_valid_chunks(key, data))
+			{
+				ZONETOOL_WARNING("xpak entry %016llX is stale in \"%s\"", key, entry.xsub.data());
+				continue;
+			}
+
+			std::string output(entry.size, '\0');
+			decompress_record(key, data, output);
+			return output;
 		}
 
-		const auto& entry = location->second;
-		std::string data(entry.stored_size, '\0');
-		if (!game_files::get().read(entry.xsub, entry.offset, data.size(), data.data()))
-		{
-			return {};
-		}
-
-		if (!entry.compressed)
-		{
-			data.resize(std::min(data.size(), entry.size));
-			return data;
-		}
-
-		std::string output(entry.size, '\0');
-		decompress_record(key, data, output);
-		return output;
+		return {};
 	}
 
 	void add_build_entry(const std::uint64_t key)

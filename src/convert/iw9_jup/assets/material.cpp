@@ -90,6 +90,7 @@ namespace zonetool::iw9::converter::jup::material
 		};
 
 		std::unordered_set<std::uint64_t> used_techsets;
+		std::unordered_set<std::uint64_t> decal_techsets;
 		std::unordered_set<std::uint64_t> dumped_materials;
 
 		std::uint64_t hash_value(const std::uint64_t hash)
@@ -105,6 +106,28 @@ namespace zonetool::iw9::converter::jup::material
 			}
 
 			return material->techniqueSet ? hash_value(material->techniqueSet->name.value) : 0;
+		}
+
+		bool is_decal_material(const Material* material)
+		{
+			if (material->unknown10 == MATERIAL_UNKNOWN10_DECAL_VOLUME || !material->techniqueSet)
+			{
+				return false;
+			}
+
+			const auto* techset = static_cast<const MaterialTechniqueSet*>(db_find_asset(ASSET_TYPE_TECHNIQUE_SET, xhash_name(material->techniqueSet->name)));
+			return techset && has_decal_offset(techset);
+		}
+
+		std::uint64_t find_source_techset(const Material* material)
+		{
+			const auto techset = union_asset_hash(material);
+			return is_decal_material(material) ? techset ^ hash_value(xhash("iw8_iw9_decal").value) : techset;
+		}
+
+		std::string decal_techset_name(const std::uint64_t donor)
+		{
+			return std::format("iw9_jup_decal_{:016x}", donor);
 		}
 
 		std::uint64_t union_asset_hash(const target::Material* material)
@@ -542,19 +565,19 @@ namespace zonetool::iw9::converter::jup::material
 		const techset_route* find_common_route(const Material* asset)
 		{
 			const auto& techsets = get_common_materials().routes.techsets;
-			const auto route = techsets.find(union_asset_hash(asset));
+			const auto route = techsets.find(find_source_techset(asset));
 			return route == techsets.end() ? nullptr : &route->second;
 		}
 
 		bool has_control_techset(const Material* asset)
 		{
-			return routes().techsets.contains(union_asset_hash(asset));
+			return routes().techsets.contains(find_source_techset(asset));
 		}
 
 		const techset_route* find_route(const Material* asset)
 		{
 			const auto& control = routes();
-			auto techset = union_asset_hash(asset);
+			auto techset = find_source_techset(asset);
 			if (!control.techsets.contains(techset))
 			{
 				if (const auto found = control.full_signatures.find(full_signature(asset)); found != control.full_signatures.end())
@@ -855,14 +878,24 @@ namespace zonetool::iw9::converter::jup::material
 		}
 
 		converted->techniqueSet = allocator.allocate<target::MaterialTechniqueSet>();
-		converted->techniqueSet->name.value = native ? native->techset : route->techset;
+		const auto additive = native ? std::nullopt : find_additive_techset(asset, route->techset);
+		converted->techniqueSet->name.value = native ? native->techset : additive.value_or(route->techset);
 		if (native)
 		{
 			convert_native_slots(asset, *native, converted, allocator);
 			return converted;
 		}
 
-		used_techsets.emplace(route->techset);
+		if (!additive && is_decal_material(asset))
+		{
+			converted->techniqueSet->name.value = hash_value(target::xhash(decal_techset_name(route->techset)).value);
+			decal_techsets.emplace(route->techset);
+		}
+		else if (!additive)
+		{
+			used_techsets.emplace(route->techset);
+		}
+
 		convert_textures(asset, *route, converted, allocator);
 		convert_constants(asset, *route, converted, allocator);
 		converted->bufferLayout = route->buffer_layout;
@@ -891,7 +924,7 @@ namespace zonetool::iw9::converter::jup::material
 	{
 		dumped_materials.clear();
 		finish_native_materials();
-		if (used_techsets.empty())
+		if (used_techsets.empty() && decal_techsets.empty())
 		{
 			return;
 		}
@@ -899,9 +932,20 @@ namespace zonetool::iw9::converter::jup::material
 		auto previous_files = game_files::exchange(target::definition().open_files(jup_folder()));
 		const auto _ = gsl::finally([&previous_files] { game_files::set(std::move(previous_files)); });
 
+		std::vector<std::string> zones;
 		for (const auto& control_map : control_maps)
 		{
-			const auto path = game_files::find_zone("techsets_"s + control_map.second);
+			zones.emplace_back("techsets_"s + control_map.second);
+		}
+
+		for (const auto* zone : common_zones)
+		{
+			zones.emplace_back("techsets_"s + zone);
+		}
+
+		for (std::size_t i = 0; i < zones.size() && (i < std::size(control_maps) || !decal_techsets.empty()); i++)
+		{
+			const auto path = game_files::find_zone(zones[i]);
 			if (!path)
 			{
 				continue;
@@ -918,7 +962,21 @@ namespace zonetool::iw9::converter::jup::material
 			for (const auto& asset : zone->assets)
 			{
 				auto* techset = static_cast<target::MaterialTechniqueSet*>(asset.header);
-				if (asset.referenced || asset.type != target::ASSET_TYPE_TECHNIQUE_SET || !used_techsets.erase(hash_value(techset->name.value)))
+				if (asset.referenced || asset.type != target::ASSET_TYPE_TECHNIQUE_SET)
+				{
+					continue;
+				}
+
+				const auto hash = hash_value(techset->name.value);
+				if (decal_techsets.erase(hash))
+				{
+					utils::memory::allocator allocator;
+					auto* decal_techset = make_decal_techset(techset, decal_techset_name(hash), allocator);
+					target::technique_set::dump(decal_techset);
+					add_csv_row(target::type_to_string(target::ASSET_TYPE_TECHNIQUE_SET), target::asset_name_string(decal_techset->name));
+				}
+
+				if (i >= std::size(control_maps) || !used_techsets.erase(hash))
 				{
 					continue;
 				}
@@ -933,6 +991,12 @@ namespace zonetool::iw9::converter::jup::material
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_TECHNIQUE_SET), ","s + target::xhash_name({techset}));
 		}
 
+		for (const auto techset : decal_techsets)
+		{
+			ZONETOOL_WARNING("JUP techset \"%s\" for decals is missing", target::xhash_name({techset}).data());
+		}
+
 		used_techsets.clear();
+		decal_techsets.clear();
 	}
 }

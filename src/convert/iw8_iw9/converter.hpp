@@ -15,6 +15,7 @@
 #include "assets/impactfx.hpp"
 #include "assets/material.hpp"
 #include "assets/mapents.hpp"
+#include "assets/mapinfo.hpp"
 #include "assets/navmesh.hpp"
 #include "assets/netconststrings.hpp"
 #include "assets/pathdata.hpp"

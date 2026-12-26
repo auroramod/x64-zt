@@ -256,8 +256,13 @@ namespace zonetool::iw9
 
 	enum ScriptBundleValueType : std::uint8_t
 	{
+		SCRIPT_BUNDLE_VALUE_BOOL = 1,
+		SCRIPT_BUNDLE_VALUE_INT = 2,
+		SCRIPT_BUNDLE_VALUE_LOCALIZED = 4,
+		SCRIPT_BUNDLE_VALUE_STRING = 5,
 		SCRIPT_BUNDLE_VALUE_OBJECT = 6,
 		SCRIPT_BUNDLE_VALUE_ARRAY = 7,
+		SCRIPT_BUNDLE_VALUE_HASH = 13,
 	};
 
 	struct ScriptBundleObjectEntry;
@@ -311,6 +316,33 @@ namespace zonetool::iw9
 		char unknown8[8];
 		ScriptBundleData data;
 	}; assert_sizeof(ScriptBundle, 0x30);
+
+	struct GfxImage;
+
+	struct MapInfo
+	{
+		XHash name;
+		const char* mapName;
+		const char* displayName;
+		const char* unknown18;
+		const char* gameTypes;
+		const char* loadingImage;
+		GfxImage* image;
+		const char* unknown38;
+		float unknown40[5];
+		int unknown54[5];
+		int unknown68;
+		char unknown6C[0x4];
+		ScriptBundleData data;
+	}; assert_sizeof(MapInfo, 0x90);
+
+	struct MapTable
+	{
+		XHash name;
+		unsigned int numMaps;
+		char unknownC[4];
+		MapInfo** maps;
+	}; assert_sizeof(MapTable, 0x18);
 
 	struct RawFile
 	{
@@ -4944,16 +4976,38 @@ namespace zonetool::iw9
 		char unknown18[0x18];
 	}; assert_sizeof(MaterialShaderProgram, 0x30);
 
+	struct MaterialLibShaderVariant
+	{
+		XHash name;
+		const char* debugName;
+		MaterialShaderProgram prog;
+		char unknown40[8];
+	}; assert_sizeof(MaterialLibShaderVariant, 0x48);
+
 	struct MaterialLibShader
 	{
 		XHash name;
-		char unknown8[0x48];
+		const char* debugName;
+		MaterialShaderProgram prog;
+		unsigned int variantCount;
+		MaterialLibShaderVariant** variants;
 	}; assert_sizeof(MaterialLibShader, 0x50);
+
+	struct ComputeShaderVariant
+	{
+		XHash name;
+		const char* debugName;
+		MaterialShaderProgram prog;
+		char unknown40[0x10];
+	}; assert_sizeof(ComputeShaderVariant, 0x50);
 
 	struct ComputeShader
 	{
 		XHash name;
-		char unknown8[0x28];
+		const char* debugName;
+		ComputeShaderVariant* programs[2];
+		unsigned int variantCount;
+		ComputeShaderVariant** variants;
 	}; assert_sizeof(ComputeShader, 0x30);
 
 	struct MaterialVertexShader
@@ -5043,6 +5097,8 @@ namespace zonetool::iw9
 		GFX_RASTERIZER_CULL_BACK = 0x1,
 		GFX_RASTERIZER_CULL_FRONT = 0x2,
 		GFX_RASTERIZER_CULL_MASK = 0x3,
+		GFX_RASTERIZER_OFFSET_DECAL = 0x10,
+		GFX_RASTERIZER_OFFSET_MASK = 0x30,
 	};
 
 	struct GfxStateBits
@@ -5129,8 +5185,7 @@ namespace zonetool::iw9
 		char unknown76[2];
 		MaterialRenderTargetFormat* renderTargetFormats;
 		char unknown80[8];
-		unsigned int unknown88; // bit 0: backface cull (0=two-sided)
-		char unknown8C[0xC];
+		GfxStateBits stateBits;
 		MaterialShaderArgument* args;
 	}; assert_sizeof(MaterialTechnique, 0xA0);
 	assert_offsetof(MaterialTechnique, argCount, 0x6D);
@@ -17107,6 +17162,13 @@ namespace zonetool::iw9
 		unsigned int numUnknown60;
 		std::uint64_t* unknown60;
 	}; assert_sizeof(CalloutMarkerPing, 0x68);
+
+	struct CalloutMarkerPingMetadata
+	{
+		XHash name;
+		unsigned int pingCount;
+		CalloutMarkerPing** pings;
+	}; assert_sizeof(CalloutMarkerPingMetadata, 0x18);
 
 	struct CalloutMarkerPingWheel
 	{

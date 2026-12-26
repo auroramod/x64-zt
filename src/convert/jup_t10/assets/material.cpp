@@ -17,15 +17,10 @@ namespace zonetool::jup::converter::t10::material
 	{
 		namespace target = zonetool::t10;
 
-		constexpr std::uint64_t xhash_value_mask = 0x7FFFFFFFFFFFFFFFull;
-
-		std::uint64_t bare_hash(const std::uint64_t hash)
-		{
-			return hash & xhash_value_mask;
-		}
-
 		constexpr std::uint64_t jup_minimap_techset = 0x64804a97dad66dc8ull;
 		constexpr std::uint64_t t10_minimap_techset = 0x59f1326d1bc11867ull;
+		constexpr std::uint64_t t10_glass_damage_material = 0x030c133b641f7a26ull;
+		constexpr std::uint64_t jup_subsurface_techset = 0x0997eb0312cca5f4ull;
 		constexpr std::uint64_t jup_shadow_techset = 0x298a319b2739262eull;
 		constexpr std::uint64_t t10_shadow_techset = 0x7b145432098ef071ull;
 		constexpr std::uint64_t default_black_image = 0x4a882744bc523875ull;
@@ -49,17 +44,6 @@ namespace zonetool::jup::converter::t10::material
 			0x5c1a5cb2642a714eull,
 		};
 
-		const std::array<std::string, 9> jup_common_zones = {
-			"code_post_gfx",
-			"global_stream_mp",
-			"ingame_base_mp",
-			"global_shared_mp",
-			"global",
-			"ingame_shared_mp",
-			"ingame_mp",
-			"global_base_mp",
-			"ingame",
-		};
 
 		struct slot_table
 		{
@@ -524,21 +508,22 @@ namespace zonetool::jup::converter::t10::material
 				| convert_bit(flags, 0x400000, 0x200000));
 		}
 
-		// TODO: techset specific bits; a native techset port replaces them
-		constant_bits convert_global_flags(const constant_bits& source, const std::uint64_t jup_techset, const std::uint64_t t10_techset)
+		bool is_transmissive(const Material* asset, const std::map<unsigned char, constant_bits>& constants)
 		{
-			static const std::unordered_set<std::uint64_t> jup_bit_d2_4 = {
-				0x7101a2356846635bull, 0x65c4da0dd2af3d30ull, 0x7803534c67fbab48ull, 0x2bcbe527e39201d4ull,
-			};
-			static const std::unordered_set<std::uint64_t> t10_bit_d2_c = {
-				0x58ea14506e6f9a06ull, 0x4c2c8c7e2e7a1907ull, 0x7e05a49188e70258ull,
-			};
+			const auto thickness = constants.find(static_cast<unsigned char>(0x10));
+			return asset->cameraRegion == 1 && thickness != constants.end() && (thickness->second[0] >> 16) != 0
+				&& bare_hash(asset->techniqueSet->name.value) != jup_subsurface_techset;
+		}
+
+		// TODO: techset specific bits; a native techset port replaces them
+		constant_bits convert_global_flags(const constant_bits& source, const constant_bits& donor, const std::uint64_t jup_techset, const bool transmissive)
+		{
 			static const std::unordered_set<std::uint64_t> jup_bit_d1_800000 = {
 				0x1d72a171eee1c37dull, 0x65c4da0dd2af3d30ull, 0x2090e91bc5e6767full, 0x7803534c67fbab48ull,
 				0x5b05d81facf4b23bull, 0x6408466090d74671ull, 0x607f9778994affa9ull, 0x71cc3bc6ab7003c0ull,
 			};
 
-			constant_bits result{0, 0, 0x3F80, 0};
+			constant_bits result{0, 0, donor[2], 0};
 			result[0] = (source[0] & 0x1F) | ((source[1] & 0x40) ? 0x180 : 0x80) | convert_bit(source[0], 0x40, 0x20000)
 				| convert_bit(source[0], 0x20000, 0x40000) | (source[0] & 0x03C00000) << 1
 				| convert_bit(source[0], 0x40000000, 0x20000000) | convert_bit(source[1], 0x2, 0x80000000);
@@ -546,17 +531,7 @@ namespace zonetool::jup::converter::t10::material
 				| convert_bit(source[1], 0x20, 0x8) | convert_bit(source[1], 0x40, 0x10) | convert_bit(source[1], 0x80, 0x20)
 				| convert_bit(source[1], 0x20000, 0x800) | convert_bit(source[1], 0x80000, 0x4000);
 
-			if (jup_bit_d2_4.contains(jup_techset))
-			{
-				result[2] |= 0x4;
-			}
-
-			if (t10_bit_d2_c.contains(t10_techset))
-			{
-				result[2] |= 0xC;
-			}
-
-			if (jup_bit_d1_800000.contains(jup_techset))
+			if (transmissive || jup_bit_d1_800000.contains(jup_techset))
 			{
 				result[1] |= 0x800000;
 			}
@@ -1050,10 +1025,9 @@ namespace zonetool::jup::converter::t10::material
 			target::material::dump(&converted);
 		}
 
-		void dump_lit(const Material* asset, utils::memory::allocator& allocator)
+		void dump_lit(const Material* asset, const target::Material* donor_material, const std::uint64_t target_name, utils::memory::allocator& allocator)
 		{
 			const auto name = get_asset_name(ASSET_TYPE_MATERIAL, asset);
-			const auto* donor_material = find_donor(asset);
 			if (!donor_material)
 			{
 				ZONETOOL_WARNING("material \"%s\" has no T10 donor techset", name.data());
@@ -1062,6 +1036,7 @@ namespace zonetool::jup::converter::t10::material
 
 			auto converted = *donor_material;
 			copy_common_fields(asset, converted);
+			converted.name.value = target_name;
 			converted.techniqueSet = name_reference<target::MaterialTechniqueSet>(bare_hash(donor_material->techniqueSet->name.value), allocator);
 			used_techsets.emplace(bare_hash(donor_material->techniqueSet->name.value));
 
@@ -1142,7 +1117,6 @@ namespace zonetool::jup::converter::t10::material
 			}
 
 			const auto jup_techset = bare_hash(asset->techniqueSet->name.value);
-			const auto t10_techset = bare_hash(donor_material->techniqueSet->name.value);
 			std::vector<std::pair<unsigned char, constant_bits>> constants;
 			for (auto i = 0; i < donor_material->unknown40Count; i++)
 			{
@@ -1158,7 +1132,7 @@ namespace zonetool::jup::converter::t10::material
 					value = source->second;
 					if (slot == 0x08)
 					{
-						value = convert_global_flags(value, jup_techset, t10_techset);
+						value = convert_global_flags(value, donor_value, jup_techset, is_transmissive(asset, jup_constants));
 					}
 					else if (slot == 0x15)
 					{
@@ -1203,7 +1177,8 @@ namespace zonetool::jup::converter::t10::material
 				}
 			}
 
-			converted.unknown10 = convert_flags(asset->unknown10);
+			converted.unknown10 = bare_hash(donor_material->name.value) == t10_glass_damage_material
+				? donor_material->unknown10 : convert_flags(asset->unknown10);
 			target::material::dump(&converted);
 		}
 	}
@@ -1230,7 +1205,7 @@ namespace zonetool::jup::converter::t10::material
 		}
 		else
 		{
-			dump_lit(asset, allocator);
+			dump_lit(asset, find_donor(asset), asset->name.value, allocator);
 		}
 
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_MATERIAL), get_asset_name(ASSET_TYPE_MATERIAL, asset));
@@ -1269,10 +1244,10 @@ namespace zonetool::jup::converter::t10::material
 			target::get_asset_name(target::ASSET_TYPE_DECAL_VOLUME_MATERIAL, &converted));
 	}
 
-	std::uint64_t reference_effect_material(const Material* asset, const bool is_gpu)
+	std::uint64_t reference_effect_material(const Material* asset, const bool is_gpu, const bool is_common)
 	{
 		const auto name = bare_hash(asset->name.value);
-		if (asset->techniqueSet || asset->decalVolumeMaterial)
+		if (!is_common && (asset->techniqueSet || asset->decalVolumeMaterial))
 		{
 			return name;
 		}
@@ -1285,6 +1260,27 @@ namespace zonetool::jup::converter::t10::material
 		if (is_gpu)
 		{
 			return request_external_material(name, target::xhash(std::format("hash_{:016x}_cpu", name)).value);
+		}
+
+		return name;
+	}
+
+	std::uint64_t dump_glass_damage_material(const Material* asset)
+	{
+		const auto* donor = donors().find_same_name(t10_glass_damage_material);
+		if (!asset->techniqueSet || !donor)
+		{
+			ZONETOOL_WARNING("glass material hash_%016llx has no damage material", bare_hash(asset->name.value));
+			return 0;
+		}
+
+		static std::unordered_set<std::uint64_t> dumped;
+		const auto name = target::xhash(std::format("hash_{:016x}_damage", bare_hash(asset->name.value))).value;
+		if (dumped.emplace(name).second)
+		{
+			utils::memory::allocator allocator;
+			dump_lit(asset, donor, name, allocator);
+			add_csv_row(target::type_to_string(target::ASSET_TYPE_MATERIAL), std::format("hash_{:016x}", name));
 		}
 
 		return name;
@@ -1318,10 +1314,7 @@ namespace zonetool::jup::converter::t10::material
 
 			auto db = db_create();
 			db_scope scope(*db);
-			const auto zone = zonetool::jup::load_zone(*path, {}, [](const XAssetType type)
-			{
-				return type == ASSET_TYPE_MATERIAL;
-			});
+			const auto zone = zonetool::jup::load_zone(*path);
 
 			for (const auto& loaded : zone->assets)
 			{
@@ -1350,6 +1343,11 @@ namespace zonetool::jup::converter::t10::material
 		}
 
 		external_materials.clear();
+	}
+
+	void request_source_image(const std::uint64_t image)
+	{
+		referenced_source_images.emplace(image);
 	}
 
 	void dump_missing_jup_images()
@@ -1392,10 +1390,7 @@ namespace zonetool::jup::converter::t10::material
 
 			auto db = db_create();
 			db_scope scope(*db);
-			const auto zone = zonetool::jup::load_zone(*path, {}, [](const XAssetType type)
-			{
-				return type == ASSET_TYPE_IMAGE;
-			});
+			const auto zone = zonetool::jup::load_zone(*path);
 
 			for (const auto& loaded : zone->assets)
 			{
@@ -1531,10 +1526,7 @@ namespace zonetool::jup::converter::t10::material
 
 			auto db = db_create();
 			db_scope scope(*db);
-			const auto zone = zonetool::jup::load_zone(*path, {}, [](const XAssetType type)
-			{
-				return type == ASSET_TYPE_GRADING_CLUT || type == ASSET_TYPE_IMAGE;
-			});
+			const auto zone = zonetool::jup::load_zone(*path);
 
 			for (const auto& loaded : zone->assets)
 			{

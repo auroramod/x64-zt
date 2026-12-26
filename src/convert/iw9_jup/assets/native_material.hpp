@@ -46,5 +46,8 @@ namespace zonetool::iw9::converter::jup::material
 	};
 
 	const native_material* find_native_material(const Material* asset, const donor_materials& donors, const std::vector<std::string>& techset_zones);
+	std::optional<std::uint64_t> find_additive_techset(const Material* asset, std::uint64_t donor_techset);
 	void finish_native_materials();
+	bool has_decal_offset(const MaterialTechniqueSet* techset);
+	zonetool::jup::MaterialTechniqueSet* make_decal_techset(const zonetool::jup::MaterialTechniqueSet* donor, const std::string& name, utils::memory::allocator& allocator);
 }

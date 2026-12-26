@@ -2,6 +2,7 @@
 
 #include "../include.hpp"
 #include "havok.hpp"
+#include "fxworld.hpp"
 #include "mapents.hpp"
 #include "xmodel.hpp"
 
@@ -450,26 +451,29 @@ namespace zonetool::jup::converter::t10::mapents
 				}
 			}
 		}
+	}
 
-		target::SpatialPartition_Tree* convert_spatial_tree(const SpatialPartition_Tree* tree, utils::memory::allocator& allocator)
+	target::SpatialPartition_Tree* convert_spatial_tree(const SpatialPartition_Tree* tree, utils::memory::allocator& allocator)
+	{
+		if (!tree)
 		{
-			if (!tree)
-			{
-				return nullptr;
-			}
-
-			const auto result = allocator.allocate<target::SpatialPartition_Tree>();
-			result->treeSize = tree->treeSize;
-			result->tree = copy_bytes(tree->tree, tree->treeSize, allocator);
-			if (tree->treeSize)
-			{
-				convert_tree_node_headers(reinterpret_cast<unsigned int*>(result->tree), tree->treeSize / 4);
-			}
-			result->alwaysListLength = static_cast<unsigned short>(tree->alwaysListLength);
-			result->alwaysList = copy_array(tree->alwaysList, tree->alwaysListLength, allocator);
-			return result;
+			return nullptr;
 		}
 
+		const auto result = allocator.allocate<target::SpatialPartition_Tree>();
+		result->treeSize = tree->treeSize;
+		result->tree = copy_bytes(tree->tree, tree->treeSize, allocator);
+		if (tree->treeSize)
+		{
+			convert_tree_node_headers(reinterpret_cast<unsigned int*>(result->tree), tree->treeSize / 4);
+		}
+		result->alwaysListLength = static_cast<unsigned short>(tree->alwaysListLength);
+		result->alwaysList = copy_array(tree->alwaysList, tree->alwaysListLength, allocator);
+		return result;
+	}
+
+	namespace
+	{
 		void convert_decal_lists(const MapEnts* asset, target::MapEnts* result, utils::memory::allocator& allocator)
 		{
 			if (!asset->decalLists || !asset->decalListCount)
@@ -700,7 +704,7 @@ namespace zonetool::jup::converter::t10::mapents
 					std::memcpy(out.unknown18, in.unknown18, sizeof(out.unknown18));
 					out.radius = in.radius;
 					out.delayMsec = in.delayMsec;
-					out.vfx = in.vfx ? name_reference<target::ParticleSystemDef>(in.vfx->name.value, allocator) : nullptr;
+					out.vfx = in.vfx ? fxworld::reference(in.vfx, allocator) : nullptr;
 					out.priority = in.priority;
 					out.unknown3B = in.unknown39;
 					std::memcpy(out.areaSwap, in.areaSwap, sizeof(out.areaSwap));
@@ -720,7 +724,7 @@ namespace zonetool::jup::converter::t10::mapents
 				{
 					std::memcpy(&dst.unknown30[i], &src.unknown30[i], sizeof(target::MapEntsEffectRecord40));
 					dst.unknown30[i].sounds = nullptr;
-					dst.unknown30[i].vfx = src.unknown30[i].vfx ? name_reference<target::ParticleSystemDef>(src.unknown30[i].vfx->name.value, allocator) : nullptr;
+					dst.unknown30[i].vfx = src.unknown30[i].vfx ? fxworld::reference(src.unknown30[i].vfx, allocator) : nullptr;
 				}
 			}
 
@@ -738,6 +742,7 @@ namespace zonetool::jup::converter::t10::mapents
 					out[i].sounds = nullptr;
 					out[i].unknown2A = 0;
 					std::memcpy(out[i].areaSwap, in[i].areaSwap, sizeof(out[i].areaSwap));
+					request_sound_alias(in[i].soundAlias);
 				}
 			};
 
@@ -761,7 +766,7 @@ namespace zonetool::jup::converter::t10::mapents
 					const auto& in = src.unknown88[i];
 					auto& out = dst.unknown88[i];
 					std::memcpy(out.unknown0, in.unknown0, sizeof(out.unknown0));
-					out.vfx = in.vfx ? name_reference<target::ParticleSystemDef>(in.vfx->name.value, allocator) : nullptr;
+					out.vfx = in.vfx ? fxworld::reference(in.vfx, allocator) : nullptr;
 					out.radius = in.radius;
 					out.priority = in.priority;
 					out.unknown37 = in.unknown35;
@@ -781,10 +786,13 @@ namespace zonetool::jup::converter::t10::mapents
 			result->unknown108 = copy_array(asset->unknown768, asset->unknown760, allocator);
 			result->effectCount = asset->effectCount;
 
-			if (asset->unknown750.count || asset->unknown770.count)
-			{
-				ZONETOOL_WARNING("mapents \"%s\": %u + %u fx script string records are not converted", map_name.data(), asset->unknown750.count, asset->unknown770.count);
-			}
+			result->unknownF0.count = asset->unknown750.count;
+			result->unknownF0.records = copy_array(reinterpret_cast<const target::MapEntsScriptStringPair0C*>(asset->unknown750.records),
+				asset->unknown750.count, allocator);
+
+			result->unknown110.count = asset->unknown770.count;
+			result->unknown110.records = copy_array(reinterpret_cast<const target::MapEntsUnknown778Record*>(asset->unknown770.records),
+				asset->unknown770.count, allocator);
 
 			target::map_fx_objects::dump(result);
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_MAP_FX_OBJECTS), target::get_asset_name(target::ASSET_TYPE_MAP_FX_OBJECTS, result));
@@ -1274,9 +1282,19 @@ namespace zonetool::jup::converter::t10::mapents
 			}
 		}
 
-		if (source.detailSoundBank || source.unknownC0Count || source.unknownD0Count)
+		if (source.detailSoundBank && count)
 		{
-			ZONETOOL_WARNING("mapentstrzone \"%s\": trigger sound banks and two JUP trigger arrays are not converted", xhash_name(asset->name).data());
+			triggers.detailSoundBank = allocator.allocate_array<target::SndBankTransient*>(count);
+			for (auto i = 0u; i < count; i++)
+			{
+				const auto* bank = source.detailSoundBank[i];
+				triggers.detailSoundBank[i] = bank ? name_reference<target::SndBankTransient>(bank->name.value, allocator) : nullptr;
+			}
+		}
+
+		if (source.unknownC0Count || source.unknownD0Count)
+		{
+			ZONETOOL_WARNING("mapentstrzone \"%s\": two JUP trigger arrays are not converted", xhash_name(asset->name).data());
 		}
 
 		target::map_ents_tr_zone::dump(result);
@@ -1356,7 +1374,7 @@ namespace zonetool::jup::converter::t10::mapents
 			result->useRootOnMissingTag = source.useRootOnMissingTag;
 			result->effectAlias = copy_string(source.effectAlias, allocator);
 			result->effect = source.effectDef.particleSystemDef
-				? name_reference<target::ParticleSystemDef>(source.effectDef.particleSystemDef->name.value, allocator) : nullptr;
+				? fxworld::reference(source.effectDef.particleSystemDef, allocator) : nullptr;
 			return result;
 		}
 
@@ -1515,6 +1533,29 @@ namespace zonetool::jup::converter::t10::mapents
 				dst.data = reinterpret_cast<std::uint8_t*>(random);
 				return true;
 			}
+			case SCRIPTABLE_EVENT_CLIENT_VIEW_SELECTOR:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_CLIENT_VIEW_SELECTOR;
+				const auto& source = src.data.type1C;
+				auto* selector = allocator.allocate<target::ScriptableEventClientViewSelectorDef>();
+				selector->events1p = convert_scriptable_events(def_name, source.unknown10, source.numUnknown10, selector->event1pCount, allocator);
+				selector->events3p = convert_scriptable_events(def_name, source.unknown20, source.numUnknown20, selector->event3pCount, allocator);
+				std::memcpy(selector->unknown20, source.unknown28, sizeof(selector->unknown20));
+				dst.data = reinterpret_cast<std::uint8_t*>(selector);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_UNKNOWN_1D:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_UNKNOWN_1F;
+				const auto& source = src.data.type1D;
+				auto* selector = allocator.allocate<target::ScriptableEventData1F>();
+				std::memcpy(selector->unknown0, source.unknown8, sizeof(selector->unknown0));
+				selector->eventsA = convert_scriptable_events(def_name, source.unknown18, source.numUnknown18, selector->eventACount, allocator);
+				selector->eventsB = convert_scriptable_events(def_name, source.unknown28, source.numUnknown28, selector->eventBCount, allocator);
+				std::memcpy(selector->unknown28, source.unknown30, sizeof(selector->unknown28));
+				dst.data = reinterpret_cast<std::uint8_t*>(selector);
+				return true;
+			}
 			case SCRIPTABLE_EVENT_SCRIPT:
 			{
 				dst.type = target::SCRIPTABLE_EVENT_SCRIPT;
@@ -1658,7 +1699,7 @@ namespace zonetool::jup::converter::t10::mapents
 				*reinterpret_cast<std::uint64_t*>(d + 0x40) = tag_hash(sp.unknown40);
 				*reinterpret_cast<const char**>(d + 0x68) = sp.effectAlias ? allocator.duplicate_string(sp.effectAlias) : nullptr;
 				*reinterpret_cast<target::ParticleSystemDef**>(d + 0x70) = sp.effectDef.particleSystemDef
-					? name_reference<target::ParticleSystemDef>(sp.effectDef.particleSystemDef->name.value, allocator) : nullptr;
+					? fxworld::reference(sp.effectDef.particleSystemDef, allocator) : nullptr;
 				*reinterpret_cast<float*>(d + 0xAC) = 100.0f;
 				*reinterpret_cast<float*>(d + 0xB8) = -1.0f;
 				*reinterpret_cast<std::uint32_t*>(d + 0xC8) = 0x101u;
@@ -1679,6 +1720,7 @@ namespace zonetool::jup::converter::t10::mapents
 				sound->unknown1C = ss.unknown18;
 				sound->unknown20 = ss.unknown1C;
 				sound->soundAlias = ss.soundAlias;
+				request_sound_alias(ss.soundAlias);
 				sound->materialSfxTable = ss.materialSfxTable
 					? name_reference<target::MaterialSfxTable>(ss.materialSfxTable->name.value, allocator) : nullptr;
 				sound->unknown8C = 100.0f;
@@ -1929,6 +1971,30 @@ namespace zonetool::jup::converter::t10::mapents
 		constexpr std::uint64_t t10_default_speaker_map = 0x5c949ddf87763ba7ull;
 		constexpr std::uint64_t t10_default_occlusion = 0x158dc881c71a3838ull;
 
+		constexpr unsigned char ent_channel_map[] = {
+			0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+			17, 18, 19, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 33, 34,
+			35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50,
+			51, 52, 53, 54, 55, 56, 58, 59, 60, 61, 62, 63, 66, 67, 68, 69,
+			70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
+			86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101,
+			178, 102, 103, 104, 105, 106, 107, 178, 108, 109, 110, 111, 112, 113, 114, 115,
+			178, 116, 117, 118, 119, 120, 121, 178, 122, 123, 124, 125, 126, 127, 128, 129,
+			130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145,
+			146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 178, 156, 157, 158, 159, 160,
+			161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176,
+			177, 178, 179, 180, 181, 182, 183, 184, 185, 178, 187, 188, 189, 190, 191, 192,
+			193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208,
+			209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224,
+			225, 226, 227, 228, 229, 230, 231, 232, 234, 235, 236, 237, 238, 239, 240, 241,
+			242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253,
+		};
+
+		unsigned char map_ent_channel(const unsigned char channel)
+		{
+			return channel < std::size(ent_channel_map) ? ent_channel_map[channel] : 0xB2;
+		}
+
 		bool is_known_t10_speaker_map(const std::uint64_t hash)
 		{
 			return hash == 0x5c949ddf87763ba7ull
@@ -1955,13 +2021,12 @@ namespace zonetool::jup::converter::t10::mapents
 			std::memcpy(db + 0x40, sb + 0x28, 0x28); // distMin/Max, volMin/Max, pitchMin/Max, donutFadeEnd, u44, u48[2]
 			std::memcpy(db + 0x88, sb + 0x64, 0x50); // reverb/lpf/hpf/weights/sends/0xAC=0.2512/0xB0
 
-			const auto priority_min = static_cast<float>(src.unknownB4 ? src.unknownB4 : 10u);
-			const auto one = 1.0f;
-			std::memcpy(db + 0xD8, &priority_min, 4);
-			std::memcpy(db + 0xDC, &src.distMin, 4);
-			std::memcpy(db + 0xE0, &src.distMax, 4);
-			std::memcpy(db + 0xE8, &one, 4);
-			std::memcpy(db + 0xF0, sb + 0xC8, 6); // fadeMsec, loopFadeMsec, maxDurationDsec
+			dst.priority = src.priority;
+			dst.priorityMin = 10.0f;
+			dst.priorityMax = 300.0f;
+			dst.priorityThresholdMax = 1.0f;
+			std::memcpy(db + 0xF0, sb + 0xC8, 6); // fadeMsec, loopFadeMsec
+			dst.unknownFA = src.unknownD0;
 
 			static constexpr std::uint8_t stock_island_tail[22] =
 			{
@@ -1970,6 +2035,8 @@ namespace zonetool::jup::converter::t10::mapents
 				0xB5, 0x00, 0x00, 0x07, 0x00, 0x00,
 			};
 			std::memcpy(db + 0xFE, stock_island_tail, sizeof(stock_island_tail));
+			dst.volModIndex = 30;
+			dst.entChannel = map_ent_channel(src.tailBytes[0]);
 		}
 
 		void build_snd_alias_index(const target::SndAliasList* lists, const unsigned int count, unsigned int* out_index)
@@ -2024,7 +2091,103 @@ namespace zonetool::jup::converter::t10::mapents
 			}
 		}
 
-		void convert_sound_bank(const SndBank& src, target::SndBank& dst, const bool is_transient, utils::memory::allocator& allocator)
+		std::vector<std::pair<const SndBank*, bool>> sound_banks;
+		std::unordered_set<std::uint64_t> requested_aliases;
+		std::unordered_set<std::uint64_t> used_snd_assets;
+		std::unordered_map<std::uint64_t, SndAsset> common_snd_assets;
+
+		void load_common_snd_assets()
+		{
+			visit_common_assets(ASSET_TYPE_SNDASSET, [] { return false; }, [](void* header)
+			{
+				const auto asset = static_cast<SndAsset*>(header);
+				if (is_owned_snd_asset(asset))
+				{
+					common_snd_assets.try_emplace(bare_hash(asset->name.value), *asset).first->second.unknown28 = nullptr;
+				}
+			});
+		}
+
+		const SndAsset* find_snd_asset(const SndAsset* asset)
+		{
+			if (!asset || is_owned_snd_asset(asset))
+			{
+				return asset;
+			}
+
+			const auto entry = common_snd_assets.find(bare_hash(asset->name.value));
+			return entry != common_snd_assets.end() ? &entry->second : nullptr;
+		}
+
+		std::optional<target::SndAliasList> convert_alias_list(const SndAliasList& sl, char* shared_u10, std::uint64_t& loaded_bytes,
+			utils::memory::allocator& allocator)
+		{
+			if (!sl.head || !sl.count)
+			{
+				return {};
+			}
+
+			std::vector<const SndAlias*> kept;
+			kept.reserve(sl.count);
+			for (auto j = 0u; j < sl.count; j++)
+			{
+				if (find_snd_asset(sl.head[j].asset))
+				{
+					kept.push_back(&sl.head[j]);
+				}
+			}
+
+			if (kept.empty())
+			{
+				return {};
+			}
+
+			target::SndAliasList dl{};
+			dl.count = static_cast<unsigned short>(kept.size());
+			dl.head = allocator.allocate_array<target::SndAlias>(kept.size());
+			dl.aliasHash = sl.aliasHash;
+			std::memcpy(dl.unknown20, &sl.distMin, 4);
+			std::memcpy(dl.unknown20 + 4, &sl.distMax, 4);
+
+			const auto seq_val = static_cast<std::uint16_t>(0x0008);
+			std::memcpy(dl.unknown2E, &seq_val, 2);
+			dl.unknown2E[0x02] = 0x03; // +0x30
+			dl.unknown2E[0x07] = static_cast<char>(sl.unknown20[0]); // +0x35 pickMode
+			dl.unknown2E[0x08] = static_cast<char>(sl.unknown20[1]); // +0x36 isDonut
+			const auto is_3d = sl.distMax > 0.0f;
+			dl.unknown2E[0x09] = is_3d ? 1 : 0; // +0x37
+			dl.unknown2E[0x0A] = is_3d ? 1 : 0; // +0x38
+			const auto type = sl.unknown1E & 7;
+			dl.playFlags = static_cast<unsigned char>((type ? type : 4) | (sl.looping & 3) << 3);
+			dl.flags = sl.flags & SND_ALIAS_LIST_SERVER ? target::SND_ALIAS_LIST_SERVER : 0;
+
+			for (std::size_t j = 0; j < kept.size(); j++)
+			{
+				const auto& sa = *kept[j];
+				const auto asset = find_snd_asset(sa.asset);
+				used_snd_assets.insert(bare_hash(asset->name.value));
+				auto& da = dl.head[j];
+				if (sa.modifiers)
+				{
+					da.data = allocator.allocate<target::SndAliasData>();
+					convert_snd_alias_data(*sa.modifiers, *da.data, allocator);
+				}
+				da.unknown10 = shared_u10;
+				da.aliasHash = sa.aliasHash;
+				da.asset = name_reference<target::SndAsset>(asset->name.value, allocator);
+				da.unknown30 = sa.unknown38;
+
+				if (asset->loadType != 8)
+				{
+					loaded_bytes += static_cast<std::uint64_t>(asset->seekTableSize) + asset->opusDataSize;
+				}
+			}
+
+			return dl;
+		}
+
+		void convert_sound_bank(const SndBank& src, target::SndBank& dst, const bool is_transient, const bool has_requested_aliases,
+			utils::memory::allocator& allocator)
 		{
 			dst.name.value = src.name.value;
 			std::memcpy(dst.unknown8, &src.unknown8, 0x18); // unknown8, unknown10, unknown18
@@ -2040,65 +2203,34 @@ namespace zonetool::jup::converter::t10::mapents
 				out_lists.reserve(src.aliasCount);
 				for (auto i = 0u; i < src.aliasCount; i++)
 				{
-					const auto& sl = src.alias[i];
-					if (!sl.head || !sl.count)
+					if (const auto list = convert_alias_list(src.alias[i], shared_u10, loaded_bytes, allocator))
 					{
-						continue;
+						out_lists.push_back(*list);
 					}
+				}
+			}
 
-					std::vector<const SndAlias*> kept;
-					kept.reserve(sl.count);
-					for (auto j = 0u; j < sl.count; j++)
+			if (has_requested_aliases)
+			{
+				for (const auto type : {ASSET_TYPE_SOUND_BANK, ASSET_TYPE_SOUND_BANK_TRANSIENT})
+				{
+					visit_common_assets(type, [] { return requested_aliases.empty(); }, [&](void* header)
 					{
-						if (is_owned_snd_asset(sl.head[j].asset))
+						const auto bank = static_cast<const SndBank*>(header);
+						for (auto i = 0u; bank->alias && i < bank->aliasCount; i++)
 						{
-							kept.push_back(&sl.head[j]);
+							if (!requested_aliases.contains(bare_hash(bank->alias[i].aliasHash)))
+							{
+								continue;
+							}
+
+							if (const auto list = convert_alias_list(bank->alias[i], shared_u10, loaded_bytes, allocator))
+							{
+								requested_aliases.erase(bare_hash(list->aliasHash));
+								out_lists.push_back(*list);
+							}
 						}
-					}
-
-					if (kept.empty())
-					{
-						continue;
-					}
-
-					target::SndAliasList dl{};
-					dl.count = static_cast<unsigned short>(kept.size());
-					dl.head = allocator.allocate_array<target::SndAlias>(kept.size());
-					dl.aliasHash = sl.aliasHash;
-					std::memcpy(dl.unknown20, &sl.distMin, 4);
-					std::memcpy(dl.unknown20 + 4, &sl.distMax, 4);
-
-					const auto seq_val = static_cast<std::uint16_t>(0x0008);
-					std::memcpy(dl.unknown2E, &seq_val, 2);
-					dl.unknown2E[0x02] = 0x03; // +0x30
-					dl.unknown2E[0x07] = static_cast<char>(sl.unknown20[0]); // +0x35 pickMode
-					dl.unknown2E[0x08] = static_cast<char>(sl.unknown20[1]); // +0x36 isDonut
-					const auto is_3d = sl.distMax > 0.0f;
-					dl.unknown2E[0x09] = is_3d ? 1 : 0; // +0x37
-					dl.unknown2E[0x0A] = is_3d ? 1 : 0; // +0x38
-					dl.unknown39[0] = static_cast<char>((is_3d ? 0x04 : 0x00) | ((sl.looping & 3u) << 3));
-
-					for (std::size_t j = 0; j < kept.size(); j++)
-					{
-						const auto& sa = *kept[j];
-						auto& da = dl.head[j];
-						if (sa.modifiers)
-						{
-							da.data = allocator.allocate<target::SndAliasData>();
-							convert_snd_alias_data(*sa.modifiers, *da.data, allocator);
-						}
-						da.unknown10 = shared_u10;
-						da.aliasHash = sa.aliasHash;
-						da.asset = name_reference<target::SndAsset>(sa.asset->name.value, allocator);
-						da.unknown30 = sa.unknown38;
-
-						if (sa.asset->loadType != 8)
-						{
-							loaded_bytes += static_cast<std::uint64_t>(sa.asset->seekTableSize) + sa.asset->opusDataSize;
-						}
-					}
-
-					out_lists.push_back(dl);
+					});
 				}
 			}
 
@@ -2196,33 +2328,87 @@ namespace zonetool::jup::converter::t10::mapents
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_SNDASSET), target::get_asset_name(target::ASSET_TYPE_SNDASSET, result));
 	}
 
+	void request_sound_alias(const std::uint64_t alias)
+	{
+		if (alias)
+		{
+			requested_aliases.insert(bare_hash(alias));
+		}
+	}
+
 	void dump(SndBank* asset)
 	{
-		if (!asset)
-		{
-			return;
-		}
-
-		utils::memory::allocator allocator;
-		const auto result = allocator.allocate<target::SndBank>();
-		convert_sound_bank(*asset, *result, false, allocator);
-
-		target::sound_bank::dump(result);
-		add_csv_row(target::type_to_string(target::ASSET_TYPE_SOUND_BANK), target::get_asset_name(target::ASSET_TYPE_SOUND_BANK, result));
+		sound_banks.emplace_back(asset, false);
 	}
 
 	void dump(SndBankTransient* asset)
 	{
-		if (!asset)
+		sound_banks.emplace_back(asset, true);
+	}
+
+	void dump_sound_banks()
+	{
+		if (sound_banks.empty())
 		{
+			requested_aliases.clear();
 			return;
 		}
 
-		utils::memory::allocator allocator;
-		const auto result = allocator.allocate<target::SndBankTransient>();
-		convert_sound_bank(*asset, *result, true, allocator);
+		load_common_snd_assets();
+		for (const auto& bank : sound_banks | std::views::keys)
+		{
+			for (auto i = 0u; bank->alias && i < bank->aliasCount; i++)
+			{
+				requested_aliases.erase(bare_hash(bank->alias[i].aliasHash));
+			}
+		}
 
-		target::sound_bank_transient::dump(result);
-		add_csv_row(target::type_to_string(target::ASSET_TYPE_SOUND_BANK_TRANSIENT), target::get_asset_name(target::ASSET_TYPE_SOUND_BANK_TRANSIENT, result));
+		const auto main_bank = std::ranges::max_element(sound_banks, {}, [](const auto& entry)
+		{
+			return entry.second ? 0u : entry.first->aliasCount + 1;
+		});
+
+		for (auto entry = sound_banks.begin(); entry != sound_banks.end(); ++entry)
+		{
+			utils::memory::allocator allocator;
+			const auto [bank, is_transient] = *entry;
+			const auto type = is_transient ? target::ASSET_TYPE_SOUND_BANK_TRANSIENT : target::ASSET_TYPE_SOUND_BANK;
+			if (is_transient)
+			{
+				const auto result = allocator.allocate<target::SndBankTransient>();
+				convert_sound_bank(*bank, *result, true, entry == main_bank, allocator);
+				target::sound_bank_transient::dump(result);
+				add_csv_row(target::type_to_string(type), target::get_asset_name(type, result));
+			}
+			else
+			{
+				const auto result = allocator.allocate<target::SndBank>();
+				convert_sound_bank(*bank, *result, false, entry == main_bank, allocator);
+				target::sound_bank::dump(result);
+				add_csv_row(target::type_to_string(type), target::get_asset_name(type, result));
+			}
+		}
+
+		auto count = 0u;
+		for (const auto hash : used_snd_assets)
+		{
+			const auto asset = common_snd_assets.find(hash);
+			if (asset != common_snd_assets.end() && !has_csv_row(target::type_to_string(target::ASSET_TYPE_SNDASSET), xhash_name(asset->second.name)))
+			{
+				dump(&asset->second);
+				count++;
+			}
+		}
+
+		ZONETOOL_INFO("%u sound assets come from the JUP common zones", count);
+		for (const auto alias : requested_aliases)
+		{
+			ZONETOOL_WARNING("sound alias %016llx is in no sound bank of the map or the common zones", alias);
+		}
+
+		sound_banks.clear();
+		requested_aliases.clear();
+		used_snd_assets.clear();
+		common_snd_assets.clear();
 	}
 }

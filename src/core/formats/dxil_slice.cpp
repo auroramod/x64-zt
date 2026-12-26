@@ -47,6 +47,42 @@ namespace dxil
 		constexpr std::string_view zero = "0.000000e+00";
 		constexpr std::string_view one = "1.000000e+00";
 
+		const instruction* find_operand(const function_text& function, const instruction& entry, const std::string_view operation)
+		{
+			for (const auto& operand : entry.operands)
+			{
+				const auto* source = function.find(operand);
+				if (source && source->operation == operation)
+				{
+					return source;
+				}
+			}
+
+			return nullptr;
+		}
+
+		std::string find_scaled_sample(const function_text& function, const instruction& saturate)
+		{
+			const auto* offset = find_operand(function, saturate, "fadd");
+			const auto* scale = offset ? find_operand(function, *offset, "fmul") : nullptr;
+			for (const auto& operand : scale ? scale->operands : std::vector<std::string>{})
+			{
+				const auto* value = function.find(operand);
+				if (value && value->operation == "extractvalue" && find_operand(function, *value, "sampleGrad.f32"))
+				{
+					return operand;
+				}
+			}
+
+			return {};
+		}
+
+		bool has_optional_factor(const function_text& function, const instruction& product)
+		{
+			const auto* factor = find_operand(function, product, "select");
+			return factor && factor->body.ends_with("float 1.000000e+00");
+		}
+
 		std::size_t find_last_block(const function_text& function, const std::vector<std::string>& roots)
 		{
 			const auto dominators = function.read_dominators();
@@ -368,6 +404,75 @@ namespace dxil
 		});
 
 		return ambient;
+	}
+
+	std::optional<probe_gloss> find_probe_gloss(const function_text& function)
+	{
+		std::optional<probe_gloss> gloss;
+		for_each_instruction(function, [&](const instruction& entry)
+		{
+			if (entry.operation != "fmul" || !entry.body.contains("0x400187C840000000")) // distance based roughness
+			{
+				return;
+			}
+
+			const auto& instructions = function.blocks[entry.block].instructions;
+			const auto sharpened = std::ranges::find_if(instructions.rbegin(), instructions.rend(), [](const instruction& candidate)
+			{
+				return candidate.is_call("unary.f32") && candidate.argument(0) == "7";
+			});
+
+			if (gloss || sharpened == instructions.rend() || entry.operands.size() != 1)
+			{
+				throw std::runtime_error("the lighting shader has an unknown probe gloss");
+			}
+
+			gloss = probe_gloss{&*sharpened, entry.operands.front()};
+		});
+
+		return gloss;
+	}
+
+	std::string write_probe_gloss(const probe_gloss& gloss, const std::function<std::string(const std::string&)>& replace)
+	{
+		return std::format("  %d{} = {}\n", gloss.sharpened->result.substr(1),
+			replace_values(gloss.sharpened->body, [&](const std::string&) { return replace(gloss.source); }));
+	}
+
+	decal_mask_term find_decal_mask_term(const function_text& function)
+	{
+		decal_mask_term term{};
+		auto squared = 0u;
+		for_each_instruction(function, [&](const instruction& entry)
+		{
+			if (!entry.is_call("unary.f32") || entry.argument(0) != "7")
+			{
+				return;
+			}
+
+			const auto mask = find_scaled_sample(function, entry);
+			for (const auto* product : find_users(function, entry.result))
+			{
+				if (mask.empty() || product->operation != "fmul" || !has_optional_factor(function, *product))
+				{
+					continue;
+				}
+
+				term.products.emplace(product->result, mask);
+				squared += std::ranges::any_of(find_users(function, product->result), [&](const instruction* user)
+				{
+					return user->operation == "fmul" && std::ranges::find(user->operands, mask) != user->operands.end();
+				});
+			}
+		});
+
+		if (squared && squared != term.products.size())
+		{
+			throw std::runtime_error("the decal masks of the shader differ");
+		}
+
+		term.squared = squared != 0;
+		return term;
 	}
 
 	std::string write_ambient_instruction(const ambient_term& ambient, const instruction& entry, const std::function<std::string(const std::string&)>& replace)
