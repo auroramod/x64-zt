@@ -142,11 +142,23 @@ namespace csv_generator
 				"hic", "tag", "shk", "loc", "vfx", "efx", "veh", "rmg", "rmb", "mat", "mdl"
 			};
 
+			const char* ncs_arr_iw6[] = {
+				"mdl", "mat", "rmb", "veh", "vfx", "loc", "snd", "snl", "shk", "mnu", "tag",
+				"hic", "sic", "nps", "mic", "sel", "wep", "hnt", "anm", "fxt", "acl", "lui"
+			};
+
 			add_line("// netconststrings");
 
 			if (game == game::game_mode::h1)
 			{
 				for (const auto& str : ncs_arr_h1)
+				{
+					add_asset("netconststrings", utils::string::va("ncs_%s_level", str));
+				}
+			}
+			else if (game == game::game_mode::iw6)
+			{
+				for (const auto& str : ncs_arr_iw6)
 				{
 					add_asset("netconststrings", utils::string::va("ncs_%s_level", str));
 				}
@@ -318,6 +330,28 @@ namespace csv_generator
 			}
 		};
 
+		const auto add_net_const_assets = [&](const std::string& type, const std::string& tag, const std::string& folder, const std::string& extension)
+		{
+			std::string data;
+			if (!read_file("netconststrings/ncs_" + tag + "_level.json", &data))
+			{
+				return;
+			}
+
+			const auto json = nlohmann::json::parse(data);
+			if (const auto names = json.find("stringList"); names != json.end() && names->is_array())
+			{
+				for (const auto& name : *names)
+				{
+					const auto asset_name = name.get<std::string>();
+					if (file_exists(folder + asset_name + extension))
+					{
+						add_asset(type, asset_name);
+					}
+				}
+			}
+		};
+
 		const auto add_if_exists = [&](const std::string& text, const std::string& path)
 		{
 			if (!file_exists(path))
@@ -367,6 +401,25 @@ namespace csv_generator
 			return true;
 		};
 
+		const auto add_scripts = [&](const std::string& folder)
+		{
+			for (const auto& dir : search_dirs)
+			{
+				if (!utils::io::directory_exists(dir + "/" + folder))
+				{
+					continue;
+				}
+
+				for (const auto& file : utils::io::list_files(dir + "/" + folder))
+				{
+					if (file.ends_with(".gscbin"))
+					{
+						add_asset("scriptfile", folder + std::filesystem::path(file).stem().string());
+					}
+				}
+			}
+		};
+
 		add_line("// gsc");
 		add_gsc(utils::string::va("%s/%s.gsc", map_prefix.data(), map.data()));
 		add_gsc(fx_name);
@@ -384,7 +437,44 @@ namespace csv_generator
 		{
 			add_asset("scriptfile", level_script);
 		}
+		if (game == game::game_mode::iw6)
+		{
+			for (const auto& script : {map_prefix + "/" + map, map_prefix + "/" + map + "_precache", map_prefix + "/" + map + "_fx",
+				"maps/createart/" + map + "_art", "maps/createart/" + map + "_fog", "maps/mp/_explosive_barrels"s})
+			{
+				if (file_exists(script + ".gscbin"))
+				{
+					add_asset("scriptfile", script);
+				}
+			}
+
+			add_scripts("destructible_scripts/");
+			add_scripts(""); // token names
+		}
+		else if (game == game::game_mode::h1)
+		{
+			add_gsc_if_exists("maps/mp/_explosive_barrels.gsc");
+			add_gsc_if_exists("common_scripts/_pipes.gsc");
+			add_gsc_if_exists("common_scripts/_destructible.gsc");
+			add_iterator("rawfile", "destructible_scripts/", ".gsc", "// destructible scripts");
+		}
 		add_line("");
+
+		if (game == game::game_mode::iw6 || game == game::game_mode::h1)
+		{
+			add_net_const_assets("xmodel", "mdl", "xmodel/", ".xmb");
+			add_net_const_assets("fx", "vfx", "effects/", ".fxe");
+			add_net_const_assets("sound", "snd", "sounds/", ".json");
+			add_net_const_assets("sound", "snl", "sounds/", ".json");
+			add_net_const_assets("xanim", "anm", "xanim/", ".xab");
+		}
+
+		if (game == game::game_mode::iw6)
+		{
+			add_iterator("colorization", "colorization/color/", ".json", "// colorizations", false);
+			add_iterator("colorizationset", "colorization/", ".json", "// colorization sets", false);
+			add_iterator("tonemapping", "tonemapping/", ".json", "// tone mappings", false);
+		}
 
 		ZONETOOL_INFO("Adding map assets...");
 
