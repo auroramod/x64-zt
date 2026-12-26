@@ -20,12 +20,14 @@ static_assert(COMPRESS_TYPE == COMPRESS_TYPE_LZ4 || COMPRESS_TYPE == COMPRESS_TY
 
 namespace zonetool::h1
 {
-	asset_interface* zone_interface::find_asset(std::int32_t type, const std::string& name)
+	asset_interface* zone_interface::find_asset(std::int32_t type, const std::string& _name)
 	{
-		if (name.empty() || type < 0 || type >= ASSET_TYPE_COUNT)
+		if (_name.empty() || type < 0 || type >= ASSET_TYPE_COUNT)
 		{
 			return nullptr;
 		}
+
+		const auto name = renamed_asset_name(_name);
 
 		const auto& map = this->m_asset_lookup[type];
 		if (const auto it = map.find(name); it != map.end())
@@ -36,12 +38,14 @@ namespace zonetool::h1
 		return nullptr;
 	}
 
-	void* zone_interface::get_asset_pointer(std::int32_t type, const std::string& name)
+	void* zone_interface::get_asset_pointer(std::int32_t type, const std::string& _name)
 	{
-		if (name.empty() || type < 0 || type >= ASSET_TYPE_COUNT)
+		if (_name.empty() || type < 0 || type >= ASSET_TYPE_COUNT)
 		{
 			return nullptr;
 		}
+
+		const auto name = renamed_asset_name(_name);
 
 		std::string ref_name = "," + name;
 		if (name.starts_with(","))
@@ -123,6 +127,8 @@ namespace zonetool::h1
 				name = ","s + name;
 			}
 		}
+
+		name = renamed_asset_name(name);
 
 		// don't add asset if it already exists
 		if (get_asset_pointer(type, name))

@@ -152,6 +152,7 @@
 namespace zonetool::h1
 {
 	extern std::unordered_set<std::pair<std::uint32_t, std::string>, pair_hash<std::uint32_t, std::string>> ignore_assets;
+	std::string renamed_asset_name(const std::string& name);
 
 	const char* type_to_string(XAssetType type);
 	std::int32_t type_to_int(const std::string& type);
