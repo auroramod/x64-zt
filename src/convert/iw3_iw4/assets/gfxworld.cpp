@@ -4,6 +4,7 @@
 #include "gfxworld.hpp"
 #include "gfx_image.hpp"
 #include "material.hpp"
+#include "techset.hpp"
 #include "xmodel.hpp"
 
 namespace zonetool::iw3::converter::iw4
@@ -45,6 +46,15 @@ namespace zonetool::iw3::converter::iw4
 				std::memcpy(&destination, &source, sizeof(Destination));
 			}
 
+			unsigned char get_light_index(const zonetool::iw3::GfxWorld* asset, const zonetool::iw3::GfxSurface& surface)
+			{
+				const auto material = surface.material.get();
+				const auto techset = material ? material->techniqueSet.get() : nullptr;
+				const auto lit = techset ? techset->techniques[zonetool::iw3::TECHNIQUE_LIT].get() : nullptr;
+				const auto uses_sun = !surface.primaryLightIndex && lit && techset::uses_sun(lit);
+				return static_cast<unsigned char>(uses_sun ? asset->sunPrimaryLightIndex : surface.primaryLightIndex);
+			}
+
 			void convert_aabb_tree(zonetool::iw4::GfxAabbTree& destination, const zonetool::iw3::GfxAabbTree& source)
 			{
 				compute_bounds(destination.bounds, source.mins, source.maxs);
@@ -56,6 +66,29 @@ namespace zonetool::iw3::converter::iw4
 				destination.smodelIndexCount = source.smodelIndexCount;
 				destination.smodelIndexes.value = source.smodelIndexes.value;
 				destination.childrenOffset = source.childrenOffset;
+			}
+
+			unsigned short* merge_model_indexes(zonetool::iw4::GfxAabbTree& tree, unsigned short* model_indexes)
+			{
+				if (!tree.smodelIndexCount)
+				{
+					return model_indexes;
+				}
+
+				if (!tree.childCount)
+				{
+					std::copy_n(tree.smodelIndexes.get(), tree.smodelIndexCount, model_indexes);
+				}
+
+				const auto children = reinterpret_cast<zonetool::iw4::GfxAabbTree*>(reinterpret_cast<std::uint8_t*>(&tree) + tree.childrenOffset);
+				auto child_indexes = model_indexes;
+				for (auto i = 0; i < tree.childCount; i++)
+				{
+					child_indexes = merge_model_indexes(children[i], child_indexes);
+				}
+
+				tree.smodelIndexes = model_indexes;
+				return model_indexes + tree.smodelIndexCount;
 			}
 
 			void convert_cells(zonetool::iw3::GfxWorld* asset, zonetool::iw4::GfxWorld* new_asset, x86::allocator& allocator)
@@ -82,6 +115,8 @@ namespace zonetool::iw3::converter::iw4
 						{
 							convert_aabb_tree(aabb_trees[tree], source.aabbTree[tree]);
 						}
+
+						merge_model_indexes(aabb_trees[0], allocator.allocate<unsigned short>(aabb_trees[0].smodelIndexCount)); // remapped by root (0x1405D8980)
 						trees[i].aabbtree = aabb_trees;
 					}
 
@@ -216,8 +251,8 @@ namespace zonetool::iw3::converter::iw4
 				dpvs.staticSurfaceCountNoDecal = source.staticSurfaceCountNoDecal;
 
 				dpvs.litOpaqueSurfsBegin = source.litSurfsBegin;
-				dpvs.litOpaqueSurfsEnd = source.decalSurfsEnd; // IW3 has no translucent or shadow caster split
-				dpvs.litTransSurfsBegin = source.decalSurfsEnd;
+				dpvs.litOpaqueSurfsEnd = source.litSurfsEnd;
+				dpvs.litTransSurfsBegin = source.decalSurfsBegin; // IW3 has no translucent or shadow caster split
 				dpvs.litTransSurfsEnd = source.decalSurfsEnd;
 				dpvs.shadowCasterSurfsBegin = source.decalSurfsEnd;
 				dpvs.shadowCasterSurfsEnd = source.decalSurfsEnd;
@@ -273,6 +308,7 @@ namespace zonetool::iw3::converter::iw4
 					}
 
 					std::memcpy(&draw_destination.groundLighting, &instance.groundLighting, sizeof(draw_destination.groundLighting));
+					std::swap(draw_destination.groundLighting.array[0], draw_destination.groundLighting.array[2]); // bgra in IW3
 					if (draw_destination.groundLighting.packed > 0)
 					{
 						draw_destination.flags |= 0x20;
@@ -300,7 +336,7 @@ namespace zonetool::iw3::converter::iw4
 					}
 					surfaces[i].lightmapIndex = surface.lightmapIndex;
 					surfaces[i].reflectionProbeIndex = surface.reflectionProbeIndex;
-					surfaces[i].primaryLightIndex = surface.primaryLightIndex;
+					surfaces[i].primaryLightIndex = get_light_index(asset, surface);
 					surfaces[i].flags = surface.flags;
 					compute_bounds(surface_bounds[i].bounds, surface.bounds[0], surface.bounds[1]);
 

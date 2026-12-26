@@ -3,6 +3,8 @@
 #include "sound.hpp"
 
 #include <formats/archives/iwd.hpp>
+#include <formats/audio/flac.hpp>
+#include <formats/audio/mp3.hpp>
 
 #include <iw6/assets/sound.hpp>
 
@@ -21,6 +23,60 @@ namespace zonetool::iw5::converter::iw6
 				}
 
 				return filename.substr(0, last_dot);
+			}
+
+			void dump_streamed_sound(const std::string& path, const std::function<std::string(const char* filename)>& get_streamed_sound_data)
+			{
+				auto dest_path = std::format("loaded_sound/{}", path);
+				auto data = get_streamed_sound_data(std::format("sound/{}", path).data());
+				if (data.empty())
+				{
+					ZONETOOL_WARNING("Streamed sound \"%s\" is not in the iwd files", path.data());
+					return;
+				}
+
+				if (path.ends_with(".mp3"))
+				{
+					const auto wav = zonetool::mp3::decode(data);
+					if (!wav)
+					{
+						ZONETOOL_WARNING("Streamed sound \"%s\" is not decoded", path.data());
+						return;
+					}
+
+					data = zonetool::audio::write_wav(wav->format, wav->samples);
+					dest_path = remove_extension(dest_path) + ".wav";
+				}
+
+				filesystem::file dest_file(dest_path);
+				dest_file.open("wb");
+				dest_file.write(data);
+				dest_file.close();
+			}
+
+			bool is_track_channel(const unsigned int channel)
+			{
+				return channel == SND_CHANNEL_AMBIENT || channel == SND_CHANNEL_MUSIC || channel == SND_CHANNEL_MUSICNOPAUSE;
+			}
+
+			unsigned int dump_track(const std::string& path, const std::function<std::string(const char* filename)>& get_streamed_sound_data)
+			{
+				const auto data = get_streamed_sound_data(std::format("sound/{}", path).data());
+				const auto wav = path.ends_with(".mp3") ? zonetool::mp3::decode(data) : zonetool::audio::read_wav(data);
+				const auto flac = wav ? zonetool::flac::encode(*wav) : std::nullopt;
+				if (!flac)
+				{
+					ZONETOOL_WARNING("Streamed sound \"%s\" is not converted, the track is silent", path.data());
+					return 0;
+				}
+
+				filesystem::file file(std::format("streamed_sound/{}.flac", remove_extension(path)));
+				file.open("wb");
+				file.write(*flac);
+				file.close();
+
+				const auto frame_count = wav->samples.size() / wav->format.block_align;
+				return static_cast<unsigned int>(frame_count * 1000 / wav->format.sample_rate);
 			}
 		}
 
@@ -195,35 +251,23 @@ namespace zonetool::iw5::converter::iw6
 			}
 			case zonetool::iw6::snd_alias_type_t::SAT_STREAMED:
 			{
-				iw6_alias->soundFile->type = zonetool::iw6::snd_alias_type_t::SAT_LOADED;
 				const std::string s_dir = alias->soundFile->u.streamSnd.dir.get();
 				const std::string s_name = alias->soundFile->u.streamSnd.name.get();
 				const auto path = std::filesystem::path(s_dir + "/" + s_name);
 
+				if (is_track_channel(alias->flags.channel)) // must be streamed (0x14065F8D0)
+				{
+					auto& stream = iw6_alias->soundFile->u.streamSnd;
+					stream.totalMsec = dump_track(path.string(), get_streamed_sound_data);
+					stream.filename.info.raw.dir = mem.duplicate_string(s_dir);
+					stream.filename.info.raw.name = mem.duplicate_string(remove_extension(s_name));
+					break;
+				}
+
 				std::string noext_path = remove_extension(path.string());
 
-				const auto is_mp3 = path.string().find(".mp3") != std::string::npos;
-				//ZONETOOL_INFO("SAT_STREAMED->SAT_LOADED (%s)", alias->aliasName/*, path.string().data()*/);
-
-				if (!is_mp3)
-				{
-					const auto dest_path = std::format("loaded_sound/{}", path.string());
-					const auto internal_path = std::format("sound/{}", path.string());
-
-					auto data = get_streamed_sound_data(internal_path.data());
-
-					if (data.size())
-					{
-						filesystem::file dest_file(dest_path);
-						dest_file.open("wb");
-						dest_file.write(data);
-						dest_file.close();
-					}
-				}
-				else
-				{
-					ZONETOOL_INFO("manual conversion needed for file: %s", path.string().data());
-				}
+				iw6_alias->soundFile->type = zonetool::iw6::snd_alias_type_t::SAT_LOADED;
+				dump_streamed_sound(path.string(), get_streamed_sound_data);
 
 				iw6_alias->soundFile->u.loadSnd = mem.allocate<zonetool::iw6::LoadedSound>();
 				iw6_alias->soundFile->u.loadSnd->name = mem.duplicate_string(noext_path);

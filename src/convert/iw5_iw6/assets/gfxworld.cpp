@@ -1,6 +1,8 @@
 #include <std_include.hpp>
 #include "../include.hpp"
 #include "gfxworld.hpp"
+#include "gfxworld/ground_lighting.hpp"
+#include "techset/statebits.hpp"
 
 #include <formats/lighting/lightgrid/sh.hpp>
 #include <formats/lighting/lightgrid/tree.hpp>
@@ -10,26 +12,54 @@ namespace zonetool::iw5::converter::iw6
 {
 	namespace gfxworld
 	{
-		// which legacy cells become H1 sentinel-sun cells (routed to the shadow-mapped
-		// sun env that loses near-wall corner votes, killing the unshadowed-sun flicker).
-		// the encoding differs by source game (verified against each engine's
-		// R_LightGridLookup corner-vote):
-		//  - IW4/IW5 deprioritize primaryLightIndex in [256-lastSun .. 255]; low indices
-		//    are real lights that win by weight (mp_rust: 10 DIR fill lights in [1..10],
-		//    dominant terrain at pli=2). so match ONLY the high range.
-		//  - IW3 only deprioritizes 0xFF in its own vote, but its sun is authored as raw
-		//    index 1 (mp_test: 88% of cells) and shadowed via a SEPARATE global sun pass
-		//    H1 doesn't have - so a raw env[1] would render as unshadowed sun near walls.
-		//    route the low range [1..lastSun] to the sentinel too; lastSun==1 on IW3 maps
-		//    keeps that to exactly the sun. the high term also catches IW3's 0xFF cells.
-		static bool is_sun_light(unsigned int pli, unsigned int last_sun)
+		static bool is_occluded_sun(const unsigned int primary_light, const unsigned int last_sun) // iw3 0x608278, iw5mp 0x69C8E0
 		{
-			const bool low_range_is_sun = current_source_game() == source_game::iw3;
-			return (low_range_is_sun && last_sun != 0 && pli >= 1 && pli <= last_sun)
-				|| pli >= 256 - last_sun;
+			return primary_light >= 256 - last_sun;
 		}
 
-		zonetool::iw6::GfxWorld* GenerateIW6GfxWorld(GfxWorld* asset, utils::memory::allocator& mem)
+		static unsigned int find_region_begin(const GfxWorld* asset, const zonetool::iw6::GfxCameraRegionType region, const unsigned int begin, const unsigned int end)
+		{
+			for (auto i = begin; i < end; i++)
+			{
+				if (techset::convert_camera_region(native(asset->dpvs.surfaces[i].material)) == region)
+				{
+					return i;
+				}
+			}
+			return end;
+		}
+
+		static void convert_surface_ranges(const GfxWorld* asset, zonetool::iw6::GfxWorld* new_asset)
+		{
+			const auto lit_begin = asset->dpvs.litOpaqueSurfsBegin;
+			const auto lit_end = asset->dpvs.litTransSurfsEnd;
+			const auto trans_begin = find_region_begin(asset, zonetool::iw6::CAMERA_REGION_LIT_TRANS, lit_begin, lit_end);
+			const auto decal_begin = find_region_begin(asset, zonetool::iw6::CAMERA_REGION_LIT_DECAL, lit_begin, trans_begin);
+
+			for (auto i = lit_begin; i < lit_end; i++)
+			{
+				const auto region = i < decal_begin ? zonetool::iw6::CAMERA_REGION_LIT_OPAQUE
+					: i < trans_begin ? zonetool::iw6::CAMERA_REGION_LIT_DECAL : zonetool::iw6::CAMERA_REGION_LIT_TRANS;
+				const auto material = native(asset->dpvs.surfaces[i].material);
+				if (techset::convert_camera_region(material) != region)
+				{
+					ZONETOOL_ERROR("GfxWorld \"%s\": surface %u (%s) is out of sort key order", asset->name.get(), i, material->name.get());
+				}
+			}
+
+			new_asset->dpvs.litOpaqueSurfsBegin = lit_begin;
+			new_asset->dpvs.litOpaqueSurfsEnd = decal_begin;
+			new_asset->dpvs.litDecalSurfsBegin = decal_begin;
+			new_asset->dpvs.litDecalSurfsEnd = trans_begin;
+			new_asset->dpvs.litTransSurfsBegin = trans_begin;
+			new_asset->dpvs.litTransSurfsEnd = lit_end;
+			new_asset->dpvs.shadowCasterSurfsBegin = asset->dpvs.shadowCasterSurfsBegin;
+			new_asset->dpvs.shadowCasterSurfsEnd = asset->dpvs.shadowCasterSurfsEnd;
+			new_asset->dpvs.emissiveSurfsBegin = asset->dpvs.emissiveSurfsBegin;
+			new_asset->dpvs.emissiveSurfsEnd = asset->dpvs.emissiveSurfsEnd;
+		}
+
+		zonetool::iw6::GfxWorld* GenerateIW6GfxWorld(GfxWorld* asset, const clipMap_t* clip_map, const ComWorld* com_world, utils::memory::allocator& mem)
 		{
 			// allocate IW6 GfxWorld structure
 			const auto iw6_asset = mem.allocate<zonetool::iw6::GfxWorld>();
@@ -49,15 +79,7 @@ namespace zonetool::iw5::converter::iw6
 			{
 				iw6_asset->skies[i].skySurfCount = asset->skies[i].skySurfCount;
 				iw6_asset->skies[i].skyStartSurfs = reinterpret_cast<int*>(native(asset->skies[i].skyStartSurfs));
-				if (asset->skies[i].skyImage)
-				{
-					iw6_asset->skies[i].skyImage = mem.allocate<zonetool::iw6::GfxImage>();
-					iw6_asset->skies[i].skyImage->name = asset->skies->skyImage->name.get();
-				}
-				else
-				{
-					iw6_asset->skies[i].skyImage = nullptr;
-				}
+				iw6_asset->skies[i].skyImage = name_reference<zonetool::iw6::GfxImage>(native(asset->skies[i].skyImage), mem);
 				iw6_asset->skies[i].skySamplerState = asset->skies[i].skySamplerState;
 			}
 
@@ -96,9 +118,7 @@ namespace zonetool::iw5::converter::iw6
 					iw6_asset->aabbTrees[i].aabbTree[j].smodelIndexCount = asset->aabbTrees[i].aabbTree[j].smodelIndexCount;
 					REINTERPRET_CAST_SAFE_TO_FROM(iw6_asset->aabbTrees[i].aabbTree[j].smodelIndexes, asset->aabbTrees[i].aabbTree[j].smodelIndexes);
 
-					// has some problems?
-					//iw6_asset->aabbTrees[i].aabbTree[j].childCount = asset->aabbTrees[i].aabbTree[j].childCount;
-					iw6_asset->aabbTrees[i].aabbTree[j].childCount = 0;
+					iw6_asset->aabbTrees[i].aabbTree[j].childCount = asset->aabbTrees[i].aabbTree[j].childCount;
 
 					// re-calculate childrenOffset
 					auto offset = asset->aabbTrees[i].aabbTree[j].childrenOffset;
@@ -281,9 +301,7 @@ namespace zonetool::iw5::converter::iw6
 				iw6_asset->lightGrid.entries[i].unused = 0;
 				iw6_asset->lightGrid.entries[i].needsTrace = asset->lightGrid.entries[i].needsTrace;
 
-				// sun cells -> sentinel sun env (see is_sun_light); mirrored in the
-				// tree sample loop below
-				if (is_sun_light(asset->lightGrid.entries[i].primaryLightIndex, asset->lastSunPrimaryLightIndex))
+				if (is_occluded_sun(asset->lightGrid.entries[i].primaryLightIndex, asset->lastSunPrimaryLightIndex))
 				{
 					iw6_asset->lightGrid.entries[i].primaryLightEnvIndex = static_cast<unsigned short>(asset->primaryLightCount);
 				}
@@ -385,7 +403,8 @@ namespace zonetool::iw5::converter::iw6
 				// tree: rebuild the compressed octree that the engine walks in
 				// R_LightGridLookup from the populated grid positions enumerated above.
 				std::vector<lightgrid_tree::grid_sample> tree_samples;
-				std::vector<unsigned char> sample_classes; // parallel: 0 = indoor, 1 = sun
+				std::vector<unsigned char> sample_classes; // 1 = occluded sun
+				std::vector<lightgrid_tree::corner_trace> corner_traces;
 				tree_samples.reserve(lightgrid_refs.size());
 				sample_classes.reserve(lightgrid_refs.size());
 				for (const auto& ref : lightgrid_refs)
@@ -404,16 +423,11 @@ namespace zonetool::iw5::converter::iw6
 						? zero_remap_index
 						: entry.colorsIndex;
 					sample.light_index = entry.primaryLightIndex;
-					// the old per-corner needsTrace mask becomes two z-half trace bits
-					sample.trace_lo = (entry.needsTrace & 0x55) != 0;
-					sample.trace_hi = (entry.needsTrace & 0xAA) != 0;
+					corner_traces.push_back({ { ref.pos[0], ref.pos[1], ref.pos[2] }, entry.needsTrace });
 
-					// classify from the ORIGINAL primaryLightIndex (see is_sun_light):
-					// drives both the dilation donor preference and the sentinel-env
-					// remap that must match the entries loop above
-					const bool is_sun = is_sun_light(entry.primaryLightIndex, asset->lastSunPrimaryLightIndex);
-					sample_classes.push_back(is_sun ? 1 : 0);
-					if (is_sun)
+					const auto is_occluded = is_occluded_sun(entry.primaryLightIndex, asset->lastSunPrimaryLightIndex);
+					sample_classes.push_back(is_occluded ? 1 : 0);
+					if (is_occluded)
 					{
 						sample.light_index = static_cast<unsigned short>(asset->primaryLightCount);
 					}
@@ -439,6 +453,8 @@ namespace zonetool::iw5::converter::iw6
 				// a laterally-closer sun donor (avoids indoor sun flicker).
 				lightgrid_tree::dilate_samples(tree_samples, 2, sample_classes.data());
 				const size_t dilated_cell_count = tree_samples.size() - populated_cell_count;
+
+				lightgrid_tree::set_trace_flags(tree_samples, corner_traces, asset->lightGrid.rowAxis, asset->lightGrid.colAxis);
 
 				const auto tree = lightgrid_tree::build_tree(tree_samples.data(), tree_samples.size(), lightgrid_tree::leaf_size_bits::iw6);
 
@@ -510,7 +526,7 @@ namespace zonetool::iw5::converter::iw6
 				memcpy(&iw6_asset->models[i].bounds, &asset->models[i].bounds, sizeof(float[2][3]));
 
 				iw6_asset->models[i].radius = asset->models[i].radius;
-				iw6_asset->models[i].startSurfIndex = asset->models[i].startSurfIndex;
+				iw6_asset->models[i].startSurfIndex = asset->models[i].surfaceCount ? asset->models[i].startSurfIndex : 0xFFFFFFFF;
 				iw6_asset->models[i].surfaceCount = static_cast<decltype(iw6_asset->models[i].surfaceCount)>(asset->models[i].surfaceCountNoDecal + decals);
 			}
 
@@ -608,16 +624,7 @@ namespace zonetool::iw5::converter::iw6
 
 			iw6_asset->dpvs.smodelCount = asset->dpvs.smodelCount;
 			iw6_asset->dpvs.staticSurfaceCount = asset->dpvs.staticSurfaceCountNoDecal + lit_decal_count;
-			iw6_asset->dpvs.litOpaqueSurfsBegin = asset->dpvs.litOpaqueSurfsBegin;
-			iw6_asset->dpvs.litOpaqueSurfsEnd = asset->dpvs.litOpaqueSurfsEnd;
-			iw6_asset->dpvs.litDecalSurfsBegin = asset->dpvs.litOpaqueSurfsEnd; // skip
-			iw6_asset->dpvs.litDecalSurfsEnd = asset->dpvs.litOpaqueSurfsEnd; // skip
-			iw6_asset->dpvs.litTransSurfsBegin = asset->dpvs.litTransSurfsBegin;
-			iw6_asset->dpvs.litTransSurfsEnd = asset->dpvs.litTransSurfsEnd;
-			iw6_asset->dpvs.shadowCasterSurfsBegin = asset->dpvs.shadowCasterSurfsBegin;
-			iw6_asset->dpvs.shadowCasterSurfsEnd = asset->dpvs.shadowCasterSurfsEnd;
-			iw6_asset->dpvs.emissiveSurfsBegin = asset->dpvs.emissiveSurfsBegin;
-			iw6_asset->dpvs.emissiveSurfsEnd = asset->dpvs.emissiveSurfsEnd;
+			convert_surface_ranges(asset, iw6_asset);
 			iw6_asset->dpvs.smodelVisDataCount = asset->dpvs.smodelVisDataCount;
 			iw6_asset->dpvs.surfaceVisDataCount = asset->dpvs.surfaceVisDataCount;
 
@@ -685,6 +692,7 @@ namespace zonetool::iw5::converter::iw6
 				memcpy(&iw6_asset->dpvs.surfacesBounds[i].bounds, &asset->dpvs.surfacesBounds[i].bounds, sizeof(zonetool::iw5::Bounds));
 			}
 
+			const ground_lighting lighting(asset, clip_map, com_world);
 			iw6_asset->dpvs.smodelDrawInsts = mem.allocate_array<zonetool::iw6::GfxStaticModelDrawInst>(iw6_asset->dpvs.smodelCount);
 			for (unsigned int i = 0; i < iw6_asset->dpvs.smodelCount; i++)
 			{
@@ -712,45 +720,15 @@ namespace zonetool::iw5::converter::iw6
 					iw6_asset->dpvs.smodelDrawInsts[i].flags |= zonetool::iw6::StaticModelFlag::STATIC_MODEL_FLAG_NO_CAST_SHADOW;
 				}
 
-				// ground lighting
-				auto ground_lighting = (asset->dpvs.smodelDrawInsts[i].flags & 0x20) != 0 || asset->dpvs.smodelDrawInsts[i].groundLighting.packed != 0;
-				if (ground_lighting)
-				{
-					iw6_asset->dpvs.smodelDrawInsts[i].flags |= zonetool::iw6::StaticModelFlag::STATIC_MODEL_FLAG_GROUND_LIGHTING;
-				}
-				// regular lighting
-				else
-				{
-					iw6_asset->dpvs.smodelDrawInsts[i].flags |= zonetool::iw6::StaticModelFlag::STATIC_MODEL_FLAG_LIGHTGRID_LIGHTING;
-				}
-			}
-			for (unsigned int i = 0; i < iw6_asset->dpvs.smodelCount; i++)
-			{
-				if ((iw6_asset->dpvs.smodelDrawInsts[i].flags & zonetool::iw6::StaticModelFlag::STATIC_MODEL_FLAG_GROUND_LIGHTING) != 0)
-				{
-					//bgra -> rgba
-					auto ground_lighting = asset->dpvs.smodelDrawInsts[i].groundLighting;
-					auto bgra = ground_lighting.array;
+				iw6_asset->dpvs.smodelDrawInsts[i].flags |= zonetool::iw6::StaticModelFlag::STATIC_MODEL_FLAG_LIGHTGRID_LIGHTING;
+				iw6_asset->dpvs.smodelDrawInsts[i].flags |= zonetool::iw6::StaticModelFlag::STATIC_MODEL_FLAG_GROUND_LIGHTING;
 
-					float rgba[4] = { bgra[2] / 255.0f, bgra[1] / 255.0f, bgra[0] / 255.0f, bgra[3] / 255.0f };
-
-					iw6_asset->dpvs.smodelDrawInsts[i].groundLighting[0] = (rgba[0]); // r
-					iw6_asset->dpvs.smodelDrawInsts[i].groundLighting[1] = (rgba[1]); // g
-					iw6_asset->dpvs.smodelDrawInsts[i].groundLighting[2] = (rgba[2]); // b
-					iw6_asset->dpvs.smodelDrawInsts[i].groundLighting[3] = (rgba[3]); // a
-				}
-				else if ((iw6_asset->dpvs.smodelDrawInsts[i].flags & zonetool::iw6::StaticModelFlag::STATIC_MODEL_FLAG_LIGHTGRID_LIGHTING) != 0)
+				auto color = asset->dpvs.smodelDrawInsts[i].groundLighting;
+				if ((asset->dpvs.smodelDrawInsts[i].flags & 0x20) == 0 && color.packed == 0)
 				{
-					// runtime calculated
+					color = lighting.sample(asset->dpvs.smodelInsts[i].lightingOrigin, asset->dpvs.smodelDrawInsts[i].primaryLightIndex);
 				}
-				else if ((iw6_asset->dpvs.smodelDrawInsts[i].flags & zonetool::iw6::StaticModelFlag::STATIC_MODEL_FLAG_LIGHTMAP_LIGHTING) != 0)
-				{
-					// todo?
-				}
-				else if ((iw6_asset->dpvs.smodelDrawInsts[i].flags & zonetool::iw6::StaticModelFlag::STATIC_MODEL_FLAG_VERTEXLIT_LIGHTING) != 0)
-				{
-					// todo?
-				}
+				lighting.unpack(color, asset->dpvs.smodelDrawInsts[i].primaryLightIndex, iw6_asset->dpvs.smodelDrawInsts[i].groundLighting);
 			}
 
 			iw6_asset->dpvs.surfaceMaterials = mem.allocate_array<zonetool::iw6::GfxDrawSurf>(iw6_asset->surfaceCount);
@@ -807,16 +785,22 @@ namespace zonetool::iw5::converter::iw6
 			return iw6_asset;
 		}
 
-		zonetool::iw6::GfxWorld* convert(GfxWorld* asset, utils::memory::allocator& allocator)
+		zonetool::iw6::GfxWorld* convert(GfxWorld* asset, const clipMap_t* clip_map, const ComWorld* com_world, utils::memory::allocator& allocator)
 		{
 			// generate IW6 gfxworld
-			return GenerateIW6GfxWorld(asset, allocator);
+			return GenerateIW6GfxWorld(asset, clip_map, com_world, allocator);
 		}
 
-		void dump(GfxWorld* asset)
+		void dump(GfxWorld* asset, const clipMap_t* clip_map, const ComWorld* com_world)
 		{
+			if (!clip_map || !com_world)
+			{
+				ZONETOOL_ERROR("gfxworld \"%s\" needs its clip map and com world", asset->name.get());
+				return;
+			}
+
 			utils::memory::allocator allocator;
-			const auto converted_asset = convert(asset, allocator);
+			const auto converted_asset = convert(asset, clip_map, com_world, allocator);
 			zonetool::iw6::gfx_world::dump(converted_asset);
 		}
 	}

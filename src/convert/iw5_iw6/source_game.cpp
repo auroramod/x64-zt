@@ -22,6 +22,19 @@ namespace zonetool::iw5::converter::iw6
 		active_source_game = game;
 	}
 
+	std::string get_game_suffix()
+	{
+		switch (active_source_game)
+		{
+		case source_game::iw3:
+			return "_iw3";
+		case source_game::iw4:
+			return "_iw4";
+		default:
+			return "_iw5";
+		}
+	}
+
 	std::string convert_mapents_ids(const std::string& source)
 	{
 		static const auto context = []

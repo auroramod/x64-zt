@@ -142,8 +142,11 @@ namespace zonetool::iw4::converter::iw5
 
 				new_asset->flags.intValue = static_cast<unsigned int>(asset->flags);
 				new_asset->flags.channel = convert_channel(new_asset->flags.channel, alias_name);
+				new_asset->masterPriority = 50;
+				new_asset->slavePercentage = 1.0f;
 				if (new_asset->flags.isMaster)
 				{
+					new_asset->masterPriority = 75;
 					new_asset->masterPercentage = asset->___u15.masterPercentage;
 				}
 				else if (new_asset->flags.isSlave)

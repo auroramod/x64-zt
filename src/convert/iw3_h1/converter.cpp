@@ -6,6 +6,7 @@
 #include <iw3_iw4/assets/clipmap.hpp>
 #include <iw3_iw4/assets/comworld.hpp>
 #include <iw3_iw4/assets/fx.hpp>
+#include <iw3_iw4/assets/game_world.hpp>
 #include <iw3_iw4/assets/gfx_image.hpp>
 #include <iw3_iw4/assets/gfxworld.hpp>
 #include <iw3_iw4/assets/mapents.hpp>
@@ -15,6 +16,8 @@
 #include <iw4_iw5/assets/clipmap.hpp>
 #include <iw4_iw5/assets/comworld.hpp>
 #include <iw4_iw5/assets/fx.hpp>
+#include <iw4_iw5/assets/fxworld.hpp>
+#include <iw4_iw5/assets/game_world.hpp>
 #include <iw4_iw5/assets/gfx_image.hpp>
 #include <iw4_iw5/assets/gfxworld.hpp>
 #include <iw4_iw5/assets/mapents.hpp>
@@ -24,8 +27,10 @@
 #include <iw5_h1/assets/clipmap.hpp>
 #include <iw5_h1/assets/comworld.hpp>
 #include <iw5_h1/assets/fxeffectdef.hpp>
+#include <iw5_h1/assets/fxworld.hpp>
 #include <iw5_h1/assets/gfximage.hpp>
 #include <iw5_h1/assets/gfxworld.hpp>
+#include <iw5_h1/assets/glassworld.hpp>
 #include <iw5_h1/assets/mapents.hpp>
 #include <iw5_h1/assets/material.hpp>
 #include <iw5_h1/assets/techset.hpp>
@@ -109,7 +114,9 @@ namespace zonetool::convert::iw3_h1
 			}
 			case source::ASSET_TYPE_MAP_ENTS:
 			{
-				const auto iw4_asset = source::converter::iw4::mapents::convert(header_as<source::MapEnts>(header), allocator);
+				const auto map_ents = header_as<source::MapEnts>(header);
+				const auto clip_map = static_cast<source::clipMap_t*>(db_find_asset(source::ASSET_TYPE_CLIPMAP_PVS, map_ents->name.get()));
+				const auto iw4_asset = source::converter::iw4::mapents::convert(map_ents, clip_map, allocator);
 				target::mapents::dump(stage::mapents::convert(iw4_asset, allocator));
 				break;
 			}
@@ -117,6 +124,16 @@ namespace zonetool::convert::iw3_h1
 			{
 				const auto iw4_asset = source::converter::iw4::gfxworld::convert(header_as<source::GfxWorld>(header), allocator);
 				target::gfxworld::dump(stage::gfxworld::convert(iw4_asset, allocator));
+				break;
+			}
+			case source::ASSET_TYPE_GAMEWORLD_MP:
+			{
+				const auto asset = header_as<source::GameWorldMp>(header);
+				const auto iw4_asset = source::converter::iw4::game_world::convert(asset, allocator);
+				target::glassworld::dump(stage::game_world::convert(iw4_asset, allocator));
+
+				const auto iw4_fx_world = source::converter::iw4::game_world::convert_fx_world(asset, allocator);
+				target::fxworld::dump(stage::fxworld::convert(iw4_fx_world, allocator));
 				break;
 			}
 			case source::ASSET_TYPE_FX:

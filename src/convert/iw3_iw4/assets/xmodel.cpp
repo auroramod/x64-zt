@@ -164,20 +164,6 @@ namespace zonetool::iw3::converter::iw4
 				static_assert(sizeof(zonetool::iw3::PhysMass) == sizeof(zonetool::iw4::PhysMass));
 				std::memcpy(&collmap->mass, &geoms->mass, sizeof(collmap->mass));
 
-				// IW3 authors inertia about the centre of mass, IW4 about the model origin:
-				// shift it by the parallel axis theorem (per unit mass).
-				{
-					const auto x = collmap->mass.centerOfMass[0];
-					const auto y = collmap->mass.centerOfMass[1];
-					const auto z = collmap->mass.centerOfMass[2];
-					collmap->mass.momentsOfInertia[0] += y * y + z * z;
-					collmap->mass.momentsOfInertia[1] += x * x + z * z;
-					collmap->mass.momentsOfInertia[2] += x * x + y * y;
-					collmap->mass.productsOfInertia[0] -= x * y;
-					collmap->mass.productsOfInertia[1] -= x * z;
-					collmap->mass.productsOfInertia[2] -= y * z;
-				}
-
 				float mins[3] = {FLT_MAX, FLT_MAX, FLT_MAX};
 				float maxs[3] = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
 
@@ -197,12 +183,11 @@ namespace zonetool::iw3::converter::iw4
 						new_geom.bounds.halfSize[axis] = geom.halfLengths[axis];
 					}
 
-					// IW3 packs cylinders and capsules as (half height, radius, unused) with the
-					// symmetry axis on local X
-					if ((new_geom.type == zonetool::iw4::PHYS_GEOM_CYLINDER || new_geom.type == zonetool::iw4::PHYS_GEOM_CAPSULE)
-						&& geom.halfLengths[2] == 0.0f)
+					if (new_geom.type == zonetool::iw4::PHYS_GEOM_CYLINDER || new_geom.type == zonetool::iw4::PHYS_GEOM_CAPSULE)
 					{
-						new_geom.bounds.halfSize[2] = geom.halfLengths[1];
+						new_geom.bounds.halfSize[0] = geom.halfLengths[1]; // iw3: half height, radius
+						new_geom.bounds.halfSize[1] = geom.halfLengths[1];
+						new_geom.bounds.halfSize[2] = geom.halfLengths[0];
 					}
 
 					for (auto axis = 0; axis < 3; axis++)

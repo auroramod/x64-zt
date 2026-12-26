@@ -6,6 +6,7 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace lightgrid_tree
 {
@@ -939,6 +940,35 @@ namespace lightgrid_tree
 		for (const auto& [key, c] : cells)
 		{
 			samples.push_back(c.sample);
+		}
+	}
+
+	void set_trace_flags(std::vector<grid_sample>& samples, const std::vector<corner_trace>& traces,
+		const unsigned int row_axis, const unsigned int col_axis)
+	{
+		std::unordered_map<unsigned long long, unsigned char> masks;
+		for (const auto& trace : traces)
+		{
+			masks[pack_coord(trace.pos[0], trace.pos[1], trace.pos[2])] = trace.mask;
+		}
+
+		for (auto& sample : samples)
+		{
+			unsigned int cube_mask = 0;
+			for (unsigned int column = 0; column < 4; column++)
+			{
+				unsigned int pos[3] = { sample.pos[0], sample.pos[1], sample.pos[2] };
+				pos[row_axis] += column >> 1;
+				pos[col_axis] += column & 1;
+
+				const auto mask = masks.find(pack_coord(pos[0], pos[1], pos[2]));
+				if (mask != masks.end())
+				{
+					cube_mask |= mask->second >> (2 * column);
+				}
+			}
+			sample.trace_lo = (cube_mask & 1) != 0;
+			sample.trace_hi = (cube_mask & 2) != 0;
 		}
 	}
 

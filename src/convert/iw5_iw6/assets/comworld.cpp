@@ -8,6 +8,27 @@ namespace zonetool::iw5::converter::iw6
 {
 	namespace comworld
 	{
+		namespace
+		{
+			float srgb_to_linear(const float value)
+			{
+				return value <= 0.03928f ? value / 12.92f : std::pow((value + 0.055f) / 1.055f, 2.4f);
+			}
+		}
+
+		void convert_light_color(float* color, const float intensity)
+		{
+			if (current_source_game() == source_game::iw3 || intensity <= 0.0f)
+			{
+				return;
+			}
+
+			for (auto i = 0; i < 3; i++)
+			{
+				color[i] = srgb_to_linear(color[i] * intensity) / intensity; // iw5 0x663690
+			}
+		}
+
 		zonetool::iw6::ComWorld* GenerateIW6ComWorld(ComWorld* asset, utils::memory::allocator& mem)
 		{
 			// allocate IW6 ComWorld structure
@@ -24,6 +45,7 @@ namespace zonetool::iw5::converter::iw6
 				iw6_asset->primaryLights[i].exponent = asset->primaryLights[i].exponent;
 				iw6_asset->primaryLights[i].unused = asset->primaryLights[i].unused;
 				memcpy(&iw6_asset->primaryLights[i].color, &asset->primaryLights[i].color, sizeof(float[3]));
+				convert_light_color(iw6_asset->primaryLights[i].color);
 				memcpy(&iw6_asset->primaryLights[i].dir, &asset->primaryLights[i].dir, sizeof(float[3]));
 				memcpy(&iw6_asset->primaryLights[i].up, &asset->primaryLights[i].up, sizeof(float[3]));
 				memcpy(&iw6_asset->primaryLights[i].origin, &asset->primaryLights[i].origin, sizeof(float[3]));

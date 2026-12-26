@@ -5,6 +5,8 @@
 
 #include <x86_stage.hpp>
 
+#include "assets/common/stock_names.hpp"
+
 namespace zonetool::iw5::converter::iw6
 {
 	enum class source_game
@@ -16,6 +18,7 @@ namespace zonetool::iw5::converter::iw6
 
 	source_game current_source_game();
 	void set_source_game(source_game game);
+	std::string get_game_suffix();
 	std::string convert_mapents_ids(const std::string& source);
 
 	template <typename T>
@@ -36,6 +39,27 @@ namespace zonetool::iw5::converter::iw6
 		return static_cast<std::size_t>(reinterpret_cast<const char*>(from) - reinterpret_cast<const char*>(to));
 	}
 
+	template <typename T>
+	const char* get_target_name(const char* name, utils::memory::allocator& allocator)
+	{
+		if constexpr (std::is_same_v<T, zonetool::iw6::GfxImage>)
+		{
+			return stock_names::get_unique_name(zonetool::iw6::ASSET_TYPE_IMAGE, name, allocator);
+		}
+		else if constexpr (std::is_same_v<T, zonetool::iw6::Material>)
+		{
+			return stock_names::get_unique_name(zonetool::iw6::ASSET_TYPE_MATERIAL, name, allocator);
+		}
+		else if constexpr (std::is_same_v<T, zonetool::iw6::XModel>)
+		{
+			return stock_names::get_unique_name(zonetool::iw6::ASSET_TYPE_XMODEL, name, allocator);
+		}
+		else
+		{
+			return name;
+		}
+	}
+
 	template <typename T, typename S>
 	T* name_reference(S* source, utils::memory::allocator& allocator)
 	{
@@ -51,7 +75,7 @@ namespace zonetool::iw5::converter::iw6
 		}
 		else
 		{
-			reference->name = native(source->name);
+			reference->name = get_target_name<T>(native(source->name), allocator);
 		}
 		return reference;
 	}

@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "../include.hpp"
 #include "clipmap.hpp"
+#include "fxeffectdef.hpp"
 
 #include <iw6/assets/clipmap.hpp>
 
@@ -280,6 +281,10 @@ namespace zonetool::iw5::converter::iw6
 					iw6_asset->dynEntDefList[i][j].physicsBrushModel = asset->dynEntDefList[i][j].physicsBrushModel;
 					iw6_asset->dynEntDefList[i][j].health = static_cast<decltype(iw6_asset->dynEntDefList[i][j].health)>(asset->dynEntDefList[i][j].health);
 					iw6_asset->dynEntDefList[i][j].destroyFx = name_reference<zonetool::iw6::FxEffectDef>(native(asset->dynEntDefList[i][j].destroyFx), mem);
+					if (const auto effect = iw6_asset->dynEntDefList[i][j].destroyFx)
+					{
+						effect->name = fxeffectdef::get_effect_name(effect->name, mem);
+					}
 					iw6_asset->dynEntDefList[i][j].physPreset = name_reference<zonetool::iw6::PhysPreset>(native(asset->dynEntDefList[i][j].physPreset), mem);
 					iw6_asset->dynEntDefList[i][j].hinge = reinterpret_cast<zonetool::iw6::DynEntityHingeDef*>(native(asset->dynEntDefList[i][j].hinge));
 					iw6_asset->dynEntDefList[i][j].linkTo = nullptr;

@@ -62,6 +62,15 @@ namespace lightgrid_tree
 	void dilate_samples(std::vector<grid_sample>& samples, int passes = 1,
 		const unsigned char* sample_classes = nullptr);
 
+	struct corner_trace
+	{
+		unsigned short pos[3];
+		unsigned char mask;
+	};
+
+	void set_trace_flags(std::vector<grid_sample>& samples, const std::vector<corner_trace>& traces,
+		unsigned int row_axis, unsigned int col_axis);
+
 	bool lookup(const tree_view& tree, const unsigned short pos[3], raw_result& out,
 		bool* unsupported = nullptr);
 	bool lookup(const tree_data& tree, const unsigned short pos[3], raw_result& out);

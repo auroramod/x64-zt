@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 #include "../include.hpp"
+#include "comworld.hpp"
 #include "fxeffectdef.hpp"
 
 #include <iw6/assets/fxeffectdef.hpp>
@@ -8,6 +9,12 @@ namespace zonetool::iw5::converter::iw6
 {
 	namespace fxeffectdef
 	{
+		const char* get_effect_name(const char* name, utils::memory::allocator& mem)
+		{
+			const std::string_view view = name;
+			return view.starts_with("fx/") || view.starts_with("vfx/") ? name : mem.duplicate_string("fx/"s + name); // Scr_LoadFX (0x1403B2F60)
+		}
+
 		namespace
 		{
 			zonetool::iw6::FxEffectDefRef effect_reference(const FxEffectDefRef& source, utils::memory::allocator& mem)
@@ -16,7 +23,7 @@ namespace zonetool::iw5::converter::iw6
 				if (source.name.get())
 				{
 					result.handle = mem.allocate<zonetool::iw6::FxEffectDef>();
-					result.handle->name = source.name.get();
+					result.handle->name = get_effect_name(source.name.get(), mem);
 				}
 
 				return result;
@@ -97,11 +104,6 @@ namespace zonetool::iw5::converter::iw6
 			return zonetool::iw6::FX_ELEM_TYPE_SPRITE_BILLBOARD;
 		}
 
-		zonetool::iw6::FxElemLitType generate_elem_lit_type(zonetool::iw5::FxElemType type)
-		{
-			return zonetool::iw6::FX_ELEM_LIT_TYPE_NONE;
-		}
-
 		unsigned int convert_elem_flags(unsigned int flags)
 		{
 			unsigned int IW6_flags = 0;
@@ -172,7 +174,7 @@ namespace zonetool::iw5::converter::iw6
 			memcpy(&iw6_elem->reflectionFactor, &elem->reflectionFactor, sizeof(FxFloatRange));
 			memcpy(&iw6_elem->atlas, &elem->atlas, sizeof(FxElemAtlas));
 			iw6_elem->elemType = convert_elem_type(elem->elemType);
-			iw6_elem->elemLitType = generate_elem_lit_type(elem->elemType);
+			iw6_elem->elemLitType = elem->lightingFrac ? zonetool::iw6::FX_ELEM_LIT_TYPE_LIGHTGRID_SPAWN_SINGLE : zonetool::iw6::FX_ELEM_LIT_TYPE_NONE;
 			iw6_elem->visualCount = elem->visualCount;
 			iw6_elem->velIntervalCount = elem->velIntervalCount;
 			iw6_elem->visStateIntervalCount = elem->visStateIntervalCount;
@@ -189,6 +191,7 @@ namespace zonetool::iw5::converter::iw6
 					iw6_elem->visSamples[i].base.color[1] = static_cast<int>(elem->visSamples[i].base.color[1]) / 255.0f;
 					iw6_elem->visSamples[i].base.color[2] = static_cast<int>(elem->visSamples[i].base.color[0]) / 255.0f;
 					iw6_elem->visSamples[i].base.color[3] = static_cast<int>(elem->visSamples[i].base.color[3]) / 255.0f;
+					iw6_elem->visSamples[i].base.unlitHDRScale = 1.0f;
 					iw6_elem->visSamples[i].base.rotationDelta = elem->visSamples[i].base.rotationDelta;
 					iw6_elem->visSamples[i].base.rotationTotal = elem->visSamples[i].base.rotationTotal;
 					memcpy(&iw6_elem->visSamples[i].base.size, &elem->visSamples[i].base.size, sizeof(float[2]));
@@ -199,10 +202,18 @@ namespace zonetool::iw5::converter::iw6
 					iw6_elem->visSamples[i].amplitude.color[1] = static_cast<int>(elem->visSamples[i].amplitude.color[1]) / 255.0f;
 					iw6_elem->visSamples[i].amplitude.color[2] = static_cast<int>(elem->visSamples[i].amplitude.color[0]) / 255.0f;
 					iw6_elem->visSamples[i].amplitude.color[3] = static_cast<int>(elem->visSamples[i].amplitude.color[3]) / 255.0f;
+					iw6_elem->visSamples[i].amplitude.unlitHDRScale = 1.0f;
 					iw6_elem->visSamples[i].amplitude.rotationDelta = elem->visSamples[i].amplitude.rotationDelta;
 					iw6_elem->visSamples[i].amplitude.rotationTotal = elem->visSamples[i].amplitude.rotationTotal;
 					memcpy(&iw6_elem->visSamples[i].amplitude.size, &elem->visSamples[i].amplitude.size, sizeof(float[2]));
 					iw6_elem->visSamples[i].amplitude.scale = elem->visSamples[i].amplitude.scale;
+
+					if (elem->elemType == FX_ELEM_TYPE_OMNI_LIGHT || elem->elemType == FX_ELEM_TYPE_SPOT_LIGHT)
+					{
+						const auto average_scale = elem->visSamples[i].base.scale + elem->visSamples[i].amplitude.scale / 2.0f;
+						comworld::convert_light_color(iw6_elem->visSamples[i].base.color, average_scale);
+						comworld::convert_light_color(iw6_elem->visSamples[i].amplitude.color, average_scale);
+					}
 				}
 			}
 
@@ -285,12 +296,16 @@ namespace zonetool::iw5::converter::iw6
 			iw6_elem->useItemClip = elem->useItemClip;
 			iw6_elem->fadeInfo = elem->fadeInfo;
 			iw6_elem->randomSeed = elem->randomSeed;
+			iw6_elem->litMaxColorChangePerSec = 0.0f;
+			iw6_elem->unlitHDRScalar = 1.0f;
+			iw6_elem->litHDRScalar = 1.0f;
+			iw6_elem->litUnlitBlendFactor = static_cast<float>(elem->lightingFrac) / 255.0f;
 		}
 
 		zonetool::iw6::FxEffectDef* GenerateIW6FxEffectDef(FxEffectDef* asset, utils::memory::allocator& mem)
 		{
 			auto* iw6_asset = mem.allocate<zonetool::iw6::FxEffectDef>();
-			iw6_asset->name = asset->name.get();
+			iw6_asset->name = get_effect_name(asset->name.get(), mem);
 
 			iw6_asset->flags = asset->flags; // convert? should be the same...
 			iw6_asset->totalSize = asset->totalSize;
@@ -309,6 +324,7 @@ namespace zonetool::iw5::converter::iw6
 			for (auto i = 0; i < asset->elemDefCountLooping + asset->elemDefCountOneShot + asset->elemDefCountEmission; i++)
 			{
 				GenerateIW6FxElemDef(&iw6_asset->elemDefs[i], &asset->elemDefs[i], mem);
+				iw6_asset->elemMaxRadius = std::max(iw6_asset->elemMaxRadius, iw6_asset->elemDefs[i].spawnFrustumCullRadius);
 			}
 
 			return iw6_asset;
