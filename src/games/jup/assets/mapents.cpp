@@ -166,10 +166,10 @@ namespace zonetool::jup
 				walk_unknown_18(walk, *unknown);
 			}
 
-			walk_bytes(walk, data.unknown110, 0x10 * data.unknown108, 3);
-			walk_bytes(walk, data.unknown120, 0x10 * data.unknown118, 3);
-			walk_bytes(walk, data.unknown130, 8 * data.unknown128, 3);
-			walk_bytes(walk, data.unknown140, 8 * data.unknown138, 3);
+			walk_bytes(walk, data.lightSets, sizeof(MapEntsScriptableLightSet) * data.lightSetCount, 3);
+			walk_bytes(walk, data.relations, sizeof(MapEntsScriptableRelation) * data.relationCount, 3);
+			walk_bytes(walk, data.links, sizeof(MapEntsScriptableLink) * data.linkCount, 3);
+			walk_bytes(walk, data.nodes, sizeof(MapEntsScriptableNode) * data.nodeCount, 3);
 
 			if (const auto records = walk.array(data.unknown150, data.unknown160, 7))
 			{

@@ -645,12 +645,17 @@ namespace zonetool::iw8::converter::iw9::material
 			return has_techset_substring(asset, "_multiply_");
 		}
 
+		bool is_world_distortion_material(const Material* asset)
+		{
+			return asset->cameraRegion == CAMERA_REGION_LIT_TRANS && has_techset_substring(asset, "_distortion_");
+		}
+
 		bool is_water_material(const Material* asset)
 		{
-			return (asset->contents & 0x20u) != 0
+			return !is_world_distortion_material(asset) && ((asset->contents & 0x20u) != 0
 				|| (asset->surfaceFlags & 0x0FF00000u) == 0x00AC0000u
 				|| (asset->name && std::string_view(asset->name).find("water_ocean") != std::string_view::npos)
-				|| has_techset_substring(asset, "_ocean");
+				|| has_techset_substring(asset, "_ocean"));
 		}
 
 		bool is_unlit_additive_material(const Material* asset)
@@ -830,7 +835,7 @@ namespace zonetool::iw8::converter::iw9::material
 		bool uses_world_vertex_add_techset(const Material* asset, const std::uint64_t stock_techset)
 		{
 			return stock_techset == world_vertex_alpha_donor_techset
-				&& is_world_unlit_vertex_color_material(asset) && is_unlit_additive_material(asset);
+				&& (is_world_distortion_material(asset) || (is_world_unlit_vertex_color_material(asset) && is_unlit_additive_material(asset)));
 		}
 
 		bool uses_world_vertex_alpha_techset(const Material* asset, const std::uint64_t stock_techset)
@@ -943,7 +948,7 @@ namespace zonetool::iw8::converter::iw9::material
 				}
 			}
 
-			if (is_world_lit_vertex_alpha_material(asset)
+			if (is_world_lit_vertex_alpha_material(asset) || is_world_distortion_material(asset)
 				|| (is_world_unlit_vertex_color_material(asset) && is_unlit_additive_material(asset)))
 			{
 				for (const auto& stock : stock_materials())
@@ -998,6 +1003,8 @@ namespace zonetool::iw8::converter::iw9::material
 				[&](const stock_material& s) { return (s.material_type & 0xFFFF0000) == (type & 0xFFFF0000) && s.camera_region == region && (!two_sided || s.two_sided); },
 				[&](const stock_material& s) { return (s.material_type & 0xFFFF0000) == (type & 0xFFFF0000) && s.camera_region == region && s.alpha == alpha; },
 				[&](const stock_material& s) { return (s.material_type & 0xFFFF0000) == (type & 0xFFFF0000) && s.camera_region == region; },
+				[&](const stock_material& s) { return region && (s.material_type & 0xFFE00000) == (type & 0xFFE00000) && s.camera_region == region && s.alpha == alpha; },
+				[&](const stock_material& s) { return region && (s.material_type & 0xFFE00000) == (type & 0xFFE00000) && s.camera_region == region; },
 				[&](const stock_material& s) { return (s.material_type & 0xFFFF0000) == (type & 0xFFFF0000) && (!two_sided || s.two_sided) && s.alpha == alpha; },
 				[&](const stock_material& s) { return (s.material_type & 0xFFFF0000) == (type & 0xFFFF0000); },
 			};
@@ -1247,6 +1254,7 @@ namespace zonetool::iw8::converter::iw9::material
 			const auto unlit_add = is_unlit_additive_material(asset) && !smodel_effect && !world_vertex_add;
 			const auto unlit_opaque = is_unlit_opaque_material(asset);
 			const auto water = is_water_material(asset) && stock.contents == 0x20u;
+			const auto distortion = is_world_distortion_material(asset); // TODO: no IW9 distortion shader
 			std::pair<target::GfxImage*, target::GfxImage*> add_images{};
 			if (unlit_add)
 			{
@@ -1282,6 +1290,10 @@ namespace zonetool::iw8::converter::iw9::material
 					{
 						result[i].image = image_reference(builtin_image("$white"), allocator);
 					}
+				}
+				else if (distortion && (texture.index == target::MATERIAL_TEXTURE_LAYER_COLOR || texture.index == target::MATERIAL_TEXTURE_LAYER_ALPHA))
+				{
+					result[i].image = image_reference(builtin_image("$black"), allocator);
 				}
 				else if (multiply && texture.index == target::MATERIAL_TEXTURE_LAYER_COLOR)
 				{
@@ -2093,7 +2105,7 @@ namespace zonetool::iw8::converter::iw9::material
 			{
 				apply_h1_ocean_textures(asset, result, allocator);
 			}
-			else if (world_blend_vc || world_vertex_add)
+			else if ((world_blend_vc || world_vertex_add) && !is_world_distortion_material(asset))
 			{
 				apply_world_blend_vc_textures(asset, result, allocator);
 			}

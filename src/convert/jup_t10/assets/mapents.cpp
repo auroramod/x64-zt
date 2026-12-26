@@ -327,7 +327,7 @@ namespace zonetool::jup::converter::t10::mapents
 					def->navObstacleIdx = cmodel.navObstacleIdx;
 				}
 
-				def->unknown7C = submodel + 1;
+				def->unknown7C = submodel;
 
 				const auto entity = brush_entities.find(i);
 				if (entity == brush_entities.end())
@@ -563,6 +563,57 @@ namespace zonetool::jup::converter::t10::mapents
 			return result;
 		}
 
+		void convert_scriptable_relations(const MapEntsUnknown3C0& src, target::MapEntsScriptables& dst, utils::memory::allocator& allocator)
+		{
+			auto& result = dst.relations;
+			result.linkCount = src.linkCount;
+			result.links = reinterpret_cast<target::MapEntsScriptableLink*>(copy_array(src.links, src.linkCount, allocator));
+
+			result.nodeCount = src.nodeCount;
+			result.nodes = src.nodeCount ? allocator.allocate_array<target::MapEntsScriptableNode>(src.nodeCount) : nullptr;
+			for (auto i = 0u; i < src.nodeCount; i++)
+			{
+				result.nodes[i].nodeIndex = src.nodes[i].nodeIndex;
+				result.nodes[i].nodeBit = src.nodes[i].nodeBit;
+			}
+
+			result.lightSetCount = static_cast<short>(src.lightSetCount);
+			result.lightSets = src.lightSetCount ? allocator.allocate_array<target::MapEntsScriptableLightSet>(src.lightSetCount) : nullptr;
+			for (auto i = 0u; i < src.lightSetCount; i++)
+			{
+				result.lightSets[i].unknown4 = src.lightSets[i].unknown0;
+				std::memcpy(result.lightSets[i].primaryLightIndices, src.lightSets[i].primaryLightIndices, sizeof(result.lightSets[i].primaryLightIndices));
+			}
+
+			const auto relation_count = src.relationCount + src.lightSetCount;
+			result.relations = relation_count ? allocator.allocate_array<target::MapEntsScriptableRelation>(relation_count) : nullptr;
+			for (auto i = 0u; i < src.instanceCount; i++)
+			{
+				const auto& instance = src.instances[i];
+				const auto has_relation = instance.relationIndex < src.relationCount;
+				const auto has_lights = instance.lightSetIndex >= 0 && static_cast<unsigned int>(instance.lightSetIndex) < src.lightSetCount;
+
+				auto relation_index = std::numeric_limits<unsigned short>::max();
+				if (has_relation || has_lights)
+				{
+					relation_index = static_cast<unsigned short>(result.relationCount++);
+					auto& relation = result.relations[relation_index];
+					relation.lightSetIndex = has_lights ? instance.lightSetIndex : static_cast<short>(-1);
+					if (has_relation)
+					{
+						const auto& source = src.relations[instance.relationIndex];
+						relation.linksPerGroup = source.linksPerGroup;
+						relation.firstLink = source.firstLink;
+						relation.linkGroupCount = source.linkGroupCount;
+						relation.firstNode = source.firstNode;
+						relation.nodeCount = source.nodeCount;
+					}
+				}
+
+				dst.instances[i].relationIndex = relation_index;
+			}
+		}
+
 		void convert_scriptables(const MapEntsUnknown3C0& src, target::MapEntsScriptables& dst, utils::memory::allocator& allocator)
 		{
 			dst.instanceCount = src.instanceCount;
@@ -593,17 +644,15 @@ namespace zonetool::jup::converter::t10::mapents
 					di.script_linkto = si.script_linkto;
 					di.script_noteworthy = si.script_noteworthy;
 					di.unknown48 = si.unknown38;
-					std::memcpy(di.unknown4C, &si.unknown3C, 4);
-					const auto u50 = static_cast<std::uint16_t>(si.unknown40 >> 16);
-					const auto decal_list_index = static_cast<std::uint16_t>(si.unknown44 & 0xFFFFu);
-					std::uint16_t u4e{};
-					std::memcpy(&u4e, di.unknown4C + 0x02, sizeof(u4e));
-					const auto u56 = static_cast<std::uint16_t>((si.unknown44 >> 16) | (u4e ? 0u : 0x0800u));
-					std::memcpy(di.unknown4C + 0x04, &u50, 2);
-					std::memcpy(di.unknown4C + 0x06, &decal_list_index, 2);
+					di.unknown4C = static_cast<unsigned short>(si.unknown3C);
+					di.unknown4E = static_cast<unsigned short>(si.unknown3C >> 16);
+					di.decalListIndex = static_cast<unsigned short>(si.unknown44);
+					const auto u56 = static_cast<std::uint16_t>((si.unknown44 >> 16) | (di.unknown4E ? 0u : 0x0800u));
 					di.unknown54 = static_cast<unsigned int>(u56) << 16;
 					di.unknown58 = nullptr;
 				}
+
+				convert_scriptable_relations(src, dst, allocator);
 			}
 
 			dst.unknown100 = src.unknown170;

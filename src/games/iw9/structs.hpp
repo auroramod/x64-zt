@@ -3117,8 +3117,8 @@ namespace zonetool::iw9
 		unsigned int opusDataSize;
 		unsigned int frameCount;
 		unsigned int frameRate;
-		unsigned short preSkip;
-		unsigned short endPad;
+		unsigned short envelopeTime1;
+		unsigned short envelopeTime2;
 		unsigned char loadType;
 		unsigned char format;
 		unsigned char looping;
@@ -3257,6 +3257,12 @@ namespace zonetool::iw9
 		XHash name;
 		char unknown8[0x250];
 	}; assert_sizeof(CameraDef, 0x258);
+
+	struct NameplateSettings
+	{
+		XHash name;
+		char unknown8[0xD0];
+	}; assert_sizeof(NameplateSettings, 0xD8);
 
 	struct HudOutlineDef
 	{
@@ -3991,6 +3997,11 @@ namespace zonetool::iw9
 		unsigned short value;
 		unsigned short next;
 	}; assert_sizeof(SndIndexEntry, 0x4);
+
+	enum snd_alias_flags : std::uint8_t
+	{
+		SND_ALIAS_PRECACHED = 0x1, // flagsBytes[5] (0x35DE145)
+	};
 
 	struct SndAliasModifiers
 	{
@@ -12512,8 +12523,10 @@ namespace zonetool::iw9
 	{
 		XHash name;
 		const char* baseName;
-		char unknown10[0x10];
-		unsigned int unknown20;
+		char unknown10[0x8];
+		unsigned int checksum;
+		char unknown1C[0x4];
+		unsigned int visViewCount;
 		Bounds bounds;
 		Bounds unknown3C;
 		char unknown54[0x4];
@@ -17090,8 +17103,8 @@ namespace zonetool::iw9
 		GfxImage* unknown30;
 		char unknown38[0x18];
 		const char* unknown50;
+		char unknown58[0x4];
 		unsigned int numUnknown60;
-		char unknown5C[0x4];
 		std::uint64_t* unknown60;
 	}; assert_sizeof(CalloutMarkerPing, 0x68);
 
@@ -17443,7 +17456,7 @@ namespace zonetool::iw9
 
 	struct XCam
 	{
-		const char* name;
+		XHash name;
 		const char* parent_scene;
 		bool hideHud;
 		bool looping;
@@ -17863,6 +17876,7 @@ namespace zonetool::iw9
 		StringTable* stringTable;
 		CameraDef* cameraDef;
 		HudOutlineDef* hudOutlineDef;
+		NameplateSettings* nameplateSettings;
 		XAnimProceduralBones* proceduralBones;
 		XAnimDynamicBones* dynamicBones;
 		XAnimCurve* animCurve;

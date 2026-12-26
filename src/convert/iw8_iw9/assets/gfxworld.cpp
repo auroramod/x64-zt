@@ -911,7 +911,7 @@ namespace zonetool::iw8::converter::iw9
 			cells.movingScriptablePrimaryLightCount = asset->movingScriptablePrimaryLightCount;
 			cells.staticSpotOmniPrimaryLightCountAligned = asset->staticSpotOmniPrimaryLightCountAligned;
 			cells.shadowBitsArrayPitch = asset->shadowBitsArrayPitch;
-			result->unknown20 = asset->lastSunPrimaryLightIndex;
+			result->visViewCount = 2;
 
 			result->unknown2328 = allocator.allocate_array<target::GfxWorldUnknown2328>(asset->primaryLightCount);
 			for (auto i = 0u; asset->shadowGeomOptimized && i < asset->primaryLightCount; i++)
@@ -2485,6 +2485,7 @@ namespace zonetool::iw8::converter::iw9
 			const auto result = allocator.allocate<target::GfxWorld>();
 			result->name = target::xhash_named(map_name(asset->name));
 			result->baseName = asset->baseName;
+			result->checksum = 0x9072F15F;
 
 			const auto order = order_surfaces(asset);
 			convert_bounds(asset, result);

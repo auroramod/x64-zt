@@ -813,14 +813,18 @@ namespace zonetool::jup::converter::t10::gfxworld
 			return reinterpret_cast<unsigned char*>(result);
 		}
 
-		unsigned char* convert_surface_groups(const GfxWorldSurfaces& surfaces, utils::memory::allocator& allocator)
+		unsigned char* convert_surface_groups(const GfxWorld* world, unsigned int& count, utils::memory::allocator& allocator)
 		{
+			const auto& surfaces = world->surfaces;
 			if (!surfaces.surfaceGroups || !surfaces.surfaceGroupCount)
 			{
 				return nullptr;
 			}
 
-			const auto result = allocator.allocate_array<target::GfxWorldSurfaceGroup>(surfaces.surfaceGroupCount);
+			const auto map_ents = static_cast<const MapEnts*>(db_find_asset(ASSET_TYPE_MAP_ENTS, xhash_name(world->name)));
+			count = std::max(surfaces.surfaceGroupCount, map_ents ? map_ents->numSubModels : 0);
+
+			const auto result = allocator.allocate_array<target::GfxWorldSurfaceGroup>(count);
 			for (auto i = 0u; i < surfaces.surfaceGroupCount; i++)
 			{
 				const auto& group = surfaces.surfaceGroups[i];
@@ -829,6 +833,20 @@ namespace zonetool::jup::converter::t10::gfxworld
 				std::memcpy(&converted.bounds, &group.bounds, sizeof(converted.bounds));
 				converted.startSurfIndex = group.startSurfIndex;
 				converted.endSurfIndex = group.endSurfIndex;
+			}
+
+			for (auto i = surfaces.surfaceGroupCount; i < count; i++)
+			{
+				const auto& bounds = map_ents->cmodels[i].bounds;
+				auto& converted = result[i];
+				for (auto axis = 0u; axis < 3; axis++)
+				{
+					converted.bounds.midPoint[axis] = bounds.midPoint[axis];
+					converted.bounds.halfSize[axis] = bounds.halfSize[axis] - 1.0f;
+				}
+
+				converted.startSurfIndex = surfaces.count;
+				converted.endSurfIndex = surfaces.count;
 			}
 
 			return reinterpret_cast<unsigned char*>(result);
@@ -845,10 +863,9 @@ namespace zonetool::jup::converter::t10::gfxworld
 			result.ugbSurfDataCount = surfaces.ugbSurfDataCount;
 			result.materialCount = surfaces.materialCount;
 			result.unknownB0Size = (surfaces.materialCount + 3) & ~3u;
-			result.surfaceGroupCount = surfaces.surfaceGroupCount;
 			std::memcpy(result.unknown18, surfaces.unknown14, sizeof(result.unknown18));
 
-			result.surfaceGroups = convert_surface_groups(surfaces, allocator);
+			result.surfaceGroups = convert_surface_groups(world, result.surfaceGroupCount, allocator);
 			result.surfaceIndices = copy_bytes<unsigned int>(surfaces.surfaceIndices, count * sizeof(unsigned int), allocator);
 			result.surfaces = convert_surface_records(world, packed, allocator);
 			result.surfaceBounds = copy_bytes<unsigned char>(surfaces.surfaceBounds, count * sizeof(Bounds), allocator);

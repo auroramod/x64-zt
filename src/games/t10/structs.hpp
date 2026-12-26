@@ -1484,7 +1484,8 @@ namespace zonetool::t10
 	struct XAnimTypedNotify
 	{
 		scr_string_t name;
-		char unknown4[0xB];
+		float time;
+		char unknown8[0x7];
 		unsigned char paramCount;
 		XAnimTypedNotifyParam* params;
 	}; assert_sizeof(XAnimTypedNotify, 0x18);
@@ -8212,7 +8213,7 @@ namespace zonetool::t10
 		ParticlePhysicsFXData physicsFXData;
 		FxParticleSimAnimation* particleSim;
 		ParticleMarkVisuals decal;
-		const char* sound;
+		std::uint64_t soundAliasHash;
 		VectorField* vectorField;
 		GfxLightDef* lightDef;
 		char pad[32];
@@ -13604,7 +13605,10 @@ namespace zonetool::t10
 		scr_string_t script_linkto;
 		scr_string_t script_noteworthy;
 		scr_string_t unknown48;
-		char unknown4C[0x8];
+		unsigned short unknown4C;
+		unsigned short unknown4E;
+		unsigned short relationIndex;
+		unsigned short decalListIndex;
 		unsigned int unknown54;
 		MapEntsKeyedRecordList* unknown58;
 	}; assert_sizeof(MapEntsScriptableInstance, 0x60);
@@ -13617,34 +13621,57 @@ namespace zonetool::t10
 		unsigned int unknown20;
 	}; assert_sizeof(MapEntsUnknown3C0Record28, 0x28);
 
-	struct MapEntsScriptStringRecord0C
+	struct MapEntsScriptableRelation
+	{
+		unsigned int linksPerGroup;
+		unsigned short firstLink;
+		unsigned short linkGroupCount;
+		unsigned short firstNode;
+		unsigned short nodeCount;
+		short lightSetIndex;
+		unsigned short unknownE;
+	}; assert_sizeof(MapEntsScriptableRelation, 0x10);
+
+	struct MapEntsScriptableLink
+	{
+		unsigned int instanceIndex;
+		unsigned char partIndex;
+		unsigned char stateIndex;
+		char pad[0x2];
+	}; assert_sizeof(MapEntsScriptableLink, 0x8);
+
+	struct MapEntsScriptableNode
 	{
 		scr_string_t name;
-		char unknown4[0x8];
-	}; assert_sizeof(MapEntsScriptStringRecord0C, 0xC);
+		unsigned int nodeIndex; // MapEnts::unknown78
+		unsigned char nodeBit;
+		char pad[0x3];
+	}; assert_sizeof(MapEntsScriptableNode, 0xC);
 
-	struct MapEntsScriptStringRecord14
+	struct MapEntsScriptableLightSet
 	{
 		scr_string_t name;
-		char unknown4[0x10];
-	}; assert_sizeof(MapEntsScriptStringRecord14, 0x14);
+		float unknown4;
+		unsigned short primaryLightIndices[5];
+		unsigned short unknown12;
+	}; assert_sizeof(MapEntsScriptableLightSet, 0x14);
 
-	struct MapEntsScriptableNames
+	struct MapEntsScriptableRelations
 	{
-		unsigned int unknown0;
-		char* unknown8;
-		unsigned int unknown10;
-		char* unknown18;
-		unsigned int unknown20;
-		MapEntsScriptStringRecord0C* unknown28;
-		short unknown30;
-		MapEntsScriptStringRecord14* unknown38;
+		unsigned int relationCount;
+		MapEntsScriptableRelation* relations;
+		unsigned int linkCount;
+		MapEntsScriptableLink* links;
+		unsigned int nodeCount;
+		MapEntsScriptableNode* nodes;
+		short lightSetCount;
+		MapEntsScriptableLightSet* lightSets;
 		unsigned int unknown40;
 		MapEntsScriptStringRecord* unknown48;
 		unsigned int unknown50;
 		MapEntsScriptStringRecord* unknown58;
 		char unknown60[0x8];
-	}; assert_sizeof(MapEntsScriptableNames, 0x68);
+	}; assert_sizeof(MapEntsScriptableRelations, 0x68);
 
 	struct MapEntsScriptablePartition
 	{
@@ -13677,7 +13704,7 @@ namespace zonetool::t10
 		char* unknown58;
 		MapEntsWordListForest unknown60;
 		char unknown70[0x8];
-		MapEntsScriptableNames names;
+		MapEntsScriptableRelations relations;
 		MapEntsScriptablePartition partition;
 		MapEntsScriptableLimits* unknownF8;
 		unsigned char unknown100;

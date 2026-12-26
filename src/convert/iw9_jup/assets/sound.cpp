@@ -5,6 +5,8 @@
 
 #include "streamed_data.hpp"
 
+#include <formats/xpak.hpp>
+
 namespace zonetool::iw9::converter::jup::sound
 {
 	namespace
@@ -279,6 +281,12 @@ namespace zonetool::iw9::converter::jup::sound
 							aliases[j].asset = make_snd_asset_ref(src_list.head[j].asset, allocator);
 						}
 						dst->alias[i].head = aliases;
+
+						const auto* modifiers = src_list.head->modifiers;
+						if (modifiers && (modifiers->flagsBytes[5] & SND_ALIAS_PRECACHED))
+						{
+							dst->alias[i].unknown20[2] |= 4; // precached (0x7FF74669299E)
+						}
 					}
 				}
 			}
@@ -364,7 +372,16 @@ namespace zonetool::iw9::converter::jup::sound
 			converted.loadType = target::SND_LOAD_TYPE_STREAMED;
 			streamed_data::dump_entry(asset->streamKey, name);
 		}
-		else if (asset->data.size && !(asset->data.flags & 0x80000000))
+		else if (asset->data.flags & 0x80000000)
+		{
+			const std::string_view data(reinterpret_cast<const char*>(asset->data.data), asset->data.size);
+			const auto key = zonetool::xpak::make_key(data);
+			streamed_data::dump(key, data);
+			converted.data.data = nullptr;
+			converted.data.size = static_cast<unsigned int>(key);
+			converted.data.flags = static_cast<unsigned int>(key >> 32);
+		}
+		else if (asset->data.size)
 		{
 			streamed_data::dump_entry(asset->data.size | (static_cast<std::uint64_t>(asset->data.flags) << 32), name);
 		}
@@ -377,6 +394,11 @@ namespace zonetool::iw9::converter::jup::sound
 		{
 			ZONETOOL_WARNING("sndasset \"%s\": unsupported JUP format %u",
 				target::asset_name_string(converted.name).data(), converted.format);
+		}
+
+		if (converted.looping == 1)
+		{
+			converted.looping = 2;
 		}
 
 		target::snd_asset::dump(&converted);

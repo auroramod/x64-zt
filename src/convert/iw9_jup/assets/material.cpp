@@ -61,7 +61,7 @@ namespace zonetool::iw9::converter::jup::material
 			std::vector<texture_slot> textures;
 			std::vector<constant_slot> constants;
 			std::string signature;
-			std::string slot_signature;
+			std::string pass_signature;
 			target::MaterialBufferLayout buffer_layout;
 		};
 
@@ -79,7 +79,7 @@ namespace zonetool::iw9::converter::jup::material
 		{
 			std::unordered_map<std::uint64_t, techset_route> techsets;
 			std::unordered_map<std::string, std::uint64_t> full_signatures;
-			std::unordered_map<std::string, std::uint64_t> slot_signatures;
+			std::unordered_map<std::string, std::uint64_t> pass_signatures;
 			donor_materials donors;
 		};
 
@@ -139,6 +139,11 @@ namespace zonetool::iw9::converter::jup::material
 			return signature;
 		}
 
+		std::string pass_signature(const Material* material)
+		{
+			return std::format("{}|{}|{}", slot_signature(material), static_cast<unsigned int>(material->unknown10), material->cameraRegion);
+		}
+
 		std::string full_signature(const Material* material)
 		{
 			return std::format("{}|{}|{}|{}|{}|{}|{}", slot_signature(material), static_cast<unsigned int>(material->unknown10), material->cameraRegion,
@@ -150,7 +155,7 @@ namespace zonetool::iw9::converter::jup::material
 			control_material control{};
 			control.techset = union_asset_hash(material);
 			control.signature = full_signature(material);
-			control.slot_signature = slot_signature(material);
+			control.pass_signature = pass_signature(material);
 			for (auto i = 0; material->textureTable && i < material->textureCount; i++)
 			{
 				const auto& texture = material->textureTable[i];
@@ -427,7 +432,7 @@ namespace zonetool::iw9::converter::jup::material
 				if (routes.techsets.contains(material.techset))
 				{
 					routes.full_signatures.emplace(material.signature, material.techset);
-					routes.slot_signatures.emplace(material.slot_signature, material.techset);
+					routes.pass_signatures.emplace(material.pass_signature, material.techset);
 				}
 			}
 		}
@@ -556,9 +561,9 @@ namespace zonetool::iw9::converter::jup::material
 				{
 					techset = found->second;
 				}
-				else if (const auto slots = control.slot_signatures.find(slot_signature(asset)); slots != control.slot_signatures.end())
+				else if (const auto passes = control.pass_signatures.find(pass_signature(asset)); passes != control.pass_signatures.end())
 				{
-					techset = slots->second;
+					techset = passes->second;
 				}
 			}
 

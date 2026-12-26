@@ -41,35 +41,39 @@ namespace zonetool::jup::converter::t10
 			{
 				return 3;
 			}
-			if (type == "particlesystem")
+			if (type == "mayhem")
 			{
 				return 4;
+			}
+			if (type == "particlesystem")
+			{
+				return 5;
 			}
 			if (type == "scriptable" || type == "watersystem" || type == "watervis" || type == "surfacefx" ||
 				type == "impacttypetoimpactfxtable")
 			{
-				return 5;
+				return 6;
 			}
 			if (type == "glass_map" || type == "com_map" || type == "fx_map_trzone" || type == "gfx_map_trzone" ||
 				type == "map_ents_trzone" || type == "dynentitylist" || type == "map_game_objects" ||
 				type == "map_fx_objects")
 			{
-				return 6;
+				return 7;
 			}
 			if (type == "gfx_map" || type == "fx_map" || type == "map_ents")
 			{
-				return 7;
+				return 8;
 			}
 			if (type == "col_map")
 			{
-				return 8;
+				return 9;
 			}
 			if (type == "streaminginfo")
 			{
-				return 9;
+				return 10;
 			}
 
-			return 10;
+			return 11;
 		}
 
 		void write_text(const std::string& name, const std::string& text)
@@ -225,6 +229,9 @@ namespace zonetool::convert::jup_t10
 				break;
 			case source::ASSET_TYPE_XMODEL:
 				target::xmodel::dump(header_as<source::XModel>(header));
+				break;
+			case source::ASSET_TYPE_MAYHEM:
+				target::mayhem::dump(header_as<source::MayhemData>(header));
 				break;
 			case source::ASSET_TYPE_XANIM_DYNAMICBONES:
 				target::dynamicbones::dump(header_as<source::XAnimDynamicBones>(header));

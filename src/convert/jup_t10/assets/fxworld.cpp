@@ -356,6 +356,21 @@ namespace zonetool::jup::converter::t10::fxworld
 			return source ? name_reference<target::Material>(material::reference_effect_material(source, is_gpu), allocator) : nullptr;
 		}
 
+		std::uint64_t sound_alias_hash(const char* alias)
+		{
+			if (!alias || !*alias)
+			{
+				return 0;
+			}
+
+			auto hash = 0xCBF29CE484222325ull;
+			for (; *alias; alias++)
+			{
+				hash = (hash ^ static_cast<std::uint8_t>(std::tolower(static_cast<unsigned char>(*alias)))) * 0x100000001B3ull;
+			}
+			return hash;
+		}
+
 		void convert_linked_assets(const std::uint16_t jup_type, const ParticleLinkedAssetListDef& src,
 			target::ParticleLinkedAssetListDef& dst, utils::memory::allocator& allocator)
 		{
@@ -391,9 +406,15 @@ namespace zonetool::jup::converter::t10::fxworld
 				case 0x0E:
 					da.material = convert_material(sa.material, false, allocator);
 					break;
+				case 0x0F:
+					da.mayhem = sa.mayhem ? name_reference<target::MayhemData>(sa.mayhem->name.value, allocator) : nullptr;
+					break;
 				case 0x11:
 				case 0x21:
 					da.model = sa.model ? xmodel::reference(sa.model, allocator) : nullptr;
+					break;
+				case 0x1C:
+					da.soundAliasHash = sound_alias_hash(sa.sound);
 					break;
 				case 0x25:
 					da.vectorField = sa.vectorField ? name_reference<target::VectorField>(sa.vectorField->name.value, allocator) : nullptr;
@@ -606,19 +627,21 @@ namespace zonetool::jup::converter::t10::fxworld
 					*reinterpret_cast<target::ParticleLinkedAssetListDef*>(dst + 0x10), allocator);
 				return dst;
 			}
+			case 0x0F: // InitMayhem: 0x40 -> 0x30, curves@0x08 (2) + scales@0x10, linked JUP+0x30 -> T10+0x20
+			{
+				auto* dst = alloc(0x30);
+				std::memcpy(dst, src, 0x08);
+				convert_curve_array(sc(0x10), 2, dst, 0x08, 2, true, false, allocator);
+				convert_linked_assets(jup_type, *reinterpret_cast<const ParticleLinkedAssetListDef*>(src + 0x30),
+					*reinterpret_cast<target::ParticleLinkedAssetListDef*>(dst + 0x20), allocator);
+				return dst;
+			}
 			case 0x11: case 0x14: case 0x1C: case 0x34:
 			{
 				auto* dst = alloc(0x20);
 				std::memcpy(dst, src, 0x20);
-				if (jup_type == 0x1C)
-				{
-					std::memset(dst + 0x10, 0, 0x10);
-				}
-				else
-				{
-					convert_linked_assets(jup_type, *reinterpret_cast<const ParticleLinkedAssetListDef*>(src + 0x10),
-						*reinterpret_cast<target::ParticleLinkedAssetListDef*>(dst + 0x10), allocator);
-				}
+				convert_linked_assets(jup_type, *reinterpret_cast<const ParticleLinkedAssetListDef*>(src + 0x10),
+					*reinterpret_cast<target::ParticleLinkedAssetListDef*>(dst + 0x10), allocator);
 				return dst;
 			}
 			case 0x13: case 0x18: case 0x24: case 0x28:
@@ -669,6 +692,24 @@ namespace zonetool::jup::converter::t10::fxworld
 			{
 				auto* dst = alloc(0x60);
 				std::memcpy(dst, src, 0x50);
+				convert_curve_array(sc(0x50), 6, dst, 0x50, 6, false, true, allocator);
+				return dst;
+			}
+			case 0x21: // InitSpawnShapeMesh: 0x80 -> 0x60, mesh data@0x40, curves@0x50 (3)
+			{
+				auto* dst = alloc(0x60);
+				std::memcpy(dst, src, 0x50);
+				convert_linked_assets(jup_type, *reinterpret_cast<const ParticleLinkedAssetListDef*>(src + 0x30),
+					*reinterpret_cast<target::ParticleLinkedAssetListDef*>(dst + 0x30), allocator);
+				copy_curve(sc(0x40)[0], *reinterpret_cast<target::ParticleCurveDef*>(dst + 0x40), false, allocator);
+				convert_curve_array(sc(0x50), 3, dst, 0x50, 3, false, true, allocator);
+				return dst;
+			}
+			case 0x22: // 0xB0 -> 0x70, inline curve@0x40, curves@0x50 (6)
+			{
+				auto* dst = alloc(0x70);
+				std::memcpy(dst, src, 0x40);
+				copy_curve(sc(0x40)[0], *reinterpret_cast<target::ParticleCurveDef*>(dst + 0x40), false, allocator);
 				convert_curve_array(sc(0x50), 6, dst, 0x50, 6, false, true, allocator);
 				return dst;
 			}

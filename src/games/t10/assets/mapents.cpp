@@ -154,13 +154,13 @@ namespace zonetool::t10
 			walk_bytes(walk, data.unknown58, 8 * data.unknown50, 3);
 			walk_word_list_forest(walk, data.unknown60);
 
-			auto& names = data.names; // sub_289F9C0
-			walk_bytes(walk, names.unknown8, 0x10 * names.unknown0, 3);
-			walk_bytes(walk, names.unknown18, 8 * names.unknown10, 3);
-			walk_script_string_records(walk, names.unknown28, names.unknown20);
-			walk_script_string_records(walk, names.unknown38, names.unknown30);
-			walk_script_string_records(walk, names.unknown48, names.unknown40);
-			walk_script_string_records(walk, names.unknown58, names.unknown50);
+			auto& relations = data.relations; // sub_289F9C0
+			walk_bytes(walk, relations.relations, sizeof(MapEntsScriptableRelation) * relations.relationCount, 3);
+			walk_bytes(walk, relations.links, sizeof(MapEntsScriptableLink) * relations.linkCount, 3);
+			walk_script_string_records(walk, relations.nodes, relations.nodeCount);
+			walk_script_string_records(walk, relations.lightSets, relations.lightSetCount);
+			walk_script_string_records(walk, relations.unknown48, relations.unknown40);
+			walk_script_string_records(walk, relations.unknown58, relations.unknown50);
 
 			auto& partition = data.partition; // sub_28A05F0
 			if (const auto records = walk.array(partition.records, partition.count, 7))

@@ -17,6 +17,7 @@
 #include "assets/keyvaluepairs.hpp"
 #include "assets/havok.hpp"
 #include "assets/material.hpp"
+#include "assets/mayhem.hpp"
 #include "assets/navmesh.hpp"
 #include "assets/netconststrings.hpp"
 #include "assets/pathdata.hpp"

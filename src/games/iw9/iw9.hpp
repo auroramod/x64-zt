@@ -97,6 +97,7 @@
 	x(ASSET_TYPE_MAPVOXELIZEDSTATEFORMAT, map_voxelized_state_format, MapVoxelizedStateFormat) \
 	x(ASSET_TYPE_GLASSWORLD, glass_world, GlassWorld) \
 	x(ASSET_TYPE_GRADING_CLUT, grading_clut, GfxGradingClut) \
+	x(ASSET_TYPE_NAMEPLATESETTINGS, nameplate_settings, NameplateSettings) \
 	x(ASSET_TYPE_HUDOUTLINE, hud_outline, HudOutlineDef) \
 	x(ASSET_TYPE_HWCONFIG, hw_config, HwConfig) \
 	x(ASSET_TYPE_HWCONFIGURATORINFO, hw_configurator_info, HwConfiguratorInfo) \

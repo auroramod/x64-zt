@@ -210,7 +210,7 @@ namespace zonetool::iw9::converter::jup::gfxworld
 			planes.nodes = reinterpret_cast<unsigned char*>(nodes);
 			planes.nodeCount += 2;
 
-			add_dpvs_list(planes, 0, world->unknown20, world->unknown1540.primaryLightCount, allocator);
+			add_dpvs_list(planes, 0, world->unknown1540.lastSunPrimaryLightIndex + 1, world->unknown1540.primaryLightCount, allocator);
 			add_dpvs_list(planes, 1, 0, world->reflectionProbes.unknown68, allocator);
 			add_dpvs_list(planes, 2, 0, world->decalVolumes.collectionCount, allocator);
 		}

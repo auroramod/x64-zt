@@ -13883,9 +13883,42 @@ namespace zonetool::jup
 		scr_string_t script_noteworthy;
 		scr_string_t unknown38;
 		unsigned int unknown3C;
-		unsigned int unknown40;
+		short lightSetIndex;
+		unsigned short relationIndex;
 		unsigned int unknown44;
 	}; assert_sizeof(MapEntsScriptableInstance, 0x48);
+
+	struct MapEntsScriptableLightSet
+	{
+		float unknown0;
+		unsigned short primaryLightIndices[5];
+		unsigned short unknownE;
+	}; assert_sizeof(MapEntsScriptableLightSet, 0x10);
+
+	struct MapEntsScriptableRelation
+	{
+		unsigned int instanceIndex;
+		unsigned int linksPerGroup;
+		unsigned short firstLink;
+		unsigned short linkGroupCount;
+		unsigned short firstNode;
+		unsigned short nodeCount;
+	}; assert_sizeof(MapEntsScriptableRelation, 0x10);
+
+	struct MapEntsScriptableLink
+	{
+		unsigned int instanceIndex;
+		unsigned char partIndex;
+		unsigned char stateIndex;
+		char pad[0x2];
+	}; assert_sizeof(MapEntsScriptableLink, 0x8);
+
+	struct MapEntsScriptableNode
+	{
+		unsigned int nodeIndex; // MapEnts::unknown108
+		unsigned char nodeBit;
+		char pad[0x3];
+	}; assert_sizeof(MapEntsScriptableNode, 0x8);
 
 	struct MapEntsUnknown3C0Record28
 	{
@@ -13912,14 +13945,14 @@ namespace zonetool::jup
 		MapEntsByteList unknownE0;
 		MapEntsByteList unknownF0;
 		MapEntsUnknown18* unknown100;
-		unsigned int unknown108;
-		char* unknown110;
-		unsigned int unknown118;
-		char* unknown120;
-		unsigned int unknown128;
-		char* unknown130;
-		unsigned int unknown138;
-		char* unknown140;
+		unsigned int lightSetCount;
+		MapEntsScriptableLightSet* lightSets;
+		unsigned int relationCount;
+		MapEntsScriptableRelation* relations;
+		unsigned int linkCount;
+		MapEntsScriptableLink* links;
+		unsigned int nodeCount;
+		MapEntsScriptableNode* nodes;
 		char unknown148[0x8];
 		MapEntsUnknown3C0Record28* unknown150;
 		SpatialPartition_Tree* unknown158;
