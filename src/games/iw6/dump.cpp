@@ -250,6 +250,32 @@ namespace zonetool::iw6
 			}
 		}
 
+		void add_sound_reference(const char* name, std::unordered_set<const void*>& references)
+		{
+			const auto* sound = name ? db_find_x_asset_header_safe(ASSET_TYPE_SOUND, name).sound : nullptr;
+			if (!sound || !references.insert(sound).second)
+			{
+				return;
+			}
+
+			for (auto i = 0; i < sound->count; i++)
+			{
+				const auto& alias = sound->head[i];
+				if (alias.soundFile && alias.soundFile->type == SAT_LOADED && alias.soundFile->u.loadSnd)
+				{
+					references.insert(db_find_x_asset_header_safe(ASSET_TYPE_LOADED_SOUND, alias.soundFile->u.loadSnd->name).data);
+				}
+				add_sound_reference(alias.secondaryAliasName, references);
+			}
+		}
+
+		void add_sound_dependencies(const snd_alias_list_t* sound, std::unordered_set<const void*>& references)
+		{
+			references.erase(sound);
+			add_sound_reference(sound->name, references);
+			references.insert(sound);
+		}
+
 		void add_fx_dependencies(const FxEffectDef* fx, std::unordered_set<const void*>& references);
 
 		void add_fx_reference(const FxEffectDef* reference, std::unordered_set<const void*>& references)
@@ -280,6 +306,8 @@ namespace zonetool::iw6
 				add_fx_reference(visual.effectDef.handle, references);
 				break;
 			case FX_ELEM_TYPE_SOUND:
+				add_sound_reference(visual.soundName, references);
+				break;
 			case FX_ELEM_TYPE_VECTORFIELD:
 			case FX_ELEM_TYPE_OMNI_LIGHT:
 				break;
@@ -329,7 +357,7 @@ namespace zonetool::iw6
 		void add_common_dependencies(const std::vector<std::pair<std::unique_ptr<loaded_zone>, map_zone_dump>>& zones,
 			std::unordered_set<const void*>& references)
 		{
-			for (const auto type : {ASSET_TYPE_FX, ASSET_TYPE_XMODEL, ASSET_TYPE_MATERIAL})
+			for (const auto type : {ASSET_TYPE_FX, ASSET_TYPE_SOUND, ASSET_TYPE_XMODEL, ASSET_TYPE_MATERIAL})
 			{
 				for (const auto& [zone, dump] : zones)
 				{
@@ -343,6 +371,10 @@ namespace zonetool::iw6
 						if (type == ASSET_TYPE_FX)
 						{
 							add_fx_dependencies(static_cast<const FxEffectDef*>(asset.header), references);
+						}
+						else if (type == ASSET_TYPE_SOUND)
+						{
+							add_sound_dependencies(static_cast<const snd_alias_list_t*>(asset.header), references);
 						}
 						else if (type == ASSET_TYPE_XMODEL)
 						{
