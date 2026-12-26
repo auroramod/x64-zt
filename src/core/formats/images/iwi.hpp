@@ -1,5 +1,11 @@
 #pragma once
 
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
 #include <dxgiformat.h>
 
 namespace iwi
@@ -63,7 +69,8 @@ namespace iwi
 			IMG_FORMAT_DXN_AS_LUMINANCE_ALPHA = 0x14,
 			IMG_FORMAT_DXT1_AS_LUMINANCE = 0x15,
 			IMG_FORMAT_DXT1_AS_ALPHA = 0x16,
-			IMG_FORMAT_COUNT = 0x17,
+			IMG_FORMAT_A32B32G32R32F = 0x17,
+			IMG_FORMAT_COUNT = 0x18,
 		};
 	}
 	using namespace shared;
@@ -163,6 +170,21 @@ namespace iwi
 			int size;
 		};
 	}
+
+	struct image_data
+	{
+		GfxImageFileFormat format;
+		iwx::GfxImageFlags flags;
+		MapType map_type;
+		unsigned int width;
+		unsigned int height;
+		unsigned int depth;
+		unsigned int face_count;
+		unsigned int level_count;
+		std::vector<std::uint8_t> pixels; // largest level first
+	};
+
+	std::optional<image_data> read_image(const std::string& name, std::span<const std::uint8_t> bytes);
 
 	bool read_header(const std::string& name, std::span<const std::uint8_t> bytes, iwx::GfxImageFileHeader& header);
 

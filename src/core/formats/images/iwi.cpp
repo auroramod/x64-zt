@@ -48,14 +48,11 @@ namespace iwi
 			case IMG_FORMAT_BITMAP_ALPHA:
 			case IMG_FORMAT_WAVELET_ALPHA:
 				return DXGI_FORMAT_A8_UNORM;
+			case IMG_FORMAT_A32B32G32R32F:
+				return DXGI_FORMAT_R32G32B32A32_FLOAT;
 			default:
 				return DXGI_FORMAT_UNKNOWN;
 			}
-		}
-
-		bool is_dxt_format(const GfxImageFileFormat format)
-		{
-			return format == IMG_FORMAT_DXT1 || format == IMG_FORMAT_DXT3 || format == IMG_FORMAT_DXT5;
 		}
 
 		bool is_bitmap_format(const GfxImageFileFormat format)
@@ -99,11 +96,73 @@ namespace iwi
 			return count;
 		}
 
-		unsigned int compressed_size_for_level(const GfxImageFileFormat format, const unsigned int width, const unsigned int height)
+		std::size_t get_level_size(const image_data& image, const unsigned int level)
 		{
-			return format == IMG_FORMAT_DXT1
-				? CompressedBlockSizeDXT1(width, height)
-				: CompressedBlockSizeDXT5(width, height); // dxt3 and dxt5 both use 16 bytes per 4x4 block
+			const unsigned int width = std::max(1u, image.width >> level);
+			const unsigned int height = std::max(1u, image.height >> level);
+			const std::size_t depth = std::max(1u, image.depth >> level);
+
+			switch (image.format)
+			{
+			case IMG_FORMAT_DXT1:
+				return depth * CompressedBlockSizeDXT1(width, height);
+			case IMG_FORMAT_DXT3:
+			case IMG_FORMAT_DXT5:
+				return depth * CompressedBlockSizeDXT5(width, height); // dxt3 and dxt5 both use 16 bytes per 4x4 block
+			case IMG_FORMAT_A32B32G32R32F:
+				return depth * width * height * sizeof(float[4]);
+			default:
+				return depth * width * height * bitmap_channel_count(image.format);
+			}
+		}
+
+		std::size_t get_face_size(const image_data& image)
+		{
+			std::size_t size = 0;
+			for (unsigned int level = 0; level < image.level_count; level++)
+			{
+				size += get_level_size(image, level);
+			}
+			return size;
+		}
+
+		MapType get_map_type(const iwx::GfxImageFlags flags)
+		{
+			switch (flags & iwx::IMG_FLAG_MAPTYPE_MASK)
+			{
+			case iwx::IMG_FLAG_MAPTYPE_CUBE:
+				return MAPTYPE_CUBE;
+			case iwx::IMG_FLAG_MAPTYPE_3D:
+				return MAPTYPE_3D;
+			case iwx::IMG_FLAG_MAPTYPE_1D:
+				return MAPTYPE_1D;
+			default:
+				return MAPTYPE_2D;
+			}
+		}
+
+		std::vector<std::uint8_t> reorder_levels(const image_data& image, const std::span<const std::uint8_t> data)
+		{
+			const auto face_size = get_face_size(image);
+			if (data.size() != face_size * image.face_count)
+			{
+				return {};
+			}
+
+			std::vector<std::uint8_t> pixels(data.size());
+			std::size_t source_offset = data.size();
+			std::size_t level_offset = 0;
+			for (unsigned int level = 0; level < image.level_count; level++)
+			{
+				const auto level_size = get_level_size(image, level);
+				source_offset -= level_size * image.face_count;
+				for (unsigned int face = 0; face < image.face_count; face++)
+				{
+					std::memcpy(&pixels[face * face_size + level_offset], &data[source_offset + face * level_size], level_size);
+				}
+				level_offset += level_size;
+			}
+			return pixels;
 		}
 
 		bool convert_header(const std::string& name, const std::span<const std::uint8_t> bytes, iwx::GfxImageFileHeader& header)
@@ -192,61 +251,9 @@ namespace iwi
 			}
 		}
 
-		GfxImage* make_image(GfxImage* image, zone_memory* mem, const std::string& name, const iwx::GfxImageFileHeader& header,
-			const MapType map_type, const unsigned int data_len, const unsigned int level_count)
-		{
-			image->name = mem->duplicate_string(name);
-			image->imageFormat = dxgi_format_from_iwi(header.format);
-			image->mapType = map_type;
-			image->flags = header.flags;
-			image->width = static_cast<unsigned short>(header.dimensions[0]);
-			image->height = static_cast<unsigned short>(header.dimensions[1]);
-			image->depth = static_cast<unsigned short>(header.dimensions[2]);
-			image->numElements = 1;
-			image->levelCount = static_cast<unsigned char>(level_count);
-			image->dataLen = data_len;
-			image->pixelData = mem->allocate<unsigned char>(data_len);
-			return image;
-		}
-
-		GfxImage* parse_cube(const std::string& name, const iwx::GfxImageFileHeader& header,
-			const std::vector<std::uint8_t>& bytes, zone_memory* mem, GfxImage* image)
-		{
-			if (!is_dxt_format(header.format))
-			{
-				ZONETOOL_ERROR("IWI format (%d) is not supported for CUBE image \"%s.iwi\"", header.format, name.data());
-				return nullptr;
-			}
-
-			const unsigned int width = header.dimensions[0];
-			const unsigned int height = header.dimensions[1];
-
-			const auto* pixel_data = bytes.data() + header.size;
-			auto pixel_data_size = static_cast<unsigned int>(bytes.size()) - header.size;
-
-			// iwi files store mip levels from smallest to largest; keep only the best level (all 6 faces)
-			if ((header.flags & iwx::IMG_FLAG_NOMIPMAPS) == 0)
-			{
-				const unsigned int size_for_best_level = compressed_size_for_level(header.format, width, height) * 6;
-				const unsigned int data_to_skip = header.fileSizeForPicmip[0] - size_for_best_level - header.size;
-
-				if (data_to_skip >= pixel_data_size)
-				{
-					ZONETOOL_FATAL("Something went horribly wrong parsing IWI file \"%s.iwi\"", name.data());
-				}
-
-				pixel_data += data_to_skip;
-				pixel_data_size -= data_to_skip;
-			}
-
-			make_image(image, mem, name, header, MAPTYPE_CUBE, pixel_data_size, 1);
-			std::memcpy(image->pixelData, pixel_data, pixel_data_size);
-			return image;
-		}
-
 		// expands bgr(a)-ordered channel data into rgba8 (or copies a8 through)
 		void convert_bitmap_pixels(const GfxImageFileFormat format, const std::uint8_t* src, std::uint8_t* dst,
-			const unsigned int pixel_count)
+			const std::size_t pixel_count)
 		{
 			const unsigned int src_channels = bitmap_channel_count(format);
 
@@ -254,7 +261,7 @@ namespace iwi
 			{
 			case IMG_FORMAT_BITMAP_RGBA:
 			case IMG_FORMAT_BITMAP_RGB:
-				for (unsigned int i = 0; i < pixel_count; i++, src += src_channels, dst += 4)
+				for (std::size_t i = 0; i < pixel_count; i++, src += src_channels, dst += 4)
 				{
 					dst[0] = src[2];
 					dst[1] = src[1];
@@ -264,7 +271,7 @@ namespace iwi
 				break;
 			case IMG_FORMAT_BITMAP_LUMINANCE_ALPHA:
 			case IMG_FORMAT_BITMAP_LUMINANCE:
-				for (unsigned int i = 0; i < pixel_count; i++, src += src_channels, dst += 4)
+				for (std::size_t i = 0; i < pixel_count; i++, src += src_channels, dst += 4)
 				{
 					dst[0] = src[0];
 					dst[1] = src[0];
@@ -278,130 +285,57 @@ namespace iwi
 				break;
 			}
 		}
-
-		GfxImage* parse_2d_bitmap(const std::string& name, const iwx::GfxImageFileHeader& header,
-			const std::vector<std::uint8_t>& bytes, zone_memory* mem, GfxImage* image)
-		{
-			const unsigned int width = header.dimensions[0];
-			const unsigned int height = header.dimensions[1];
-
-			const unsigned int src_channels = bitmap_channel_count(header.format);
-			const unsigned int dst_channels = header.format == IMG_FORMAT_BITMAP_ALPHA ? 1 : 4;
-
-			const auto* src = bytes.data() + header.size;
-			const auto pixel_data_size = static_cast<unsigned int>(bytes.size()) - header.size;
-
-			// iwi files store mip levels from smallest to largest; keep only the best level
-			if ((header.flags & iwx::IMG_FLAG_NOMIPMAPS) == 0)
-			{
-				const unsigned int size_for_best_level = src_channels * width * height;
-				const unsigned int data_to_skip = header.fileSizeForPicmip[0] - size_for_best_level - header.size;
-
-				if (data_to_skip >= pixel_data_size)
-				{
-					ZONETOOL_FATAL("Something went horribly wrong parsing IWI file \"%s.iwi\"", name.data());
-				}
-
-				src += data_to_skip;
-			}
-
-			const unsigned int total_len = dst_channels * width * height;
-			make_image(image, mem, name, header, MAPTYPE_2D, total_len, 1);
-			convert_bitmap_pixels(header.format, src, image->pixelData, width * height);
-			return image;
-		}
-
-		GfxImage* parse_2d_wavelet(const std::string& name, const iwx::GfxImageFileHeader& header,
-			const std::vector<std::uint8_t>& bytes, zone_memory* mem, GfxImage* image)
-		{
-			const unsigned int width = header.dimensions[0];
-			const unsigned int height = header.dimensions[1];
-			const unsigned int depth = header.dimensions[2];
-
-			const auto bitmap_format = wavelet_to_bitmap_format(header.format);
-			const unsigned int channels = bitmap_channel_count(bitmap_format);
-			const unsigned int dst_channels = bitmap_format == IMG_FORMAT_BITMAP_ALPHA ? 1 : 4;
-
-			const bool has_mipmaps = (header.flags & iwx::IMG_FLAG_NOMIPMAPS) == 0;
-			const unsigned int mip_count = has_mipmaps ? count_mipmaps(width, height, depth) : 1;
-
-			const auto pixels = wavelet::decode_image(bytes.data() + header.size, bytes.size() - header.size,
-				width, height, channels, mip_count);
-			if (pixels.empty())
-			{
-				ZONETOOL_ERROR("Failed to decode wavelet IWI file \"%s.iwi\"", name.data());
-				return nullptr;
-			}
-
-			const unsigned int total_len = dst_channels * width * height;
-			make_image(image, mem, name, header, MAPTYPE_2D, total_len, 1);
-			convert_bitmap_pixels(bitmap_format, pixels.data(), image->pixelData, width * height);
-			return image;
-		}
-
-		GfxImage* parse_2d(const std::string& name, const iwx::GfxImageFileHeader& header,
-			const std::vector<std::uint8_t>& bytes, zone_memory* mem, GfxImage* image)
-		{
-			if (is_bitmap_format(header.format))
-			{
-				return parse_2d_bitmap(name, header, bytes, mem, image);
-			}
-
-			if (is_wavelet_format(header.format))
-			{
-				return parse_2d_wavelet(name, header, bytes, mem, image);
-			}
-
-			if (!is_dxt_format(header.format))
-			{
-				ZONETOOL_ERROR("IWI format (%d) is not supported for 2D image \"%s.iwi\"", header.format, name.data());
-				return nullptr;
-			}
-
-			const unsigned int width = header.dimensions[0];
-			const unsigned int height = header.dimensions[1];
-			const unsigned int depth = header.dimensions[2];
-
-			const bool has_mipmaps = (header.flags & iwx::IMG_FLAG_NOMIPMAPS) == 0;
-			const unsigned int level_count = has_mipmaps ? count_mipmaps(width, height, depth) : 1;
-
-			const auto* pixel_data = bytes.data() + header.size;
-			const auto total_len = static_cast<unsigned int>(bytes.size()) - header.size;
-
-			make_image(image, mem, name, header, MAPTYPE_2D, total_len, level_count);
-
-			if (!has_mipmaps)
-			{
-				std::memcpy(image->pixelData, pixel_data, total_len);
-				return image;
-			}
-
-			// iwi files store mip levels from smallest to largest; flip them to largest first
-			unsigned int data_offset = 0;
-			for (unsigned int level = 0; data_offset < total_len; level++)
-			{
-				const unsigned int w = std::max(1u, width >> level);
-				const unsigned int h = std::max(1u, height >> level);
-
-				const unsigned int size_for_level = compressed_size_for_level(header.format, w, h);
-				const unsigned int src_offset = total_len - size_for_level - data_offset;
-
-				if (src_offset >= total_len)
-				{
-					ZONETOOL_FATAL("Something went horribly wrong parsing IWI file \"%s.iwi\"", name.data());
-				}
-
-				std::memcpy(image->pixelData + data_offset, pixel_data + src_offset, size_for_level);
-				data_offset += size_for_level;
-			}
-
-			return image;
-		}
 	}
 
 	bool read_header(const std::string& name, const std::span<const std::uint8_t> bytes, iwx::GfxImageFileHeader& header)
 	{
 		return convert_header(name, bytes, header);
+	}
+
+	std::optional<image_data> read_image(const std::string& name, const std::span<const std::uint8_t> bytes)
+	{
+		iwx::GfxImageFileHeader header{};
+		if (!convert_header(name, bytes, header))
+		{
+			return {};
+		}
+
+		if (dxgi_format_from_iwi(header.format) == DXGI_FORMAT_UNKNOWN)
+		{
+			ZONETOOL_ERROR("IWI format (%d) is not supported for image \"%s.iwi\"", header.format, name.data());
+			return {};
+		}
+
+		const auto is_wavelet = is_wavelet_format(header.format);
+
+		image_data image{};
+		image.format = is_wavelet ? wavelet_to_bitmap_format(header.format) : header.format;
+		image.flags = header.flags;
+		image.map_type = get_map_type(header.flags);
+		image.width = static_cast<std::uint16_t>(header.dimensions[0]);
+		image.height = static_cast<std::uint16_t>(header.dimensions[1]);
+		image.depth = std::max<unsigned int>(1, static_cast<std::uint16_t>(header.dimensions[2]));
+		image.face_count = image.map_type == MAPTYPE_CUBE ? 6 : 1;
+		image.level_count = (header.flags & iwx::IMG_FLAG_NOMIPMAPS) == 0 ? count_mipmaps(image.width, image.height, image.depth) : 1;
+
+		const auto data = bytes.subspan(header.size);
+		if (!is_wavelet)
+		{
+			image.pixels = reorder_levels(image, data);
+		}
+		else if (image.map_type == MAPTYPE_2D)
+		{
+			image.pixels = wavelet::decode_levels(data.data(), data.size(), image.width, image.height,
+				bitmap_channel_count(image.format), image.level_count);
+		}
+
+		if (image.pixels.empty())
+		{
+			ZONETOOL_ERROR("The data of IWI file \"%s.iwi\" does not match its size and format", name.data());
+			return {};
+		}
+
+		return image;
 	}
 
 	bool fixup_normal_map(GfxImage* image)
@@ -426,11 +360,11 @@ namespace iwi
 		std::vector<std::uint8_t> new_pixels(total_size);
 
 		// dxt5 and bc5 both use 16 bytes per 4x4 block, so the converted data has the same size and layout.
-		// mip levels are stored largest to smallest after parsing; cube maps repeat the best level once per face.
+		// mip levels are stored largest to smallest after parsing; cube maps repeat the mip chain once per face.
 		unsigned int data_offset = 0;
 		for (unsigned int i = 0; data_offset < total_size; i++)
 		{
-			const unsigned int level = std::min(i, level_count - 1);
+			const unsigned int level = i % level_count;
 			const unsigned int w = std::max(1u, width >> level);
 			const unsigned int h = std::max(1u, height >> level);
 
@@ -503,26 +437,35 @@ namespace iwi
 		const auto bytes = file.read_bytes(file.size());
 		file.close();
 
-		iwx::GfxImageFileHeader header{};
-		if (!convert_header(name, bytes, header))
+		const auto source = read_image(name, bytes);
+		if (!source)
 		{
 			return nullptr;
 		}
 
 		ZONETOOL_INFO("Parsing IWI image \"%s\", version (%i)", name.data(), static_cast<int>(bytes[3]));
 
-		switch (header.flags & iwx::IMG_FLAG_MAPTYPE_MASK)
+		if (source->map_type != MAPTYPE_2D && source->map_type != MAPTYPE_CUBE)
 		{
-		case iwx::IMG_FLAG_MAPTYPE_CUBE:
-			return parse_cube(name, header, bytes, memory, image);
-		case iwx::IMG_FLAG_MAPTYPE_3D:
-			ZONETOOL_ERROR("3D IWI files are not supported yet! (%s.iwi)", name.data());
+			ZONETOOL_ERROR("%s IWI files are not supported yet! (%s.iwi)", source->map_type == MAPTYPE_3D ? "3D" : "1D", name.data());
 			return nullptr;
-		case iwx::IMG_FLAG_MAPTYPE_1D:
-			ZONETOOL_ERROR("1D IWI files are not supported yet! (%s.iwi)", name.data());
-			return nullptr;
-		default:
-			return parse_2d(name, header, bytes, memory, image);
 		}
+
+		const auto is_expanded = is_bitmap_format(source->format) && source->format != IMG_FORMAT_BITMAP_ALPHA;
+		const auto pixel_count = source->pixels.size() / bitmap_channel_count(source->format);
+
+		image->name = memory->duplicate_string(name);
+		image->imageFormat = dxgi_format_from_iwi(source->format);
+		image->mapType = source->map_type;
+		image->flags = source->flags;
+		image->width = static_cast<unsigned short>(source->width);
+		image->height = static_cast<unsigned short>(source->height);
+		image->depth = static_cast<unsigned short>(source->depth);
+		image->numElements = 1;
+		image->levelCount = static_cast<unsigned char>(source->level_count);
+		image->dataLen = static_cast<unsigned int>(is_expanded ? 4 * pixel_count : source->pixels.size());
+		image->pixelData = memory->allocate<unsigned char>(image->dataLen);
+		convert_bitmap_pixels(source->format, source->pixels.data(), image->pixelData, pixel_count);
+		return image;
 	}
 }

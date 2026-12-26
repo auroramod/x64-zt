@@ -223,15 +223,22 @@ namespace iwi::wavelet
 		}
 	}
 
-	// decodes the top mip level of a wavelet-compressed image into `channels` bytes
-	// per pixel (file channel order). returns an empty vector when the image cannot
+	// decodes a wavelet-compressed image into `channels` bytes per pixel (file channel
+	// order), largest mip level first. returns an empty vector when the image cannot
 	// be decoded (the codec requires a full mip chain).
-	inline std::vector<std::uint8_t> decode_image(const std::uint8_t* data, const std::size_t size,
+	inline std::vector<std::uint8_t> decode_levels(const std::uint8_t* data, const std::size_t size,
 		const unsigned int width, const unsigned int height, const unsigned int channels, const unsigned int mip_count)
 	{
 		bit_reader reader{data, size};
 		bool reader_initialized = false;
 
+		std::size_t level_offset = 0;
+		for (unsigned int level = 0; level < mip_count; level++)
+		{
+			level_offset += static_cast<std::size_t>(channels) * std::max(width >> level, 1u) * std::max(height >> level, 1u);
+		}
+
+		std::vector<std::uint8_t> levels(level_offset);
 		std::vector<std::uint8_t> previous;
 		for (int level = static_cast<int>(mip_count) - 1; level >= 0; level--)
 		{
@@ -256,9 +263,22 @@ namespace iwi::wavelet
 
 			std::vector<std::uint8_t> current(channels * w * h);
 			decompress_level(previous.data(), current.data(), w, h, channels, reader);
+			level_offset -= current.size();
+			std::ranges::copy(current, levels.begin() + level_offset);
 			previous = std::move(current);
 		}
 
-		return previous;
+		return levels;
+	}
+
+	inline std::vector<std::uint8_t> decode_image(const std::uint8_t* data, const std::size_t size,
+		const unsigned int width, const unsigned int height, const unsigned int channels, const unsigned int mip_count)
+	{
+		auto pixels = decode_levels(data, size, width, height, channels, mip_count);
+		if (!pixels.empty())
+		{
+			pixels.resize(static_cast<std::size_t>(channels) * width * height);
+		}
+		return pixels;
 	}
 }
