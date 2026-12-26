@@ -2,11 +2,13 @@
 
 #include "../include.hpp"
 #include "material.hpp"
+#include "native_material.hpp"
 
 #include <iw9/zone/loader.hpp>
 
 #include <game.hpp>
 #include <io/game_files.hpp>
+#include <utils/flags.hpp>
 
 namespace zonetool::jup
 {
@@ -19,7 +21,7 @@ namespace zonetool::iw9::converter::jup::material
 	{
 		namespace target = zonetool::jup;
 
-		// TODO: replace the stock JUP techsets with a native techset port
+		// TODO: replace the remaining stock JUP techsets with native shaders
 		const std::pair<const char*, const char*> control_maps[] =
 		{
 			{"mp_fort", "mp_jup_fort"},
@@ -30,8 +32,6 @@ namespace zonetool::iw9::converter::jup::material
 			{"ingame_shared_mp", "ingame_shared_mp"},
 			{"global_shared_mp", "global_shared_mp"},
 		};
-
-		using constant_value = std::array<float, 4>;
 
 		template <typename T>
 		struct slot_value
@@ -60,13 +60,13 @@ namespace zonetool::iw9::converter::jup::material
 			std::vector<constant_slot> constants;
 			std::string signature;
 			std::string slot_signature;
-			std::array<char, sizeof(target::Material::unknown48)> unknown48;
+			target::MaterialBufferLayout buffer_layout;
 		};
 
 		struct techset_route
 		{
 			std::uint64_t techset;
-			std::array<char, sizeof(target::Material::unknown48)> unknown48;
+			target::MaterialBufferLayout buffer_layout;
 			std::map<unsigned char, unsigned char> texture_slots;
 			std::map<unsigned char, unsigned char> constant_slots;
 			std::map<unsigned char, std::uint64_t> default_textures;
@@ -78,6 +78,7 @@ namespace zonetool::iw9::converter::jup::material
 			std::unordered_map<std::uint64_t, techset_route> techsets;
 			std::unordered_map<std::string, std::uint64_t> full_signatures;
 			std::unordered_map<std::string, std::uint64_t> slot_signatures;
+			donor_materials donors;
 		};
 
 		std::unordered_set<std::uint64_t> used_techsets;
@@ -132,9 +133,8 @@ namespace zonetool::iw9::converter::jup::material
 
 		std::string full_signature(const Material* material)
 		{
-			return std::format("{}|{}|{}|{}|{}|{}|{}|{}|{}", slot_signature(material), static_cast<unsigned int>(material->unknown10), material->cameraRegion,
-				material->sortKey, material->unknown16, material->unknown17, std::string_view(material->unknown40, sizeof(material->unknown40)),
-				material->unknown58, material->unknown5C);
+			return std::format("{}|{}|{}|{}|{}|{}|{}", slot_signature(material), static_cast<unsigned int>(material->unknown10), material->cameraRegion,
+				material->sortKey, material->unknown16, material->unknown17, material->unknown5C);
 		}
 
 		control_material make_control_material(const Material* material)
@@ -162,7 +162,7 @@ namespace zonetool::iw9::converter::jup::material
 		{
 			control_material control{};
 			control.techset = union_asset_hash(material);
-			std::memcpy(control.unknown48.data(), material->unknown48, control.unknown48.size());
+			control.buffer_layout = material->bufferLayout;
 			for (auto i = 0; material->unknown28 && i < material->unknown18Count; i++)
 			{
 				const auto entry = material->unknown28[i];
@@ -408,7 +408,7 @@ namespace zonetool::iw9::converter::jup::material
 
 				techset_route route{};
 				route.techset = vote.target_material->techset;
-				route.unknown48 = vote.target_material->unknown48;
+				route.buffer_layout = vote.target_material->buffer_layout;
 				make_slot_route(vote.textures, texture_moves, route.texture_slots, route.default_textures);
 				make_slot_route(vote.constants, constant_moves, route.constant_slots, route.default_constants);
 				routes.techsets.emplace(techset, std::move(route));
@@ -421,6 +421,52 @@ namespace zonetool::iw9::converter::jup::material
 					routes.full_signatures.emplace(material.signature, material.techset);
 					routes.slot_signatures.emplace(material.slot_signature, material.techset);
 				}
+			}
+		}
+
+		void add_donors(donor_materials& donors, const std::unordered_map<std::uint64_t, control_material>& materials)
+		{
+			std::unordered_map<std::uint64_t, std::vector<const control_material*>> techsets;
+			for (const auto& material : materials | std::views::values)
+			{
+				techsets[material.techset].emplace_back(&material);
+			}
+
+			for (const auto& [techset, users] : techsets)
+			{
+				if (donors.contains(techset))
+				{
+					continue;
+				}
+
+				std::map<unsigned char, std::map<std::uint64_t, int>> textures;
+				std::map<unsigned char, std::map<constant_value, int>> constants;
+				for (const auto* material : users)
+				{
+					for (const auto& [slot, value] : material->textures)
+					{
+						textures[slot][value]++;
+					}
+
+					for (const auto& [slot, value] : material->constants)
+					{
+						constants[slot][value]++;
+					}
+				}
+
+				donor_material donor{};
+				donor.unknown28 = std::to_array(users.front()->buffer_layout.unknown28);
+				for (const auto& [slot, votes] : textures)
+				{
+					donor.textures.emplace(slot, *majority(votes));
+				}
+
+				for (const auto& [slot, votes] : constants)
+				{
+					donor.constants.emplace(slot, *majority(votes));
+				}
+
+				donors.emplace(techset, std::move(donor));
 			}
 		}
 
@@ -439,6 +485,7 @@ namespace zonetool::iw9::converter::jup::material
 				}
 
 				add_routes(routes, source, converted);
+				add_donors(routes.donors, converted);
 			}
 
 			return routes;
@@ -448,6 +495,11 @@ namespace zonetool::iw9::converter::jup::material
 		{
 			static const auto routes = load_routes();
 			return routes;
+		}
+
+		bool has_control_techset(const Material* asset)
+		{
+			return routes().techsets.contains(union_asset_hash(asset));
 		}
 
 		const techset_route* find_route(const Material* asset)
@@ -477,22 +529,8 @@ namespace zonetool::iw9::converter::jup::material
 			return image;
 		}
 
-		void convert_textures(const Material* asset, const techset_route& route, target::Material* converted, utils::memory::allocator& allocator)
+		void set_textures(const std::map<unsigned char, std::uint64_t>& slots, target::Material* converted, utils::memory::allocator& allocator)
 		{
-			std::map<unsigned char, std::uint64_t> slots(route.default_textures);
-			for (auto i = 0; asset->textureTable && i < asset->textureCount; i++)
-			{
-				const auto& texture = asset->textureTable[i];
-				const auto slot = route.texture_slots.find(texture.index);
-				if (slot == route.texture_slots.end())
-				{
-					ZONETOOL_WARNING("material \"%s\": texture slot %u has no JUP slot and is dropped", xhash_name(asset->name).data(), texture.index);
-					continue;
-				}
-
-				slots[slot->second] = texture.image ? hash_value(texture.image->name.value) : 0;
-			}
-
 			std::vector<std::uint64_t> images;
 			std::vector<unsigned short> entries;
 			for (const auto& [slot, image] : slots)
@@ -515,6 +553,25 @@ namespace zonetool::iw9::converter::jup::material
 			{
 				converted->textureTable[i] = image_reference(images[i], allocator);
 			}
+		}
+
+		void convert_textures(const Material* asset, const techset_route& route, target::Material* converted, utils::memory::allocator& allocator)
+		{
+			std::map<unsigned char, std::uint64_t> slots(route.default_textures);
+			for (auto i = 0; asset->textureTable && i < asset->textureCount; i++)
+			{
+				const auto& texture = asset->textureTable[i];
+				const auto slot = route.texture_slots.find(texture.index);
+				if (slot == route.texture_slots.end())
+				{
+					ZONETOOL_WARNING("material \"%s\": texture slot %u has no JUP slot and is dropped", xhash_name(asset->name).data(), texture.index);
+					continue;
+				}
+
+				slots[slot->second] = texture.image ? hash_value(texture.image->name.value) : 0;
+			}
+
+			set_textures(slots, converted, allocator);
 		}
 
 		constant_value repack_constant_28(const vec4_t& literal, const constant_value& jup_default) // TODO: survey only (1787 of 1907)
@@ -546,28 +603,8 @@ namespace zonetool::iw9::converter::jup::material
 			return std::bit_cast<constant_value>(packed);
 		}
 
-		void convert_constants(const Material* asset, const techset_route& route, target::Material* converted, utils::memory::allocator& allocator)
+		void set_constants(const std::map<unsigned char, constant_value>& slots, target::Material* converted, utils::memory::allocator& allocator)
 		{
-			std::map<unsigned char, constant_value> slots(route.default_constants);
-			for (auto i = 0; asset->constantTable && i < asset->constantCount; i++)
-			{
-				const auto& constant = asset->constantTable[i];
-				const auto slot = route.constant_slots.find(constant.index);
-				if (slot == route.constant_slots.end() && constant.index == 28 && slots.contains(36))
-				{
-					slots[36] = repack_constant_28(constant.literal, slots[36]);
-					continue;
-				}
-
-				if (slot == route.constant_slots.end())
-				{
-					ZONETOOL_WARNING("material \"%s\": constant slot %u has no JUP slot and is dropped", xhash_name(asset->name).data(), constant.index);
-					continue;
-				}
-
-				slots[slot->second] = repack_constant(constant.index, constant.literal);
-			}
-
 			std::vector<constant_value> values;
 			std::vector<unsigned short> entries;
 			for (const auto& [slot, value] : slots)
@@ -591,12 +628,146 @@ namespace zonetool::iw9::converter::jup::material
 				std::ranges::copy(values[i], converted->constantTable[i]);
 			}
 		}
+
+		void convert_constants(const Material* asset, const techset_route& route, target::Material* converted, utils::memory::allocator& allocator)
+		{
+			std::map<unsigned char, constant_value> slots(route.default_constants);
+			for (auto i = 0; asset->constantTable && i < asset->constantCount; i++)
+			{
+				const auto& constant = asset->constantTable[i];
+				const auto slot = route.constant_slots.find(constant.index);
+				if (slot == route.constant_slots.end() && constant.index == 28 && slots.contains(36))
+				{
+					slots[36] = repack_constant_28(constant.literal, slots[36]);
+					continue;
+				}
+
+				if (slot == route.constant_slots.end())
+				{
+					ZONETOOL_WARNING("material \"%s\": constant slot %u has no JUP slot and is dropped", xhash_name(asset->name).data(), constant.index);
+					continue;
+				}
+
+				slots[slot->second] = repack_constant(constant.index, constant.literal);
+			}
+
+			set_constants(slots, converted, allocator);
+		}
+
+		unsigned char get_lighting_constant(const unsigned char slot)
+		{
+			return slot >= 28 ? slot + 8 : slot;
+		}
+
+		unsigned char get_lighting_texture(const unsigned char slot)
+		{
+			switch (slot)
+			{
+			case 66:
+				return 68;
+			case 76:
+				return 84;
+			default:
+				return slot;
+			}
+		}
+
+		void set_buffer_layout(const native_material& native, target::Material* converted)
+		{
+			auto& layout = converted->bufferLayout;
+			for (const auto slot : native.route.layout.constants)
+			{
+				layout.constantMask[slot / 32] |= 0x80000000u >> (slot % 32);
+			}
+
+			for (const auto slot : native.route.layout.textures)
+			{
+				layout.textureMask[slot / 32] |= 0x80000000u >> (slot % 32);
+			}
+
+			layout.size = static_cast<unsigned int>(sizeof(target::MaterialBufferLayout::constantMask) + sizeof(target::MaterialBufferLayout::textureMask)
+				+ native.route.layout.constants.size() * sizeof(constant_value) + native.route.layout.textures.size() * sizeof(std::uint32_t));
+			std::ranges::copy(native.donor->unknown28, layout.unknown28);
+		}
+
+		void convert_native_slots(const Material* asset, const native_material& native, target::Material* converted, utils::memory::allocator& allocator)
+		{
+			auto constants = native.donor->constants;
+			auto textures = native.donor->textures;
+			for (const auto slot : native.route.layout.textures)
+			{
+				textures.try_emplace(slot, 0);
+			}
+
+			for (const auto slot : native.route.constants | std::views::values)
+			{
+				constants[slot] = {};
+			}
+
+			for (auto i = 0; asset->constantTable && i < asset->constantCount; i++)
+			{
+				const auto& constant = asset->constantTable[i];
+				const auto slot = get_lighting_constant(constant.index);
+				if (const auto entry = constants.find(slot); entry != constants.end())
+				{
+					entry->second = constant.index == 28 ? repack_constant_28(constant.literal, entry->second) : repack_constant(constant.index, constant.literal);
+				}
+			}
+
+			for (auto i = 0; asset->textureTable && i < asset->textureCount; i++)
+			{
+				const auto& texture = asset->textureTable[i];
+				if (const auto entry = textures.find(get_lighting_texture(texture.index)); entry != textures.end())
+				{
+					entry->second = texture.image ? hash_value(texture.image->name.value) : 0;
+				}
+			}
+
+			for (auto i = 0; asset->constantTable && i < asset->constantCount; i++)
+			{
+				const auto& constant = asset->constantTable[i];
+				if (native.route.constants.contains(constant.index))
+				{
+					constants[native.route.constants.at(constant.index)] = to_constant_value(constant.literal);
+				}
+			}
+
+			for (auto i = 0; asset->textureTable && i < asset->textureCount; i++)
+			{
+				const auto& texture = asset->textureTable[i];
+				if (native.route.textures.contains(texture.index))
+				{
+					textures[native.route.textures.at(texture.index)] = texture.image ? hash_value(texture.image->name.value) : 0;
+				}
+			}
+
+			set_textures(textures, converted, allocator);
+			set_constants(constants, converted, allocator);
+			set_buffer_layout(native, converted);
+		}
+
+		const native_material* find_native(const Material* asset)
+		{
+			if (asset->unknown10 == MATERIAL_UNKNOWN10_DECAL_VOLUME || has_control_techset(asset) || utils::flags::has_flag("stock_techsets"))
+			{
+				return nullptr;
+			}
+
+			std::vector<std::string> zones;
+			for (const auto& control_map : control_maps)
+			{
+				zones.emplace_back("techsets_"s + control_map.second);
+			}
+
+			return find_native_material(asset, routes().donors, zones);
+		}
 	}
 
 	zonetool::jup::Material* convert(Material* asset, utils::memory::allocator& allocator)
 	{
-		const auto* route = find_route(asset);
-		if (!route)
+		const auto* native = find_native(asset);
+		const auto* route = native ? nullptr : find_route(asset);
+		if (!native && !route)
 		{
 			ZONETOOL_WARNING("material \"%s\": no JUP techset for \"%s\"", xhash_name(asset->name).data(),
 				xhash_name({union_asset_hash(asset)}).data());
@@ -623,13 +794,23 @@ namespace zonetool::iw9::converter::jup::material
 		else
 		{
 			converted->techniqueSet = allocator.allocate<target::MaterialTechniqueSet>();
-			converted->techniqueSet->name.value = route->techset;
+			converted->techniqueSet->name.value = native ? native->techset : route->techset;
+		}
+
+		if (native)
+		{
+			convert_native_slots(asset, *native, converted, allocator);
+			return converted;
+		}
+
+		if (converted->unknown10 != target::MATERIAL_UNKNOWN10_DECAL_VOLUME)
+		{
 			used_techsets.emplace(route->techset);
 		}
 
 		convert_textures(asset, *route, converted, allocator);
 		convert_constants(asset, *route, converted, allocator);
-		std::memcpy(converted->unknown48, route->unknown48.data(), route->unknown48.size());
+		converted->bufferLayout = route->buffer_layout;
 		return converted;
 	}
 
@@ -654,6 +835,7 @@ namespace zonetool::iw9::converter::jup::material
 	void dump_control_techsets()
 	{
 		dumped_materials.clear();
+		finish_native_materials();
 		if (used_techsets.empty())
 		{
 			return;

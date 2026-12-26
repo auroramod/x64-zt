@@ -28,20 +28,7 @@ namespace zonetool::iw8::converter::iw9::material
 
 	dxil::value_set material_reader::slice(const std::vector<std::string>& roots) const
 	{
-		dxil::value_set values;
-		auto pending = roots;
-		while (!pending.empty())
-		{
-			const auto value = this->resolve(pending.back());
-			pending.pop_back();
-			const auto* entry = this->function.find(value);
-			if (entry && values.emplace(value).second)
-			{
-				pending.insert(pending.end(), entry->operands.begin(), entry->operands.end());
-			}
-		}
-
-		return values;
+		return dxil::collect_values(this->function, roots, [this](const std::string& value) { return this->resolve(value); });
 	}
 
 	namespace
@@ -49,25 +36,18 @@ namespace zonetool::iw8::converter::iw9::material
 		constexpr std::string_view zero = "0.000000e+00";
 		constexpr std::string_view one = "1.000000e+00";
 
+		using dxil::find_coverage;
+		using dxil::find_decal_mask_block;
+		using dxil::for_each_instruction;
 		using dxil::function_text;
 		using dxil::instruction;
+		using dxil::is_normal_length;
+		using dxil::read_surface_values;
 		using dxil::value_set;
 
 		[[noreturn]] void unsupported(const std::string& what)
 		{
 			throw std::runtime_error(what);
-		}
-
-		template <typename T>
-		void for_each_instruction(const function_text& function, T&& callback)
-		{
-			for (const auto& block : function.blocks)
-			{
-				for (const auto& entry : block.instructions)
-				{
-					callback(entry);
-				}
-			}
 		}
 
 		bool contains(const instruction& entry, const std::string_view text)
@@ -83,17 +63,6 @@ namespace zonetool::iw8::converter::iw9::material
 		bool is_arithmetic(const instruction* entry)
 		{
 			return entry && (entry->operation == "fadd" || entry->operation == "fsub" || entry->operation == "fmul");
-		}
-
-		std::vector<const instruction*> get_users(const function_text& function, const std::string& value)
-		{
-			std::vector<const instruction*> users;
-			if (const auto entry = function.users.find(value); entry != function.users.end())
-			{
-				std::ranges::copy_if(entry->second, std::back_inserter(users), [](const instruction* user) { return !user->result.empty(); });
-			}
-
-			return users;
 		}
 
 		const instruction* find_first(const function_text& function, const std::string_view argument)
@@ -115,21 +84,6 @@ namespace zonetool::iw8::converter::iw9::material
 			}
 
 			return entry->arguments.at(1);
-		}
-
-		bool is_normal_length(const function_text& function, const instruction& entry)
-		{
-			constexpr std::string_view normal_scale = "0x3FE3333340000000";
-			if (!entry.is_call("dot2.f32") || entry.argument(1) != entry.argument(3) || entry.argument(2) != entry.argument(4))
-			{
-				return false;
-			}
-
-			return std::ranges::any_of(get_users(function, entry.result), [&](const instruction* user)
-			{
-				return contains(*user, normal_scale) || (user->operation == "fsub"
-					&& std::ranges::any_of(get_users(function, user->result), [&](const instruction* next) { return contains(*next, normal_scale); }));
-			});
 		}
 
 		void find_metal_and_albedo(const function_text& function, material_roles& roles)
@@ -157,11 +111,11 @@ namespace zonetool::iw8::converter::iw9::material
 			}
 
 			std::vector<std::string> albedo;
-			for (const auto* saturated : get_users(function, biased->result))
+			for (const auto* saturated : dxil::find_users(function, biased->result))
 			{
-				for (const auto* scaled : is_unary(saturated, "7") ? get_users(function, saturated->result) : std::vector<const instruction*>{})
+				for (const auto* scaled : is_unary(saturated, "7") ? dxil::find_users(function, saturated->result) : std::vector<const instruction*>{})
 				{
-					for (const auto* used : is_arithmetic(scaled) && contains(*scaled, "0x3FF1C71C") ? get_users(function, scaled->result) : std::vector<const instruction*>{})
+					for (const auto* used : is_arithmetic(scaled) && contains(*scaled, "0x3FF1C71C") ? dxil::find_users(function, scaled->result) : std::vector<const instruction*>{})
 					{
 						if (used->is_call("tertiary.f32") && used->argument(1) == scaled->result)
 						{
@@ -339,7 +293,7 @@ namespace zonetool::iw8::converter::iw9::material
 				auto value = entry.result;
 				for (auto step = 0; step < 7; step++)
 				{
-					const auto users = get_users(function, value);
+					const auto users = dxil::find_users(function, value);
 					if (users.empty())
 					{
 						return;
@@ -419,123 +373,6 @@ namespace zonetool::iw8::converter::iw9::material
 			return roles;
 		}
 
-		std::size_t find_last_role_block(const function_text& function, const material_roles& roles)
-		{
-			const auto dominators = function.read_dominators();
-			std::size_t last = 0;
-			for (const auto* value : roles.values())
-			{
-				const auto* entry = function.find(*value);
-				if (entry && std::ranges::count(dominators[entry->block], true) > std::ranges::count(dominators[last], true))
-				{
-					last = entry->block;
-				}
-			}
-
-			for (const auto* value : roles.values())
-			{
-				const auto* entry = function.find(*value);
-				if (entry && !dominators[last][entry->block])
-				{
-					unsupported("a material value is conditional");
-				}
-			}
-
-			return last;
-		}
-
-		std::vector<std::size_t> find_region(const function_text& function, const std::size_t last)
-		{
-			std::set<std::size_t> region{last};
-			for (auto changed = true; changed;)
-			{
-				changed = false;
-				for (std::size_t i = 0; i < function.blocks.size(); i++)
-				{
-					changed |= std::ranges::any_of(function.blocks[i].successors, [&](const std::size_t next) { return region.contains(next); })
-						&& region.emplace(i).second;
-				}
-			}
-
-			for (const auto block : region)
-			{
-				if (block != last && std::ranges::any_of(function.blocks[block].successors, [&](const std::size_t next) { return !region.contains(next); }))
-				{
-					unsupported("the material region has an exit");
-				}
-			}
-
-			return {region.begin(), region.end()};
-		}
-
-		std::map<std::size_t, std::set<std::size_t>> find_branch_spans(const function_text& function, const std::vector<std::size_t>& region, const std::size_t last)
-		{
-			const std::set<std::size_t> all(region.begin(), region.end());
-			std::map<std::size_t, std::set<std::size_t>> post_dominators;
-			for (const auto block : region)
-			{
-				post_dominators[block] = block == last ? std::set{last} : all;
-			}
-
-			for (auto changed = true; changed;)
-			{
-				changed = false;
-				for (const auto block : region | std::views::reverse)
-				{
-					if (block == last)
-					{
-						continue;
-					}
-
-					auto merged = all;
-					for (const auto next : function.blocks[block].successors)
-					{
-						std::erase_if(merged, [&](const std::size_t entry) { return !post_dominators[next].contains(entry); });
-					}
-
-					merged.emplace(block);
-					if (merged != post_dominators[block])
-					{
-						post_dominators[block] = std::move(merged);
-						changed = true;
-					}
-				}
-			}
-
-			std::map<std::size_t, std::set<std::size_t>> spans;
-			for (const auto block : region)
-			{
-				const auto& successors = function.blocks[block].successors;
-				if (block == last || std::set(successors.begin(), successors.end()).size() < 2)
-				{
-					continue;
-				}
-
-				auto merge = last;
-				for (const auto candidate : post_dominators[block])
-				{
-					if (candidate != block && post_dominators[candidate].size() > post_dominators[merge].size())
-					{
-						merge = candidate;
-					}
-				}
-
-				auto& span = spans[block];
-				auto pending = successors;
-				while (!pending.empty())
-				{
-					const auto next = pending.back();
-					pending.pop_back();
-					if (span.emplace(next).second && next != merge)
-					{
-						pending.insert(pending.end(), function.blocks[next].successors.begin(), function.blocks[next].successors.end());
-					}
-				}
-			}
-
-			return spans;
-		}
-
 		void find_values(const material_reader& reader, material_shader& shader)
 		{
 			const auto& function = reader.function;
@@ -545,40 +382,13 @@ namespace zonetool::iw8::converter::iw9::material
 				*value = reader.resolve(*value);
 			}
 
-			shader.last_block = find_last_role_block(function, shader.roles);
-			shader.blocks = find_region(function, shader.last_block);
-			const auto spans = find_branch_spans(function, shader.blocks, shader.last_block);
-
 			std::vector<std::string> roots;
 			for (const auto* value : shader.roles.values())
 			{
 				roots.emplace_back(*value);
 			}
 
-			shader.values = reader.slice(roots);
-			for (auto changed = true; changed;)
-			{
-				changed = false;
-				std::set<std::size_t> phi_blocks;
-				for (const auto& value : shader.values)
-				{
-					const auto* entry = function.find(value);
-					if (entry->operation == "phi")
-					{
-						phi_blocks.emplace(entry->block);
-					}
-				}
-
-				for (const auto& [block, span] : spans)
-				{
-					if (std::ranges::any_of(phi_blocks, [&](const std::size_t phi) { return span.contains(phi); }) && shader.live_branches.emplace(block).second)
-					{
-						shader.values.merge(reader.slice(function.blocks[block].instructions.back().operands));
-						changed = true;
-					}
-				}
-			}
-
+			static_cast<dxil::code_slice&>(shader) = dxil::slice_values(function, roots, [&](const std::string& value) { return reader.resolve(value); });
 			for_each_instruction(function, [&](const instruction& entry)
 			{
 				if (const auto resolved = reader.resolve(entry.result); resolved != entry.result)
@@ -1322,75 +1132,6 @@ namespace zonetool::iw8::converter::iw9::material
 			}
 
 			shader.material_offset = std::ranges::max_element(offsets, {}, &std::pair<const std::string, int>::second)->first;
-		}
-
-		std::size_t find_decal_mask_block(const function_text& function)
-		{
-			for (const auto& block : function.blocks)
-			{
-				for (const auto& entry : block.instructions)
-				{
-					if (entry.operation == "and" && entry.argument(1) == "1023")
-					{
-						return entry.block;
-					}
-				}
-			}
-
-			unsupported("the lighting shader has no decal loop");
-		}
-
-		std::vector<std::string> read_surface_values(const function_text& function, const std::size_t mask_block)
-		{
-			const auto& block = function.blocks[mask_block];
-			for (const auto successor : block.successors)
-			{
-				if (successor == mask_block + 1)
-				{
-					continue;
-				}
-
-				std::vector<std::string> values;
-				for (const auto& entry : function.blocks[successor].instructions)
-				{
-					const auto input = std::ranges::find(entry.inputs, block.name, &dxil::phi_input::block);
-					if (input != entry.inputs.end())
-					{
-						values.emplace_back(input->value);
-					}
-				}
-
-				return values;
-			}
-
-			return {};
-		}
-
-		std::string find_coverage(const function_text& function, const std::size_t mask_block)
-		{
-			std::string coverage;
-			for_each_instruction(function, [&](const instruction& entry)
-			{
-				const auto has_value = [&](const std::string_view value)
-				{
-					return std::ranges::contains(entry.inputs, value, &dxil::phi_input::value);
-				};
-
-				const auto constant = std::ranges::all_of(entry.inputs, [](const dxil::phi_input& input) { return input.value == zero || input.value == one; });
-				if (entry.block > mask_block || !constant || !has_value(zero) || !has_value(one))
-				{
-					return;
-				}
-
-				if (!coverage.empty())
-				{
-					unsupported("the lighting shader has more than one surface coverage");
-				}
-
-				coverage = entry.result;
-			});
-
-			return coverage;
 		}
 
 		void find_lighting_roles(lighting_shader& shader)

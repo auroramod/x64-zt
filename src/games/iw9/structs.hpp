@@ -4677,6 +4677,12 @@ namespace zonetool::iw9
 		MTL_TYPE_INFO_CARRIER = 0x800000,
 	};
 
+	enum MaterialTechniqueSlot : std::uint32_t
+	{
+		TECHNIQUE_SLOT_LIT = 21,
+		TECHNIQUE_SLOT_LIT_LAST = 24,
+	};
+
 	enum MaterialTechniqueType : std::uint32_t
 	{
 		TECHNIQUE_FIRST = 0x0,

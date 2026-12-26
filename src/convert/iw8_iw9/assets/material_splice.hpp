@@ -1,6 +1,6 @@
 #pragma once
 
-#include <formats/dxil_text.hpp>
+#include <formats/dxil_slice.hpp>
 
 namespace zonetool::iw8::converter::iw9::material
 {
@@ -38,16 +38,12 @@ namespace zonetool::iw8::converter::iw9::material
 		dxil::value_set slice(const std::vector<std::string>& roots) const;
 	};
 
-	struct material_shader
+	struct material_shader : dxil::code_slice
 	{
 		std::unique_ptr<dxil::function_text> function;
 		material_roles roles;
-		dxil::value_set values;
 		dxil::value_map aliases;
 		std::unordered_map<std::string, std::string> handles;
-		std::vector<std::size_t> blocks;
-		std::unordered_set<std::size_t> live_branches;
-		std::size_t last_block;
 		std::map<unsigned short, unsigned short> texture_ids; // register, material texture
 		std::map<unsigned short, unsigned short> constant_ids; // cb3 row, material constant
 		std::vector<material_slot> textures;

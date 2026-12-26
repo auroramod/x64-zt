@@ -396,7 +396,7 @@ namespace zonetool::jup::converter::t10::material
 			target::Material converted{};
 			copy_common_fields(asset, converted);
 			converted.unknown10 = target::MATERIAL_UNKNOWN10_DECAL_VOLUME;
-			std::memcpy(&converted.bufferLayout, asset->unknown48, sizeof(converted.bufferLayout));
+			std::memcpy(&converted.bufferLayout, &asset->bufferLayout, sizeof(converted.bufferLayout));
 			if (asset->decalVolumeMaterial)
 			{
 				converted.decalVolumeMaterial = name_reference<target::GfxDecalVolumeMaterial>(asset->decalVolumeMaterial->name.value, allocator);

@@ -28,7 +28,7 @@ namespace zonetool::cli
 			option{"-dump_shaders", "writes the DXIL of each technique to techsets/<stage>/ (jup, t10 and sat)"},
 			option{"-castdump", "writes .cast next to each xmodel/xanim"},
 			option{"-lambert", "uses stock lambert techsets (iw8 -> iw7)"},
-			option{"-stock_techsets", "uses stock techsets instead of the source shaders (iw8 -> iw9)"},
+			option{"-stock_techsets", "uses stock techsets instead of the source shaders (iw8 -> iw9 -> jup)"},
 			option{"-max_image_size <n>", "limits images to pixels on the longest side (H1 -> IW7 and IW7+ only)"},
 			option{"-no_gpu", "compresses BC6H and BC7 images on CPU (iw7 -> iw8)"},
 			option{"-convert_only <type>", "converts only one asset group (e.g. fx for t7 -> iw7)"},

@@ -5615,6 +5615,14 @@ namespace zonetool::jup
 		GfxShaderLoadDefFlags flags;
 	}; assert_sizeof(GfxShaderLoadDef, 0x10);
 
+	struct GfxShaderProgramHeader
+	{
+		std::uint64_t unknown0;
+		std::uint64_t program; // -4: data follows
+		unsigned int programSize;
+		unsigned int unknown14;
+	}; assert_sizeof(GfxShaderProgramHeader, 0x18);
+
 	struct MaterialShaderProgram
 	{
 		void* shader;
@@ -5715,8 +5723,8 @@ namespace zonetool::jup
 
 	enum MaterialShaderStageFlags : std::uint8_t
 	{
-		MTL_SHADER_STAGE_VS = 0x2,
-		MTL_SHADER_STAGE_PS = 0x10,
+		MTL_SHADER_STAGE_VS = 0x1,
+		MTL_SHADER_STAGE_PS = 0x2,
 	};
 
 	enum ShaderCodeConstants : std::uint16_t
@@ -5854,6 +5862,12 @@ namespace zonetool::jup
 	struct TechniqueMask
 	{
 		unsigned __int64 mask[2];
+	};
+
+	enum MaterialTechniqueSlot : std::uint32_t
+	{
+		TECHNIQUE_SLOT_LIT = 22,
+		TECHNIQUE_SLOT_LIT_LAST = 27,
 	};
 
 	enum MaterialTechniqueSetFlags : std::uint64_t
@@ -6072,6 +6086,14 @@ namespace zonetool::jup
 		MATERIAL_UNKNOWN10_DECAL_VOLUME = 0x800000,
 	};
 
+	struct MaterialBufferLayout
+	{
+		std::uint32_t constantMask[5]; // MSB first
+		std::uint32_t textureMask[4];
+		unsigned int size;
+		unsigned int unknown28[2];
+	}; assert_sizeof(MaterialBufferLayout, 0x30);
+
 	struct Material
 	{
 		XHash name;
@@ -6097,7 +6119,7 @@ namespace zonetool::jup
 		GfxImage** textureTable;
 		unsigned short* unknown38;
 		vec4_t* constantTable;
-		char unknown48[0x30];
+		MaterialBufferLayout bufferLayout;
 	}; assert_sizeof(Material, 0x78);
 	assert_offsetof(Material, textureCount, 0x1B);
 	assert_offsetof(Material, techniqueSet, 0x20);
