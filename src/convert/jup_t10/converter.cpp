@@ -29,7 +29,7 @@ namespace zonetool::jup::converter::t10
 				return 0;
 			}
 			if (type == "lightdef" || type == "decalvolumematerial" || type == "physicsasset" ||
-				type == "soundbank" || type == "soundbanktransient" || type == "gradingclut")
+				type == "soundbank" || type == "soundbanktransient" || type == "gradingclut" || type == "volumetriccloud")
 			{
 				return 1;
 			}
@@ -309,6 +309,9 @@ namespace zonetool::convert::jup_t10
 				break;
 			case source::ASSET_TYPE_IMPACTTYPETOIMPACTFXTABLE:
 				target::impactfx::dump(header_as<source::ImpactTypeToImpactFxTable>(header));
+				break;
+			case source::ASSET_TYPE_VOLUMETRICCLOUD:
+				target::volumetriccloud::dump(header_as<source::VolumetricCloud>(header));
 				break;
 			case source::ASSET_TYPE_SURFACE_FX:
 				target::impactfx::dump(header_as<source::SurfaceFxTable>(header));

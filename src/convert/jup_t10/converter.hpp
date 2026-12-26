@@ -11,6 +11,7 @@
 #include "assets/mapents.hpp"
 #include "assets/fxworld.hpp"
 #include "assets/streaminginfo.hpp"
+#include "assets/volumetriccloud.hpp"
 #include "assets/dynentitylist.hpp"
 #include "assets/impactfx.hpp"
 #include "assets/keyvaluepairs.hpp"

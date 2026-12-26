@@ -3,6 +3,7 @@
 #include "../include.hpp"
 #include "gfxworld.hpp"
 #include "gfximage.hpp"
+#include "volumetriccloud.hpp"
 #include "gradinglut.hpp"
 #include "material.hpp"
 #include "xsurface.hpp"
@@ -1637,6 +1638,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 
 			data->weather.volumeCount = 1;
 			data->weather.volumes = allocator.allocate_array<target::GfxWorldWeatherVolume>(1);
+			data->weather.volumes[0].volumetricCloud = volumetriccloud::map_reference(allocator);
 			data->volumeLighting = allocator.allocate_array<target::GfxWorldWeatherVolumeLighting*>(1);
 			data->volumeLighting[0] = clone_volume_lighting(asset, allocator);
 

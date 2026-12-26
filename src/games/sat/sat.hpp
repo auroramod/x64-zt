@@ -15,6 +15,16 @@
 	x(ASSET_TYPE_STREAMTREEASSET, stream_tree_asset, StreamTreeAsset) \
 	x(ASSET_TYPE_SOCULLINGOCCLUSION, so_culling_occlusion, SOcullingOcclusion) \
 	x(ASSET_TYPE_VEHICLETUNABLES, vehicle_tunables, VehicleTunables) \
+	x(ASSET_TYPE_SOUNDGLOBALWEAPONREFLECT, sound_global_weapon_reflect, SoundGlobalWeaponReflect) \
+	x(ASSET_TYPE_SNDTIMESCALE, snd_timescale, SndTimescale) \
+	x(ASSET_TYPE_SNDFULLOCCLUSION, snd_full_occlusion, SndFullOcclusion) \
+	x(ASSET_TYPE_PHYSICSMATERIALLIBRARY, physics_material_library, PhysicsMaterialLibrary) \
+	x(ASSET_TYPE_DOWNLOADGROUPSET, download_group_set, DownloadGroupSet) \
+	x(ASSET_TYPE_WHIZBYSFX, whizby_sfx, WhizbySfx) \
+	x(ASSET_TYPE_VEHICLEBLUEPRINT, vehicle_blueprint, VehicleBlueprint) \
+	x(ASSET_TYPE_OBJECTIVE, objective, Objective) \
+	x(ASSET_TYPE_COMPASSDATA, compass_data, CompassData) \
+	x(ASSET_TYPE_BOTBTCONSTANTS, bot_bt_constants, BotBtConstants) \
 	x(ASSET_TYPE_XANIMSETALIAS, animset_alias, XAnimSetAlias) \
 	x(ASSET_TYPE_XANIMSETSTATE, animset_state, XAnimSetState) \
 	x(ASSET_TYPE_CUSTOMDAMAGEPATTERN, custom_damage_pattern, CustomDamagePattern) \
@@ -70,6 +80,124 @@
 	x(ASSET_TYPE_AI_EVENTLIST, ai_event_list, AIEventList) \
 	x(ASSET_TYPE_BULLET_PENETRATION, bullet_penetration, BulletPenetration) \
 	x(ASSET_TYPE_CAMO, camo, Camo) \
+	x(ASSET_TYPE_PHYSICS_DEBUG_DATA, physics_debug_data, PhysicsDebugData) \
+	x(ASSET_TYPE_PBGBLOOM, pbgbloom, Pbgbloom) \
+	x(ASSET_TYPE_PBGCOLOR, pbgcolor, PBGColor) \
+	x(ASSET_TYPE_PBGEFFECTS, pbgeffects, PbgEffects) \
+	x(ASSET_TYPE_ATMOSPHERICFOG, atmosphericfog, Atmosphericfog) \
+	x(ASSET_TYPE_VOLUMETRICFOG, volumetricfog, Volumetricfog) \
+	x(ASSET_TYPE_GSCGDB, gscgdb, Gscgdb) \
+	x(ASSET_TYPE_MATERIALSTANDARD, materialstandard, MaterialStandard) \
+	x(ASSET_TYPE_BATTLECHATTERTREE, battlechattertree, Battlechattertree) \
+	x(ASSET_TYPE_BATTLECHATTEREVENT, battlechatterevent, Battlechatterevent) \
+	x(ASSET_TYPE_XBONESET, xboneset, XBoneSet) \
+	x(ASSET_TYPE_RADIANTTELEMETRY, radianttelemetry, RadiantTelemetry) \
+	x(ASSET_TYPE_TIMELAPSESKY, timelapsesky, Timelapsesky) \
+	x(ASSET_TYPE_MATERIALDEBUGDATA, materialdebugdata, Materialdebugdata) \
+	x(ASSET_TYPE_REACTIVESTAGESET, reactivestageset, ReactiveStageSet) \
+	x(ASSET_TYPE_OPERATOR, operator_asset, Operator) \
+	x(ASSET_TYPE_SOCIALPLAYERPROFILE, socialplayerprofile, Socialplayerprofile) \
+	x(ASSET_TYPE_XANIMPARAMMODIFIER, xanimparammodifier, Xanimparammodifier) \
+	x(ASSET_TYPE_EMOTE, emote, Emote) \
+	x(ASSET_TYPE_EMOTETRANSIENT, emotetransient, Emotetransient) \
+	x(ASSET_TYPE_WORLDMODELATTACHMENT, worldmodelattachment, WorldModelAttachment) \
+	x(ASSET_TYPE_SNDWEAPONREFLECTIONDELTATWEAKS, sndweaponreflectiondeltatweaks, SndWeaponReflectionDeltaTweaks) \
+	x(ASSET_TYPE_SPRAY, spray, Spray) \
+	x(ASSET_TYPE_AIBCSOUNDALIASTABLE, aibcsoundaliastable, Aibcsoundaliastable) \
+	x(ASSET_TYPE_AIROUTINE, airoutine, Airoutine) \
+	x(ASSET_TYPE_SHOCKWAVE, shockwave, Shockwave) \
+	x(ASSET_TYPE_PLAYERLOOKATPROFILE, playerlookatprofile, Playerlookatprofile) \
+	x(ASSET_TYPE_AI_TOKEN_COLLECTIONS, ai_token_collections, AiTokenCollections) \
+	x(ASSET_TYPE_AI_TOKEN_DEFINITIONS, ai_token_definitions, AiTokenDefinitions) \
+	x(ASSET_TYPE_AI_TOKEN_STEALING_DEFINITIONS, ai_token_stealing_definitions, AiTokenStealingDefinitions) \
+	x(ASSET_TYPE_AI_TOKEN_TYPES, ai_token_types, AiTokenTypes) \
+	x(ASSET_TYPE_POSEMATCHINGASMCONFIG, posematchingasmconfig, PoseMatchingAsmConfig) \
+	x(ASSET_TYPE_DEPLOYABLEWEAPONCONFIG, deployableweaponconfig, DeployableWeaponConfig) \
+	x(ASSET_TYPE_PARACHUTEDATA, parachutedata, Parachutedata) \
+	x(ASSET_TYPE_WEATHERIMPACTSFXTABLE, weatherimpactsfxtable, WeatherImpactSfxTable) \
+	x(ASSET_TYPE_INDEXEDLISTTYPE, indexedlisttype, Indexedlisttype) \
+	x(ASSET_TYPE_VOLUMETRICSMOKESETTINGS, volumetricsmokesettings, VolumetricSmokeSettings) \
+	x(ASSET_TYPE_TIMELINE, timeline, Timeline) \
+	x(ASSET_TYPE_RADAR, radar, Radar) \
+	x(ASSET_TYPE_CONTRAILDATA, contraildata, Contraildata) \
+	x(ASSET_TYPE_VEHLEANOUTANIMCURVESET, vehleanoutanimcurveset, VehLeanOutAnimCurveSet) \
+	x(ASSET_TYPE_OBJECTSTORETITLEIDGROUP, objectstoretitleidgroup, Objectstoretitleidgroup) \
+	x(ASSET_TYPE_SNDZONEWEATHER, sndzoneweather, SndZoneWeather) \
+	x(ASSET_TYPE_WEATHERPRECIPITATIONSFXPACKAGE, weatherprecipitationsfxpackage, WeatherPrecipitationSfxPackage) \
+	x(ASSET_TYPE_FOOTSTEPSURFACETABLE, footstepsurfacetable, FootstepSurfaceTable) \
+	x(ASSET_TYPE_WEATHERDISTANTSFXPACKAGE, weatherdistantsfxpackage, WeatherDistantSfxPackage) \
+	x(ASSET_TYPE_HYPERPOSE, hyperpose, Hyperpose) \
+	x(ASSET_TYPE_IKTARGET, iktarget, Iktarget) \
+	x(ASSET_TYPE_PHYSICSBODYQUALITYLIBRARY, physicsbodyqualitylibrary, Physicsbodyqualitylibrary) \
+	x(ASSET_TYPE_PHYSICSMOTIONPROPERTIESLIBRARY, physicsmotionpropertieslibrary, Physicsmotionpropertieslibrary) \
+	x(ASSET_TYPE_IMPULSEMOTION, impulsemotion, ImpulseMotion) \
+	x(ASSET_TYPE_BESTPLAYCAM, bestplaycam, Bestplaycam) \
+	x(ASSET_TYPE_AIDEBUGDATA, aidebugdata, Aidebugdata) \
+	x(ASSET_TYPE_SOUNDBANKPACKAGE, soundbankpackage, SoundBankPackage) \
+	x(ASSET_TYPE_PERLINNOISE, perlinnoise, Perlinnoise) \
+	x(ASSET_TYPE_DISMEMBERMENTTYPE, dismembermenttype, DismembermentType) \
+	x(ASSET_TYPE_DEATHEFFECT, deatheffect, DeathEffect) \
+	x(ASSET_TYPE_WEAPONSNDREFLECTIONZONE, weaponsndreflectionzone, WeaponSndReflectionZone) \
+	x(ASSET_TYPE_WEAPONSNDREFLECTIONS, weaponsndreflections, Weaponsndreflections) \
+	x(ASSET_TYPE_OBJECTSTOREDDLCONFIG, objectstoreddlconfig, ObjectStoreDDLConfig) \
+	x(ASSET_TYPE_OBJECTSTOREDDLCONFIGGROUP, objectstoreddlconfiggroup, Objectstoreddlconfiggroup) \
+	x(ASSET_TYPE_GRAPPLEWEAPONTUNABLES, grappleweapontunables, GrappleWeaponTunables) \
+	x(ASSET_TYPE_CODCASTERTEAMCUSTOMIZATION, codcasterteamcustomization, CodcasterTeamCustomization) \
+	x(ASSET_TYPE_HYPERPOSEASMASSET, hyperposeasmasset, HyperPoseAsmAsset) \
+	x(ASSET_TYPE_BULLETPENETRATIONSET, bulletpenetrationset, BulletPenetrationSet) \
+	x(ASSET_TYPE_LENSFLARE, lensflare, LensFlare) \
+	x(ASSET_TYPE_ASSETSTREAMCOLLECTION, assetstreamcollection, Assetstreamcollection) \
+	x(ASSET_TYPE_SNDVOLMOD, sndvolmod, Sndvolmod) \
+	x(ASSET_TYPE_OMNVAR, omnvar, Omnvar) \
+	x(ASSET_TYPE_BULLETCRACKSFX, bulletcracksfx, BulletCrackSfx) \
+	x(ASSET_TYPE_HEATMAPRADAR, heatmapradar, Heatmapradar) \
+	x(ASSET_TYPE_UNLOCKFEEDITEM, unlockfeeditem, Unlockfeeditem) \
+	x(ASSET_TYPE_CODCASTERGAMEPLAYSTAT, codcastergameplaystat, Codcastergameplaystat) \
+	x(ASSET_TYPE_SNDCHANNELS, sndchannels, Sndchannels) \
+	x(ASSET_TYPE_OMNVARLIST, omnvarlist, Omnvarlist) \
+	x(ASSET_TYPE_MATERIALFLOATTABLE, materialfloattable, MaterialFloatTable) \
+	x(ASSET_TYPE_HYPERPOSEGAMEFEATURES, hyperposegamefeatures, Hyperposegamefeatures) \
+	x(ASSET_TYPE_GRENADEUTILITYSPEC, grenadeutilityspec, Grenadeutilityspec) \
+	x(ASSET_TYPE_FOOTSTEPDECALDESCRIPTION, footstepdecaldescription, FootstepDecalDescription) \
+	x(ASSET_TYPE_VEHICLEREVSFX, vehiclerevsfx, Vehiclerevsfx) \
+	x(ASSET_TYPE_FOLIAGEVFXTABLE, foliagevfxtable, Foliagevfxtable) \
+	x(ASSET_TYPE_TURRETSHOOTSTYLE, turretshootstyle, TurretShootStyle) \
+	x(ASSET_TYPE_FOLIAGEIMPACTFXTABLE, foliageimpactfxtable, FoliageImpactFxTable) \
+	x(ASSET_TYPE_BUILDDIGEST, builddigest, Builddigest) \
+	x(ASSET_TYPE_PERK, perk, Perk) \
+	x(ASSET_TYPE_GUNNYARCHETYPE, gunnyarchetype, Gunnyarchetype) \
+	x(ASSET_TYPE_WEATHERLAYER, weatherlayer, WeatherLayer) \
+	x(ASSET_TYPE_BLOODTRAILDECALDESCRIPTION, bloodtraildecaldescription, BloodTrailDecalDescription) \
+	x(ASSET_TYPE_PATHDATATOOLS, pathdatatools, Pathdatatools) \
+	x(ASSET_TYPE_WEATHERLAYERMASK, weatherlayermask, WeatherLayerMask) \
+	x(ASSET_TYPE_GAMEMODEINIT, gamemodeinit, Gamemodeinit) \
+	x(ASSET_TYPE_PROJECTINIT, projectinit, Projectinit) \
+	x(ASSET_TYPE_POSEMATCHINGTRANSITIONSET, posematchingtransitionset, PoseMatchingTransitionSet) \
+	x(ASSET_TYPE_MLMODEL, mlmodel, MLModel) \
+	x(ASSET_TYPE_UNLOCKFEEDCONFIG, unlockfeedconfig, UnlockFeedConfig) \
+	x(ASSET_TYPE_SNDCONTEXT, sndcontext, SndContextAsset) \
+	x(ASSET_TYPE_ECSASSET, ecsasset, EcsAsset) \
+	x(ASSET_TYPE_CINEMATICSCENE, cinematicscene, CinematicScene) \
+	x(ASSET_TYPE_FASTFILEMODULE, fastfilemodule, FastFileModule) \
+	x(ASSET_TYPE_GLASSMATERIALSETTINGS, glassmaterialsettings, Glassmaterialsettings) \
+	x(ASSET_TYPE_VISUALSCRIPT, visualscript, Visualscript) \
+	x(ASSET_TYPE_GAMEMODEFEATUREFLAGS, gamemodefeatureflags, Gamemodefeatureflags) \
+	x(ASSET_TYPE_GAMEMODESCENARIO, gamemodescenario, Gamemodescenario) \
+	x(ASSET_TYPE_WEAPONARCHETYPE, weaponarchetype, Weaponarchetype) \
+	x(ASSET_TYPE_NOTIFGROUP, notifgroup, Notifgroup) \
+	x(ASSET_TYPE_OPERATORVOICEPACKAGE, operatorvoicepackage, Operatorvoicepackage) \
+	x(ASSET_TYPE_RGBLOGITECHPROFILE, rgblogitechprofile, Rgblogitechprofile) \
+	x(ASSET_TYPE_INDEXEDLISTTYPEDEV, indexedlisttypedev, Indexedlisttypedev) \
+	x(ASSET_TYPE_SNDBREATHSETTINGS, sndbreathsettings, Sndbreathsettings) \
+	x(ASSET_TYPE_XLENS, xlens, Xlens) \
+	x(ASSET_TYPE_SNDHDRSETTINGS, sndhdrsettings, Sndhdrsettings) \
+	x(ASSET_TYPE_SNDHDRLOUDNESS, sndhdrloudness, Sndhdrloudness) \
+	x(ASSET_TYPE_WEAPONWEARABLE, weaponwearable, WeaponWearable) \
+	x(ASSET_TYPE_OPERATORBONESYNC, operatorbonesync, Operatorbonesync) \
+	x(ASSET_TYPE_METABONELIST, metabonelist, Metabonelist) \
+	x(ASSET_TYPE_SNDTAGMANAGER, sndtagmanager, Sndtagmanager) \
+	x(ASSET_TYPE_SPIKEPROFILERCONFIG, spikeprofilerconfig, Spikeprofilerconfig) \
+	x(ASSET_TYPE_SPIKEPROFILERSETTINGS, spikeprofilersettings, Spikeprofilersettings) \
 	x(ASSET_TYPE_CARRY_OBJECT, carry_object, CarryObjectDef) \
 	x(ASSET_TYPE_CINEMATIC_MOTION, cinematic_motion, CinematicMotionDef) \
 	x(ASSET_TYPE_MOVINGPLATFORM, moving_platform, MovingPlatform) \

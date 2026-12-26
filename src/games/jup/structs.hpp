@@ -3460,6 +3460,31 @@ namespace zonetool::jup
 		char unknown20[0x20];
 	}; assert_sizeof(VolumetricHeightmap, 0x40);
 
+	struct VolumetricCloud
+	{
+		XHash name;
+		GfxImage* images[3];
+		vec3_t unknown20;
+		vec3_t scrollVelocity;
+		vec3_t boxMin;
+		vec3_t boxSize;
+		vec3_t unknown50;
+		float scrollScale;
+		float unknown60;
+		float unknown64;
+		vec2_t unknown68;
+		float density;
+		float unknown74;
+		float unknown78;
+		bool bounded;
+		bool unknown7D;
+		bool unknown7E;
+		char unknown7F[0x1];
+	}; assert_sizeof(VolumetricCloud, 0x80);
+	assert_offsetof(VolumetricCloud, boxMin, 0x38);
+	assert_offsetof(VolumetricCloud, density, 0x70);
+	assert_offsetof(VolumetricCloud, bounded, 0x7C);
+
 	struct AIMarkupGenerated
 	{
 		XHash name;
@@ -8337,22 +8362,27 @@ namespace zonetool::jup
 	{
 		SCRIPTABLE_EVENT_STATE_CHANGE = 0x0,
 		SCRIPTABLE_EVENT_WAIT = 0x1,
+		SCRIPTABLE_EVENT_CONDITION = 0x3,
 		SCRIPTABLE_EVENT_RANDOM = 0x4,
 		SCRIPTABLE_EVENT_SCRIPT = 0x5,
 		SCRIPTABLE_EVENT_MODEL = 0x6,
 		SCRIPTABLE_EVENT_COLLISION = 0x7,
 		SCRIPTABLE_EVENT_ANIMATION = 0xA,
 		SCRIPTABLE_EVENT_HIDE_SHOW_BONE = 0xB,
+		SCRIPTABLE_EVENT_UNKNOWN_D = 0xD,
 		SCRIPTABLE_EVENT_SPAWN_DYNENT = 0xF,
 		SCRIPTABLE_EVENT_PFX = 0x10,
 		SCRIPTABLE_EVENT_SOUND = 0x11,
 		SCRIPTABLE_EVENT_EXPLOSION = 0x12,
 		SCRIPTABLE_EVENT_LIGHT = 0x13,
+		SCRIPTABLE_EVENT_RUMBLE = 0x15,
 		SCRIPTABLE_EVENT_SCREENSHAKE = 0x16,
 		SCRIPTABLE_EVENT_PART_DAMAGE = 0x17,
 		SCRIPTABLE_EVENT_APPLY_FORCE = 0x21,
 		SCRIPTABLE_EVENT_APPLY_ANGULAR_FORCE = 0x22,
+		SCRIPTABLE_EVENT_UNKNOWN_26 = 0x26,
 		SCRIPTABLE_EVENT_MOVE = 0x29,
+		SCRIPTABLE_EVENT_MATERIAL_SWAP = 0x38,
 	};
 
 	enum ScriptableStateType : std::uint32_t
@@ -8902,6 +8932,15 @@ namespace zonetool::jup
 		CalloutMarkerPing* unknown10;
 	}; assert_sizeof(ScriptableEventData36, 0x18);
 
+	struct ScriptableEventData26
+	{
+		ScriptableEventBaseDef* base;
+		unsigned int unknown8;
+		unsigned int unknownC;
+		char unknown10[0x2];
+		unsigned short eventStreamBufferOffset;
+	}; assert_sizeof(ScriptableEventData26, 0x18);
+
 	struct ScriptableEventData38
 	{
 		ScriptableEventBaseDef* base;
@@ -9021,6 +9060,7 @@ namespace zonetool::jup
 		ScriptableEventData2E type2E;
 		ScriptableEventData32 type32;
 		ScriptableEventData36 type36;
+		ScriptableEventData26 type26;
 		ScriptableEventData38 type38;
 		ScriptableEventData39 type39;
 		ScriptableEventData3C type3C;

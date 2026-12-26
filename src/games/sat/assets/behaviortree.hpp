@@ -36,4 +36,16 @@ namespace zonetool::sat
 	extern template class walked_asset<ai_event_list, AIEventList, ASSET_TYPE_AI_EVENTLIST>;
 	extern template class walked_asset<behavior_sequencer, BehaviorSequencer, ASSET_TYPE_BEHAVIORSEQUENCER>;
 	extern template class walked_asset<behavior_tree, BehaviorTree, ASSET_TYPE_BEHAVIOR_TREE>;
+
+	class bot_bt_constants : public walked_asset<bot_bt_constants, BotBtConstants, ASSET_TYPE_BOTBTCONSTANTS>
+	{
+	public:
+		static constexpr auto folder = "botbtconstants";
+		static constexpr auto extension = ".botbtconstantsb";
+
+		template <typename Walk>
+		static void walk(Walk walk, BotBtConstants& asset);
+	};
+
+	extern template class walked_asset<bot_bt_constants, BotBtConstants, ASSET_TYPE_BOTBTCONSTANTS>;
 }

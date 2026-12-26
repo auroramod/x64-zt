@@ -4,22 +4,6 @@
 
 namespace zonetool::sat
 {
-	namespace
-	{
-		template <typename Walk>
-		void walk_curve(Walk& walk, SndCurve& curve)
-		{
-			if (const auto keys = walk.shared_array(curve.keys, curve.keyCount, 7))
-			{
-				for (auto i = 0u; i < curve.keyCount; i++)
-				{
-					walk.shared_array(keys[i].values, keys[i].valueCount, 3);
-					walk.array(keys[i].data, keys[i].dataSize, 0);
-				}
-			}
-		}
-	}
-
 	template <typename Walk>
 	void sound_bank::walk(Walk walk, SndBank& asset)
 	{
@@ -189,7 +173,7 @@ namespace zonetool::sat
 	template <typename Walk>
 	void snd_curve::walk(Walk walk, SndCurveAsset& asset)
 	{
-		walk_curve(walk, asset.curve);
+		walk_keyed_curve(walk, asset.curve);
 	}
 
 	template <typename Walk>
@@ -314,4 +298,29 @@ namespace zonetool::sat
 	template class walked_global_asset<sound_global_occlusion, SoundGlobalOcclusion, ASSET_TYPE_SOUNDGLOBALOCCLUSION>;
 	template class walked_global_asset<sound_global_curve, SoundGlobalCurve, ASSET_TYPE_SOUNDGLOBALCURVE>;
 	template class walked_global_asset<sound_global_doppler, SoundGlobalDoppler, ASSET_TYPE_SOUNDGLOBALDOPPLER>;
+
+	template <typename Walk>
+	void sound_global_weapon_reflect::walk(Walk walk, SoundGlobalWeaponReflect& asset)
+	{
+		if (const auto entries = walk.array(asset.entries, asset.count, 7))
+		{
+			for (auto i = 0u; i < asset.count; i++)
+			{
+				if (const auto shots = walk.array(entries[i].unknown8, entries[i].count, 7))
+				{
+					for (auto j = 0u; j < entries[i].count; j++)
+					{
+						walk.string(shots[j].unknown10);
+						walk.string(shots[j].unknown18);
+					}
+				}
+
+				walk.array(entries[i].unknown10, entries[i].count, 7);
+			}
+		}
+
+		walk.array(asset.unknown8, asset.count, 7);
+	}
+
+	template class walked_global_asset<sound_global_weapon_reflect, SoundGlobalWeaponReflect, ASSET_TYPE_SOUNDGLOBALWEAPONREFLECT>;
 }

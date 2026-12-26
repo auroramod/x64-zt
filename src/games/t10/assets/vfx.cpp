@@ -361,12 +361,12 @@ namespace zonetool::t10
 
 		for (auto& effect : asset->footstepVFX)
 		{
-			reader.read_asset(ASSET_TYPE_VFX, effect.particleSystemDef);
+			read_asset_reference(reader, ASSET_TYPE_VFX, reinterpret_cast<void**>(const_cast<ParticleSystemDef**>(&effect.particleSystemDef)));
 		}
 
 		for (auto& effect : asset->smallFootstepVFX)
 		{
-			reader.read_asset(ASSET_TYPE_VFX, effect.particleSystemDef);
+			read_asset_reference(reader, ASSET_TYPE_VFX, reinterpret_cast<void**>(const_cast<ParticleSystemDef**>(&effect.particleSystemDef)));
 		}
 		reader.pop_stream();
 	}
@@ -379,12 +379,12 @@ namespace zonetool::t10
 
 		for (auto& effect : dest->footstepVFX)
 		{
-			write_asset(zone, buf, ASSET_TYPE_VFX, effect.particleSystemDef);
+			write_asset_reference(zone, buf, ASSET_TYPE_VFX, reinterpret_cast<void**>(const_cast<ParticleSystemDef**>(&effect.particleSystemDef)));
 		}
 
 		for (auto& effect : dest->smallFootstepVFX)
 		{
-			write_asset(zone, buf, ASSET_TYPE_VFX, effect.particleSystemDef);
+			write_asset_reference(zone, buf, ASSET_TYPE_VFX, reinterpret_cast<void**>(const_cast<ParticleSystemDef**>(&effect.particleSystemDef)));
 		}
 		buf->pop_stream();
 	}

@@ -9,6 +9,7 @@
 #include <io/filesystem.hpp>
 #include <jup/xpak.hpp>
 #include <utils/io.hpp>
+#include <zone/script_strings.hpp>
 #include <xsk/gsc/engine/iw9.hpp>
 
 namespace zonetool::jup::converter::t10::mapents
@@ -1235,6 +1236,131 @@ namespace zonetool::jup::converter::t10::mapents
 
 	namespace
 	{
+		std::uint64_t tag_hash(const char* tag_name)
+		{
+			return tag_name && *tag_name ? xmodel::bone_hash_64(tag_name) : 0;
+		}
+
+		const char* copy_string(const char* string, utils::memory::allocator& allocator)
+		{
+			return string ? allocator.duplicate_string(string) : nullptr;
+		}
+
+		target::Curve* curve_reference(const Curve* curve, utils::memory::allocator& allocator)
+		{
+			return curve ? name_reference<target::Curve>(curve->name.value, allocator) : nullptr;
+		}
+
+		target::ScriptableEventParam* convert_event_params(const ScriptableEventParam* source, const unsigned int count,
+			utils::memory::allocator& allocator)
+		{
+			if (!source || !count)
+			{
+				return nullptr;
+			}
+
+			static_assert(sizeof(target::ScriptableEventParam) == sizeof(ScriptableEventParam));
+			auto* result = allocator.allocate_array<target::ScriptableEventParam>(count);
+			std::memcpy(result, source, count * sizeof(ScriptableEventParam));
+			for (auto i = 0u; i < count; i++)
+			{
+				if (result[i].type == target::SCRIPTABLE_EVENT_PARAM_LIST)
+				{
+					result[i].list.params = convert_event_params(source[i].list.params, source[i].list.numParams, allocator);
+				}
+				else if (result[i].type == target::SCRIPTABLE_EVENT_PARAM_STRING)
+				{
+					result[i].string = copy_string(source[i].string, allocator);
+				}
+			}
+
+			return result;
+		}
+
+		target::ScriptableEventDef* convert_scriptable_events(const std::string& def_name, const ScriptableEventDef* events,
+			unsigned int count, unsigned int& converted_count, utils::memory::allocator& allocator);
+
+		target::ScriptableEventSpawnDynentDef* convert_spawn_dynent(const ScriptableEventSpawnDynentDef& source,
+			utils::memory::allocator& allocator)
+		{
+			auto* result = allocator.allocate<target::ScriptableEventSpawnDynentDef>();
+			result->stateful = source.stateful;
+			result->unknown1 = source.unknown9;
+			result->model = source.model ? xmodel::reference(source.model, allocator) : nullptr;
+			result->unknown10 = source.unknown18;
+			result->tagName = copy_string(source.tagName, allocator);
+			result->tagNameHash = tag_hash(source.tagName);
+			result->unknown28 = copy_string(source.unknown30, allocator);
+			result->unknown30 = tag_hash(source.unknown30);
+			result->allowCauseVelocity = source.allowCauseVelocity;
+			result->allowNearestVehicleVelocity = source.allowNearestVehicleVelocity;
+			result->worldSpaceLinVel = source.worldSpaceLinVel;
+			result->worldSpaceAngVel = source.worldSpaceAngVel;
+			result->randomRangeLinVel = source.randomRangeLinVel;
+			result->randomRangeAngVel = source.randomRangeAngVel;
+			std::memcpy(&result->launchLinVel, &source.launchLinVel, sizeof(vec3_t));
+			std::memcpy(&result->launchAngVel, &source.launchAngVel, sizeof(vec3_t));
+			std::memcpy(&result->launchLinVel2, &source.launchLinVel2, sizeof(vec3_t));
+			std::memcpy(&result->launchAngVel2, &source.launchAngVel2, sizeof(vec3_t));
+			result->eventStreamBufferOffsetClient = source.eventStreamBufferOffsetClient;
+			result->allowMissingTag = source.allowMissingTag;
+			result->useRootOnMissingTag = source.useRootOnMissingTag;
+			result->effectAlias = copy_string(source.effectAlias, allocator);
+			result->effect = source.effectDef.particleSystemDef
+				? name_reference<target::ParticleSystemDef>(source.effectDef.particleSystemDef->name.value, allocator) : nullptr;
+			return result;
+		}
+
+		target::ScriptableEventLightDef* convert_event_light(const ScriptableEventLightDef& source, utils::memory::allocator& allocator)
+		{
+			auto* result = allocator.allocate<target::ScriptableEventLightDef>();
+			result->intensityScaleMin = source.intensityScaleMin;
+			result->intensityScaleMax = source.intensityScaleMax;
+			result->intensityCurve = curve_reference(source.intensityCurve, allocator);
+			result->intensityCurveStreamOffset = source.intensityCurveStreamOffset;
+			result->radiusMin = source.radiusMin;
+			result->radiusMax = source.radiusMax;
+			result->radiusCurve = curve_reference(source.radiusCurve, allocator);
+			result->radiusCurveStreamOffset = source.radiusCurveStreamOffset;
+			result->useColor = source.useColor;
+			result->numLightValues = 1;
+			std::memcpy(&result->colorLinearSrgb, &source.colorLinearSrgb, sizeof(vec4_t));
+			result->colorCurve = curve_reference(source.colorCurve, allocator);
+			result->colorCurveStreamOffset = source.colorCurveStreamOffset;
+			result->useStateTransitionTime = source.useStateTransitionTime;
+			result->transitionMin = source.transitionMin;
+			result->transitionMax = source.transitionMax;
+			result->transitionCurve = curve_reference(source.transitionCurve, allocator);
+			result->transitionCurveStreamOffset = source.transitionCurveStreamOffset;
+			result->eventStreamBufferOffsetClient = source.eventStreamBufferOffsetClient;
+			return result;
+		}
+
+		target::ScriptableEventScreenshakeDef* convert_screenshake(const ScriptableEventScreenshakeDef& source,
+			utils::memory::allocator& allocator)
+		{
+			auto* result = allocator.allocate<target::ScriptableEventScreenshakeDef>();
+			result->stateful = source.stateful;
+			result->isEarthquake = source.isEarthquake;
+			result->isScreenShake = source.isScreenShake;
+			result->tagName = copy_string(source.tagName, allocator);
+			result->tagNameHash = tag_hash(source.tagName);
+			result->duration = source.duration;
+			result->durationFadeUp = source.durationFadeUp;
+			result->durationFadeDown = source.durationFadeDown;
+			result->radius = source.radius;
+			result->scaleEarthquake = source.scaleEarthquake;
+			result->scalePitch = source.scalePitch;
+			result->scaleYaw = source.scaleYaw;
+			result->scaleRoll = source.scaleRoll;
+			result->frequencyPitch = source.frequencyPitch;
+			result->frequencyYaw = source.frequencyYaw;
+			result->frequencyRoll = source.frequencyRoll;
+			result->allowMissingTag = source.allowMissingTag;
+			result->useRootOnMissingTag = source.useRootOnMissingTag;
+			return result;
+		}
+
 		bool convert_scriptable_event(const std::string& def_name, const ScriptableEventDef& src, target::ScriptableEventDef& dst, utils::memory::allocator& allocator)
 		{
 			dst.unknown0 = src.base.name.value;
@@ -1313,6 +1439,143 @@ namespace zonetool::jup::converter::t10::mapents
 				dst.data = d;
 				return true;
 			}
+			case SCRIPTABLE_EVENT_CONDITION:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_CONDITION;
+				const auto& source = src.data.type03;
+				auto* condition = allocator.allocate<target::ScriptableEventConditionDef>();
+				std::memcpy(&condition->unknown0, source.unknown8, sizeof(condition->unknown0));
+				condition->numParams = source.numUnknown10;
+				condition->params = convert_event_params(source.unknown10, source.numUnknown10, allocator);
+				condition->eventsA = convert_scriptable_events(def_name, source.unknown20, source.numUnknown20, condition->eventACount, allocator);
+				condition->eventsB = convert_scriptable_events(def_name, source.unknown30, source.numUnknown30, condition->eventBCount, allocator);
+				std::memcpy(condition->unknown30, source.unknown38, sizeof(condition->unknown30));
+				dst.data = reinterpret_cast<std::uint8_t*>(condition);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_RANDOM:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_RANDOM;
+				const auto& source = src.data.random;
+				auto* random = allocator.allocate<target::ScriptableEventRandomDef>();
+				random->threshold = source.threshold;
+				random->eventsA = convert_scriptable_events(def_name, source.eventsA, source.eventACount, random->eventACount, allocator);
+				random->eventsB = convert_scriptable_events(def_name, source.eventsB, source.eventBCount, random->eventBCount, allocator);
+				random->eventStreamBufferOffsetServer = source.eventStreamBufferOffsetServer;
+				random->eventStreamBufferOffsetClient = source.eventStreamBufferOffsetClient;
+				dst.data = reinterpret_cast<std::uint8_t*>(random);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_SCRIPT:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_SCRIPT;
+				const auto& source = src.data.script;
+				auto* script = allocator.allocate<target::ScriptableEventScriptDef>();
+				script->notification = copy_string(source.notification, allocator);
+				script->scrNotification = source.scrNotification;
+				script->param = source.param;
+				script->doNotifyCallback = source.doNotifyCallback;
+				dst.data = reinterpret_cast<std::uint8_t*>(script);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_UNKNOWN_D:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_UNKNOWN_E;
+				const auto& source = src.data.type0D;
+				auto* data = allocator.allocate<target::ScriptableEventUnknownEDef>();
+				data->unknown0 = copy_string(source.unknown8, allocator);
+				std::memcpy(data->unknown8, source.unknown10, sizeof(data->unknown8));
+				dst.data = reinterpret_cast<std::uint8_t*>(data);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_SPAWN_DYNENT:
+				dst.type = target::SCRIPTABLE_EVENT_SPAWN_DYNENT;
+				dst.data = reinterpret_cast<std::uint8_t*>(convert_spawn_dynent(src.data.spawnDynent, allocator));
+				return true;
+			case SCRIPTABLE_EVENT_LIGHT:
+				dst.type = target::SCRIPTABLE_EVENT_LIGHT;
+				dst.data = reinterpret_cast<std::uint8_t*>(convert_event_light(src.data.light, allocator));
+				return true;
+			case SCRIPTABLE_EVENT_RUMBLE:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_RUMBLE;
+				const auto& source = src.data.type15;
+				auto* rumble = allocator.allocate<target::ScriptableEventRumbleDef>();
+				std::memcpy(rumble->unknown0, source.unknown8, sizeof(rumble->unknown0));
+				rumble->tagName = copy_string(source.unknown10, allocator);
+				rumble->tagNameHash = tag_hash(source.unknown10);
+				rumble->unknown18 = copy_string(source.unknown20, allocator);
+				rumble->rumble = source.unknown28 ? name_reference<target::RumbleInfo>(source.unknown28->name.value, allocator) : nullptr;
+				std::memcpy(rumble->unknown28, source.unknown30, sizeof(rumble->unknown28));
+				dst.data = reinterpret_cast<std::uint8_t*>(rumble);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_SCREENSHAKE:
+				dst.type = target::SCRIPTABLE_EVENT_SCREENSHAKE;
+				dst.data = reinterpret_cast<std::uint8_t*>(convert_screenshake(src.data.screenshake, allocator));
+				return true;
+			case SCRIPTABLE_EVENT_PART_DAMAGE:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_PART_DAMAGE;
+				const auto& source = src.data.partDamage;
+				auto* damage = allocator.allocate<target::ScriptableEventPartDamageDef>();
+				damage->partReference = source.partReference;
+				damage->amount = source.amount;
+				damage->destroy = source.destroy;
+				damage->amountDoT = source.amountDoT;
+				damage->intervalDoT = source.intervalDoT;
+				damage->eventStreamBufferOffsetServer = source.eventStreamBufferOffsetServer;
+				damage->eventStreamBufferOffsetClient = source.eventStreamBufferOffsetClient;
+				dst.data = reinterpret_cast<std::uint8_t*>(damage);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_UNKNOWN_26:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_UNKNOWN_28;
+				const auto& source = src.data.type26;
+				auto* data = allocator.allocate<target::ScriptableEventUnknown28Def>();
+				data->unknown0 = source.unknown8;
+				data->unknown4 = -1; // stock value
+				data->unknown8 = source.unknownC;
+				std::memcpy(data->unknownC, source.unknown10, sizeof(data->unknownC));
+				data->eventStreamBufferOffset = source.eventStreamBufferOffset;
+				dst.data = reinterpret_cast<std::uint8_t*>(data);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_MATERIAL_SWAP:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_MATERIAL_SWAP;
+				const auto& source = src.data.type38;
+				auto* swap = allocator.allocate<target::ScriptableEventMaterialSwapDef>();
+				swap->numPairs = source.unknown8 ? source.numUnknown8 : 0;
+				swap->pairs = allocator.allocate_array<target::ScriptableMaterialPair>(swap->numPairs);
+				for (auto i = 0u; i < swap->numPairs; i++)
+				{
+					const auto& pair = source.unknown8[i];
+					swap->pairs[i].from = pair.unknown0 ? name_reference<target::Material>(pair.unknown0->name.value, allocator) : nullptr;
+					swap->pairs[i].to = pair.unknown8 ? name_reference<target::Material>(pair.unknown8->name.value, allocator) : nullptr;
+				}
+				swap->unknown10 = tag_hash(source.unknown14 ? SL_ConvertToString(source.unknown14) : nullptr);
+				dst.data = reinterpret_cast<std::uint8_t*>(swap);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_HIDE_SHOW_BONE:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_HIDE_SHOW_BONE;
+				const auto& source = src.data.hideShowBone;
+				auto* bone = allocator.allocate<target::ScriptableEventHideShowBoneDef>();
+				bone->tagName = copy_string(source.tagName, allocator);
+				bone->unknown10 = copy_string(source.unknown18, allocator);
+				bone->tagNameHash.value = tag_hash(source.tagName);
+				bone->unknown18.value = tag_hash(source.unknown18);
+				bone->hide = source.hide;
+				bone->allowMissingTag = source.allowMissingTag;
+				bone->hideShowChildren = source.hideShowChildren;
+				bone->unknown24 = source.unknown28;
+				bone->unknown28 = 2; // stock value
+				dst.data = reinterpret_cast<std::uint8_t*>(bone);
+				return true;
+			}
 			case 0x33: // -> 0x34 (0x10)
 			{
 				dst.type = 0x34;
@@ -1342,7 +1605,8 @@ namespace zonetool::jup::converter::t10::mapents
 				d[0x04] = 0; // keyed_ids count 0 (JUP u30 not converted to u64 keyed ids)
 				d[0x05] = 0; // keyed_ids count 0
 				std::memset(d + 0x18, 0, 0x20); // clear keyed_ids pointers
-				*reinterpret_cast<const char**>(d + 0x38) = sp.unknown40 ? allocator.duplicate_string(sp.unknown40) : nullptr;
+				*reinterpret_cast<const char**>(d + 0x38) = copy_string(sp.unknown40, allocator);
+				*reinterpret_cast<std::uint64_t*>(d + 0x40) = tag_hash(sp.unknown40);
 				*reinterpret_cast<const char**>(d + 0x68) = sp.effectAlias ? allocator.duplicate_string(sp.effectAlias) : nullptr;
 				*reinterpret_cast<target::ParticleSystemDef**>(d + 0x70) = sp.effectDef.particleSystemDef
 					? name_reference<target::ParticleSystemDef>(sp.effectDef.particleSystemDef->name.value, allocator) : nullptr;
@@ -1374,16 +1638,27 @@ namespace zonetool::jup::converter::t10::mapents
 				dst.data = reinterpret_cast<std::uint8_t*>(sound);
 				return true;
 			}
-			case SCRIPTABLE_EVENT_EXPLOSION: // 0x12 -> 0x13 (0x70)
+			case SCRIPTABLE_EVENT_EXPLOSION:
 			{
-				dst.type = 0x13;
-				auto* d = alloc(0x70);
-				const auto& se = src.data.explosion;
-				std::memcpy(d, sb, 0x38);
-				*reinterpret_cast<const char**>(d + 0x00) = se.tagName ? allocator.duplicate_string(se.tagName) : nullptr;
-				*reinterpret_cast<target::WeaponCompleteDef**>(d + 0x10) = se.weapon
-					? name_reference<target::WeaponCompleteDef>(se.weapon->name.value, allocator) : nullptr;
-				dst.data = d;
+				dst.type = target::SCRIPTABLE_EVENT_EXPLOSION;
+				const auto& source = src.data.explosion;
+				auto* explosion = allocator.allocate<target::ScriptableEventExplosionDef>();
+				explosion->tagName = copy_string(source.tagName, allocator);
+				explosion->unknown8 = tag_hash(source.tagName);
+				explosion->weapon = source.weapon ? name_reference<target::WeaponCompleteDef>(source.weapon->name.value, allocator) : nullptr;
+				const float ranges[13] = {source.radius, source.unknown24, source.dmgOuter, source.unknown2C, source.dmgInner, source.unknown34,
+					0.f, 1.f, -1.f, 1.f, -1.f, 1.f, -1.f}; // stock values from index 6
+				std::memcpy(explosion->unknown18, ranges, sizeof(explosion->unknown18));
+				explosion->unknown4C = 1.f;
+				const float scales[5] = {-1.f, 1.f, -1.f, 1.f, -1.f};
+				std::memcpy(explosion->unknown50, scales, sizeof(explosion->unknown50));
+				explosion->unknown64[0] = source.unknown38;
+				explosion->unknown64[1] = source.unknown39;
+				explosion->unknown64[2] = source.unknown3A;
+				explosion->unknown64[3] = source.unknown3B;
+				explosion->unknown68[0] = source.allowMissingTag;
+				explosion->unknown68[1] = source.useRootOnMissingTag;
+				dst.data = reinterpret_cast<std::uint8_t*>(explosion);
 				return true;
 			}
 			case 0x21: // ApplyForce -> 0x23 (0x34)
@@ -1406,6 +1681,67 @@ namespace zonetool::jup::converter::t10::mapents
 				ZONETOOL_WARNING("scriptable \"%s\": event type 0x%X is not converted", def_name.data(), src.type);
 				return false;
 			}
+		}
+
+		target::ScriptableEventDef* convert_scriptable_events(const std::string& def_name, const ScriptableEventDef* events,
+			const unsigned int count, unsigned int& converted_count, utils::memory::allocator& allocator)
+		{
+			converted_count = 0;
+			if (!events || !count)
+			{
+				return nullptr;
+			}
+
+			auto* result = allocator.allocate_array<target::ScriptableEventDef>(count);
+			for (auto i = 0u; i < count; i++)
+			{
+				if (convert_scriptable_event(def_name, events[i], result[converted_count], allocator))
+				{
+					converted_count++;
+				}
+			}
+
+			return converted_count ? result : nullptr;
+		}
+
+		target::ScriptableStateUsableDef* convert_usable(const std::string& def_name, const ScriptableStateUsableDef& source,
+			utils::memory::allocator& allocator)
+		{
+			auto* result = allocator.allocate<target::ScriptableStateUsableDef>();
+			result->scriptId.value = source.scriptId.value;
+			result->scrScriptId = source.scrScriptId;
+			std::memcpy(result->unknownC, source.unknown14, sizeof(result->unknownC));
+			result->faceFOV = source.faceFOV;
+			result->useFOV = source.useFOV;
+			result->useRadius = source.useRadius;
+			result->useRadiusAuto = source.useRadiusAuto;
+			result->unknown20 = source.unknown28;
+			result->unknown24 = source.unknown2C;
+			result->unknown28 = source.unknown30;
+			result->useRadiusDisplay = source.useRadiusDisplay;
+			result->unknown30 = source.unknown38;
+			result->unknown34 = source.unknown3C;
+			result->useRadiusMinimized = source.useRadiusMinimized;
+			result->gotoNextStateOnUse = source.gotoNextStateOnUse;
+			result->allowMissingTag = source.allowMissingTag;
+			result->usableWhenObstructed = source.usableWhenObstructed;
+			std::memcpy(result->useOffset, source.useOffset, sizeof(result->useOffset));
+			std::memcpy(result->angleOffset, source.angleOffset, sizeof(result->angleOffset));
+			result->hintHoldMs = source.hintHoldMs;
+			result->hintString = source.hintString ? allocator.duplicate_string(source.hintString) : nullptr;
+			result->hintStringDisabled = source.hintStringDisabled ? allocator.duplicate_string(source.hintStringDisabled) : nullptr;
+			result->hintIcon = source.hintIcon ? allocator.duplicate_string(source.hintIcon) : nullptr;
+			result->hintIconImage = source.hintIconImage
+				? name_reference<target::GfxImage>(source.hintIconImage->name.value, allocator) : nullptr;
+			std::memcpy(result->unknown88, source.unknown88, sizeof(source.unknown88));
+			result->unknownB8 = source.unknownA0;
+			result->unknownBC = source.unknownA4;
+
+			if (source.hintTag)
+			{
+				ZONETOOL_WARNING("scriptable \"%s\": the hint tag is not converted", def_name.data());
+			}
+			return result;
 		}
 	}
 
@@ -1470,7 +1806,7 @@ namespace zonetool::jup::converter::t10::mapents
 				auto& dp = result->parts[i];
 				std::memcpy(&dp, &sp, 0x20);
 				dp.tagName = sp.tagName ? allocator.duplicate_string(sp.tagName) : nullptr;
-				std::memcpy(dp.unknown28, &sp.scrTagName, 4);
+				dp.tagNameHash = tag_hash(sp.tagName);
 				dp.numStates = sp.numStates;
 				std::memcpy(dp.unknown40, sp.unknown38, sizeof(dp.unknown40));
 				dp.numChildParts = sp.numChildParts;
@@ -1504,25 +1840,7 @@ namespace zonetool::jup::converter::t10::mapents
 						ds.unknown10 = ss.base.unknown10;
 						ds.type = static_cast<target::ScriptableStateType>(ss.type);
 
-						if (ss.base.events && ss.base.numEvents)
-						{
-							std::vector<target::ScriptableEventDef> converted;
-							converted.reserve(ss.base.numEvents);
-							for (auto e = 0u; e < ss.base.numEvents; e++)
-							{
-								target::ScriptableEventDef de{};
-								if (convert_scriptable_event(xhash_name(asset->name), ss.base.events[e], de, allocator))
-								{
-									converted.push_back(de);
-								}
-							}
-							ds.numEvents = static_cast<unsigned int>(converted.size());
-							if (!converted.empty())
-							{
-								ds.events = allocator.allocate_array<target::ScriptableEventDef>(converted.size());
-								std::memcpy(ds.events, converted.data(), converted.size() * sizeof(target::ScriptableEventDef));
-							}
-						}
+						ds.events = convert_scriptable_events(xhash_name(asset->name), ss.base.events, ss.base.numEvents, ds.numEvents, allocator);
 
 						if (ss.type == SCRIPTABLE_STATE_HEALTH)
 						{
@@ -1539,6 +1857,14 @@ namespace zonetool::jup::converter::t10::mapents
 							std::memcpy(sc, ssc, sizeof(target::ScriptableStateScriptedDef));
 							sc->unknown8 = ss.data.scripted.scrScriptId;
 							ds.scripted = sc;
+						}
+						else if (ss.type == SCRIPTABLE_STATE_USABLE)
+						{
+							ds.usable = convert_usable(xhash_name(asset->name), ss.data.usable, allocator);
+						}
+						else if (ss.type != SCRIPTABLE_STATE_SIMPLE)
+						{
+							ZONETOOL_WARNING("scriptable \"%s\": state type %d is not converted", xhash_name(asset->name).data(), ss.type);
 						}
 					}
 				}

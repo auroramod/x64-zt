@@ -218,6 +218,133 @@ namespace zonetool::iw9::converter::jup::material
 			return surface;
 		}
 
+		bool has_metal_use(const function_text& function, const instruction* entry)
+		{
+			return std::ranges::any_of(dxil::find_users(function, entry->result), [](const instruction* user) { return user->body.contains("0xBFB99999A0000000"); });
+		}
+
+		std::vector<const instruction*> find_object_merge(const function_text& function)
+		{
+			constexpr auto minimum_values = 18u;
+			for (const auto& block : function.blocks | std::views::reverse)
+			{
+				std::vector<const instruction*> merge;
+				for (const auto& entry : block.instructions)
+				{
+					if (entry.body.starts_with("phi float "))
+					{
+						merge.emplace_back(&entry);
+					}
+				}
+
+				if (merge.size() >= minimum_values && std::ranges::any_of(merge, [&](const instruction* entry) { return has_metal_use(function, entry); }))
+				{
+					return merge;
+				}
+			}
+
+			unsupported("the shader has no object surface");
+		}
+
+		std::optional<object_surface> find_object_surface(const function_text& function)
+		{
+			auto has_decal_mask = false;
+			dxil::for_each_instruction(function, [&](const instruction& entry) { has_decal_mask |= entry.operation == "and" && entry.argument(1) == "1023"; });
+			if (has_decal_mask)
+			{
+				return std::nullopt;
+			}
+
+			object_surface surface{};
+			surface.merge = find_object_merge(function);
+			surface.block = surface.merge.front()->block;
+			std::ranges::transform(surface.merge, std::back_inserter(surface.values), &instruction::result);
+			const auto dominators = function.read_dominators();
+			while (true)
+			{
+				std::vector<const instruction*> entries;
+				std::ranges::transform(surface.values, std::back_inserter(entries), [&](const std::string& value) { return function.find(value); });
+				if (!std::ranges::all_of(entries, [&](const instruction* entry) { return entry && entry->operation == "phi" && entry->block == surface.block; }))
+				{
+					return surface;
+				}
+
+				const auto& inputs = entries.front()->inputs;
+				const auto find_block = [&](const std::string& name) { return static_cast<std::size_t>(std::ranges::find(function.blocks, name, &dxil::basic_block::name) - function.blocks.begin()); };
+				const auto input = std::ranges::find_if(inputs, [&](const dxil::phi_input& entry) { return dominators[surface.block][find_block(entry.block)]; });
+				if (input == inputs.end())
+				{
+					unsupported("the object surface has no undecorated value");
+				}
+
+				const auto name = input->block;
+				std::ranges::transform(entries, surface.values.begin(), [&](const instruction* entry) { return std::ranges::find(entry->inputs, name, &dxil::phi_input::block)->value; });
+				surface.block = find_block(name);
+			}
+		}
+
+		surface_field find_object_field(const function_text& function, const instruction& entry)
+		{
+			const auto users = dxil::find_users(function, entry.result);
+			const auto count = [&](const std::string_view operation) { return std::ranges::count(users, operation, &instruction::operation); };
+			if (count("fadd") == 2)
+			{
+				return surface_normal_x;
+			}
+
+			if (users.size() == 1 && count("fadd") == 1)
+			{
+				return surface_emissive_red;
+			}
+
+			if (count("fmul") == 1 && count("phi") == 1)
+			{
+				return surface_unknown16;
+			}
+
+			return std::ranges::any_of(users, [](const instruction* user) { return user->body.contains("1.270000e+02"); }) ? surface_unknown19 : surface_red;
+		}
+
+		surface_values read_object_surface(const function_text& function, const object_surface& object)
+		{
+			const auto& [block, merge, values] = object;
+			const auto metal = static_cast<std::size_t>(std::ranges::find_if(merge, [&](const instruction* entry) { return has_metal_use(function, entry); }) - merge.begin());
+			if (metal % 3 || metal + 8 > values.size())
+			{
+				unsupported("the shader has a different object surface");
+			}
+
+			surface_values surface;
+			for (std::size_t i = 0; i < metal; i += 3)
+			{
+				const auto field = find_object_field(function, *merge[i]);
+				if (!surface[field].empty())
+				{
+					unsupported("two object surface fields have the same use");
+				}
+
+				std::copy_n(values.begin() + static_cast<std::ptrdiff_t>(i), field == surface_normal_x ? 1 : 3, surface.begin() + field);
+			}
+
+			if (surface[surface_normal_x].empty() || surface[surface_red].empty() || surface[surface_emissive_red].empty())
+			{
+				unsupported("the object surface has no normal, albedo or emissive");
+			}
+
+			surface[surface_metal] = values[metal];
+			surface[surface_gloss] = values[metal + 2];
+			surface[surface_occlusion] = values[metal + 3];
+			surface[surface_unknown11] = values[metal + 4];
+			surface[surface_unknown12] = values[metal + 5];
+			surface[surface_luminance] = values.back();
+			if (std::ranges::contains(dxil::find_users(function, merge[metal + 6]->result), "fcmp", &instruction::operation))
+			{
+				surface[surface_unknown22] = values[metal + 6];
+			}
+
+			return surface;
+		}
+
 		std::string find_merge_value(const function_text& function, const std::vector<const instruction*>& merge, const std::string& value)
 		{
 			std::set<std::string> found;
@@ -330,22 +457,11 @@ namespace zonetool::iw9::converter::jup::material
 			});
 		}
 
-		void find_lighting_surface(lighting_shader& shader)
+		void sort_surface(const function_text& function, const std::vector<const instruction*>& merge, surface_values& surface)
 		{
-			const auto& function = *shader.function;
-			const auto mask_block = dxil::find_decal_mask_block(function);
-			const auto merge = find_merge(function, mask_block);
-			if (merge.empty())
-			{
-				unsupported("the lighting shader has no surface merge");
-			}
-
 			const auto rank = [&](const std::string& value) { return std::ranges::find(merge, function.find(value)) - merge.begin(); };
-			auto surface = read_surface(dxil::read_surface_values(function, mask_block));
 			std::ranges::sort(surface.begin() + surface_red, surface.begin() + surface_metal + 1, {}, rank);
 			surface[surface_luminance] = merge.back()->result;
-			surface[surface_normal_x] = merge[0]->result;
-			surface[surface_normal_y] = merge[1]->result;
 			for (auto i = 0; i < 3; i++)
 			{
 				auto& value = surface[surface_emissive_red + i];
@@ -361,6 +477,35 @@ namespace zonetool::iw9::converter::jup::material
 			}
 
 			std::ranges::sort(surface.begin() + surface_unknown11, surface.begin() + surface_unknown12 + 1, std::greater{}, rank);
+		}
+
+		void find_lighting_surface(lighting_shader& shader)
+		{
+			const auto& function = *shader.function;
+			const auto object = find_object_surface(function);
+			const auto mask_block = object ? object->block : dxil::find_decal_mask_block(function);
+			const auto merge = find_merge(function, mask_block);
+			if (merge.empty())
+			{
+				unsupported("the lighting shader has no surface merge");
+			}
+
+			auto surface = object ? read_object_surface(function, *object) : read_surface(dxil::read_surface_values(function, mask_block));
+			if (object)
+			{
+				surface[surface_normal_x].clear();
+				for (auto& value : surface)
+				{
+					value = value.empty() ? value : find_merge_value(function, merge, value);
+				}
+			}
+			else
+			{
+				sort_surface(function, merge, surface);
+			}
+
+			surface[surface_normal_x] = merge[0]->result;
+			surface[surface_normal_y] = merge[1]->result;
 			surface[surface_thickness] = find_thickness(function, mask_block);
 
 			surface[surface_coverage] = dxil::find_coverage(function, mask_block);
@@ -395,9 +540,12 @@ namespace zonetool::iw9::converter::jup::material
 		void find_material_surface(material_shader& shader)
 		{
 			const auto& function = *shader.function;
-			const auto mask_block = dxil::find_decal_mask_block(function);
-			const auto values = dxil::read_surface_values(function, mask_block);
-			shader.surface = read_surface(values);
+			const auto object = find_object_surface(function);
+			const auto mask_block = object ? object->block : dxil::find_decal_mask_block(function);
+			const auto values = object ? object->values : dxil::read_surface_values(function, mask_block);
+			shader.surface = object ? read_object_surface(function, *object) : read_surface(values);
+			const auto world_normal = object ? shader.surface[surface_normal_x] : values[values.size() - 8];
+			shader.surface[surface_unknown22] = zero;
 			shader.surface[surface_coverage] = dxil::find_coverage(function, mask_block);
 			if (shader.surface[surface_coverage].empty())
 			{
@@ -406,7 +554,7 @@ namespace zonetool::iw9::converter::jup::material
 
 			shader.surface[surface_thickness] = find_thickness(function, mask_block);
 
-			const auto reach = dxil::collect_values(function, {values[values.size() - 8]});
+			const auto reach = dxil::collect_values(function, {world_normal});
 			const instruction* normal = nullptr;
 			dxil::for_each_instruction(function, [&](const instruction& entry)
 			{
@@ -700,11 +848,19 @@ namespace zonetool::iw9::converter::jup::material
 
 			std::string write_lighting_instruction(const instruction& entry, const dxil::value_map& surface) const
 			{
-				auto text = dxil::replace_values(entry.body, [&](const std::string& value)
+				const auto replace = [&](const std::string& value)
 				{
 					const auto replaced = surface.find(value);
 					return replaced == surface.end() ? lighting_name(value) : replaced->second;
-				});
+				};
+
+				const auto& ambient = this->lighting.ambient;
+				if (this->material.specular_occlusion && (ambient.diffuse.contains(entry.result) || ambient.unoccluded.contains(entry.result)))
+				{
+					return dxil::write_ambient_instruction(ambient, entry, replace);
+				}
+
+				auto text = dxil::replace_values(entry.body, replace);
 
 				for (const auto& input : entry.inputs)
 				{
@@ -829,6 +985,7 @@ namespace zonetool::iw9::converter::jup::material
 		shader.layout = layout;
 		shader.inputs = shader.function->read_signature("Input");
 		find_material_surface(shader);
+		shader.specular_occlusion = dxil::find_ambient_term(*shader.function).specular_only;
 
 		std::vector<std::string> roots;
 		std::ranges::copy_if(shader.surface, std::back_inserter(roots), [](const std::string& value) { return value.starts_with('%'); });
@@ -843,6 +1000,7 @@ namespace zonetool::iw9::converter::jup::material
 		shader.function = dxil::parse_function(dxil::disassemble(container));
 		shader.inputs = shader.function->read_signature("Input");
 		find_lighting_surface(shader);
+		shader.ambient = dxil::find_ambient_term(*shader.function);
 		const std::unordered_set<std::size_t> blocks(shader.prelude.blocks.begin(), shader.prelude.blocks.end());
 		shader.slots = read_slots(*shader.function, target_format, layout, [&](const instruction& entry)
 		{

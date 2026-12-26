@@ -9,7 +9,7 @@ namespace zonetool::t10
 		T* walk_block(Walk& walk, const XFileBlock block, T*& field, const std::size_t count, const std::uint32_t alignment)
 		{
 			walk.push_stream(block);
-			const auto data = walk.array(field, count, alignment);
+			const auto data = walk.inline_array(field, count, alignment);
 			walk.pop_stream();
 			return data;
 		}
@@ -272,7 +272,10 @@ namespace zonetool::t10
 				walk.array(data->unknown10, data->unknown10DACount * 0x18, 3);
 				walk.array(data->unknown20, data->unknown28Count, 3);
 				walk.array(data->unknown38, data->unknown30Count * 0x18, 3);
-				walk.array(data->unknown48, data->unknown40Count, 1);
+				for (auto& list : data->indexLists)
+				{
+					walk.array(list.indices, list.count, 1);
+				}
 
 				if (const auto gates = walk.array(data->gates, 1, 7)) // sub_28770C0
 				{
@@ -289,7 +292,7 @@ namespace zonetool::t10
 		template <typename Walk>
 		void walk_unknown_64d8(Walk& walk, GfxWorldUnknown64D8& data) // sub_2879190
 		{
-			walk.array(data.unknown10, data.unknown18Size, 63);
+			walk.inline_array(data.unknown10, data.unknown18Size, 63);
 			walk_block(walk, XFILE_BLOCK_UNKNOWN_3, data.unknown0, data.unknownCCount, 3);
 		}
 
@@ -371,9 +374,9 @@ namespace zonetool::t10
 			walk_asset_array(walk, ASSET_TYPE_WEATHER, volume.weathers, volume.weatherCount);
 			walk_block(walk, XFILE_BLOCK_UNKNOWN_13, volume.unknown28, volume.count * 0x2C, 3);
 			walk_block(walk, XFILE_BLOCK_UNKNOWN_13, volume.unknown30, volume.count * 0x3C, 3);
-			walk.array(volume.unknown38, volume.count, 0);
-			walk.array(volume.unknown40, volume.count, 1);
-			walk.array(volume.unknown48, volume.count, 1);
+			walk.inline_array(volume.unknown38, volume.count, 0);
+			walk.inline_array(volume.unknown40, volume.count, 1);
+			walk.inline_array(volume.unknown48, volume.count, 1);
 			walk_asset_array(walk, ASSET_TYPE_IMAGE, volume.images, volume.imageCount);
 
 			auto& data = volume.unknown68; // sub_2872050
@@ -460,7 +463,7 @@ namespace zonetool::t10
 			}
 
 			walk_spatial_tree(walk, data.tree);
-			walk.array(data.unknown10, data.unknown1CCount * 0x18, 3);
+			walk.inline_array(data.unknown10, data.unknown1CCount * 0x18, 3);
 		}
 
 		template <typename Walk>

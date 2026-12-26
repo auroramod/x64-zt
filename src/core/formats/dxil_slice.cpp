@@ -5,6 +5,45 @@ namespace dxil
 {
 	namespace
 	{
+		bool add_unoccluded_factor(const function_text& function, ambient_term& ambient, const std::string& value)
+		{
+			if (ambient.unoccluded.contains(value))
+			{
+				return true;
+			}
+
+			const auto* entry = function.find(value);
+			if (!entry || entry->operation != "fmul")
+			{
+				return false;
+			}
+
+			const auto found = std::ranges::any_of(entry->operands, [&](const std::string& operand) { return add_unoccluded_factor(function, ambient, operand); });
+			if (found)
+			{
+				ambient.unoccluded.emplace(value, "%v" + value.substr(1));
+			}
+
+			return found;
+		}
+
+		std::string find_bounce_product(const function_text& function, const instruction& bounce)
+		{
+			const auto* user = &bounce;
+			do
+			{
+				const auto next = find_users(function, user->result);
+				if (next.size() != 1)
+				{
+					throw std::runtime_error("the lighting shader has a different ambient bounce");
+				}
+
+				user = next.front();
+			}
+			while (user->operation != "fmul");
+			return user->result;
+		}
+
 		constexpr std::string_view zero = "0.000000e+00";
 		constexpr std::string_view one = "1.000000e+00";
 
@@ -269,6 +308,84 @@ namespace dxil
 		}
 
 		return text;
+	}
+
+	ambient_term find_ambient_term(const function_text& function)
+	{
+		ambient_term ambient{};
+		for_each_instruction(function, [&](const instruction& entry)
+		{
+			if (!entry.is_call("binary.f32") || entry.argument(0) != "36" || entry.operands.size() != 2)
+			{
+				return;
+			}
+
+			const auto screen = std::ranges::find_if(entry.operands, [&](const std::string& operand)
+			{
+				const auto* source = function.find(operand);
+				return source && source->operation == "fadd";
+			});
+
+			const auto users = find_users(function, entry.result);
+			const auto inverse = std::ranges::find_if(users, [](const instruction* user) { return user->operation == "fsub" && user->argument(0) == "1.000000e+00"; });
+			if (screen == entry.operands.end() || inverse == users.end())
+			{
+				return;
+			}
+
+			auto bounces = find_users(function, (*inverse)->result);
+			std::erase_if(bounces, [](const instruction* user) { return user->operation != "fmul"; });
+			if (bounces.size() != 3 && bounces.size() != 6)
+			{
+				return;
+			}
+
+			if (ambient.specular_only || !ambient.unoccluded.empty())
+			{
+				throw std::runtime_error("the lighting shader has two ambient terms");
+			}
+
+			if (bounces.size() == 3)
+			{
+				ambient.specular_only = true;
+				return;
+			}
+
+			ambient.unoccluded.emplace(entry.result, "%d" + screen->substr(1));
+			ambient.unoccluded.emplace((*inverse)->result, "%v" + (*inverse)->result.substr(1));
+			for (auto i = 0u; i < 3; i++) // 3 to 5 are specular
+			{
+				const auto product = find_bounce_product(function, *bounces[i]);
+				if (!add_unoccluded_factor(function, ambient, product))
+				{
+					throw std::runtime_error("the lighting shader has no ambient occlusion");
+				}
+
+				ambient.unoccluded.erase(product);
+				ambient.diffuse.emplace(product);
+				ambient.diffuse.emplace(bounces[i]->result);
+			}
+		});
+
+		return ambient;
+	}
+
+	std::string write_ambient_instruction(const ambient_term& ambient, const instruction& entry, const std::function<std::string(const std::string&)>& replace)
+	{
+		const auto replace_factor = [&](const std::string& value)
+		{
+			const auto factor = ambient.unoccluded.find(value);
+			return factor == ambient.unoccluded.end() ? replace(value) : factor->second;
+		};
+
+		if (ambient.diffuse.contains(entry.result))
+		{
+			return std::format("  %d{} = {}\n", entry.result.substr(1), replace_values(entry.body, replace_factor));
+		}
+
+		const auto text = std::format("  %d{} = {}\n", entry.result.substr(1), replace_values(entry.body, replace));
+		return entry.operation == "fmul" || entry.operation == "fsub"
+			? text + std::format("  {} = {}\n", ambient.unoccluded.at(entry.result), replace_values(entry.body, replace_factor)) : text;
 	}
 
 	bool is_normal_length(const function_text& function, const instruction& entry)

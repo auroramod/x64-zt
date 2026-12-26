@@ -24,7 +24,8 @@ namespace zonetool::iw9::converter::jup::material
 		surface_thickness,
 		surface_unknown16, // three values
 		surface_unknown19 = surface_unknown16 + 3, // three values
-		surface_field_count = surface_unknown19 + 3,
+		surface_unknown22 = surface_unknown19 + 3, // JUP only
+		surface_field_count,
 	};
 
 	using surface_values = std::array<std::string, surface_field_count>;
@@ -43,6 +44,13 @@ namespace zonetool::iw9::converter::jup::material
 		slot_set textures;
 	};
 
+	struct object_surface
+	{
+		std::size_t block;
+		std::vector<const dxil::instruction*> merge;
+		std::vector<std::string> values;
+	};
+
 	struct surface_shader
 	{
 		std::unique_ptr<dxil::function_text> function;
@@ -55,12 +63,14 @@ namespace zonetool::iw9::converter::jup::material
 		buffer_layout layout;
 		material_slots slots;
 		std::vector<dxil::signature_element> inputs;
+		bool specular_occlusion;
 	};
 
 	struct lighting_shader : surface_shader
 	{
 		dxil::code_slice prelude;
 		std::size_t position;
+		dxil::ambient_term ambient;
 		material_slots slots;
 		std::vector<dxil::signature_element> inputs;
 	};

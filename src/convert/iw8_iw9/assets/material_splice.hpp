@@ -60,8 +60,7 @@ namespace zonetool::iw8::converter::iw9::material
 		std::string material_buffer;
 		std::string material_offset;
 		std::string coverage;
-		dxil::value_map unoccluded; // value, value without material occlusion
-		dxil::value_set ambient_diffuse;
+		dxil::ambient_term ambient;
 		int texture_range;
 		int sampler_range;
 		std::size_t block;

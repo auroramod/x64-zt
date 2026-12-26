@@ -131,6 +131,8 @@ namespace zonetool::t10
 	template <typename Walk>
 	void hw_config_var_group::walk(Walk walk, HwConfigVarGroup& asset)
 	{
+		walk_nodes(walk, asset.nodes, asset.nodeCount); // sub_287CAA0
+
 		if (const auto values = walk.array(asset.values, asset.valueCount, 7))
 		{
 			for (auto i = 0u; i < asset.valueCount; i++)

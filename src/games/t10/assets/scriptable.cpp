@@ -295,11 +295,11 @@ namespace zonetool::t10
 				return;
 			}
 
-			walk.script_string(usable->unknown8);
-			walk.keyed_string(usable->unknown68);
-			walk.keyed_string(usable->unknown70);
-			walk.keyed_string(usable->unknown78);
-			walk.asset(ASSET_TYPE_IMAGE, usable->image);
+			walk.script_string(usable->scrScriptId);
+			walk.keyed_string(usable->hintString);
+			walk.keyed_string(usable->hintStringDisabled);
+			walk.keyed_string(usable->hintIcon);
+			walk.asset(ASSET_TYPE_IMAGE, usable->hintIconImage);
 			walk.script_string(usable->unknownB8);
 		}
 

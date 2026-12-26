@@ -970,31 +970,10 @@ namespace zonetool::iw8::converter::iw9::material
 				return scaled ? "%mscale" : this->material_name(this->material.roles.*role);
 			}
 
-			std::string write_unoccluded_factor(const instruction& entry) const
-			{
-				const auto factor = this->lighting.unoccluded.find(entry.result);
-				if (factor == this->lighting.unoccluded.end() || entry.is_call("binary.f32"))
-				{
-					return {};
-				}
-
-				return std::format("  {} = {}\n", factor->second, dxil::replace_values(entry.body, [&](const std::string& value)
-				{
-					const auto operand = this->lighting.unoccluded.find(value);
-					return operand == this->lighting.unoccluded.end() ? lighting_name(value) : operand->second;
-				}));
-			}
-
 			std::string write_lighting_instruction(const instruction& entry, const bool after)
 			{
-				const auto ambient = this->lighting.ambient_diffuse.contains(entry.result);
-				auto text = dxil::replace_values(entry.body, [&](const std::string& value)
+				const auto replace = [&](const std::string& value)
 				{
-					if (const auto factor = this->lighting.unoccluded.find(value); ambient && factor != this->lighting.unoccluded.end())
-					{
-						return factor->second;
-					}
-
 					if (const auto cleared = this->cleared.find(value); cleared != this->cleared.end())
 					{
 						return cleared->second;
@@ -1002,7 +981,14 @@ namespace zonetool::iw8::converter::iw9::material
 
 					const auto role = after ? this->lighting.roles.find(value) : this->lighting.roles.end();
 					return role == this->lighting.roles.end() ? lighting_name(value) : this->get_role_value(role->second);
-				});
+				};
+
+				if (this->lighting.ambient.diffuse.contains(entry.result) || this->lighting.ambient.unoccluded.contains(entry.result))
+				{
+					return dxil::write_ambient_instruction(this->lighting.ambient, entry, replace);
+				}
+
+				auto text = dxil::replace_values(entry.body, replace);
 
 				for (const auto& input : entry.inputs)
 				{
@@ -1025,7 +1011,7 @@ namespace zonetool::iw8::converter::iw9::material
 					}
 				}
 
-				return entry.result.empty() ? std::format("  {}\n", text) : std::format("  {} = {}\n", lighting_name(entry.result), text) + this->write_unoccluded_factor(entry);
+				return entry.result.empty() ? std::format("  {}\n", text) : std::format("  {} = {}\n", lighting_name(entry.result), text);
 			}
 
 			void clear_lighting_material()
@@ -1389,92 +1375,6 @@ namespace zonetool::iw8::converter::iw9::material
 			}
 		}
 
-		bool add_unoccluded_factor(lighting_shader& shader, const std::string& value)
-		{
-			if (shader.unoccluded.contains(value))
-			{
-				return true;
-			}
-
-			const auto* entry = shader.function->find(value);
-			if (!entry || entry->operation != "fmul")
-			{
-				return false;
-			}
-
-			const auto found = std::ranges::any_of(entry->operands, [&](const std::string& operand) { return add_unoccluded_factor(shader, operand); });
-			if (found)
-			{
-				shader.unoccluded.emplace(value, "%v" + value.substr(1));
-			}
-
-			return found;
-		}
-
-		void find_ambient_diffuse(lighting_shader& shader)
-		{
-			const auto& function = *shader.function;
-			for_each_instruction(function, [&](const instruction& entry)
-			{
-				if (!entry.is_call("binary.f32") || entry.argument(0) != "36" || entry.operands.size() != 2)
-				{
-					return;
-				}
-
-				const auto screen = std::ranges::find_if(entry.operands, [&](const std::string& operand)
-				{
-					const auto* source = function.find(operand);
-					return source && source->operation == "fadd";
-				});
-
-				const auto users = dxil::find_users(function, entry.result);
-				const auto inverse = std::ranges::find_if(users, [](const instruction* user) { return user->operation == "fsub" && user->argument(0) == one; });
-				if (screen == entry.operands.end() || inverse == users.end())
-				{
-					return;
-				}
-
-				auto bounces = dxil::find_users(function, (*inverse)->result);
-				std::erase_if(bounces, [](const instruction* user) { return user->operation != "fmul"; });
-				if (bounces.size() != 6)
-				{
-					return;
-				}
-
-				if (!shader.unoccluded.empty())
-				{
-					unsupported("the lighting shader has two ambient terms");
-				}
-
-				shader.unoccluded.emplace(entry.result, "%d" + screen->substr(1));
-				shader.unoccluded.emplace((*inverse)->result, "%v" + (*inverse)->result.substr(1));
-				for (auto i = 0u; i < 3; i++) // 3 to 5 are specular
-				{
-					shader.ambient_diffuse.emplace(bounces[i]->result);
-					const auto* user = bounces[i];
-					do
-					{
-						const auto next = dxil::find_users(function, user->result);
-						if (next.size() != 1)
-						{
-							unsupported("the lighting shader has a different ambient bounce");
-						}
-
-						user = next.front();
-					}
-					while (user->operation != "fmul");
-
-					if (!add_unoccluded_factor(shader, user->result))
-					{
-						unsupported("the lighting shader has no ambient occlusion");
-					}
-
-					shader.unoccluded.erase(user->result);
-					shader.ambient_diffuse.emplace(user->result);
-				}
-			});
-		}
-
 		void find_lighting_roles(lighting_shader& shader)
 		{
 			const auto& function = *shader.function;
@@ -1590,7 +1490,7 @@ namespace zonetool::iw8::converter::iw9::material
 		shader.function = dxil::parse_function(dxil::disassemble(container));
 		find_lighting_resources(shader);
 		find_lighting_roles(shader);
-		find_ambient_diffuse(shader);
+		shader.ambient = dxil::find_ambient_term(*shader.function);
 		return shader;
 	}
 

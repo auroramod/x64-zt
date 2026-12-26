@@ -533,4 +533,17 @@ namespace zonetool::sat
 	extern template class walked_global_asset<sound_global_occlusion, SoundGlobalOcclusion, ASSET_TYPE_SOUNDGLOBALOCCLUSION>;
 	extern template class walked_global_asset<sound_global_curve, SoundGlobalCurve, ASSET_TYPE_SOUNDGLOBALCURVE>;
 	extern template class walked_global_asset<sound_global_doppler, SoundGlobalDoppler, ASSET_TYPE_SOUNDGLOBALDOPPLER>;
+
+	class sound_global_weapon_reflect : public walked_global_asset<sound_global_weapon_reflect, SoundGlobalWeaponReflect, ASSET_TYPE_SOUNDGLOBALWEAPONREFLECT>
+	{
+	public:
+		static constexpr auto folder = "soundglobalweaponreflect";
+		static constexpr auto file_name = "soundglobalweaponreflect";
+		static constexpr auto extension = ".soundglobalweaponreflectb";
+
+		template <typename Walk>
+		static void walk(Walk walk, SoundGlobalWeaponReflect& asset);
+	};
+
+	extern template class walked_global_asset<sound_global_weapon_reflect, SoundGlobalWeaponReflect, ASSET_TYPE_SOUNDGLOBALWEAPONREFLECT>;
 }

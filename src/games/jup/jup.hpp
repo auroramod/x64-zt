@@ -163,6 +163,7 @@
 	x(ASSET_TYPE_WATERBUOYANCY, water_buoyancy, WaterBuoyancy) \
 	x(ASSET_TYPE_GENERICBLUEPRINT, generic_blueprint, GenericBlueprint) \
 	x(ASSET_TYPE_VOLUMETRICHEIGHTMAP, volumetric_heightmap, VolumetricHeightmap) \
+	x(ASSET_TYPE_VOLUMETRICCLOUD, volumetric_cloud, VolumetricCloud) \
 	x(ASSET_TYPE_AIMARKUP_GENERATED, aimarkup_generated, AIMarkupGenerated) \
 	x(ASSET_TYPE_MATERIALSFXTABLE, material_sfx_table, MaterialSfxTable) \
 	x(ASSET_TYPE_FOLIAGESFXTABLE, foliage_sfx_table, FoliageSfxTable) \

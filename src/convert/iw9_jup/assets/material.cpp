@@ -33,6 +33,8 @@ namespace zonetool::iw9::converter::jup::material
 			{"global_shared_mp", "global_shared_mp"},
 		};
 
+		const char* const common_zones[] = {"global", "ingame_mp", "global_shared_mp", "global_stream_mp"};
+
 		template <typename T>
 		struct slot_value
 		{
@@ -79,6 +81,12 @@ namespace zonetool::iw9::converter::jup::material
 			std::unordered_map<std::string, std::uint64_t> full_signatures;
 			std::unordered_map<std::string, std::uint64_t> slot_signatures;
 			donor_materials donors;
+		};
+
+		struct common_materials
+		{
+			std::unordered_set<std::uint64_t> names;
+			control_routes routes;
 		};
 
 		std::unordered_set<std::uint64_t> used_techsets;
@@ -497,6 +505,42 @@ namespace zonetool::iw9::converter::jup::material
 			return routes;
 		}
 
+		common_materials load_common_materials()
+		{
+			std::unordered_map<std::uint64_t, control_material> source;
+			db_enum_assets(ASSET_TYPE_MATERIAL, [&](void* header)
+			{
+				const auto* material = static_cast<const Material*>(header);
+				source.emplace(hash_value(material->name.value), make_control_material(material));
+			});
+
+			auto previous_files = game_files::exchange(target::definition().open_files(jup_folder()));
+			const auto _ = gsl::finally([&previous_files] { game_files::set(std::move(previous_files)); });
+
+			common_materials result;
+			for (const auto* zone : common_zones)
+			{
+				const auto converted = load_jup_materials(zone);
+				add_routes(result.routes, source, converted);
+				std::ranges::copy(converted | std::views::keys, std::inserter(result.names, result.names.end()));
+			}
+
+			return result;
+		}
+
+		const common_materials& get_common_materials()
+		{
+			static const auto materials = load_common_materials();
+			return materials;
+		}
+
+		const techset_route* find_common_route(const Material* asset)
+		{
+			const auto& techsets = get_common_materials().routes.techsets;
+			const auto route = techsets.find(union_asset_hash(asset));
+			return route == techsets.end() ? nullptr : &route->second;
+		}
+
 		bool has_control_techset(const Material* asset)
 		{
 			return routes().techsets.contains(union_asset_hash(asset));
@@ -765,9 +809,21 @@ namespace zonetool::iw9::converter::jup::material
 
 	zonetool::jup::Material* convert(Material* asset, utils::memory::allocator& allocator)
 	{
+		const auto is_decal_volume = asset->unknown10 == MATERIAL_UNKNOWN10_DECAL_VOLUME;
 		const auto* native = find_native(asset);
-		const auto* route = native ? nullptr : find_route(asset);
-		if (!native && !route)
+		const auto uses_stock_techset = !native && !is_decal_volume;
+		if (uses_stock_techset && get_common_materials().names.contains(hash_value(asset->name.value)))
+		{
+			return nullptr;
+		}
+
+		const auto* route = uses_stock_techset ? find_route(asset) : nullptr;
+		if (uses_stock_techset && !route)
+		{
+			route = find_common_route(asset);
+		}
+
+		if (uses_stock_techset && !route)
 		{
 			ZONETOOL_WARNING("material \"%s\": no JUP techset for \"%s\"", xhash_name(asset->name).data(),
 				xhash_name({union_asset_hash(asset)}).data());
@@ -786,28 +842,22 @@ namespace zonetool::iw9::converter::jup::material
 		converted->unknown1A = asset->unknown1A;
 		converted->unknown1D[0] = static_cast<char>(asset->textureAtlasRowCount);
 		converted->unknown1D[1] = static_cast<char>(asset->textureAtlasColumnCount);
-		if (converted->unknown10 == target::MATERIAL_UNKNOWN10_DECAL_VOLUME)
+		if (is_decal_volume)
 		{
 			converted->decalVolumeMaterial = allocator.allocate<target::GfxDecalVolumeMaterial>();
-			converted->decalVolumeMaterial->name.value = route->techset;
-		}
-		else
-		{
-			converted->techniqueSet = allocator.allocate<target::MaterialTechniqueSet>();
-			converted->techniqueSet->name.value = native ? native->techset : route->techset;
+			converted->decalVolumeMaterial->name.value = asset->decalVolumeMaterial->name.value;
+			return converted;
 		}
 
+		converted->techniqueSet = allocator.allocate<target::MaterialTechniqueSet>();
+		converted->techniqueSet->name.value = native ? native->techset : route->techset;
 		if (native)
 		{
 			convert_native_slots(asset, *native, converted, allocator);
 			return converted;
 		}
 
-		if (converted->unknown10 != target::MATERIAL_UNKNOWN10_DECAL_VOLUME)
-		{
-			used_techsets.emplace(route->techset);
-		}
-
+		used_techsets.emplace(route->techset);
 		convert_textures(asset, *route, converted, allocator);
 		convert_constants(asset, *route, converted, allocator);
 		converted->bufferLayout = route->buffer_layout;

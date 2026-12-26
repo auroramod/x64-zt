@@ -463,6 +463,52 @@ namespace zonetool::iw9::converter::jup::gfxworld
 			return result;
 		}
 
+		unsigned int convert_decal_opacity(const unsigned int packed)
+		{
+			const auto opacity = static_cast<float>(packed >> 16 & 0xFF) / 255.0f;
+			return static_cast<unsigned int>(half_float::float_to_half(opacity)) << 16 | (packed & 0xFFFF);
+		}
+
+		unsigned int convert_decal_material(const unsigned int packed)
+		{
+			const auto material = packed & 0x7FF;
+			const auto mask = std::min(packed >> 11 & 0x7FF, 0x3FFu);
+			return (packed & 0xFFC00000) | mask << 12 | material;
+		}
+
+		target::GfxTransientDecalVolumes* convert_decal_volumes(const GfxTransientDecalVolumes* source, utils::memory::allocator& allocator)
+		{
+			static_assert(sizeof(target::GfxTransientDecalVolumes) == sizeof(GfxTransientDecalVolumes));
+			if (!source)
+			{
+				return nullptr;
+			}
+
+			const auto result = allocator.allocate<target::GfxTransientDecalVolumes>();
+			std::memcpy(result, source, sizeof(*result));
+			if (!source->decalVolumes)
+			{
+				return result;
+			}
+
+			const auto volumes = allocator.allocate_array<target::GfxDecalVolume>(source->decalVolumeCount);
+			for (auto i = 0u; i < source->decalVolumeCount; i++)
+			{
+				const auto& volume = source->decalVolumes[i];
+				auto& converted = volumes[i];
+				std::memcpy(&converted, &volume, sizeof(converted));
+				converted.unknown14 = convert_decal_opacity(volume.opacityParams);
+				converted.unknown24[0] = convert_decal_material(volume.packedMaterialInfo);
+
+				const auto lod_scale = volume.lodDistanceScale ? volume.lodDistanceScale : half_float::float_to_half(1.0f);
+				const auto opacity_parameter = volume.opacityParams >> 24;
+				converted.unknown24[2] = opacity_parameter << 24 | volume.lodGroup << 16 | lod_scale;
+			}
+
+			result->decalVolumes = reinterpret_cast<char*>(volumes);
+			return result;
+		}
+
 		void convert_draw_verts(const GfxWorldTransientZone* asset, const std::string& owner, target::GfxTransientDrawVerts& result,
 			utils::memory::allocator& allocator)
 		{
@@ -514,7 +560,7 @@ namespace zonetool::iw9::converter::jup::gfxworld
 			result->lightGrid.atlas = reinterpret_cast<target::GfxLightGridAtlas*>(grid.atlas);
 
 			result->reflectionProbes = convert_reflection_probes(asset->reflectionProbes, name, allocator);
-			result->decalVolumes = reinterpret_cast<target::GfxTransientDecalVolumes*>(asset->decalVolumes);
+			result->decalVolumes = convert_decal_volumes(asset->decalVolumes, allocator);
 			result->sunShadow = reinterpret_cast<target::GfxTransientSunShadow*>(asset->sunShadow);
 			result->unknown98 = reinterpret_cast<target::GfxTransientUnknown98*>(asset->unknown98);
 			result->unknownA0 = reinterpret_cast<target::GfxTransientUnknownA0*>(asset->unknownA0);

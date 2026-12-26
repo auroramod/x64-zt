@@ -6,8 +6,8 @@ namespace zonetool::t10
 	template <typename Walk>
 	void blend_space_2d::walk(Walk walk, BlendSpace2DDef& asset)
 	{
-		walk.script_string(asset.unknown8);
-		walk.script_string(asset.unknownC);
+		walk.script_string(asset.unknown18);
+		walk.script_string(asset.unknown1C);
 
 		if (const auto entries = walk.array(asset.animEntries, asset.numAnimEntries, 7))
 		{
@@ -25,7 +25,7 @@ namespace zonetool::t10
 		}
 
 		walk.array(asset.triangleCoords, asset.numTriangleCoords, 3);
-		walk.script_string(asset.unknown3C);
+		walk.script_string(asset.unknown38);
 		walk.script_string(asset.unknown50);
 	}
 
