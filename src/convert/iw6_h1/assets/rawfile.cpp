@@ -103,6 +103,28 @@ namespace zonetool::iw6
 				return {value * tint[0], value * tint[1], value * tint[2], value};
 			}
 
+			void add_film_defaults(std::unordered_map<std::string, std::string>& values)
+			{
+				if (const auto desaturation = values.find("r_filmDesaturation"); desaturation != values.end())
+				{
+					values.try_emplace("r_filmDesaturationDark", std::string(desaturation->second));
+				}
+
+				const auto light_tint = values.find("r_filmLightTint");
+				const auto dark_tint = values.find("r_filmDarkTint");
+				if (light_tint == values.end() || dark_tint == values.end())
+				{
+					return;
+				}
+
+				const auto light = parse_vector(light_tint->second);
+				const auto dark = parse_vector(dark_tint->second);
+				if (light.size() == 3 && dark.size() == 3)
+				{
+					values.try_emplace("r_filmMediumTint", utils::string::va("%g %g %g", (light[0] + dark[0]) * 0.5f, (light[1] + dark[1]) * 0.5f, (light[2] + dark[2]) * 0.5f));
+				}
+			}
+
 			std::string convert_vision_file(const std::string& name, const std::string& data, utils::memory::allocator&)
 			{
 				auto values = read_vision_values(data);
@@ -161,6 +183,11 @@ namespace zonetool::iw6
 					? db_find_x_asset_header_safe(ASSET_TYPE_COLORIZATIONSET, colorization_name->second).colorizationSet : nullptr;
 
 				const auto film = tonemapping::get_film_values(name, colorization_set);
+				const auto is_graded = values.contains("colorizationSet") || values.contains("toneMapping");
+				if (!is_graded)
+				{
+					add_film_defaults(values);
+				}
 
 				write_value("r_filmEnable", "1");
 				write_value("r_filmContrast", "1", colorization_set != nullptr);
@@ -168,9 +195,9 @@ namespace zonetool::iw6
 				write_value("r_filmDesaturation", utils::string::va("%g", film.desaturation), colorization_set != nullptr);
 				write_value("r_filmDesaturationDark", utils::string::va("%g", film.desaturation), colorization_set != nullptr);
 				write_value("r_filmInvert", "0");
-				write_value("r_filmLightTint", tint_to_string(film.light), true);
-				write_value("r_filmMediumTint", tint_to_string(film.medium), true);
-				write_value("r_filmDarkTint", tint_to_string(film.dark), true);
+				write_value("r_filmLightTint", tint_to_string(film.light), is_graded);
+				write_value("r_filmMediumTint", tint_to_string(film.medium), is_graded);
+				write_value("r_filmDarkTint", tint_to_string(film.dark), is_graded);
 				separator();
 				write_value("r_primaryLightUseTweaks", "0");
 				write_value("r_primaryLightTweakDiffuseStrength", "0");

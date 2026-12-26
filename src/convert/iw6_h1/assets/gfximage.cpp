@@ -38,6 +38,29 @@ namespace zonetool::iw6
 
 					return new_name;
 				}
+
+				bool is_secondary_lightmap(const std::string_view name)
+				{
+					return name.starts_with("*lightmap") && name.ends_with("_secondary");
+				}
+
+				std::vector<unsigned char> rescale_falloff_row(const GfxImage* image) // h1 uses the real width (0x66A639)
+				{
+					std::vector<unsigned char> pixels(image->pixelData, image->pixelData + image->dataLen1);
+					for (auto x = 0u; x < image->width; x++)
+					{
+						const auto position = std::max((x + 0.5f) * image->width / 1024.0f - 0.5f, 0.0f);
+						const auto first = std::min(static_cast<unsigned int>(position), image->width - 1u);
+						const auto second = std::min(first + 1, image->width - 1u);
+						for (auto channel = 0u; channel < 4; channel++)
+						{
+							const auto value = std::lerp(static_cast<float>(image->pixelData[first * 4 + channel]),
+								static_cast<float>(image->pixelData[second * 4 + channel]), position - static_cast<float>(first));
+							pixels[x * 4 + channel] = static_cast<unsigned char>(std::lround(value));
+						}
+					}
+					return pixels;
+				}
 			}
 
 			void dump_streamed_image(GfxImage* image, const std::string& ext)
@@ -121,12 +144,6 @@ namespace zonetool::iw6
 					return;
 				}
 
-				if (asset->semantic == 11)
-				{
-					ZONETOOL_WARNING("GfxImage (%s) was not dumped succesfully!", asset->name);
-					return;
-				}
-
 				auto path = "images\\"s + clean_name(asset->name) + ext;
 				assetmanager::dumper write;
 				if (!write.open(path))
@@ -137,9 +154,13 @@ namespace zonetool::iw6
 				write.dump_single(asset);
 				write.dump_string(asset->name);
 
-				if (asset->pixelData)
+				if (asset->pixelData && is_secondary_lightmap(asset->name) && asset->width < 1024 && asset->imageFormat == DXGI_FORMAT_R8G8B8A8_UNORM)
 				{
-					write.dump_array(asset->pixelData, asset->dataLen1);
+					write.dump_array(rescale_falloff_row(asset).data(), asset->dataLen1);
+				}
+				else if (asset->pixelData)
+				{
+					write.dump_array(asset->pixelData, asset->semantic != 11 ? asset->dataLen1 : 1);
 				}
 
 				write.close();

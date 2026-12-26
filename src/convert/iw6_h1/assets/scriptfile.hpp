@@ -6,6 +6,7 @@ namespace zonetool::iw6
 	{
 		namespace scriptfile
 		{
+			std::string get_map_dvar(const std::string& name, const std::string& default_value);
 			void dump(ScriptFile* asset);
 		}
 	}

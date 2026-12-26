@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "../include.hpp"
 #include "gfxworld.hpp"
+#include "gfxworld/light_grid.hpp"
 
 #include <h1/assets/gfxworld.hpp>
 #include <formats/lighting/light_grid.hpp>
@@ -13,35 +14,29 @@ namespace zonetool::iw6
 		{
 			namespace
 			{
-				void convert_light_grid_tree(const GfxWorld* asset, zonetool::h1::GfxLightGridTree& tree, utils::memory::allocator& allocator)
+				float get_sun_height(const ComWorld* com_world, const unsigned int light_env)
 				{
-					const auto& source = asset->lightGrid.tree;
-					tree.maxDepth = source.maxDepth;
-					tree.nodeCount = source.nodeCount;
-					tree.leafCount = source.leafCount;
-					std::memcpy(tree.coordMinGridSpace, source.coordMinGridSpace, sizeof(tree.coordMinGridSpace));
-					std::memcpy(tree.coordMaxGridSpace, source.coordMaxGridSpace, sizeof(tree.coordMaxGridSpace));
-					std::memcpy(tree.coordHalfSizeGridSpace, source.coordHalfSizeGridSpace, sizeof(tree.coordHalfSizeGridSpace));
-					tree.defaultColorIndexBitCount = source.defaultColorIndexBitCount;
-					tree.defaultLightIndexBitCount = source.defaultLightIndexBitCount;
-
-					std::vector<unsigned int> node_table;
-					std::vector<unsigned char> leaf_table;
-					if (!light_grid::convert_leaf_table(light_grid::make_tree_view(source, 6), 7, node_table, leaf_table))
+					if (!com_world || light_env >= com_world->primaryLightEnvCount)
 					{
-						if (source.nodeCount)
-						{
-							ZONETOOL_ERROR("gfxworld \"%s\": the light grid tree could not be converted", asset->name);
-						}
-
-						return;
+						return 1.0f;
 					}
 
-					tree.p_nodeTable = allocator.allocate_array<unsigned int>(node_table.size());
-					std::memcpy(tree.p_nodeTable, node_table.data(), node_table.size() * sizeof(unsigned int));
-					tree.leafTableSize = static_cast<int>(leaf_table.size());
-					tree.p_leafTable = allocator.allocate_array<unsigned char>(leaf_table.size());
-					std::memcpy(tree.p_leafTable, leaf_table.data(), leaf_table.size());
+					const auto& env = com_world->primaryLightEnvs[light_env];
+					for (auto i = 0u; i < env.numIndices; i++)
+					{
+						if (env.primaryLightIndices[i] >= com_world->primaryLightCount)
+						{
+							continue;
+						}
+
+						const auto& light = com_world->primaryLights[env.primaryLightIndices[i]];
+						if (light.type == zonetool::h1::GFX_LIGHT_TYPE_DIR && light.dir[2] > 0.0f)
+						{
+							return light.dir[2];
+						}
+					}
+
+					return 1.0f;
 				}
 			}
 
@@ -182,24 +177,32 @@ namespace zonetool::iw6
 				COPY_VALUE(lightGrid.hasLightRegions);
 				COPY_VALUE(lightGrid.useSkyForLowZ);
 				COPY_VALUE(lightGrid.lastSunPrimaryLightIndex);
-				COPY_ARR(lightGrid.mins);
-				COPY_ARR(lightGrid.maxs);
 				COPY_VALUE(lightGrid.rowAxis);
 				COPY_VALUE(lightGrid.colAxis);
-				REINTERPRET_CAST_SAFE(lightGrid.rowDataStart);
-				COPY_VALUE(lightGrid.rawRowDataSize);
-				REINTERPRET_CAST_SAFE(lightGrid.rawRowData);
-				COPY_VALUE(lightGrid.entryCount);
-				REINTERPRET_CAST_SAFE(lightGrid.entries);
-				COPY_VALUE(lightGrid.colorCount);
-				new_asset->lightGrid.colors = allocator.allocate_array<zonetool::h1::GfxLightGridColors>(asset->lightGrid.colorCount);
-				for (auto i = 0u; asset->lightGrid.colors && i < asset->lightGrid.colorCount; i++)
+				if (asset->lightGrid.paletteEntryCount) // h1-mod prefers the legacy grid
 				{
-					for (auto j = 0u; j < light_grid::basis_dir_count; j++)
+					new_asset->lightGrid.rowDataStart = allocator.allocate_array<unsigned short>(1);
+					new_asset->lightGrid.rowDataStart[0] = 0xFFFF;
+				}
+				else
+				{
+					COPY_ARR(lightGrid.mins);
+					COPY_ARR(lightGrid.maxs);
+					REINTERPRET_CAST_SAFE(lightGrid.rowDataStart);
+					COPY_VALUE(lightGrid.rawRowDataSize);
+					REINTERPRET_CAST_SAFE(lightGrid.rawRowData);
+					COPY_VALUE(lightGrid.entryCount);
+					REINTERPRET_CAST_SAFE(lightGrid.entries);
+					COPY_VALUE(lightGrid.colorCount);
+					new_asset->lightGrid.colors = allocator.allocate_array<zonetool::h1::GfxLightGridColors>(asset->lightGrid.colorCount);
+					for (auto i = 0u; asset->lightGrid.colors && i < asset->lightGrid.colorCount; i++)
 					{
-						for (auto k = 0u; k < 3; k++)
+						for (auto j = 0u; j < light_grid::basis_dir_count; j++)
 						{
-							new_asset->lightGrid.colors[i].rgb[j][k] = half_float::float_to_half(asset->lightGrid.colors[i].rgb[j][k] / 255.f);
+							for (auto k = 0u; k < 3; k++)
+							{
+								new_asset->lightGrid.colors[i].rgb[j][k] = half_float::float_to_half(asset->lightGrid.colors[i].rgb[j][k] / 255.f);
+							}
 						}
 					}
 				}
@@ -361,6 +364,7 @@ namespace zonetool::iw6
 					std::vector<zonetool::h1::GfxSubdivVertexLightingInfo> subdiv_vertex_lighting_infos;
 					new_asset->dpvs.smodelDrawInsts = allocator.allocate_array<zonetool::h1::GfxStaticModelDrawInst>(asset->dpvs.smodelCount);
 					new_asset->dpvs.smodelLightingInsts = allocator.allocate_array<zonetool::h1::GfxStaticModelLighting>(asset->dpvs.smodelCount);
+					const auto* com_world = db_find_x_asset_header_safe(ASSET_TYPE_COMWORLD, asset->name).comWorld;
 					for (unsigned int i = 0; i < asset->dpvs.smodelCount; i++)
 					{
 						memcpy(&new_asset->dpvs.smodelDrawInsts[i].placement, &asset->dpvs.smodelDrawInsts[i].placement, sizeof(zonetool::h1::GfxPackedPlacement));
@@ -415,7 +419,7 @@ namespace zonetool::iw6
 							new_asset->dpvs.smodelLightingInsts[i].ambientLightingInfo.groundLighting.array[2] =
 								half_float::float_to_half(asset->dpvs.smodelDrawInsts[i].groundLighting[2]);
 							new_asset->dpvs.smodelLightingInsts[i].ambientLightingInfo.groundLighting.array[3] =
-								half_float::float_to_half(asset->dpvs.smodelDrawInsts[i].groundLighting[3]);
+								half_float::float_to_half(asset->dpvs.smodelDrawInsts[i].groundLighting[3] / get_sun_height(com_world, asset->dpvs.smodelDrawInsts[i].primaryLightEnvIndex));
 						}
 						else if ((new_asset->dpvs.smodelDrawInsts[i].flags & zonetool::h1::StaticModelFlag::STATIC_MODEL_FLAG_LIGHTMAP_LIGHTING) != 0)
 						{
