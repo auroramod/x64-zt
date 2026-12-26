@@ -706,7 +706,7 @@ namespace zonetool::t7
 
 			bool append_placed(XModelMesh* asset, const unsigned int surface, const surface_transform& transform, const float* origin,
 				const float (*axis)[3], const float scale, const float* center, std::vector<zonetool::iw7::GfxPackedVertex>& verts,
-				std::vector<zonetool::iw7::Face>& faces, const float visibility)
+				std::vector<zonetool::iw7::Face>& faces)
 			{
 				if (surface >= static_cast<unsigned int>(asset->numSurfs))
 				{
@@ -769,7 +769,7 @@ namespace zonetool::t7
 					v.normal.packed = iw7_pack_unit(wn, 3);
 					v.tangent.packed = iw7_pack_unit(wt, t7_sign_bits >= 2 ? 0 : 3);
 
-					v.selfVisibility.packed = iw7_pack_self_visibility(wn, visibility);
+					v.selfVisibility.packed = iw7_pack_self_visibility(wn, 1.0f);
 					verts.push_back(v);
 				}
 				for (auto t = 0; t < surf->triCount; t++)

@@ -545,7 +545,6 @@ namespace zonetool::t7
 					float mins[3]{};
 					float maxs[3]{};
 					float max_edge_length = 0.0f;
-					bool casts = false;
 					std::vector<unsigned int> pieces;
 				};
 
@@ -813,8 +812,7 @@ namespace zonetool::t7
 							stub->name = allocator.duplicate_string(material.name);
 							dst.material = stub;
 							dst.lightmapIndex = material.lightmapped ? 0 : no_lightmap;
-							const auto casts_sun = material.casts_shadow && prop.casts;
-							dst.flags = casts_sun ? static_cast<unsigned char>(1 | (sun_mask << 3)) : 0;
+							dst.flags = 0;
 							auto& bounds = world->dpvs.surfacesBounds[i];
 							bounds = {};
 							set_bounds(bounds.bounds, prop.mins, prop.maxs);
@@ -1086,7 +1084,6 @@ namespace zonetool::t7
 				}
 
 				constexpr std::size_t prop_surface_vertices = 16384;
-				constexpr unsigned int prop_chunk_triangles = 4096;
 
 				zonetool::iw7::GfxWorldVertex decal_vertex(const volume_decals::projected& decal, const volume_decals::vertex& source)
 				{
@@ -1105,7 +1102,6 @@ namespace zonetool::t7
 					utils::memory::allocator& allocator)
 				{
 					prop_geometry out;
-					const auto& clusters = static_model_clusters::current();
 					std::vector<zonetool::iw7::GfxWorldVertex> vertices;
 
 					struct open_surface
@@ -1115,7 +1111,7 @@ namespace zonetool::t7
 						std::vector<unsigned short> indices;
 						std::vector<unsigned int> pieces;
 					};
-					const auto close = [&](open_surface& o, const bool casts)
+					const auto close = [&](open_surface& o)
 					{
 						if (o.indices.empty())
 						{
@@ -1127,7 +1123,6 @@ namespace zonetool::t7
 						surface.vertex_count = static_cast<unsigned int>(o.verts.size());
 						surface.first_index = static_cast<unsigned int>(out.indices.size());
 						surface.tri_count = static_cast<unsigned int>(o.indices.size() / 3);
-						surface.casts = casts;
 						for (auto k = 0; k < 3; k++)
 						{
 							surface.mins[k] = FLT_MAX;
@@ -1182,63 +1177,18 @@ namespace zonetool::t7
 						}
 					}
 
-					for (const auto& group : clusters.world_clusters)
+					for (const auto i : static_model_clusters::current().waters)
 					{
-						out.group_begin.push_back(static_cast<unsigned int>(out.surfaces.size()));
-						std::map<std::string, open_surface> open;
-						for (const auto i : group.members)
+						const auto& src = asset->dpvs.smodelDrawInsts[i];
+						const auto meshes = xmodel::lod_meshes(src.model);
+						const auto& [mesh, mats] = meshes.front();
+						for (auto s = 0u; s < mats.size(); s++)
 						{
-							const auto& src = asset->dpvs.smodelDrawInsts[i];
-							const auto meshes = xmodel::lod_meshes(src.model);
-							if (meshes.empty())
-							{
-								ZONETOOL_FATAL("gfxworld: world group %s member %u (%s) has no mesh", group.name.data(), i, src.model->name);
-							}
-							const auto all_water = std::ranges::all_of(meshes[0].second, water_layers::layered);
-							const auto lod = all_water ? 0 : std::min<std::size_t>(clusters.member_lod[i], meshes.size() - 1);
-							const auto& [mesh, mats] = meshes[lod];
-							for (auto s = 0u; s < mats.size(); s++)
-							{
-								if (!mats[s])
-								{
-									continue;
-								}
-								if (water_layers::layered(mats[s]))
-								{
-									auto& water = waters.emplace_back();
-									water.material = mats[s];
-									water.model = true;
-									xmodel_mesh::append_placed_world(mesh, s, 0, mesh->surfs[s].triCount, src.placement.origin, src.placement.axis,
-										src.placement.scale, water.verts, water.indices, 0xFFFF);
-									continue;
-								}
-								auto& o = open[mats[s]->name];
-								o.material = mats[s];
-								const auto triangles = static_cast<unsigned int>(mesh->surfs[s].triCount);
-								for (auto first = 0u; first < triangles; first += prop_chunk_triangles)
-								{
-									const auto n = std::min(prop_chunk_triangles, triangles - first);
-									const auto piece = static_cast<unsigned int>(o.indices.size() / 3);
-									if (!xmodel_mesh::append_placed_world(mesh, s, first, n, src.placement.origin, src.placement.axis,
-										src.placement.scale, o.verts, o.indices, prop_surface_vertices))
-									{
-										close(o, group.casts_shadow);
-										if (!xmodel_mesh::append_placed_world(mesh, s, first, n, src.placement.origin, src.placement.axis,
-											src.placement.scale, o.verts, o.indices, prop_surface_vertices))
-										{
-											ZONETOOL_FATAL("gfxworld: world group %s: triangles %u-%u of surface %u of %s do not fit a world surface",
-												group.name.data(), first, first + n, s, mesh->name);
-										}
-										o.pieces.push_back(0);
-										continue;
-									}
-									o.pieces.push_back(piece);
-								}
-							}
-						}
-						for (auto& [name, o] : open)
-						{
-							close(o, group.casts_shadow);
+							auto& water = waters.emplace_back();
+							water.material = mats[s];
+							water.model = true;
+							xmodel_mesh::append_placed_world(mesh, s, 0, mesh->surfs[s].triCount, src.placement.origin, src.placement.axis,
+								src.placement.scale, water.verts, water.indices, 0xFFFF);
 						}
 					}
 
@@ -1262,7 +1212,7 @@ namespace zonetool::t7
 							auto& o = open[decal->material->name];
 							if (o.verts.size() + decal->verts.size() > prop_surface_vertices)
 							{
-								close(o, false);
+								close(o);
 							}
 							o.material = decal->material;
 							o.pieces.push_back(static_cast<unsigned int>(o.indices.size() / 3));
@@ -1278,7 +1228,7 @@ namespace zonetool::t7
 						}
 						for (auto& [name, o] : open)
 						{
-							close(o, false);
+							close(o);
 						}
 					}
 
@@ -1286,7 +1236,7 @@ namespace zonetool::t7
 					{
 						out.group_begin.push_back(static_cast<unsigned int>(out.surfaces.size()));
 						open_surface o{ layer.material, std::move(layer.verts), std::move(layer.indices), { 0 } };
-						close(o, false);
+						close(o);
 					}
 
 					{
@@ -1327,8 +1277,8 @@ namespace zonetool::t7
 						std::memcpy(grown + before, vertices.data(), sizeof(zonetool::iw7::GfxWorldVertex) * vertices.size());
 						zone->vd.vertices = grown;
 						zone->vertexCount = before + static_cast<unsigned int>(vertices.size());
-						ZONETOOL_INFO("gfxworld: %zu world groups of static models, %zu volume decals and the water as %zu static world surfaces (%zu vertices, %zu triangles)",
-							clusters.world_clusters.size(), decals.size(), out.surfaces.size(), vertices.size(), out.indices.size() / 3);
+						ZONETOOL_INFO("gfxworld: %zu volume decals and the water as %zu static world surfaces (%zu vertices, %zu triangles)",
+							decals.size(), out.surfaces.size(), vertices.size(), out.indices.size() / 3);
 					}
 					return out;
 				}
@@ -1351,19 +1301,9 @@ namespace zonetool::t7
 
 					std::unordered_map<const XModel*, bool> too_many_surfaces; // a LOD of more than 16 surfaces runs into the next record (crash 0x140DEBF06)
 					const char* hidden_model = nullptr; // cullDist alone does not hide it close up (crash 0x140DEC1C6): it draws an opaque shadow proxy instead
+					if (!clusters.proxies.empty())
 					{
-						const static_model_clusters::shadow_proxy* best = nullptr;
-						for (const auto& proxy : clusters.proxies)
-						{
-							if (!proxy.alpha && (!best || proxy.members.size() < best->members.size()))
-							{
-								best = &proxy;
-							}
-						}
-						if (best)
-						{
-							hidden_model = allocator.duplicate_string(best->name);
-						}
+						hidden_model = allocator.duplicate_string(clusters.proxies.front().name);
 					}
 					const auto hide = [&](zonetool::iw7::GfxStaticModelDrawInst& inst)
 					{
@@ -1378,9 +1318,14 @@ namespace zonetool::t7
 					std::map<std::string, unsigned int> moved;
 					unsigned int scaled = 0;
 
+					std::unordered_set<unsigned int> baked_pose;
+					for (const auto& posed : clusters.posed_models)
+					{
+						baked_pose.insert(posed.source);
+					}
 					for (auto i = 0u; i < bo3_count; i++)
 					{
-						if (clusters.cluster_of[i] >= 0 || clusters.world_of[i] >= 0)
+						if (baked_pose.contains(i) || clusters.iw7_index[i] == ~0u)
 						{
 							continue;
 						}
@@ -1401,7 +1346,7 @@ namespace zonetool::t7
 						dst.cullDist = 0;
 
 						dst.flags = zonetool::iw7::STATIC_MODEL_FLAG_SCALE_6 | zonetool::iw7::STATIC_MODEL_FLAG_LIGHTGRID_LIGHTING;
-						const auto casts_shadow = !(src.flags & t7_smodel_no_shadow) && !clusters.proxied[i];
+						const auto casts_shadow = !(src.flags & t7_smodel_no_shadow);
 						if (!casts_shadow)
 						{
 							dst.flags |= zonetool::iw7::STATIC_MODEL_FLAG_NO_CAST_SHADOW;
@@ -1459,13 +1404,14 @@ namespace zonetool::t7
 						}
 					}
 
-					for (const auto& group : clusters.clusters)
+					for (const auto& posed : clusters.posed_models)
 					{
-						const auto index = clusters.iw7_index[group.members.front()];
+						const auto& src = asset->dpvs.smodelDrawInsts[posed.source];
+						const auto index = clusters.iw7_index[posed.source];
 						auto& dst = world->dpvs.smodelDrawInsts[index];
 						for (auto k = 0; k < 3; k++)
 						{
-							dst.placement.origin[k] = group.origin[k];
+							dst.placement.origin[k] = src.center[k];
 							for (auto c = 0; c < 3; c++)
 							{
 								dst.placement.axis[k][c] = k == c ? 1.0f : 0.0f;
@@ -1473,12 +1419,11 @@ namespace zonetool::t7
 						}
 						dst.placement.scale = 1.0f;
 						dst.model = allocator.allocate<zonetool::iw7::XModel>();
-						dst.model->name = allocator.duplicate_string(group.name);
+						dst.model->name = allocator.duplicate_string(posed.name);
 						dst.modelLightmapInfo.lightmapIndex = -1;
-						dst.cullDist = group.too_many_surfaces ? 1 : 0;
+						dst.cullDist = posed.too_many_surfaces ? 1 : 0;
 						dst.flags = zonetool::iw7::STATIC_MODEL_FLAG_SCALE_6 | zonetool::iw7::STATIC_MODEL_FLAG_LIGHTGRID_LIGHTING;
-						const auto by_proxies = std::ranges::all_of(group.members, [&](const unsigned int i) { return clusters.proxied[i] != 0; });
-						const auto shadow = group.casts_shadow && !group.too_many_surfaces && !by_proxies;
+						const auto shadow = posed.casts_shadow && !posed.too_many_surfaces;
 						if (!shadow)
 						{
 							dst.flags |= zonetool::iw7::STATIC_MODEL_FLAG_NO_CAST_SHADOW;
@@ -1491,19 +1436,19 @@ namespace zonetool::t7
 						dst.transientZone = 0;
 
 						auto& inst = world->dpvs.smodelInsts[index];
-						set_bounds(inst.bounds, group.mins, group.maxs);
-						std::memcpy(inst.lightingOrigin, group.lighting_origin, sizeof(inst.lightingOrigin));
+						set_bounds(inst.bounds, src.mins, src.maxs);
+						std::memcpy(inst.lightingOrigin, src.center, sizeof(inst.lightingOrigin));
 
-						if (group.too_many_surfaces)
+						if (posed.too_many_surfaces)
 						{
 							hide(dst);
 							map_entities::entity e{};
 							e.set("classname", "script_model");
-							e.set("model", group.name);
-							e.set("origin", utils::string::va("%g %g %g", group.origin[0], group.origin[1], group.origin[2]));
+							e.set("model", posed.name);
+							e.set("origin", utils::string::va("%g %g %g", src.center[0], src.center[1], src.center[2]));
 							e.set("angles", "0 0 0");
 							script_models.push_back(std::move(e));
-							moved[group.name]++;
+							moved[posed.name]++;
 						}
 					}
 
@@ -1565,8 +1510,8 @@ namespace zonetool::t7
 						world->dpvs.sortedSmodelIndices[i] = static_cast<unsigned short>(i);
 					}
 
-					ZONETOOL_INFO("gfxworld: %u static models (%zu models placed single, %zu merged ones, %zu shadow proxies, %u without "
-						"shadows of their own)", count, model_stubs.size(), clusters.clusters.size(), clusters.proxies.size(), no_shadow);
+					ZONETOOL_INFO("gfxworld: %u static models (%zu models placed single, %zu posed ones, %zu shadow proxies, %u without "
+						"shadows of their own)", count, model_stubs.size(), clusters.posed_models.size(), clusters.proxies.size(), no_shadow);
 					{
 						std::map<std::string, unsigned int> brush;
 						for (auto i = 0u; i < bo3_count; i++)
@@ -2134,18 +2079,15 @@ namespace zonetool::t7
 				{
 					auto props = volume_decals::prepare(asset);
 					std::unordered_set<const Material*> seen(props.begin(), props.end());
-					for (const auto& group : static_model_clusters::current().world_clusters)
+					for (const auto i : static_model_clusters::current().waters)
 					{
-						for (const auto i : group.members)
+						for (const auto& [mesh, mats] : xmodel::lod_meshes(asset->dpvs.smodelDrawInsts[i].model))
 						{
-							for (const auto& [mesh, mats] : xmodel::lod_meshes(asset->dpvs.smodelDrawInsts[i].model))
+							for (const auto* material : mats)
 							{
-								for (const auto* material : mats)
+								if (material && seen.insert(material).second)
 								{
-									if (material && seen.insert(material).second)
-									{
-										props.push_back(material);
-									}
+									props.push_back(material);
 								}
 							}
 						}
@@ -2153,7 +2095,6 @@ namespace zonetool::t7
 					world_material::prepare(asset, props);
 					record_world_uvs(asset);
 				}
-				static_model_clusters::plan_shadow_proxies(asset, map::map_name(asset->name));
 
 				const auto props = place_world_groups(asset, zone, allocator);
 				auto unlisted_slot = 0;

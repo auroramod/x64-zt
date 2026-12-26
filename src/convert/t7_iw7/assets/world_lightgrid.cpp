@@ -973,23 +973,11 @@ namespace zonetool::t7
 			}
 
 			const auto smodels = world->dpvs.smodelCount;
-			std::unordered_map<std::uint32_t, float> cluster_sun;
-			{
-				const auto& plan = static_model_clusters::current();
-				for (const auto& c : plan.clusters)
-				{
-					if (c.sun >= 0.0f && !c.members.empty() && c.members.front() < plan.iw7_index.size())
-					{
-						cluster_sun.emplace(plan.iw7_index[c.members.front()], c.sun);
-					}
-				}
-			}
 			std::vector<sh_coeffs> model_sh(smodels);
 			parallel_for(smodels, [&](const std::uint32_t m, std::uint32_t)
 			{
 				const auto* p = world->dpvs.smodelInsts[m].lightingOrigin;
-				const auto cluster = cluster_sun.find(m);
-				probe_sh(lighting, p, cluster != cluster_sun.end() ? cluster->second : sun_visibility(p, &m), model_sh[m]);
+				probe_sh(lighting, p, sun_visibility(p, &m), model_sh[m]);
 			});
 			{
 				auto probes_lit = 0u, models_lit = 0u;

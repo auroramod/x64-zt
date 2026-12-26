@@ -725,45 +725,6 @@ namespace zonetool::t7
 
 			}
 
-			std::unordered_map<const Material*, unsigned int> atlas_groups(const std::vector<const Material*>& materials,
-				const std::unordered_map<const Material*, surface_usage>& used)
-			{
-				std::vector<std::optional<atlas_key>> keys(materials.size());
-				parallel_for(static_cast<std::uint32_t>(materials.size()), [&](const std::uint32_t i, std::uint32_t)
-				{
-					const auto found = used.find(materials[i]);
-					keys[i] = atlas_key_of(materials[i], classify_model(materials[i], found != used.end() ? &found->second : nullptr));
-				});
-				std::map<atlas_key, std::vector<const Material*>> by_tile;
-				for (auto i = 0u; i < materials.size(); i++)
-				{
-					if (keys[i])
-					{
-						by_tile[*keys[i]].push_back(materials[i]);
-					}
-				}
-				std::unordered_map<const Material*, unsigned int> out;
-				auto group = 0u;
-				for (const auto& [key, members] : by_tile)
-				{
-					const auto per = static_cast<std::size_t>(atlas_side(std::get<0>(key))) * atlas_side(std::get<1>(key));
-					for (std::size_t first = 0; first < members.size(); first += per)
-					{
-						const auto end = std::min(members.size(), first + per);
-						if (end - first < 2)
-						{
-							break;
-						}
-						for (auto k = first; k < end; k++)
-						{
-							out[members[k]] = group;
-						}
-						group++;
-					}
-				}
-				return out;
-			}
-
 			void plan_world_atlases(const std::vector<const Material*>& materials)
 			{
 				for (const auto* material : materials)

@@ -1160,37 +1160,6 @@ namespace zonetool::t7
 			});
 		}
 
-		std::pair<int, std::uint32_t> sun_blockers::blocker(const double from[3], const double to[3], const std::uint32_t* ignore_model) const
-		{
-			const auto& d = *impl_;
-			std::pair<int, std::uint32_t> found{ 0, ~0u };
-			if (d.opaque->blocked(from, to, 1e-7, 1.0, [&](const std::uint32_t triangle, double, double)
-			{
-				if (ignore_model && d.opaque_owner[triangle] == *ignore_model)
-				{
-					return false;
-				}
-				found = { 1, d.opaque_owner[triangle] };
-				return true;
-			}))
-			{
-				return found;
-			}
-			if (d.alpha->blocked(from, to, 1e-7, 1.0, [&](const std::uint32_t triangle, const double u, const double v)
-			{
-				if ((ignore_model && d.alpha_owner[triangle] == *ignore_model) || !d.alpha_blocks(triangle, u, v))
-				{
-					return false;
-				}
-				found = { 2, d.alpha_owner[triangle] };
-				return true;
-			}))
-			{
-				return found;
-			}
-			return { 0, ~0u };
-		}
-
 		float sun_fraction(const sun_blockers& blockers, const float sun_dir[3], const float p[3], const std::uint32_t* ignore_model)
 		{
 			double d[3] = { sun_dir[0], sun_dir[1], sun_dir[2] };
