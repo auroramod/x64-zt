@@ -131,6 +131,22 @@ namespace zonetool::iw5::converter::iw6
 				return result;
 			}
 
+			bool has_gamma_blend(const Material* material, const MaterialTechniqueSet* techset, const region_class region)
+			{
+				const auto slot = zonetool::iw5::TECHNIQUE_EMISSIVE;
+				const auto technique = techset->techniques[slot].get();
+				const auto state = find_state(material, slot, 0);
+				if (!technique || !state || convert_camera_region(material) != zonetool::iw6::CAMERA_REGION_EMISSIVE)
+				{
+					return false;
+				}
+
+				const auto reads_scene = technique->flags & (zonetool::iw6::MTL_TECHFLAG_NEEDS_RESOLVED_POST_SUN | zonetool::iw6::MTL_TECHFLAG_NEEDS_RESOLVED_SCENE);
+				const auto blend = get_color_blend(static_cast<std::uint32_t>(state->loadBits[0]));
+				return !reads_scene && get_slot_state(material, slot, region).is_gamma_space
+					&& blend.operation && blend.source == GFXS_BLEND_SRCALPHA && blend.destination == GFXS_BLEND_INVSRCALPHA;
+			}
+
 			bool has_fog_pass(const MaterialTechniqueSet* techset)
 			{
 				return std::ranges::any_of(techset->techniques, [](const auto& technique) { return technique && technique->passCount > 1; });
@@ -246,6 +262,7 @@ namespace zonetool::iw5::converter::iw6
 		{
 			material_variant variant{};
 			variant.region = get_region_class(material, techset);
+			variant.is_gamma_blend = has_gamma_blend(material, techset, variant.region);
 
 			std::set<slot_group> known;
 			for (auto slot = 0u; slot < zonetool::iw5::TECHNIQUE_COUNT; slot++)
@@ -267,7 +284,7 @@ namespace zonetool::iw5::converter::iw6
 
 		std::string get_variant_suffix(const material_variant& variant)
 		{
-			auto key = static_cast<std::uint32_t>(variant.region);
+			auto key = static_cast<std::uint32_t>(variant.is_gamma_blend) << 2 | static_cast<std::uint32_t>(variant.region);
 			const auto add = [&](const std::uint32_t value, const std::uint32_t bits)
 			{
 				key = key << bits | value;
@@ -312,6 +329,7 @@ namespace zonetool::iw5::converter::iw6
 			options.writes_color = group != slot_group::depth && group != slot_group::shadow;
 			options.is_gamma_space = state.is_gamma_space;
 			options.is_double_multiply = state.is_double_multiply;
+			options.is_gamma_blend = variant.is_gamma_blend && group == slot_group::emissive;
 			options.is_opaque = variant.region == region_class::opaque && group != slot_group::light;
 			options.drops_fog = variant.region == region_class::opaque || variant.region == region_class::unfogged;
 			options.keeps_gamma = variant.region == region_class::gamma;

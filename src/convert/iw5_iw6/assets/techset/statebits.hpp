@@ -36,6 +36,7 @@ namespace zonetool::iw5::converter::iw6
 		struct material_variant
 		{
 			region_class region;
+			bool is_gamma_blend;
 			std::array<slot_state, static_cast<std::size_t>(slot_group::count)> groups;
 		};
 

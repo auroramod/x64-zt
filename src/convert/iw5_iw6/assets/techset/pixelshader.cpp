@@ -13,6 +13,7 @@ namespace zonetool::iw5::converter::iw6
 			constexpr auto display_gamma = 2.2f;
 			constexpr auto srgb_exponent = 2.4f;
 			constexpr auto srgb_offset = 0.055f;
+			constexpr auto blend_background = 0.25f; // assumed scene brightness
 
 			const sm3_to_dxbc::semantic position_semantic{d3d9_shader::usage::position, std::uint8_t{0}};
 			const sm3_to_dxbc::semantic shadow_semantic{d3d9_shader::usage::texcoord, std::uint8_t{4}};
@@ -90,6 +91,17 @@ namespace zonetool::iw5::converter::iw6
 			{
 				a.max(masked(temp(value), "xyz"), swizzled(temp(value)), literal(0.0f));
 				emit_power(a, value, 1.0f / display_gamma);
+			}
+
+			void emit_linear_blend_alpha(assembler& a, const std::uint32_t color, const std::uint32_t scratch)
+			{
+				const auto brightness = masked(temp(scratch), "x");
+				a.dp3(brightness, swizzled(temp(color)), literal(1.0f / 3.0f));
+				a.add(masked(temp(scratch), "y"), swizzled(temp(scratch), "xxxx"), literal(blend_background));
+				a.add(brightness, swizzled(temp(scratch), "xxxx"), literal(-blend_background));
+				a.mad(brightness, swizzled(temp(scratch), "xxxx"), swizzled(temp(color), "wwww"), literal(2.0f * blend_background));
+				a.div(brightness, swizzled(temp(scratch), "xxxx"), swizzled(temp(scratch), "yyyy"));
+				a.mul(masked(temp(color), "w"), swizzled(temp(color), "wwww"), swizzled(temp(scratch), "xxxx"));
 			}
 
 			bool has_distance_partition(const MaterialPass& pass)
@@ -432,6 +444,11 @@ namespace zonetool::iw5::converter::iw6
 
 						a.max(masked(temp(color), "xyz"), swizzled(temp(color)), literal(0.0f));
 						a.min(masked(temp(color), "xyz"), swizzled(temp(color)), literal(1.0f));
+						if (this->options_.is_gamma_blend)
+						{
+							emit_linear_blend_alpha(a, color, this->next_temp_++);
+						}
+
 						emit_power(a, color, display_gamma);
 					});
 				}

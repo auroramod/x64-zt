@@ -19,6 +19,7 @@ namespace zonetool::iw5::converter::iw6
 			bool writes_color;
 			bool is_gamma_space;
 			bool is_double_multiply;
+			bool is_gamma_blend;
 			bool is_opaque;
 			bool drops_fog;
 			bool keeps_gamma; // 2d
