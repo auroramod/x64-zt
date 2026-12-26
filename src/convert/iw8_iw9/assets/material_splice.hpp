@@ -1,6 +1,6 @@
 #pragma once
 
-#include <formats/dxil_slice.hpp>
+#include <formats/shaders/dxil_slice.hpp>
 
 namespace zonetool::iw8::converter::iw9::material
 {

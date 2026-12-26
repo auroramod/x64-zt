@@ -1,6 +1,9 @@
 #include <std_include.hpp>
 #include "sound.hpp"
 
+#include <io/game_files.hpp>
+#include <utils/io.hpp>
+
 namespace zonetool::iw6
 {
 	std::array<const char*, SND_VOLMOD_COUNT> volume_mod_groups =
@@ -555,6 +558,48 @@ namespace zonetool::iw6
 		}
 	}
 
+	void sound::pack_streamed_sounds(const std::vector<sound*>& sounds)
+	{
+		std::string pak;
+		std::unordered_map<std::string, StreamFileNamePacked> files;
+		for (const auto* sound : sounds)
+		{
+			for (auto& alias : std::span(sound->asset_->head, sound->asset_->count))
+			{
+				auto& filename = alias.soundFile->u.streamSnd.filename;
+				if (alias.soundFile->type != SAT_STREAMED || filename.fileIndex || !filename.info.raw.dir || !*filename.info.raw.dir)
+				{
+					continue;
+				}
+
+				const auto path = std::format("streamed_sound/{}/{}.flac", filename.info.raw.dir, filename.info.raw.name);
+				if (!files.contains(path))
+				{
+					filesystem::file file(path);
+					file.open("rb");
+					if (!file.get_fp())
+					{
+						ZONETOOL_WARNING("Streamed sound \"%s\" of sound \"%s\" does not exist", path.data(), alias.aliasName);
+						continue;
+					}
+
+					const auto data = file.read_bytes(file.size());
+					file.close();
+					files[path] = {pak.size(), data.size()};
+					pak.append(data.begin(), data.end());
+				}
+
+				filename.fileIndex = custom_soundfile_index;
+				filename.info.packed = files[path];
+			}
+		}
+
+		if (!pak.empty())
+		{
+			utils::io::write_file(filesystem::get_output_path() + filesystem::get_fastfile() + "_soundfile.pak", pak);
+		}
+	}
+
 	const char* aliasname_ptr = nullptr;
 
 	void sound::write_head(zone_base* zone, zone_buffer* buf, snd_alias_t* dest)
@@ -730,6 +775,31 @@ namespace zonetool::iw6
 		buf->pop_stream();
 	}
 
+	void dump_custom_streamed_sound(ordered_json& soundfile, const snd_alias_t* asset)
+	{
+		const auto& packed = asset->soundFile->u.streamSnd.filename.info.packed;
+		const auto dir = filesystem::get_fastfile();
+		const auto name = std::format("{}_{}", asset->aliasName, static_cast<int>(asset->sequence));
+
+		std::string data(packed.length, '\0');
+		if (!game_files::read(game_files::get().path(dir + "_soundfile.pak"), packed.offset, data.size(), data.data()))
+		{
+			ZONETOOL_ERROR("could not read %s_soundfile.pak", dir.data());
+			return;
+		}
+
+		filesystem::file file(std::format("streamed_sound/{}/{}.flac", dir, name));
+		file.open("wb");
+		file.write(data);
+		file.close();
+
+		soundfile["fileIndex"] = 0;
+		soundfile["packed"]["offset"] = 0;
+		soundfile["packed"]["length"] = 0;
+		soundfile["raw"]["dir"] = dir;
+		soundfile["raw"]["name"] = name;
+	}
+
 	void sound::json_dump_snd_alias(ordered_json& sound, snd_alias_t* asset)
 	{
 		SOUND_DUMP_STRING(aliasName);
@@ -818,6 +888,10 @@ namespace zonetool::iw6
 			else if (asset->soundFile->type == SAT_STREAMED)
 			{
 				insert_streamed();
+				if (asset->soundFile->u.streamSnd.filename.fileIndex == custom_soundfile_index)
+				{
+					dump_custom_streamed_sound(sound["soundfile"], asset);
+				}
 			}
 			else if (asset->soundFile->type == SAT_PRIMED)
 			{

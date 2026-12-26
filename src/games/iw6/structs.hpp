@@ -1532,6 +1532,13 @@ namespace zonetool::iw6
 		MaterialArgumentDef u;
 	};
 
+	enum MaterialShaderArgumentStage : std::uint8_t
+	{
+		MTL_ARG_STAGE_VERTEX = 0x2,
+		MTL_ARG_STAGE_DOMAIN = 0x8,
+		MTL_ARG_STAGE_PIXEL = 0x10,
+	};
+
 	enum CustomSamplerFlags : std::uint8_t
 	{
 		CUSTOM_SAMPLER_FLAG_USE_REFLECTION_PROBE = 0x1,
@@ -1591,6 +1598,15 @@ namespace zonetool::iw6
 		unsigned char precompiledIndex;
 		unsigned char stageConfig;
 		MaterialShaderArgument* args;
+	};
+
+	enum MaterialTechniqueFlags : std::uint16_t
+	{
+		MTL_TECHFLAG_NEEDS_RESOLVED_POST_SUN = 0x1,
+		MTL_TECHFLAG_NEEDS_RESOLVED_SCENE = 0x2,
+		MTL_TECHFLAG_DEFAULT_DEPTH = 0x4,
+		MTL_TECHFLAG_TESSELLATED = 0x8,
+		MTL_TECHFLAG_SPOT_LIGHT = 0x10,
 	};
 
 	struct MaterialTechniqueHeader
@@ -1701,6 +1717,11 @@ namespace zonetool::iw6
 		IMG_CATEGORY_WATER = 0x5,
 		IMG_CATEGORY_RENDERTARGET = 0x6,
 		IMG_CATEGORY_TEMP = 0x7,
+	};
+
+	enum IMAGE_FLAG : std::uint8_t
+	{
+		IMAGE_FLAG_STAGING = 0x20,
 	};
 
 	struct GfxImage

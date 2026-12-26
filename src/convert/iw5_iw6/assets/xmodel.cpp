@@ -96,7 +96,7 @@ namespace zonetool::iw5::converter::iw6
 			// allocate IW6 XModel structure
 			auto* iw6_asset = mem.allocate<zonetool::iw6::XModel>();
 
-			iw6_asset->name = asset->name.get();
+			iw6_asset->name = get_target_name<zonetool::iw6::XModel>(asset->name.get(), mem);
 			iw6_asset->numBones = asset->numBones;
 			iw6_asset->numRootBones = asset->numRootBones;
 			iw6_asset->numsurfs = asset->numsurfs;
@@ -121,11 +121,7 @@ namespace zonetool::iw5::converter::iw6
 			iw6_asset->materialHandles = mem.allocate_array<zonetool::iw6::Material*>(asset->numsurfs);
 			for (auto i = 0; i < asset->numsurfs; i++)
 			{
-				if (asset->materialHandles[i])
-				{
-					iw6_asset->materialHandles[i] = mem.allocate<zonetool::iw6::Material>();
-					iw6_asset->materialHandles[i]->name = mem.duplicate_string(asset->materialHandles[i]->info.name.get());
-				}
+				iw6_asset->materialHandles[i] = name_reference<zonetool::iw6::Material>(native(asset->materialHandles[i]), mem);
 			}
 
 			for (auto i = 0; i < 6; i++)

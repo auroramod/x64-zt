@@ -6,6 +6,8 @@ namespace zonetool::iw6
 	int get_vol_mod_index_from_name(const char* name);
 	int get_channel_index_from_name(const char* name);
 
+	constexpr std::uint16_t custom_soundfile_index = 69;
+
 	class sound : public asset_interface
 	{
 	private:
@@ -37,5 +39,6 @@ namespace zonetool::iw6
 
 
 		static void dump(snd_alias_list_t* asset);
+		static void pack_streamed_sounds(const std::vector<sound*>& sounds);
 	};
 }

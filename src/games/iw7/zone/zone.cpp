@@ -6,7 +6,7 @@
 #include <utils/io.hpp>
 #include <utils/cryptography.hpp>
 #include <utils/flags.hpp>
-#include <formats/imagefile.hpp>
+#include <formats/archives/imagefile.hpp>
 #include <parallel.hpp>
 #include <timing.hpp>
 

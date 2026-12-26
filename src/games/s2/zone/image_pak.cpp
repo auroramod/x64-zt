@@ -2,7 +2,7 @@
 #include "../s2.hpp"
 #include "image_pak.hpp"
 
-#include <formats/imagefile.hpp>
+#include <formats/archives/imagefile.hpp>
 
 namespace zonetool::s2::image_pak
 {

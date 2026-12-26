@@ -3,7 +3,7 @@
 #include "../include.hpp"
 #include "comworld.hpp"
 
-#include <formats/xpak.hpp>
+#include <formats/archives/xpak.hpp>
 #include <io/filesystem.hpp>
 #include <jup/xpak.hpp>
 #include <utils/io.hpp>

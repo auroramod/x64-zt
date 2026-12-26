@@ -2,7 +2,7 @@
 #include "xpak.hpp"
 #include "structs.hpp"
 
-#include <formats/xpak.hpp>
+#include <formats/archives/xpak.hpp>
 #include <io/filesystem.hpp>
 #include <io/game_files.hpp>
 #include <io/output_cache.hpp>

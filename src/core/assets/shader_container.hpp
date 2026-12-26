@@ -1,5 +1,5 @@
 #pragma once
-#include <formats/dxil.hpp>
+#include <formats/shaders/dxil.hpp>
 #include <io/filesystem.hpp>
 
 namespace zonetool

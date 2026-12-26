@@ -5,7 +5,7 @@
 
 #include "streamed_data.hpp"
 
-#include <formats/xpak.hpp>
+#include <formats/archives/xpak.hpp>
 
 namespace zonetool::iw9::converter::jup::sound
 {

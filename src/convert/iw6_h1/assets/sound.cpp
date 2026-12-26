@@ -569,7 +569,9 @@ namespace zonetool::iw6
 						return false;
 					}
 
-					std::string soundfile_path = utils::string::va("soundfile%d.pak", soundfile_index);
+					std::string soundfile_path = soundfile_index == custom_soundfile_index
+						? filesystem::get_fastfile() + "_soundfile.pak"
+						: utils::string::va("soundfile%d.pak", soundfile_index);
 					if (asset->soundFile->u.streamSnd.filename.isLocalized)
 					{
 						soundfile_path = utils::string::va("%s/%s_%s",

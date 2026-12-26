@@ -2,280 +2,439 @@
 #include "../include.hpp"
 #include "gfximage.hpp"
 
+#include <d3d9types.h>
 #include <DirectXPackedVector.h>
 
+#include <formats/images/image_compress.hpp>
+#include <formats/archives/iwd.hpp>
+#include <formats/images/iwi.hpp>
 #include <iw6/assets/gfximage.hpp>
+#include <utils/io.hpp>
 
 namespace zonetool::iw5::converter::iw6
 {
 	namespace gfximage
 	{
-		typedef enum _D3DFORMAT : std::int32_t
+		namespace
 		{
-			D3DFMT_UNKNOWN = 0x0,
-			D3DFMT_R8G8B8 = 0x14,
-			D3DFMT_A8R8G8B8 = 0x15,
-			D3DFMT_X8R8G8B8 = 0x16,
-			D3DFMT_R5G6B5 = 0x17,
-			D3DFMT_X1R5G5B5 = 0x18,
-			D3DFMT_A1R5G5B5 = 0x19,
-			D3DFMT_A4R4G4B4 = 0x1A,
-			D3DFMT_R3G3B2 = 0x1B,
-			D3DFMT_A8 = 0x1C,
-			D3DFMT_A8R3G3B2 = 0x1D,
-			D3DFMT_X4R4G4B4 = 0x1E,
-			D3DFMT_A2B10G10R10 = 0x1F,
-			D3DFMT_A8B8G8R8 = 0x20,
-			D3DFMT_X8B8G8R8 = 0x21,
-			D3DFMT_G16R16 = 0x22,
-			D3DFMT_A2R10G10B10 = 0x23,
-			D3DFMT_A16B16G16R16 = 0x24,
-			D3DFMT_A8P8 = 0x28,
-			D3DFMT_P8 = 0x29,
-			D3DFMT_L8 = 0x32,
-			D3DFMT_A8L8 = 0x33,
-			D3DFMT_A4L4 = 0x34,
-			D3DFMT_V8U8 = 0x3C,
-			D3DFMT_L6V5U5 = 0x3D,
-			D3DFMT_X8L8V8U8 = 0x3E,
-			D3DFMT_Q8W8V8U8 = 0x3F,
-			D3DFMT_V16U16 = 0x40,
-			D3DFMT_A2W10V10U10 = 0x43,
-			D3DFMT_UYVY = 0x59565955,
-			D3DFMT_R8G8_B8G8 = 0x47424752,
-			D3DFMT_YUY2 = 0x32595559,
-			D3DFMT_G8R8_G8B8 = 0x42475247,
-			D3DFMT_DXT1 = 0x31545844,
-			D3DFMT_DXT2 = 0x32545844,
-			D3DFMT_DXT3 = 0x33545844,
-			D3DFMT_DXT4 = 0x34545844,
-			D3DFMT_DXT5 = 0x35545844,
-			D3DFMT_D16_LOCKABLE = 0x46,
-			D3DFMT_D32 = 0x47,
-			D3DFMT_D15S1 = 0x49,
-			D3DFMT_D24S8 = 0x4B,
-			D3DFMT_D24X8 = 0x4D,
-			D3DFMT_D24X4S4 = 0x4F,
-			D3DFMT_D16 = 0x50,
-			D3DFMT_D32F_LOCKABLE = 0x52,
-			D3DFMT_D24FS8 = 0x53,
-			D3DFMT_D32_LOCKABLE = 0x54,
-			D3DFMT_S8_LOCKABLE = 0x55,
-			D3DFMT_L16 = 0x51,
-			D3DFMT_VERTEXDATA = 0x64,
-			D3DFMT_INDEX16 = 0x65,
-			D3DFMT_INDEX32 = 0x66,
-			D3DFMT_Q16W16V16U16 = 0x6E,
-			D3DFMT_MULTI2_ARGB8 = 0x3154454D,
-			D3DFMT_R16F = 0x6F,
-			D3DFMT_G16R16F = 0x70,
-			D3DFMT_A16B16G16R16F = 0x71,
-			D3DFMT_R32F = 0x72,
-			D3DFMT_G32R32F = 0x73,
-			D3DFMT_A32B32G32R32F = 0x74,
-			D3DFMT_CxV8U8 = 0x75,
-			D3DFMT_A1 = 0x76,
-			D3DFMT_A2B10G10R10_XR_BIAS = 0x77,
-			D3DFMT_BINARYBUFFER = 0xC7,
-			D3DFMT_FORCE_DWORD = 0x7FFFFFFF,
-		} D3DFORMAT;
-
-		std::unordered_map<D3DFORMAT, DXGI_FORMAT> d3d_dxgi_map =
-		{
-			{D3DFMT_A8R8G8B8, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB},
-			{D3DFMT_L8, DXGI_FORMAT_R8_UNORM},
-		};
-
-		DXGI_FORMAT get_d3d_to_dxgi(const int d3d)
-		{
-			if (d3d_dxgi_map.find((D3DFORMAT)d3d) != d3d_dxgi_map.end())
+			constexpr pixel_layout pixel_layouts[] =
 			{
-				return d3d_dxgi_map[(D3DFORMAT)d3d];
+				{D3DFMT_DXT1, DXGI_FORMAT_BC1_UNORM, pixel_type::copy, 4, 8, {}},
+				{D3DFMT_DXT2, DXGI_FORMAT_BC2_UNORM, pixel_type::copy, 4, 16, {}},
+				{D3DFMT_DXT3, DXGI_FORMAT_BC2_UNORM, pixel_type::copy, 4, 16, {}},
+				{D3DFMT_DXT4, DXGI_FORMAT_BC3_UNORM, pixel_type::copy, 4, 16, {}},
+				{D3DFMT_DXT5, DXGI_FORMAT_BC3_UNORM, pixel_type::copy, 4, 16, {}},
+				{D3DFMT_A8, DXGI_FORMAT_A8_UNORM, pixel_type::copy, 1, 1, {}},
+
+				{D3DFMT_R8G8B8, DXGI_FORMAT_R8G8B8A8_UNORM, pixel_type::unorm8, 1, 3, {{{16, 8}, {8, 8}, {0, 8}, {}}}},
+				{D3DFMT_A8R8G8B8, DXGI_FORMAT_R8G8B8A8_UNORM, pixel_type::unorm8, 1, 4, {{{16, 8}, {8, 8}, {0, 8}, {24, 8}}}},
+				{D3DFMT_X8R8G8B8, DXGI_FORMAT_R8G8B8A8_UNORM, pixel_type::unorm8, 1, 4, {{{16, 8}, {8, 8}, {0, 8}, {}}}},
+				{D3DFMT_A8B8G8R8, DXGI_FORMAT_R8G8B8A8_UNORM, pixel_type::unorm8, 1, 4, {{{0, 8}, {8, 8}, {16, 8}, {24, 8}}}},
+				{D3DFMT_X8B8G8R8, DXGI_FORMAT_R8G8B8A8_UNORM, pixel_type::unorm8, 1, 4, {{{0, 8}, {8, 8}, {16, 8}, {}}}},
+				{D3DFMT_R5G6B5, DXGI_FORMAT_R8G8B8A8_UNORM, pixel_type::unorm8, 1, 2, {{{11, 5}, {5, 6}, {0, 5}, {}}}},
+				{D3DFMT_X1R5G5B5, DXGI_FORMAT_R8G8B8A8_UNORM, pixel_type::unorm8, 1, 2, {{{10, 5}, {5, 5}, {0, 5}, {}}}},
+				{D3DFMT_A1R5G5B5, DXGI_FORMAT_R8G8B8A8_UNORM, pixel_type::unorm8, 1, 2, {{{10, 5}, {5, 5}, {0, 5}, {15, 1}}}},
+				{D3DFMT_A4R4G4B4, DXGI_FORMAT_R8G8B8A8_UNORM, pixel_type::unorm8, 1, 2, {{{8, 4}, {4, 4}, {0, 4}, {12, 4}}}},
+				{D3DFMT_X4R4G4B4, DXGI_FORMAT_R8G8B8A8_UNORM, pixel_type::unorm8, 1, 2, {{{8, 4}, {4, 4}, {0, 4}, {}}}},
+				{D3DFMT_R3G3B2, DXGI_FORMAT_R8G8B8A8_UNORM, pixel_type::unorm8, 1, 1, {{{5, 3}, {2, 3}, {0, 2}, {}}}},
+				{D3DFMT_A8R3G3B2, DXGI_FORMAT_R8G8B8A8_UNORM, pixel_type::unorm8, 1, 2, {{{5, 3}, {2, 3}, {0, 2}, {8, 8}}}},
+				{D3DFMT_L8, DXGI_FORMAT_R8G8B8A8_UNORM, pixel_type::unorm8, 1, 1, {{{0, 8}, {0, 8}, {0, 8}, {}}}},
+				{D3DFMT_A8L8, DXGI_FORMAT_R8G8B8A8_UNORM, pixel_type::unorm8, 1, 2, {{{0, 8}, {0, 8}, {0, 8}, {8, 8}}}},
+				{D3DFMT_A4L4, DXGI_FORMAT_R8G8B8A8_UNORM, pixel_type::unorm8, 1, 1, {{{0, 4}, {0, 4}, {0, 4}, {4, 4}}}},
+
+				{D3DFMT_L16, DXGI_FORMAT_R16G16B16A16_UNORM, pixel_type::unorm16, 1, 2, {{{0, 16}, {0, 16}, {0, 16}, {}}}},
+				{D3DFMT_G16R16, DXGI_FORMAT_R16G16B16A16_UNORM, pixel_type::unorm16, 1, 4, {{{0, 16}, {16, 16}, {}, {}}}},
+				{D3DFMT_A16B16G16R16, DXGI_FORMAT_R16G16B16A16_UNORM, pixel_type::unorm16, 1, 8, {{{0, 16}, {16, 16}, {32, 16}, {48, 16}}}},
+				{D3DFMT_A2B10G10R10, DXGI_FORMAT_R16G16B16A16_UNORM, pixel_type::unorm16, 1, 4, {{{0, 10}, {10, 10}, {20, 10}, {30, 2}}}},
+				{D3DFMT_A2R10G10B10, DXGI_FORMAT_R16G16B16A16_UNORM, pixel_type::unorm16, 1, 4, {{{20, 10}, {10, 10}, {0, 10}, {30, 2}}}},
+
+				{D3DFMT_V8U8, DXGI_FORMAT_R16G16B16A16_FLOAT, pixel_type::snorm, 1, 2, {{{0, 8}, {8, 8}, {}, {}}}},
+				{D3DFMT_Q8W8V8U8, DXGI_FORMAT_R16G16B16A16_FLOAT, pixel_type::snorm, 1, 4, {{{0, 8}, {8, 8}, {16, 8}, {24, 8}}}},
+				{D3DFMT_V16U16, DXGI_FORMAT_R16G16B16A16_FLOAT, pixel_type::snorm, 1, 4, {{{0, 16}, {16, 16}, {}, {}}}},
+				{D3DFMT_Q16W16V16U16, DXGI_FORMAT_R16G16B16A16_FLOAT, pixel_type::snorm, 1, 8, {{{0, 16}, {16, 16}, {32, 16}, {48, 16}}}},
+
+				{D3DFMT_R16F, DXGI_FORMAT_R16G16B16A16_FLOAT, pixel_type::half_float, 1, 2, {{{0, 16}, {}, {}, {}}}},
+				{D3DFMT_G16R16F, DXGI_FORMAT_R16G16B16A16_FLOAT, pixel_type::half_float, 1, 4, {{{0, 16}, {16, 16}, {}, {}}}},
+				{D3DFMT_A16B16G16R16F, DXGI_FORMAT_R16G16B16A16_FLOAT, pixel_type::copy, 1, 8, {}},
+				{D3DFMT_R32F, DXGI_FORMAT_R32G32B32A32_FLOAT, pixel_type::full_float, 1, 4, {{{0, 32}, {}, {}, {}}}},
+				{D3DFMT_G32R32F, DXGI_FORMAT_R32G32B32A32_FLOAT, pixel_type::full_float, 1, 8, {{{0, 32}, {32, 32}, {}, {}}}},
+				{D3DFMT_A32B32G32R32F, DXGI_FORMAT_R32G32B32A32_FLOAT, pixel_type::copy, 1, 16, {}},
+			};
+
+			const pixel_layout* find_layout(const std::uint32_t format)
+			{
+				const auto layout = std::ranges::find(pixel_layouts, format, &pixel_layout::source_format);
+				return layout == std::end(pixel_layouts) ? nullptr : &*layout;
 			}
-			return DXGI_FORMAT_UNKNOWN;
-		}
 
-		void ConvertD3DFMT_A8R8G8B8ToDXGI_R8G8B8A8_UNORM(
-			const uint32_t* src,     // Source buffer (D3DFMT_A8R8G8B8)
-			uint8_t* dest,           // Destination buffer (DXGI_FORMAT_R8G8B8A8_UNORM)
-			size_t pixelCount        // Number of pixels to convert
-		)
-		{
-			for (size_t i = 0; i < pixelCount; ++i)
+			std::uint32_t get_d3d_format(const ::iwi::GfxImageFileFormat iwi_format)
 			{
-				uint32_t pixel = src[i];
+				switch (iwi_format)
+				{
+				case ::iwi::IMG_FORMAT_BITMAP_RGBA:
+					return D3DFMT_A8R8G8B8;
+				case ::iwi::IMG_FORMAT_BITMAP_RGB:
+					return D3DFMT_R8G8B8;
+				case ::iwi::IMG_FORMAT_BITMAP_LUMINANCE_ALPHA:
+					return D3DFMT_A8L8;
+				case ::iwi::IMG_FORMAT_BITMAP_LUMINANCE:
+					return D3DFMT_L8;
+				case ::iwi::IMG_FORMAT_BITMAP_ALPHA:
+					return D3DFMT_A8;
+				case ::iwi::IMG_FORMAT_DXT1:
+					return D3DFMT_DXT1;
+				case ::iwi::IMG_FORMAT_DXT3:
+					return D3DFMT_DXT3;
+				case ::iwi::IMG_FORMAT_DXT5:
+					return D3DFMT_DXT5;
+				case ::iwi::IMG_FORMAT_A32B32G32R32F:
+					return D3DFMT_A32B32G32R32F;
+				default:
+					return D3DFMT_UNKNOWN;
+				}
+			}
 
-				// Extract the ARGB components
-				uint8_t a = (pixel >> 24) & 0xFF;
-				uint8_t r = (pixel >> 16) & 0xFF;
-				uint8_t g = (pixel >> 8) & 0xFF;
-				uint8_t b = pixel & 0xFF;
+			std::uint32_t count_levels(const source_image& image)
+			{
+				return std::bit_width(std::bit_ceil(std::max({image.width, image.height, image.depth})));
+			}
 
-				// Convert from sRGB to linear space
-				auto srgbToLinear = [](uint8_t value) -> uint8_t {
-					float normalized = value / 255.0f;
-					float linear = (normalized <= 0.04045f)
-						? normalized / 12.92f
-						: std::pow((normalized + 0.055f) / 1.055f, 2.4f);
-					return static_cast<uint8_t>(std::round(linear * 255));
+			std::size_t get_level_size(const source_image& image, const std::uint32_t level)
+			{
+				const auto get_blocks = [&](const std::uint32_t size)
+				{
+					return static_cast<std::size_t>((std::max(size >> level, 1u) + image.layout->block_dimension - 1) / image.layout->block_dimension);
 				};
-
-				dest[i * 4 + 0] = srgbToLinear(r);
-				dest[i * 4 + 1] = srgbToLinear(g);
-				dest[i * 4 + 2] = srgbToLinear(b);
-				dest[i * 4 + 3] = a; // Preserve the alpha channel
+				return get_blocks(image.width) * get_blocks(image.height) * std::max(image.depth >> level, 1u) * image.layout->block_size;
 			}
-		}
 
-		// Convert D3DFMT_A8R8G8B8 to DXGI_FORMAT_R8G8B8A8_UNORM
-		void ConvertD3DFMT_A8R8G8B8ToDXGI_R8G8B8A8_UNORM_SRGB(
-			const uint32_t* src,     // Source buffer (D3DFMT_A8R8G8B8)
-			uint8_t* dest,           // Destination buffer (DXGI_FORMAT_R8G8B8A8_UNORM)
-			size_t pixelCount        // Number of pixels to convert
-		)
-		{
-			for (size_t i = 0; i < pixelCount; ++i)
+			std::size_t get_face_size(const source_image& image)
 			{
-				uint32_t pixel = src[i];
-
-				// Extract the ARGB components
-				uint8_t a = (pixel >> 24) & 0xFF;
-				uint8_t r = (pixel >> 16) & 0xFF;
-				uint8_t g = (pixel >> 8) & 0xFF;
-				uint8_t b = pixel & 0xFF;
-
-				dest[i * 4 + 0] = r;
-				dest[i * 4 + 1] = g;
-				dest[i * 4 + 2] = b;
-				dest[i * 4 + 3] = a;
+				std::size_t size = 0;
+				for (auto level = 0u; level < image.level_count; level++)
+				{
+					size += get_level_size(image, level);
+				}
+				return size;
 			}
-		}
 
-		// Convert linear float to 16-bit half-float
-		inline uint16_t ConvertLinearFloatToHalf(float value) {
-			return DirectX::PackedVector::XMConvertFloatToHalf(value);
-		}
-
-		// Convert R8G8B8A8_UNORM (in linear space) to R16G16B16A16_FLOAT
-		void ConvertR8G8B8A8ToR16G16B16A16Float(
-			const uint8_t* src,          // Source buffer (R8G8B8A8_UNORM in linear space)
-			uint16_t* dest,              // Destination buffer (R16G16B16A16_FLOAT)
-			size_t pixelCount            // Number of pixels to convert
-		) {
-			for (size_t i = 0; i < pixelCount; ++i) {
-				float r = src[i * 4 + 0] / 255.0f;
-				float g = src[i * 4 + 1] / 255.0f;
-				float b = src[i * 4 + 2] / 255.0f;
-				float a = src[i * 4 + 3] / 255.0f;
-
-				// Convert to 16-bit half-float
-				dest[i * 4 + 0] = ConvertLinearFloatToHalf(r);
-				dest[i * 4 + 1] = ConvertLinearFloatToHalf(g);
-				dest[i * 4 + 2] = ConvertLinearFloatToHalf(b);
-				dest[i * 4 + 3] = ConvertLinearFloatToHalf(a);
-			}
-		}
-
-		unsigned int Image_CountMipmaps(unsigned int imageFlags, unsigned int width, unsigned int height, unsigned int depth)
-		{
-			unsigned int mipRes;
-			unsigned int mipCount;
-
-			if ((imageFlags & 2) != 0)
-				return 1;
-			mipCount = 1;
-			for (mipRes = 1; mipRes < width || mipRes < height || mipRes < depth; mipRes *= 2)
-				++mipCount;
-			return mipCount;
-		}
-
-		zonetool::iw6::GfxImage* GenerateIW6GfxImage(GfxImage* asset, utils::memory::allocator& mem)
-		{
-			// allocate IW6 GfxImage structure
-			const auto iw6_asset = mem.allocate<zonetool::iw6::GfxImage>();
-
-			iw6_asset->name = asset->name.get();
-			iw6_asset->imageFormat = get_d3d_to_dxgi(asset->texture.loadDef->format);
-			iw6_asset->mapType = static_cast<zonetool::iw6::MapType>(asset->mapType);
-			iw6_asset->semantic = asset->semantic;
-			iw6_asset->category = asset->category;
-			iw6_asset->flags = asset->flags;
-			iw6_asset->dataLen1 = asset->texture.loadDef->resourceSize;
-			iw6_asset->dataLen2 = asset->texture.loadDef->resourceSize;
-			iw6_asset->width = asset->width;
-			iw6_asset->height = asset->height;
-			iw6_asset->depth = asset->depth;
-			iw6_asset->numElements = 1;
-			iw6_asset->levelCount = static_cast<decltype(iw6_asset->levelCount)>(Image_CountMipmaps(asset->texture.loadDef->flags, asset->width, asset->height, asset->depth));
-			iw6_asset->streamed = false;
-			iw6_asset->pixelData = reinterpret_cast<unsigned char*>(native(&asset->texture.loadDef->data));
-
-			if (iw6_asset->imageFormat == DXGI_FORMAT_UNKNOWN)
+			bool read_zone_pixels(GfxImage* asset, source_image& image)
 			{
-				ZONETOOL_FATAL("Unknown DXGIFORMAT for image \"%s\" (%d)", asset->name.get(), asset->texture.loadDef->format);
+				const auto load_def = asset->texture.loadDef.get();
+				image.layout = find_layout(static_cast<std::uint32_t>(load_def->format));
+				if (!image.layout)
+				{
+					ZONETOOL_WARNING("Image \"%s\": D3D format 0x%X is not supported", asset->name.get(), load_def->format);
+					return false;
+				}
+
+				image.map_type = static_cast<zonetool::iw6::MapType>(asset->mapType);
+				image.width = asset->width;
+				image.height = asset->height;
+				image.depth = std::max<std::uint32_t>(asset->depth, 1);
+				image.face_count = image.map_type == zonetool::iw6::MAPTYPE_CUBE ? 6 : 1;
+				image.level_count = load_def->flags & ::iwi::iwx::IMG_FLAG_NOMIPMAPS ? 1 : count_levels(image);
+
+				const auto size = get_face_size(image) * image.face_count;
+				if (size != static_cast<std::size_t>(load_def->resourceSize))
+				{
+					ZONETOOL_WARNING("Image \"%s\": the zone holds %d bytes, but the size and format need %zu", asset->name.get(), load_def->resourceSize, size);
+					return false;
+				}
+
+				const auto data = reinterpret_cast<const std::uint8_t*>(&load_def->data[0]);
+				image.pixels.assign(data, data + size);
+				return true;
 			}
 
-			std::string sname(iw6_asset->name);
-			if (sname.starts_with("*lightmap") && sname.ends_with("_secondary") && asset->texture.loadDef->format == D3DFMT_A8R8G8B8)
+			std::string read_image_file(const std::string& name)
 			{
-				iw6_asset->imageFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+				const auto path = std::format("images/{}.iwi", name);
+				auto data = iwd::read_file(path);
+				if (!data.empty())
+				{
+					return data;
+				}
+
+				std::filesystem::path game_root = filesystem::get_zone_folder();
+				while (game_root.has_relative_path() && !std::filesystem::exists(game_root / "main"))
+				{
+					game_root = game_root.parent_path();
+				}
+
+				for (const auto folder : {"main", "raw"})
+				{
+					if (utils::io::read_file((game_root / folder / path).string(), &data))
+					{
+						return data;
+					}
+				}
+				return {};
 			}
 
-			if (asset->texture.loadDef->format == D3DFMT_A8R8G8B8 && iw6_asset->imageFormat == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)
+			bool read_file_pixels(const std::string& name, source_image& image)
 			{
-				auto* new_pixels = mem.allocate_array<unsigned char>(iw6_asset->dataLen1);
+				const auto file = read_image_file(name);
+				if (file.empty())
+				{
+					ZONETOOL_WARNING("Image \"%s\": the .iwi file was not found", name.data());
+					return false;
+				}
 
-				// Calculate the number of pixels
-				size_t pixelCount = iw6_asset->dataLen1 / 4;
+				auto file_image = ::iwi::read_image(name, {reinterpret_cast<const std::uint8_t*>(file.data()), file.size()});
+				if (!file_image)
+				{
+					return false;
+				}
 
-				ConvertD3DFMT_A8R8G8B8ToDXGI_R8G8B8A8_UNORM_SRGB(reinterpret_cast<uint32_t*>(native(iw6_asset->pixelData)), new_pixels, pixelCount);
-				iw6_asset->pixelData = new_pixels;
+				image.layout = find_layout(get_d3d_format(file_image->format));
+				image.map_type = static_cast<zonetool::iw6::MapType>(file_image->map_type);
+				image.width = file_image->width;
+				image.height = file_image->height;
+				image.depth = file_image->depth;
+				image.face_count = file_image->face_count;
+				image.level_count = file_image->level_count;
+				image.pixels = std::move(file_image->pixels);
+				return image.layout != nullptr;
 			}
-			else if (asset->texture.loadDef->format == D3DFMT_A8R8G8B8 && iw6_asset->imageFormat == DXGI_FORMAT_R8G8B8A8_UNORM)
+
+			float decode_snorm(const std::uint32_t value, const std::uint32_t bit_count)
 			{
-				auto* new_pixels = mem.allocate_array<unsigned char>(iw6_asset->dataLen1);
-
-				// Calculate the number of pixels
-				size_t pixelCount = iw6_asset->dataLen1 / 4;
-
-				ConvertD3DFMT_A8R8G8B8ToDXGI_R8G8B8A8_UNORM(reinterpret_cast<uint32_t*>(native(iw6_asset->pixelData)), new_pixels, pixelCount);
-				iw6_asset->pixelData = new_pixels;
+				const auto signed_value = static_cast<std::int32_t>(value << (32 - bit_count)) >> (32 - bit_count);
+				return std::max(static_cast<float>(signed_value) / static_cast<float>((1 << (bit_count - 1)) - 1), -1.0f);
 			}
-			else if (asset->texture.loadDef->format == D3DFMT_L8 && iw6_asset->imageFormat == DXGI_FORMAT_R8_UNORM)
+
+			template <typename T, typename F>
+			std::vector<std::uint8_t> convert_channels(const source_image& image, const T missing_value, const F& convert_channel)
 			{
+				const auto block_size = image.layout->block_size;
+				const auto pixel_count = image.pixels.size() / block_size;
+				std::vector<std::uint8_t> result(pixel_count * sizeof(T) * 4);
+				for (std::size_t i = 0; i < pixel_count; i++)
+				{
+					std::uint64_t pixel = 0;
+					std::memcpy(&pixel, &image.pixels[i * block_size], block_size);
 
+					std::array<T, 4> values{};
+					for (auto c = 0; c < 4; c++)
+					{
+						const auto& channel = image.layout->channels[c];
+						const auto bits = static_cast<std::uint32_t>(pixel >> channel.offset & ((1ull << channel.count) - 1));
+						values[c] = channel.count ? convert_channel(bits, channel.count) : missing_value;
+					}
+					std::memcpy(&result[i * sizeof(values)], values.data(), sizeof(values));
+				}
+				return result;
 			}
-			else
+
+			template <typename T>
+			std::vector<std::uint8_t> convert_unorm(const source_image& image)
 			{
-				ZONETOOL_FATAL("No known conversion for image \"%s\"", asset->name.get());
+				return convert_channels<T>(image, std::numeric_limits<T>::max(), [](const std::uint32_t value, const std::uint32_t bit_count)
+				{
+					const auto maximum = (1u << bit_count) - 1;
+					return static_cast<T>((value * std::numeric_limits<T>::max() + maximum / 2) / maximum);
+				});
 			}
 
-			return iw6_asset;
+			std::vector<std::uint8_t> convert_pixels(const source_image& image)
+			{
+				constexpr auto half_one = DirectX::PackedVector::HALF{0x3C00};
+				switch (image.layout->type)
+				{
+				case pixel_type::unorm8:
+					return convert_unorm<std::uint8_t>(image);
+				case pixel_type::unorm16:
+					return convert_unorm<std::uint16_t>(image);
+				case pixel_type::snorm:
+					return convert_channels<DirectX::PackedVector::HALF>(image, half_one, [](const std::uint32_t value, const std::uint32_t bit_count)
+					{
+						return DirectX::PackedVector::XMConvertFloatToHalf(decode_snorm(value, bit_count));
+					});
+				case pixel_type::half_float:
+					return convert_channels<DirectX::PackedVector::HALF>(image, half_one, [](const std::uint32_t value, std::uint32_t)
+					{
+						return static_cast<DirectX::PackedVector::HALF>(value);
+					});
+				case pixel_type::full_float:
+					return convert_channels<float>(image, 1.0f, [](const std::uint32_t value, std::uint32_t)
+					{
+						return std::bit_cast<float>(value);
+					});
+				default:
+					return image.pixels;
+				}
+			}
+
+			DXGI_FORMAT get_cube_format(const DXGI_FORMAT format)
+			{
+				switch (format)
+				{
+				case DXGI_FORMAT_BC1_UNORM:
+					return DXGI_FORMAT_BC6H_UF16;
+				case DXGI_FORMAT_BC2_UNORM:
+				case DXGI_FORMAT_BC3_UNORM:
+				case DXGI_FORMAT_R8G8B8A8_UNORM:
+					return DXGI_FORMAT_R16G16B16A16_FLOAT;
+				default:
+					return format;
+				}
+			}
+
+			bool convert_cube(const source_image& image, const DXGI_FORMAT format, std::vector<std::uint8_t>& pixels)
+			{
+				DirectX::ScratchImage source;
+				if (FAILED(source.InitializeCube(image.layout->target_format, image.width, image.height, 1, image.level_count)) || source.GetPixelsSize() != pixels.size())
+				{
+					return false;
+				}
+				std::memcpy(source.GetPixels(), pixels.data(), pixels.size());
+
+				DirectX::ScratchImage result;
+				const auto status = DirectX::IsCompressed(image.layout->target_format)
+					? DirectX::Decompress(source.GetImages(), source.GetImageCount(), source.GetMetadata(), DXGI_FORMAT_R16G16B16A16_FLOAT, result)
+					: DirectX::Convert(source.GetImages(), source.GetImageCount(), source.GetMetadata(), DXGI_FORMAT_R16G16B16A16_FLOAT, DirectX::TEX_FILTER_DEFAULT, DirectX::TEX_THRESHOLD_DEFAULT, result);
+				if (FAILED(status))
+				{
+					return false;
+				}
+
+				if (DirectX::IsCompressed(format))
+				{
+					auto compressed = image_compress::compress(result, format, DirectX::TEX_COMPRESS_DEFAULT);
+					if (!compressed)
+					{
+						return false;
+					}
+					result = std::move(*compressed);
+				}
+
+				pixels.assign(result.GetPixels(), result.GetPixels() + result.GetPixelsSize());
+				return true;
+			}
+
+			bool is_reflection_probe(const std::string_view name)
+			{
+				return name.starts_with("*reflection_probe");
+			}
+
+			DirectX::XMVECTOR XM_CALLCONV get_linear_color(DirectX::FXMVECTOR color)
+			{
+				switch (current_source_game())
+				{
+				case source_game::iw3:
+					return DirectX::XMVectorPow(DirectX::XMVectorMultiply(color, DirectX::XMVectorSplatW(color)), DirectX::XMVectorReplicate(2.2f));
+				case source_game::iw4:
+					return DirectX::XMVectorMultiply(color, color);
+				default:
+					return DirectX::XMVectorScale(DirectX::XMVectorMultiply(color, color), 2.0f);
+				}
+			}
+
+			void convert_reflection_probe(std::vector<std::uint8_t>& pixels)
+			{
+				const auto texels = reinterpret_cast<DirectX::PackedVector::XMHALF4*>(pixels.data());
+				for (std::size_t i = 0; i < pixels.size() / sizeof(DirectX::PackedVector::XMHALF4); i++)
+				{
+					const auto color = get_linear_color(DirectX::PackedVector::XMLoadHalf4(&texels[i]));
+					DirectX::PackedVector::XMStoreHalf4(&texels[i], DirectX::XMVectorSetW(color, 1.0f));
+				}
+			}
+
+			bool is_secondary_lightmap(const std::string_view name)
+			{
+				return name.starts_with("*lightmap") && name.ends_with("_secondary");
+			}
+
+			void shrink_falloff_row(std::vector<std::uint8_t>& pixels, const std::uint32_t width)
+			{
+				const auto scale = std::max(1024 / width, 1u); // lookup unit (0x1405CC39F)
+				for (auto x = 0u; x < width; x++)
+				{
+					for (auto channel = 0u; channel < 4; channel++)
+					{
+						auto sum = scale / 2;
+						for (auto i = 0u; i < scale; i++)
+						{
+							sum += pixels[std::min(x * scale + i, width - 1) * 4 + channel];
+						}
+						pixels[x * 4 + channel] = static_cast<std::uint8_t>(sum / scale);
+					}
+				}
+			}
+
+			unsigned char convert_semantic(const unsigned char semantic)
+			{
+				return semantic == TS_DISPLACEMENT_MAP ? static_cast<unsigned char>(zonetool::iw6::TS_DISPLACEMENT_MAP) : semantic;
+			}
 		}
 
 		zonetool::iw6::GfxImage* convert(GfxImage* asset, utils::memory::allocator& allocator)
 		{
-			// generate IW6 gfximage
-			return GenerateIW6GfxImage(asset, allocator);
+			const auto is_in_zone = asset->texture.loadDef && asset->texture.loadDef->resourceSize;
+
+			source_image image{};
+			if (is_in_zone ? !read_zone_pixels(asset, image) : !read_file_pixels(asset->name.get(), image))
+			{
+				return nullptr;
+			}
+
+			auto pixels = convert_pixels(image);
+			auto format = image.layout->target_format;
+			if (image.map_type == zonetool::iw6::MAPTYPE_CUBE)
+			{
+				const auto is_probe = is_reflection_probe(asset->name.get());
+				format = is_probe ? DXGI_FORMAT_R16G16B16A16_FLOAT : get_cube_format(format); // srgb view otherwise (0x1405E45F0)
+				if (format != image.layout->target_format && !convert_cube(image, format, pixels))
+				{
+					ZONETOOL_WARNING("Image \"%s\": the cube cannot be converted", asset->name.get());
+					return nullptr;
+				}
+
+				if (is_probe)
+				{
+					convert_reflection_probe(pixels);
+				}
+			}
+
+			if (is_secondary_lightmap(asset->name.get()) && format == DXGI_FORMAT_R8G8B8A8_UNORM)
+			{
+				shrink_falloff_row(pixels, image.width);
+			}
+
+			const auto new_asset = allocator.allocate<zonetool::iw6::GfxImage>();
+			new_asset->name = get_target_name<zonetool::iw6::GfxImage>(asset->name.get(), allocator);
+			new_asset->imageFormat = format;
+			new_asset->mapType = image.map_type;
+			new_asset->semantic = convert_semantic(asset->semantic);
+			new_asset->category = is_in_zone ? asset->category : static_cast<unsigned char>(zonetool::iw6::IMG_CATEGORY_LOAD_FROM_FILE);
+			new_asset->flags = image.level_count == 1 ? 2 : 0;
+			new_asset->dataLen1 = static_cast<unsigned int>(pixels.size());
+			new_asset->dataLen2 = new_asset->dataLen1;
+			new_asset->width = static_cast<unsigned short>(image.width);
+			new_asset->height = static_cast<unsigned short>(image.height);
+			new_asset->depth = static_cast<unsigned short>(image.depth);
+			new_asset->numElements = 1;
+			new_asset->levelCount = static_cast<unsigned char>(image.level_count);
+			new_asset->streamed = false;
+			new_asset->pixelData = allocator.allocate_array<unsigned char>(pixels.size());
+			std::memcpy(new_asset->pixelData, pixels.data(), pixels.size());
+
+			return new_asset;
 		}
 
 		void dump(GfxImage* asset)
 		{
-			const std::string name = asset->name.get();
-			if (!name.starts_with("*light") && !name.starts_with("*refle") && name != "$outdoor")
+			if (asset->semantic == TS_WATER_MAP)
 			{
-				return;
-			}
-
-			if (!asset->texture.loadDef->resourceSize)
-			{
-				ZONETOOL_INFO("Not dumping image %s", asset->name.get());
 				return;
 			}
 
 			utils::memory::allocator allocator;
-			const auto converted_asset = convert(asset, allocator);
-			zonetool::iw6::gfx_image::dump(converted_asset);
+			if (const auto converted_asset = convert(asset, allocator))
+			{
+				zonetool::iw6::gfx_image::dump(converted_asset);
+			}
 		}
 	}
 }

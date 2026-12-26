@@ -11,8 +11,8 @@
 #include <utils/flags.hpp>
 #include <utils/io.hpp>
 #include <utils/string.hpp>
-#include <formats/compression.hpp>
-#include <formats/image_compress.hpp>
+#include <formats/archives/compression.hpp>
+#include <formats/images/image_compress.hpp>
 
 #pragma warning( push )
 #pragma warning( disable : 4459 )

@@ -1,8 +1,13 @@
 #include <std_include.hpp>
 #include "../include.hpp"
+#include "level.hpp"
+#include "level/script_text.hpp"
 #include "mapents.hpp"
+#include "script.hpp"
 
 #include <iw6/assets/mapents.hpp>
+
+#include <utils/string.hpp>
 
 namespace zonetool::iw5::converter::iw6
 {
@@ -10,46 +15,88 @@ namespace zonetool::iw5::converter::iw6
 	{
 		namespace
 		{
-			void make_spawn_list(const std::string& entity_string, zonetool::iw6::SpawnPointRecordList& list, utils::memory::allocator& mem)
+			std::vector<entity> parse_entities(const std::string& name, const std::string& text)
 			{
-				static const std::regex pair_expr(R"entity("([^"]*)"\s+"([^"]*)")entity");
+				static const std::regex pair_expr(R"re(^\s*(?:0\s+)?"([^"]*)"\s+"([^"]*)")re");
 
-				std::vector<zonetool::iw6::SpawnPointEntityRecord> spawns;
-				std::size_t cursor = 0;
-				while (true)
+				std::vector<entity> entities;
+				auto dropped = 0u;
+				for (const auto& line : utils::string::split(text, '\n'))
 				{
-					const auto open = entity_string.find('{', cursor);
-					const auto close = open == std::string::npos ? std::string::npos : entity_string.find('}', open + 1);
-					if (close == std::string::npos)
+					std::smatch match;
+					if (line.starts_with('{'))
 					{
-						break;
+						entities.emplace_back();
+					}
+					else if (line.starts_with("//"))
+					{
+						dropped++;
+					}
+					else if (!entities.empty() && std::regex_search(line, match, pair_expr))
+					{
+						entities.back().values.emplace_back(match[1].str(), match[2].str());
+					}
+				}
+
+				if (dropped)
+				{
+					ZONETOOL_WARNING("map_ents \"%s\": %u keys without a name are dropped", name.data(), dropped);
+				}
+
+				return entities;
+			}
+
+			void convert_turrets(const std::string& name, std::vector<entity>& entities)
+			{
+				for (auto& ent : entities)
+				{
+					for (auto& [key, value] : ent.values)
+					{
+						if (key == "classname" && value == "misc_turret")
+						{
+							ZONETOOL_WARNING("map_ents \"%s\": turret \"%s\" is a script_model, its weapon is not converted", name.data(), script_text::find_value(ent.values, "weaponinfo").data());
+							value = "script_model"; // G_SpawnTurret errors without the weapon (0x1403E4600)
+						}
+					}
+				}
+			}
+
+			std::string write_entities(const std::vector<entity>& entities)
+			{
+				std::string text;
+				for (const auto& ent : entities)
+				{
+					text += "{\n";
+					for (const auto& [key, value] : ent.values)
+					{
+						const auto id = script::token_id(key);
+						text += id ? std::format("{} \"{}\"\n", id, value) : std::format("0 \"{}\" \"{}\"\n", key, value);
 					}
 
-					const auto entity = entity_string.substr(open, close - open + 1);
-					cursor = close + 1;
+					text += "}\n";
+				}
 
-					std::string classname;
-					zonetool::iw6::SpawnPointEntityRecord spawn{};
-					spawn.target = SL_GetString("");
-					spawn.script_noteworthy = SL_GetString("");
-					for (auto it = std::sregex_iterator(entity.begin(), entity.end(), pair_expr); it != std::sregex_iterator(); ++it)
-					{
-						const auto key = (*it)[1].str();
-						const auto value = (*it)[2].str();
-						if (key == "classname") classname = value;
-						else if (key == "target") spawn.target = SL_GetString(value.data());
-						else if (key == "script_noteworthy") spawn.script_noteworthy = SL_GetString(value.data());
-						else if (key == "origin") std::sscanf(value.data(), "%f %f %f", &spawn.origin[0], &spawn.origin[1], &spawn.origin[2]);
-						else if (key == "angles") std::sscanf(value.data(), "%f %f %f", &spawn.angles[0], &spawn.angles[1], &spawn.angles[2]);
-					}
+				return text;
+			}
 
+			void make_spawn_list(const std::vector<entity>& entities, zonetool::iw6::SpawnPointRecordList& list, utils::memory::allocator& mem)
+			{
+				std::vector<zonetool::iw6::SpawnPointEntityRecord> spawns;
+				for (const auto& ent : entities)
+				{
+					const auto classname = script_text::find_value(ent.values, "classname");
 					if (classname.find("mp_") == std::string::npos || classname.find("_spawn") == std::string::npos)
 					{
 						continue;
 					}
 
+					zonetool::iw6::SpawnPointEntityRecord spawn{};
 					spawn.index = static_cast<unsigned short>(spawns.size());
 					spawn.name = SL_GetString(classname.data());
+					spawn.target = SL_GetString(script_text::find_value(ent.values, "target").data());
+					spawn.script_noteworthy = SL_GetString(script_text::find_value(ent.values, "script_noteworthy").data());
+					std::sscanf(script_text::find_value(ent.values, "origin").data(), "%f %f %f", &spawn.origin[0], &spawn.origin[1], &spawn.origin[2]);
+					std::sscanf(script_text::find_value(ent.values, "angles").data(), "%f %f %f", &spawn.angles[0], &spawn.angles[1], &spawn.angles[2]);
 					spawns.emplace_back(spawn);
 				}
 
@@ -66,18 +113,19 @@ namespace zonetool::iw5::converter::iw6
 
 			iw6_asset->name = asset->name.get();
 
+			std::string source{asset->entityString.get(), static_cast<std::size_t>(asset->numEntityChars)};
 			if (current_source_game() == source_game::iw5)
 			{
-				const auto str = convert_mapents_ids(
-					std::string{ asset->entityString.get(), static_cast<size_t>(asset->numEntityChars) });
-				iw6_asset->entityString = const_cast<char*>(mem.duplicate_string(str));
-				iw6_asset->numEntityChars = static_cast<int>(str.size());
+				source = convert_mapents_ids(source);
 			}
-			else
-			{
-				iw6_asset->entityString = asset->entityString;
-				iw6_asset->numEntityChars = asset->numEntityChars;
-			}
+
+			auto entities = parse_entities(iw6_asset->name, source);
+			convert_turrets(iw6_asset->name, entities);
+			level::collect_entities(entities);
+
+			const auto text = write_entities(entities);
+			iw6_asset->entityString = mem.duplicate_string(text);
+			iw6_asset->numEntityChars = static_cast<int>(text.size() + 1);
 
 			iw6_asset->trigger.count = asset->trigger.count;
 			iw6_asset->trigger.models = reinterpret_cast<zonetool::iw6::TriggerModel*>(native(asset->trigger.models));
@@ -111,7 +159,7 @@ namespace zonetool::iw5::converter::iw6
 			iw6_asset->clientTriggerBlend.numClientTriggerBlendNodes = 0;
 			iw6_asset->clientTriggerBlend.blendNodes = nullptr;
 
-			make_spawn_list(std::string{ iw6_asset->entityString, static_cast<size_t>(iw6_asset->numEntityChars) }, iw6_asset->spawnList, mem);
+			make_spawn_list(entities, iw6_asset->spawnList, mem);
 
 			iw6_asset->splineList.splineCount = 0;
 			iw6_asset->splineList.splines = nullptr;

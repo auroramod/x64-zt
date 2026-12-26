@@ -106,6 +106,7 @@ games = {
 			gsc_tool.use_engine("iw5")
 		end,
 		iw3_iw6 = function()
+			dependencies.includes(shader_tool, directxtex)
 			gsc_tool.use_engine("iw5")
 		end,
 		iw3_iw7 = function()
@@ -116,6 +117,7 @@ games = {
 			gsc_tool.use_engine("iw5")
 		end,
 		iw4_iw6 = function()
+			dependencies.includes(shader_tool, directxtex)
 			gsc_tool.use_engine("iw5")
 		end,
 		iw4_iw7 = function()
@@ -130,7 +132,9 @@ games = {
 			gsc_tool.use_engine("iw5")
 		end,
 		iw5_iw6 = function()
+			dependencies.includes(shader_tool, directxtex)
 			gsc_tool.use_engine("iw5")
+			gsc_tool.use_engine("iw6")
 		end,
 		iw5_iw7 = function()
 			dependencies.includes(flac)

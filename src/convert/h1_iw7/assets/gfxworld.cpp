@@ -10,9 +10,9 @@
 #include <iw7/assets/gfximage.hpp>
 #include <iw7/common/level_builder.hpp>
 
-#include <formats/lightgrid/probes.hpp>
-#include <formats/lightgrid/sh.hpp>
-#include <formats/lightgrid/tree.hpp>
+#include <formats/lighting/lightgrid/probes.hpp>
+#include <formats/lighting/lightgrid/sh.hpp>
+#include <formats/lighting/lightgrid/tree.hpp>
 #include <utils/umbra/tome.hpp>
 #include <parallel.hpp>
 

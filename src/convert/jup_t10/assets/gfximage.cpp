@@ -3,8 +3,8 @@
 #include "../include.hpp"
 #include "gfximage.hpp"
 
-#include <formats/image_compress.hpp>
-#include <formats/xpak.hpp>
+#include <formats/images/image_compress.hpp>
+#include <formats/archives/xpak.hpp>
 #include <jup/xpak.hpp>
 #include <utils/io.hpp>
 

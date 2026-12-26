@@ -7,7 +7,7 @@
 #include <iw9/xpak.hpp>
 #include <jup/xpak.hpp>
 
-#include <formats/xpak.hpp>
+#include <formats/archives/xpak.hpp>
 #include <io/game_files.hpp>
 #include <utils/io.hpp>
 

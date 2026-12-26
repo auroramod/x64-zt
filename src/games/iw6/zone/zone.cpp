@@ -2,7 +2,7 @@
 #include "iw6.hpp"
 #include "zone.hpp"
 #include "loader.hpp"
-#include <formats/imagefile.hpp>
+#include <formats/archives/imagefile.hpp>
 
 #include <utils/flags.hpp>
 #include <utils/io.hpp>
@@ -254,6 +254,19 @@ namespace zonetool::iw6
 				imagefile::generate(filesystem::get_fastfile(),
 					CUSTOM_IMAGEFILE_INDEX, FF_VERSION, FF_HEADER, images, this->m_zonemem.get());
 			}
+		}
+
+		{
+			std::vector<sound*> sounds;
+			for (const auto& asset : m_assets)
+			{
+				if (asset->type() == ASSET_TYPE_SOUND)
+				{
+					sounds.emplace_back(static_cast<sound*>(asset.get()));
+				}
+			}
+
+			sound::pack_streamed_sounds(sounds);
 		}
 
 		// write zone header

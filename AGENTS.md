@@ -204,9 +204,9 @@ Without a command, `zonetool.exe` opens an interactive console that waits for in
 - Flags for `dumpzone --target iw8` of IW7: `-max_image_size <n>` limits the longest side of a converted image to `n` pixels. `-no_gpu` compresses BC6H and BC7 images on the CPU. Without it, the converter uses a D3D11 GPU and falls back to the CPU. The GPU path is about 12 times faster.
 - `dumpzone --target iw9` of IW8 puts the IW8 material shaders into stock IW9 lighting shaders. This needs `dxcompiler.dll` and `dxil.dll`: next to `zonetool.exe`, in the Windows SDK or in the IW9 folder. `-stock_techsets` uses only stock IW9 techsets.
 - Flag for `dumpzone` of JUP, T10 and SAT: `-dump_shaders` reads the program of each technique, also from the `.xpak` files, and writes it to `techsets/<stage>/<name>.cso`.
-- Flags for `buildzone`: `-more_memory` doubles the zone memory limit. `-keep_mp_traverse_nodes` keeps invalid mp traverse nodes in aipaths (H2). `-uncompressed` writes a stored IW8 zone (`\x01IWC` body), which `mw120rproxy` needs. `-copy_to <folder>` copies the built `.ff` and `.pak` to that folder, for example a mod package folder.
+- Flags for `buildzone`: `-more_memory` doubles the zone memory limit. `-keep_mp_traverse_nodes` keeps invalid mp traverse nodes in aipaths (H2). `-uncompressed` writes a stored IW8 zone (`\x01IWC` body), which `mw120rproxy` needs. `-copy_to <folder>` copies the built `.ff` and its `.pak` files to that folder, for example a mod package folder.
 - The `require` row in a build CSV loads another zone into the asset database. There is no `loadzone` command.
-- `buildzone` writes `<zone>.ff` and `<zone>.pak` to the `zone/` folder of the game folder. It replaces a zone of the same name. Build to a scratch folder, and ask before you write over a stock zone name in a game folder.
+- `buildzone` writes `<zone>.ff` and `<zone>.pak` to the `zone/` folder of the game folder. It replaces a zone of the same name. An IW6 zone with its own streamed sounds also has `<zone>_soundfile.pak`. IW6 plays ambient and music tracks only from streamed sounds, so ship this file with the zone. It needs an iw6q build with the `soundfiles` component. Build to a scratch folder, and ask before you write over a stock zone name in a game folder.
 - `-no_cache` writes every output again and ignores the build cache.
 - `-threads <n>` limits the worker threads of the zone readers, the image converters and the zlib compressor to `n`. The default is all cores. If the user needs the PC during a long dump, use a low `-threads` value.
 
@@ -226,8 +226,9 @@ The cache makes a second `dumpzone` or `buildzone` of the same zone faster. It d
 ```
 src/common/            utils: io, string, compression, crypto, flags
 src/core/xfile/        container: header, stream file table, signed blocks, zlib, LZ4, Oodle
-src/core/zone/         zone_reader, zone_buffer, asset database, script strings
-src/core/formats/      csv, iwi, imagefile, mapents, ddl, cast, havok tagfile, vcdiff, dxil
+src/core/zone/         zone_reader, zone_buffer, asset database, script strings, csv generator, script assets
+src/core/formats/      csv, ddl, havok tagfile, and one folder for each topic:
+                       archives, audio, cast, images, lighting, maps, shaders
 src/core/assets/       asset templates that more than one game uses
 src/core/io/           filesystem, game files (folder or CASC), assetmanager (binary dump format), output cache
 src/games/<game>/      game.cpp, structs.hpp, <game>.hpp, assets/, zone/, dump.cpp, build.cpp
@@ -744,7 +745,7 @@ Study a material:
 Shaders:
 
 - IW7 and IW8 1.20 shaders are DXBC (SM 5 / 5.1). Disassemble them with `fxc /dumpbin`. `dxc` cannot read them.
-- T9, S4 and IW9 shaders are DXIL (SM 6.x). Extract the raw container starting at the `DXBC` magic inside `.pixelshaderb` or `.vertexshaderb` and disassemble with the Windows SDK `dxc -dumpbin`. `src/core/formats/dxil.cpp` reads the constant buffer reflection.
+- T9, S4 and IW9 shaders are DXIL (SM 6.x). Extract the raw container starting at the `DXBC` magic inside `.pixelshaderb` or `.vertexshaderb` and disassemble with the Windows SDK `dxc -dumpbin`. `src/core/formats/shaders/dxil.cpp` reads the constant buffer reflection.
 - In DXIL disassembly, read four things first: the input/output signatures (`ISG1`/`OSG1`, e.g. `LMAP_COORDS` vs `SH_RED/GREEN/BLUE` vs `AMBIENT_COLOR`), the `Resource Bindings` table, the bit tests on material constant flags, and the LLVM `!noalias` metadata at the bottom (which often retains mangled HLSL helper names such as `LGV_GetTransformAndPackingParams`).
 - Disassemble both the vertex shader and the pixel shader when debugging vertex colors, UVs or lighting. A vertex shader can swizzle `COLOR` bytes (for example routing byte 3 to wind and byte 0 to layer-1 weight) before the pixel shader sees them.
 - When borrowing a stock donor material, check every flag bit that the target pixel shader tests (secondary UV, blend map, alpha-test) and strip donor-only bits that do not match the source data.
@@ -875,8 +876,9 @@ Run these after a change to a reader, writer or the container code:
 |---|---|---|
 | H1 | 6991 of 6991 | `mp_shipment`, `mp_crash` |
 | H2 | No full count. `patch_gulag`, `code_post_gfx`, `common` and `gulag` pass | `patch_gulag` |
-| IW3 | No full count yet (read only) | none |
-| IW5 | 69 of 228 (read only, see `docs/X86_GAMES_AS_X64_X64ZT_2.md`) | none |
+| IW3 | 92 of 93 (`common.ff` on disk is truncated, read only) | none |
+| IW4 | 173 of 250 (read only, converter stage. Asset types 17 and 42 have no reader) | none |
+| IW5 | 140 of 228 (read only, see `docs/X86_GAMES_AS_X64_X64ZT_2.md`) | none |
 | IW6 | 878 of 878 | `mp_battery3` |
 | IW7 | 696 of 697 (`mp_vlobby_room` on disk is a modified file) | `mp_frontend`, `mp_afghan` |
 | IW8 | 9471 of 9494 (`code_post_gfx` and old frontend zones fail, see `docs/IW8_SUPPORT.md`) | `mp_rust`, `srv_mp_rust`, `techsets_mp_rust` |

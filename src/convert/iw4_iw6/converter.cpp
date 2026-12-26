@@ -6,21 +6,34 @@
 #include <iw4_iw5/assets/clipmap.hpp>
 #include <iw4_iw5/assets/comworld.hpp>
 #include <iw4_iw5/assets/fx.hpp>
+#include <iw4_iw5/assets/fxworld.hpp>
 #include <iw4_iw5/assets/game_world.hpp>
 #include <iw4_iw5/assets/gfx_image.hpp>
+#include <iw4_iw5/assets/gfxlightdef.hpp>
 #include <iw4_iw5/assets/gfxworld.hpp>
 #include <iw4_iw5/assets/mapents.hpp>
 #include <iw4_iw5/assets/material.hpp>
+#include <iw4_iw5/assets/physcollmap.hpp>
+#include <iw4_iw5/assets/physpreset.hpp>
+#include <iw4_iw5/assets/sound.hpp>
 #include <iw4_iw5/assets/xanim_parts.hpp>
 #include <iw4_iw5/assets/xmodel.hpp>
 #include <iw5_iw6/assets/clipmap.hpp>
 #include <iw5_iw6/assets/comworld.hpp>
 #include <iw5_iw6/assets/fxeffectdef.hpp>
+#include <iw5_iw6/assets/fxworld.hpp>
 #include <iw5_iw6/assets/gfximage.hpp>
+#include <iw5_iw6/assets/gfxlightdef.hpp>
 #include <iw5_iw6/assets/gfxworld.hpp>
 #include <iw5_iw6/assets/glassworld.hpp>
+#include <iw5_iw6/assets/level.hpp>
+#include <iw5_iw6/assets/loadedsound.hpp>
 #include <iw5_iw6/assets/mapents.hpp>
 #include <iw5_iw6/assets/material.hpp>
+#include <iw5_iw6/assets/physcollmap.hpp>
+#include <iw5_iw6/assets/physpreset.hpp>
+#include <iw5_iw6/assets/sound.hpp>
+#include <iw5_iw6/assets/soundcurve.hpp>
 #include <iw5_iw6/assets/xanim.hpp>
 #include <iw5_iw6/assets/xmodel.hpp>
 #include <iw5_iw6/assets/xsurface.hpp>
@@ -33,6 +46,12 @@ namespace zonetool::convert::iw4_iw6
 		S* header_as(void* header)
 		{
 			return static_cast<S*>(header);
+		}
+
+		template <typename S>
+		S* find_as(const std::int32_t type, const char* name)
+		{
+			return header_as<S>(db_find_asset(type, name));
 		}
 
 		void dump_model(zonetool::iw5::XModel* model)
@@ -49,6 +68,16 @@ namespace zonetool::convert::iw4_iw6
 			}
 
 			target::xmodel::dump(model);
+		}
+
+		std::string get_rawfile_text(zonetool::iw4::RawFile* asset)
+		{
+			return asset && asset->buffer ? zonetool::iw4::rawfile::text(asset) : std::string();
+		}
+
+		std::string find_rawfile_text(const std::string& name)
+		{
+			return get_rawfile_text(static_cast<zonetool::iw4::RawFile*>(db_find_asset(zonetool::iw4::ASSET_TYPE_RAWFILE, name)));
 		}
 
 		void dump_asset(const std::int32_t type, void* header)
@@ -77,7 +106,14 @@ namespace zonetool::convert::iw4_iw6
 			case source::ASSET_TYPE_MATERIAL:
 			{
 				const auto iw4_asset = header_as<source::Material>(header);
-				target::material::dump(stage::material::convert(iw4_asset, allocator));
+				remap_shadow_techset(iw4_asset->techniqueSet.get(), &source::MaterialTechniqueSet::remappedTechniques, source::ASSET_TYPE_TECHNIQUE_SET);
+				const auto iw5_asset = stage::material::convert(iw4_asset, allocator);
+				if (is_sun_sprite<source::GfxWorld>(iw4_asset, source::ASSET_TYPE_GFXWORLD))
+				{
+					stage::material::set_depth_test(iw5_asset); // iw5 depth tests the sun
+				}
+
+				target::material::dump(iw5_asset);
 				break;
 			}
 			case source::ASSET_TYPE_IMAGE:
@@ -108,7 +144,11 @@ namespace zonetool::convert::iw4_iw6
 			case source::ASSET_TYPE_GFXWORLD:
 			{
 				const auto iw4_asset = header_as<source::GfxWorld>(header);
-				target::gfxworld::dump(stage::gfxworld::convert(iw4_asset, allocator));
+				const auto clip_map = find_as<source::clipMap_t>(source::ASSET_TYPE_CLIPMAP_MP, iw4_asset->name.get());
+				const auto com_world = find_as<source::ComWorld>(source::ASSET_TYPE_COMWORLD, iw4_asset->name.get());
+				target::gfxworld::dump(stage::gfxworld::convert(iw4_asset, allocator),
+					clip_map ? stage::clipmap::convert(clip_map, allocator) : nullptr,
+					com_world ? stage::comworld::convert(com_world, allocator) : nullptr);
 				break;
 			}
 			case source::ASSET_TYPE_GAMEWORLD_MP:
@@ -120,9 +160,36 @@ namespace zonetool::convert::iw4_iw6
 				target::fxeffectdef::dump(stage::fx::convert(iw4_asset, allocator));
 				break;
 			}
-			case source::ASSET_TYPE_RAWFILE:
-				source::rawfile::dump(header_as<source::RawFile>(header));
+			case source::ASSET_TYPE_PHYSPRESET:
+				target::physpreset::dump(stage::physpreset::convert(header_as<source::PhysPreset>(header), allocator));
 				break;
+			case source::ASSET_TYPE_PHYSCOLLMAP:
+				target::physcollmap::dump(stage::physcollmap::convert(header_as<source::PhysCollmap>(header), allocator));
+				break;
+			case source::ASSET_TYPE_SOUND:
+				target::sound::dump(stage::sound::convert(header_as<source::snd_alias_list_t>(header), allocator));
+				break;
+			case source::ASSET_TYPE_SOUND_CURVE:
+				target::soundcurve::dump(stage::sound::convert(header_as<source::SndCurve>(header), allocator));
+				break;
+			case source::ASSET_TYPE_LOADED_SOUND:
+				target::loadedsound::dump(stage::sound::convert(header_as<source::LoadedSound>(header), allocator));
+				break;
+			case source::ASSET_TYPE_LIGHT_DEF:
+				target::gfxlightdef::dump(stage::gfxlightdef::convert(header_as<source::GfxLightDef>(header), allocator));
+				break;
+			case source::ASSET_TYPE_FXWORLD:
+				target::fxworld::dump(stage::fxworld::convert(header_as<source::FxWorld>(header), allocator));
+				break;
+			case source::ASSET_TYPE_RAWFILE:
+			{
+				const auto asset = header_as<source::RawFile>(header);
+				if (!target::level::collect_rawfile(asset->name.get(), get_rawfile_text(asset)))
+				{
+					source::rawfile::dump(asset);
+				}
+				break;
+			}
 			case source::ASSET_TYPE_STRINGTABLE:
 				source::string_table::dump(header_as<source::StringTable>(header));
 				break;
@@ -133,7 +200,17 @@ namespace zonetool::convert::iw4_iw6
 
 		std::vector<std::string> required_zones(const std::string&)
 		{
-			return {"common_mp"};
+			return {"code_post_gfx_mp", "common_mp", "localized_common_mp"};
+		}
+
+		void setup(const std::filesystem::path& target_game_path)
+		{
+			zonetool::iw5::converter::iw6::stock_names::set_iw6_folder(target_game_path);
+		}
+
+		void finish(const std::string& zone)
+		{
+			zonetool::iw5::converter::iw6::level::finish(zone, find_rawfile_text);
 		}
 	}
 
@@ -144,6 +221,8 @@ namespace zonetool::convert::iw4_iw6
 			.source = "iw4",
 			.target = "iw6",
 			.dump_asset = dump_asset,
+			.setup = setup,
+			.finish = finish,
 			.required_zones = required_zones,
 		};
 

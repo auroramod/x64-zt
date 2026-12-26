@@ -56,18 +56,86 @@ namespace zonetool::iw6
 			{
 				data = std::regex_replace(data, std::regex("common_scripts\\\\utility::waitframe"), "waitframe");
 				data = std::regex_replace(data, std::regex("common_scripts\\\\utility::exploder"), "common_scripts\\_exploder::exploder");
+				data = std::regex_replace(data, std::regex("= \"destructible_toy\";"), "= \"destructible_car\";"); // h1 toys must be scriptables
+			}
+
+			ScriptFile* find_script(const std::string& name)
+			{
+				ScriptFile* script = nullptr;
+				db_enum_assets(ASSET_TYPE_SCRIPTFILE, [&](void* header)
+				{
+					auto* asset = static_cast<ScriptFile*>(header);
+					if (convert_name(asset->name) == name)
+					{
+						script = asset;
+					}
+				});
+				return script;
+			}
+
+			std::string get_map_script_name()
+			{
+				return std::format("maps/mp/{}", filesystem::get_fastfile());
+			}
+
+			void start_destructibles(std::string& map_script)
+			{
+				auto* precache = find_script(get_map_script_name() + "_precache.gsc");
+				if (!precache || !decompile_script(precache).contains("add_destructible_type_function"))
+				{
+					return;
+				}
+
+				auto* destructible = find_script("common_scripts/_destructible.gsc");
+				if (!destructible)
+				{
+					ZONETOOL_WARNING("destructibles of \"%s\" are static, common_scripts/_destructible is missing", filesystem::get_fastfile().data());
+					return;
+				}
+
+				dump(destructible);
+
+				static const std::regex load_expression(R"((\r?\n[ \t]*)maps\\mp\\_load::main\(\);)");
+				map_script = std::regex_replace(map_script, load_expression,
+					"$&$1if ( !level.createfx_enabled )$1    thread common_scripts\\_destructible::init();", std::regex_constants::format_first_only);
 			}
 
 			void dump_as_gsc(ScriptFile* asset)
 			{
+				const auto name = convert_name(asset->name);
 				auto decompiled_data = decompile_script(asset);
 
 				fixup_script(decompiled_data);
+				if (name == get_map_script_name() + ".gsc")
+				{
+					start_destructibles(decompiled_data);
+				}
 
-				filesystem::file file(convert_name(asset->name));
+				filesystem::file file(name);
 				file.open("wb");
 				file.write(decompiled_data.data(), decompiled_data.size());
 				file.close();
+			}
+
+			std::string get_map_dvar(const std::string& name, const std::string& default_value)
+			{
+				auto* map_script = find_script(get_map_script_name() + ".gsc");
+				const auto script = map_script ? decompile_script(map_script) : std::string();
+
+				const auto find_last = [&](const std::string& format) -> std::optional<std::string>
+				{
+					const std::regex expression(std::vformat(format, std::make_format_args(name)), std::regex::icase);
+					std::optional<std::string> value;
+					for (std::sregex_iterator i(script.begin(), script.end(), expression), end; i != end; ++i)
+					{
+						value = (*i)[1].str();
+					}
+					return value;
+				};
+
+				const auto new_gen = find_last(R"re(setdvar_cg_ng\( "{}", [^,]+, "?([0-9.]+)"? \))re"); // pc uses the second value
+				const auto value = new_gen ? new_gen : find_last(R"re(setdvar\( "{}", "?([0-9.]+)"? \))re");
+				return value.value_or(default_value);
 			}
 
 			void dump(ScriptFile* asset)

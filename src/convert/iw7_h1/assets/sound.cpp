@@ -12,7 +12,7 @@
 #include <h1/assets/sound.hpp>
 #include <h1/assets/soundcurve.hpp>
 
-#include <formats/audio.hpp>
+#include <formats/audio/audio.hpp>
 #include <utils/string.hpp>
 
 namespace zonetool::iw7::converter::h1::sound
