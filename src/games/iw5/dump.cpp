@@ -6,11 +6,15 @@
 #include <io/game_files.hpp>
 #include <io/output_cache.hpp>
 #include <formats/archives/iwd.hpp>
+#include <zone/script_assets.hpp>
 
 namespace zonetool::iw5
 {
 	namespace
 	{
+		std::unordered_set<const void*> required_headers;
+		std::unordered_set<const void*> dumped_headers;
+
 		constexpr const char* asset_type_names[]
 		{
 			"physpreset",
@@ -159,10 +163,131 @@ namespace zonetool::iw5
 			return zones;
 		}
 
-		void dump_required_asset(const XAssetType type, void* header, const std::unordered_set<const void*>& required_headers,
-			std::unordered_set<const void*>& dumped, const converter* converter)
+		void dump_required_asset(const XAssetType type, void* header, const converter* converter);
+
+		void dump_required_effect(const FxEffectDefRef& reference, const converter* converter)
 		{
-			if (!header || !required_headers.contains(header) || !dumped.insert(header).second)
+			if (reference.name)
+			{
+				dump_required_asset(ASSET_TYPE_FX, db_find_asset(ASSET_TYPE_FX, reference.name.get()), converter);
+			}
+		}
+
+		void dump_required_visuals(const FxElemDef& elem, const FxElemVisuals& visuals, const converter* converter)
+		{
+			switch (elem.elemType)
+			{
+			case FX_ELEM_TYPE_SOUND:
+				if (visuals.soundName)
+				{
+					dump_required_asset(ASSET_TYPE_SOUND, db_find_asset(ASSET_TYPE_SOUND, visuals.soundName.get()), converter);
+				}
+				break;
+			case FX_ELEM_TYPE_RUNNER:
+				dump_required_effect(visuals.effectDef, converter);
+				break;
+			case FX_ELEM_TYPE_MODEL:
+				dump_required_asset(ASSET_TYPE_XMODEL, visuals.model.get(), converter);
+				break;
+			case FX_ELEM_TYPE_OMNI_LIGHT:
+			case FX_ELEM_TYPE_SPOT_LIGHT:
+				dump_required_asset(ASSET_TYPE_LIGHT_DEF, visuals.lightDef.get(), converter);
+				break;
+			default:
+				dump_required_asset(ASSET_TYPE_MATERIAL, visuals.material.get(), converter);
+				break;
+			}
+		}
+
+		void dump_dependencies(const XAssetType type, void* header, const converter* converter)
+		{
+			if (type == ASSET_TYPE_MATERIAL)
+			{
+				const auto material = static_cast<Material*>(header);
+				const auto textures = material->textureTable.get();
+				for (auto i = 0; textures && i < material->textureCount; i++)
+				{
+					if (textures[i].semantic != TS_WATER_MAP)
+					{
+						dump_required_asset(ASSET_TYPE_IMAGE, textures[i].u.image.get(), converter);
+					}
+				}
+			}
+			else if (type == ASSET_TYPE_XMODEL)
+			{
+				const auto model = static_cast<XModel*>(header);
+				dump_required_asset(ASSET_TYPE_PHYSPRESET, model->physPreset.get(), converter);
+				dump_required_asset(ASSET_TYPE_PHYSCOLLMAP, model->physCollmap.get(), converter);
+				for (auto i = 0; i < model->numLods; i++)
+				{
+					dump_required_asset(ASSET_TYPE_XMODEL_SURFS, model->lodInfo[i].modelSurfs.get(), converter);
+				}
+
+				const auto materials = model->materialHandles.get();
+				for (auto i = 0; materials && i < model->numsurfs; i++)
+				{
+					dump_required_asset(ASSET_TYPE_MATERIAL, materials[i].get(), converter);
+				}
+			}
+			else if (type == ASSET_TYPE_SOUND)
+			{
+				const auto sound = static_cast<snd_alias_list_t*>(header);
+				for (auto i = 0; i < sound->count; i++)
+				{
+					const auto& alias = sound->head.get()[i];
+					if (alias.secondaryAliasName)
+					{
+						const auto secondary = db_find_asset(ASSET_TYPE_SOUND, alias.secondaryAliasName.get());
+						dump_required_asset(ASSET_TYPE_SOUND, secondary, converter);
+					}
+
+					const auto file = alias.soundFile.get();
+					if (file && file->type == SAT_LOADED)
+					{
+						dump_required_asset(ASSET_TYPE_LOADED_SOUND, file->u.loadSnd.get(), converter);
+					}
+				}
+			}
+			else if (type == ASSET_TYPE_FX)
+			{
+				const auto effect = static_cast<FxEffectDef*>(header);
+				const auto count = effect->elemDefCountLooping + effect->elemDefCountOneShot + effect->elemDefCountEmission;
+				for (auto i = 0; i < count; i++)
+				{
+					const auto& elem = effect->elemDefs.get()[i];
+					dump_required_effect(elem.effectOnImpact, converter);
+					dump_required_effect(elem.effectOnDeath, converter);
+					dump_required_effect(elem.effectEmitted, converter);
+
+					if (elem.elemType == FX_ELEM_TYPE_DECAL)
+					{
+						for (auto j = 0; j < elem.visualCount; j++)
+						{
+							for (const auto& material : elem.visuals.markArray.get()[j].materials)
+							{
+								dump_required_asset(ASSET_TYPE_MATERIAL, material.get(), converter);
+							}
+						}
+						continue;
+					}
+
+					if (elem.visualCount == 1)
+					{
+						dump_required_visuals(elem, elem.visuals.instance, converter);
+						continue;
+					}
+
+					for (auto j = 0; j < elem.visualCount; j++)
+					{
+						dump_required_visuals(elem, elem.visuals.array.get()[j], converter);
+					}
+				}
+			}
+		}
+
+		void dump_required_asset(const XAssetType type, void* header, const converter* converter)
+		{
+			if (!header || !required_headers.contains(header) || !dumped_headers.insert(header).second)
 			{
 				return;
 			}
@@ -176,30 +301,28 @@ namespace zonetool::iw5
 				ZONETOOL_ERROR("Failed to dump %s \"%s\": %s", type_to_string(type), get_asset_name(type, header), e.what());
 			}
 
-			if (type == ASSET_TYPE_MATERIAL)
+			dump_dependencies(type, header, converter);
+		}
+
+		void* find_asset_by_suffix(const XAssetType type, const std::string& text)
+		{
+			for (std::size_t offset = 0; offset < text.size(); offset++)
 			{
-				const auto material = static_cast<Material*>(header);
-				const auto textures = material->textureTable.get();
-				for (auto i = 0; textures && i < material->textureCount; i++)
+				if (const auto header = db_find_asset(type, text.substr(offset)))
 				{
-					if (textures[i].semantic != TS_WATER_MAP)
-					{
-						dump_required_asset(ASSET_TYPE_IMAGE, textures[i].u.image.get(), required_headers, dumped, converter);
-					}
+					return header;
 				}
 			}
-			else if (type == ASSET_TYPE_XMODEL)
-			{
-				const auto model = static_cast<XModel*>(header);
-				for (auto i = 0; i < model->numLods; i++)
-				{
-					dump_required_asset(ASSET_TYPE_XMODEL_SURFS, model->lodInfo[i].modelSurfs.get(), required_headers, dumped, converter);
-				}
+			return nullptr;
+		}
 
-				const auto materials = model->materialHandles.get();
-				for (auto i = 0; materials && i < model->numsurfs; i++)
+		void dump_script_dependencies(const ScriptFile* script, const converter* converter)
+		{
+			for (const auto& text : scriptfile::strings(script)) // operand bytes can precede a string
+			{
+				for (const auto type : {ASSET_TYPE_FX, ASSET_TYPE_SOUND})
 				{
-					dump_required_asset(ASSET_TYPE_MATERIAL, materials[i].get(), required_headers, dumped, converter);
+					dump_required_asset(type, find_asset_by_suffix(type, text), converter);
 				}
 			}
 		}
@@ -207,7 +330,6 @@ namespace zonetool::iw5
 		void dump_required_references(const loaded_zone& zone, const std::vector<std::unique_ptr<loaded_zone>>& required_zones,
 			const converter* converter)
 		{
-			std::unordered_set<const void*> required_headers;
 			for (const auto& required_zone : required_zones)
 			{
 				for (const auto& asset : required_zone->assets)
@@ -219,18 +341,46 @@ namespace zonetool::iw5
 				}
 			}
 
-			std::unordered_set<const void*> dumped;
 			for (const auto& asset : zone.assets)
 			{
 				if (asset.referenced && (asset.type == ASSET_TYPE_MATERIAL || asset.type == ASSET_TYPE_XMODEL || asset.type == ASSET_TYPE_IMAGE))
 				{
-					dump_required_asset(asset.type, asset.header, required_headers, dumped, converter);
+					dump_required_asset(asset.type, asset.header, converter);
+				}
+				else if (!asset.referenced && (asset.type == ASSET_TYPE_FX || asset.type == ASSET_TYPE_XMODEL || asset.type == ASSET_TYPE_SOUND))
+				{
+					dump_dependencies(asset.type, asset.header, converter);
+				}
+				else if (!asset.referenced && asset.type == ASSET_TYPE_SCRIPTFILE)
+				{
+					dump_script_dependencies(static_cast<ScriptFile*>(asset.header), converter);
+				}
+			}
+
+			for (const auto& script : {"maps/mp/" + zone.name, "maps/mp/" + zone.name + "_fx", "maps/createfx/" + zone.name + "_fx"})
+			{
+				const auto file = static_cast<RawFile*>(db_find_asset(ASSET_TYPE_RAWFILE, script + ".gsc"));
+				if (!file || !file->buffer)
+				{
+					continue;
+				}
+
+				const auto text = rawfile::text(file);
+				for (const auto& effect : get_script_effects(text))
+				{
+					dump_required_asset(ASSET_TYPE_FX, db_find_asset(ASSET_TYPE_FX, effect), converter);
+				}
+				for (const auto& sound : get_script_sounds(text))
+				{
+					dump_required_asset(ASSET_TYPE_SOUND, db_find_asset(ASSET_TYPE_SOUND, sound), converter);
 				}
 			}
 		}
 
 		void clear_loaded_data()
 		{
+			required_headers.clear();
+			dumped_headers.clear();
 			db_clear();
 			x86::address_space::reset();
 		}
@@ -252,6 +402,18 @@ namespace zonetool::iw5
 		}
 
 		return -1;
+	}
+
+	void dump_required_asset(const XAssetType type, const std::string& name, const converter* converter)
+	{
+		const auto header = db_find_asset(type, name);
+		if (!header)
+		{
+			ZONETOOL_WARNING("%s \"%s\" of a script is not loaded", type_to_string(type), name.data());
+			return;
+		}
+
+		dump_required_asset(type, header, converter);
 	}
 
 	void dump_zone(const std::filesystem::path& zone_folder, const std::filesystem::path& zone_path, const converter* converter)

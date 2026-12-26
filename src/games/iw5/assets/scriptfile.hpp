@@ -7,5 +7,6 @@ namespace zonetool::iw5
 	{
 	public:
 		static void read(zone_reader32& reader, ScriptFile* asset);
+		static std::vector<std::string> strings(const ScriptFile* asset);
 	};
 }

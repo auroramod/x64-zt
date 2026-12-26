@@ -225,7 +225,7 @@ The cache makes a second `dumpzone` or `buildzone` of the same zone faster. It d
 ```
 src/common/            utils: io, string, compression, crypto, flags
 src/core/xfile/        container: header, stream file table, signed blocks, zlib, LZ4, Oodle
-src/core/zone/         zone_reader, zone_buffer, asset database, script strings, csv generator
+src/core/zone/         zone_reader, zone_buffer, asset database, script strings, csv generator, script assets
 src/core/formats/      csv, ddl, havok tagfile, and one folder for each topic:
                        archives, audio, cast, images, lighting, maps, shaders
 src/core/assets/       asset templates that more than one game uses
@@ -875,8 +875,9 @@ Run these after a change to a reader, writer or the container code:
 |---|---|---|
 | H1 | 6991 of 6991 | `mp_shipment`, `mp_crash` |
 | H2 | No full count. `patch_gulag`, `code_post_gfx`, `common` and `gulag` pass | `patch_gulag` |
-| IW3 | No full count yet (read only) | none |
-| IW5 | 69 of 228 (read only, see `docs/X86_GAMES_AS_X64_X64ZT_2.md`) | none |
+| IW3 | 92 of 93 (`common.ff` on disk is truncated, read only) | none |
+| IW4 | 173 of 250 (read only, converter stage. Asset types 17 and 42 have no reader) | none |
+| IW5 | 140 of 228 (read only, see `docs/X86_GAMES_AS_X64_X64ZT_2.md`) | none |
 | IW6 | 878 of 878 | `mp_battery3` |
 | IW7 | 696 of 697 (`mp_vlobby_room` on disk is a modified file) | `mp_frontend`, `mp_afghan` |
 | IW8 | 9471 of 9494 (`code_post_gfx` and old frontend zones fail, see `docs/IW8_SUPPORT.md`) | `mp_rust`, `srv_mp_rust`, `techsets_mp_rust` |
