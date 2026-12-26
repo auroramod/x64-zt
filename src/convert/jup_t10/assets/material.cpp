@@ -347,6 +347,7 @@ namespace zonetool::jup::converter::t10::material
 		std::unordered_set<std::uint64_t> referenced_source_images;
 		std::map<std::uint64_t, std::set<unsigned int>> layer_masks;
 		std::map<std::uint64_t, std::uint64_t> external_materials;
+		std::unordered_set<std::uint64_t> dumped_materials;
 		std::optional<minimap_record> minimap_info;
 
 		std::uint64_t request_external_material(const std::uint64_t name, const std::uint64_t target_name)
@@ -1190,6 +1191,7 @@ namespace zonetool::jup::converter::t10::material
 
 	void dump(Material* asset)
 	{
+		dumped_materials.emplace(bare_hash(asset->name.value));
 		utils::memory::allocator allocator;
 		if (is_decal_volume(asset))
 		{
@@ -1295,6 +1297,39 @@ namespace zonetool::jup::converter::t10::material
 		}
 
 		return request_external_material(name, target::xhash(std::format("hash_{:016x}_model", name)).value);
+	}
+
+	void dump_region_materials()
+	{
+		std::vector<Material*> materials;
+		db_enum_assets(ASSET_TYPE_MATERIAL, [&](void* header)
+		{
+			auto* material = static_cast<Material*>(header);
+			if (material->techniqueSet || material->decalVolumeMaterial)
+			{
+				materials.emplace_back(material);
+			}
+		});
+
+		for (auto* material : materials)
+		{
+			const auto name = bare_hash(material->name.value);
+			if (!dumped_materials.contains(name))
+			{
+				ZONETOOL_INFO("material hash_%016llx comes from the region zone", name);
+				dump(material);
+			}
+
+			if (const auto entry = external_materials.find(name); entry != external_materials.end())
+			{
+				auto copy = *material;
+				copy.name.value = entry->second;
+				external_materials.erase(entry);
+				dump(&copy);
+			}
+		}
+
+		dumped_materials.clear();
 	}
 
 	void dump_missing_jup_materials()

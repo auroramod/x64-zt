@@ -12763,7 +12763,9 @@ namespace zonetool::sat
 		char unknownA9C8[0x4];
 		unsigned int unknownA9D0Count;
 		GfxWorldUnknownA9D0* unknownA9D0;
-		char unknownA9D8[0x30];
+		vec3_t volumetricHeightmapMins;
+		vec3_t volumetricHeightmapMaxs;
+		char unknownA9F0[0x18];
 		unsigned char unknownAA08;
 		unsigned char unknownAA09;
 		char unknownAA0A[0x6];

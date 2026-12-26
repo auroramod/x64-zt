@@ -8,6 +8,7 @@ namespace zonetool::jup::converter::t10::material
 	std::uint64_t reference_effect_material(const Material* asset, bool is_gpu, bool is_common);
 	std::uint64_t reference_model_material(const Material* asset);
 	std::uint64_t dump_glass_damage_material(const Material* asset);
+	void dump_region_materials();
 	void dump_missing_jup_materials();
 	void request_source_image(std::uint64_t image);
 	void dump_missing_jup_images();

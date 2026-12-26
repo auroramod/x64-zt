@@ -1777,7 +1777,19 @@ namespace zonetool::jup::converter::t10::gfxworld
 
 			data->weather.volumeCount = 1;
 			data->weather.volumes = allocator.allocate_array<target::GfxWorldWeatherVolume>(1);
+			data->weather.volumes[0].defaultWeather = 0xFFF;
 			data->weather.volumes[0].volumetricCloud = volumetriccloud::map_reference(allocator);
+			if (asset->volumetricHeightmap)
+			{
+				data->weather.volumes[0].volumetricHeightmap =
+					name_reference<target::VolumetricHeightmap>(asset->volumetricHeightmap->name.value, allocator);
+				for (auto axis = 0; axis < 3; ++axis)
+				{
+					const auto mins = asset->volumetricHeightmapMins[axis];
+					data->volumetricHeightmapMins[axis] = mins;
+					data->volumetricHeightmapMaxs[axis] = mins + std::max(1.0f, asset->volumetricHeightmapMaxs[axis] - mins); // 0x7FF747D4C486
+				}
+			}
 			data->volumeLighting = allocator.allocate_array<target::GfxWorldWeatherVolumeLighting*>(1);
 			data->volumeLighting[0] = clone_volume_lighting(asset, allocator);
 

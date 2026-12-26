@@ -343,7 +343,7 @@ namespace zonetool::jup::converter::t10::mapinfo
 			result.value = source->value;
 			target::localize::dump(&result);
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_LOCALIZE_ENTRY), target::asset_name_string(result.name));
-			add_world_asset(target::type_to_string(target::ASSET_TYPE_LOCALIZE_ENTRY), target::asset_name_string(result.name));
+			add_loading_asset(target::type_to_string(target::ASSET_TYPE_LOCALIZE_ENTRY), target::asset_name_string(result.name));
 		}
 
 		void dump_texts(std::unordered_set<std::uint64_t>& texts)
@@ -391,7 +391,7 @@ namespace zonetool::jup::converter::t10::mapinfo
 			}
 
 			found = true;
-			add_world_asset(target::type_to_string(target::ASSET_TYPE_KEY_VALUE_PAIRS), keyvaluepairs::dump_language_zone("ww_", map_name));
+			add_loading_asset(target::type_to_string(target::ASSET_TYPE_KEY_VALUE_PAIRS), keyvaluepairs::dump_zone("load_" + map_name));
 
 			utils::memory::allocator allocator;
 			auto* result = allocator.allocate<target::MapInfo>();
@@ -419,13 +419,13 @@ namespace zonetool::jup::converter::t10::mapinfo
 				if (hash)
 				{
 					material::request_source_image(hash);
-					add_world_asset(target::type_to_string(target::ASSET_TYPE_IMAGE), xhash_name({hash}));
+					add_loading_asset(target::type_to_string(target::ASSET_TYPE_IMAGE), xhash_name({hash}));
 				}
 			}
 
 			target::map_info::dump(result);
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_MAPINFO), target::asset_name_string(result->name));
-			add_world_asset(target::type_to_string(target::ASSET_TYPE_MAPINFO), target::asset_name_string(result->name));
+			add_loading_asset(target::type_to_string(target::ASSET_TYPE_MAPINFO), target::asset_name_string(result->name));
 		};
 
 		db_enum_assets(ASSET_TYPE_MAPINFO, dump_map_info);

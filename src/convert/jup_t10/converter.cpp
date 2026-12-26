@@ -15,7 +15,7 @@ namespace zonetool::jup::converter::t10
 	{
 		std::vector<std::string> csv_rows;
 		std::vector<std::pair<std::string, std::string>> server_assets;
-		std::vector<std::string> world_rows;
+		std::vector<std::string> loading_rows;
 		std::filesystem::path target_folder;
 
 		int csv_type_tier(const std::string_view type)
@@ -30,7 +30,8 @@ namespace zonetool::jup::converter::t10
 				return 0;
 			}
 			if (type == "lightdef" || type == "decalvolumematerial" || type == "physicsasset" ||
-				type == "soundbank" || type == "soundbanktransient" || type == "gradingclut" || type == "volumetriccloud")
+				type == "soundbank" || type == "soundbanktransient" || type == "gradingclut" || type == "volumetriccloud" ||
+				type == "volumetricheightmap")
 			{
 				return 1;
 			}
@@ -190,20 +191,20 @@ namespace zonetool::jup::converter::t10
 		server_assets.clear();
 	}
 
-	void add_world_asset(const std::string_view type, const std::string_view name)
+	void add_loading_asset(const std::string_view type, const std::string_view name)
 	{
-		world_rows.emplace_back(std::format("{},{}", type, name));
+		loading_rows.emplace_back(std::format("{},{}", type, name));
 	}
 
-	void write_world_csv(const std::string& zone_name)
+	void write_loading_csv(const std::string& zone_name)
 	{
-		if (world_rows.empty())
+		if (loading_rows.empty())
 		{
 			return;
 		}
 
 		std::string text;
-		for (const auto& row : world_rows)
+		for (const auto& row : loading_rows)
 		{
 			if (std::erase(csv_rows, row))
 			{
@@ -211,8 +212,8 @@ namespace zonetool::jup::converter::t10
 			}
 		}
 
-		write_text("ww_" + zone_name + ".csv", text);
-		world_rows.clear();
+		write_text("load_" + zone_name + ".csv", text);
+		loading_rows.clear();
 	}
 
 	void write_csv(const std::string& zone_name)
@@ -380,6 +381,9 @@ namespace zonetool::convert::jup_t10
 			case source::ASSET_TYPE_VOLUMETRICCLOUD:
 				target::volumetriccloud::dump(header_as<source::VolumetricCloud>(header));
 				break;
+			case source::ASSET_TYPE_VOLUMETRICHEIGHTMAP:
+				target::volumetricheightmap::dump(header_as<source::VolumetricHeightmap>(header));
+				break;
 			case source::ASSET_TYPE_SURFACE_FX:
 				target::impactfx::dump(header_as<source::SurfaceFxTable>(header));
 				break;
@@ -407,6 +411,7 @@ namespace zonetool::convert::jup_t10
 			zonetool::jup::converter::t10::netconststrings::dump_t10_level_tables();
 			zonetool::jup::converter::t10::fxworld::dump_missing_jup_effects();
 			zonetool::jup::converter::t10::mapents::dump_sound_banks();
+			zonetool::jup::converter::t10::material::dump_region_materials();
 			zonetool::jup::converter::t10::material::dump_missing_jup_materials();
 			zonetool::jup::converter::t10::mapinfo::dump(zone_name);
 			zonetool::jup::converter::t10::material::dump_missing_jup_images();
@@ -414,7 +419,7 @@ namespace zonetool::convert::jup_t10
 			zonetool::jup::converter::t10::material::dump_donor_techsets(zone_name);
 			zonetool::jup::converter::t10::gfximage::reset();
 			zonetool::jup::converter::t10::write_server_csv(zone_name);
-			zonetool::jup::converter::t10::write_world_csv(zone_name);
+			zonetool::jup::converter::t10::write_loading_csv(zone_name);
 			zonetool::jup::converter::t10::write_csv(zone_name);
 		}
 
@@ -425,7 +430,7 @@ namespace zonetool::convert::jup_t10
 				return {};
 			}
 
-			return {"techsets_" + zone_name, "ww_" + zone_name, "eng_" + zone_name};
+			return {"techsets_" + zone_name, "jp_" + zone_name, "ww_" + zone_name, "eng_" + zone_name};
 		}
 	}
 

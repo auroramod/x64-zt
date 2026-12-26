@@ -16,7 +16,7 @@ namespace zonetool::jup::converter::t10
 	void add_csv_row(std::string_view type, std::string_view name);
 	bool has_csv_row(std::string_view type, std::string_view name);
 	void add_server_asset(std::string_view type, std::string_view name);
-	void add_world_asset(std::string_view type, std::string_view name);
+	void add_loading_asset(std::string_view type, std::string_view name);
 
 	template <typename T>
 	T* name_reference(const std::uint64_t name, utils::memory::allocator& allocator)

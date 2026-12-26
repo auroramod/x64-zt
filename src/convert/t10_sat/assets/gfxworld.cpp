@@ -599,7 +599,9 @@ namespace zonetool::t10::converter::sat::gfxworld
 				to.data = from.data;
 			});
 
-			copy_field(result->unknownA9D8, source->unknownAB38);
+			copy_field(result->volumetricHeightmapMins, source->volumetricHeightmapMins);
+			copy_field(result->volumetricHeightmapMaxs, source->volumetricHeightmapMaxs);
+			copy_field(result->unknownA9F0, source->unknownAB50);
 			result->unknownAA08 = 1;
 			result->unknownAA09 = 1;
 

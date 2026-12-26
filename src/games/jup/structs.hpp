@@ -3457,7 +3457,14 @@ namespace zonetool::jup
 	{
 		XHash name;
 		GfxImage* images[3];
-		char unknown20[0x20];
+		float density;
+		float unknown24;
+		float unknown28;
+		vec3_t color;
+		bool unknown38;
+		bool unknown39;
+		bool unknown3A;
+		char unknown3B[0x5];
 	}; assert_sizeof(VolumetricHeightmap, 0x40);
 
 	struct VolumetricCloud
@@ -12946,7 +12953,8 @@ namespace zonetool::jup
 		GfxWorldTransientZone* transientZones[0x600];
 		GfxWorldUnknown4620 unknown4620;
 		VolumetricHeightmap* volumetricHeightmap;
-		char unknown4638[0x18];
+		vec3_t volumetricHeightmapMins;
+		vec3_t volumetricHeightmapMaxs;
 		GfxWorldUnknown55D0 unknown4650;
 		GfxWorldUnknown5690 unknown4710;
 		GfxWorldUnknown5708 unknown4780;

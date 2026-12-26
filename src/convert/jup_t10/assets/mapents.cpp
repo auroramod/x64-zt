@@ -2286,7 +2286,7 @@ namespace zonetool::jup::converter::t10::mapents
 			result->data.data = nullptr;
 			result->data.size = asset->data.size;
 			result->data.flags = asset->data.flags & 0x7FFFFFFFu;
-			result->flags = 0x00;
+			result->flags = 0x04; // plays after the load (0x8356FF3)
 		}
 
 		if (key)

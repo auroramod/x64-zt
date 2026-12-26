@@ -3979,8 +3979,32 @@ namespace zonetool::t10
 	{
 		XHash name;
 		GfxImage* images[3];
-		char unknown20[0xA0];
+		vec3_t mins;
+		vec3_t maxs;
+		vec3_t color;
+		float colorIntensity;
+		float density;
+		float unknown4C;
+		float unknown50;
+		float unknown54;
+		float unknown58;
+		float unknown5C;
+		float scrollSpeed;
+		vec2_t scrollDirection;
+		vec3_t noiseSize;
+		float phaseG;
+		vec3_t noiseDirection;
+		float noiseSpeed;
+		float unknown8C;
+		bool unknown90;
+		bool unknown91;
+		bool scroll;
+		bool noise;
+		char unknown94[0x2C];
 	}; assert_sizeof(VolumetricHeightmap, 0xC0);
+	assert_offsetof(VolumetricHeightmap, density, 0x48);
+	assert_offsetof(VolumetricHeightmap, noiseSize, 0x6C);
+	assert_offsetof(VolumetricHeightmap, unknown90, 0x90);
 
 	struct AIMarkupGeneratedTriangle
 	{
@@ -12348,7 +12372,8 @@ namespace zonetool::t10
 		char unknown0[0x8];
 		WeatherStateDef* state;
 		unsigned int weatherCount;
-		char unknown14[0x4];
+		unsigned short defaultWeather; // 0xFFF: none
+		char unknown16[0x2];
 		WeatherDef** weathers;
 		unsigned int count;
 		char unknown24[0x4];
@@ -12696,7 +12721,9 @@ namespace zonetool::t10
 		char unknownAB28[0x4];
 		unsigned int unknownAB30Count;
 		GfxWorldUnknownAB30* unknownAB30;
-		char unknownAB38[0x30];
+		vec3_t volumetricHeightmapMins;
+		vec3_t volumetricHeightmapMaxs;
+		char unknownAB50[0x18];
 		GfxWorldWeather weather;
 		GroundDeformationVis* groundDeformationVis;
 		GfxWorldUnknownAD90 unknownAD90;
