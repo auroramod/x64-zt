@@ -256,6 +256,19 @@ namespace zonetool::iw6
 			}
 		}
 
+		{
+			std::vector<sound*> sounds;
+			for (const auto& asset : m_assets)
+			{
+				if (asset->type() == ASSET_TYPE_SOUND)
+				{
+					sounds.emplace_back(static_cast<sound*>(asset.get()));
+				}
+			}
+
+			sound::pack_streamed_sounds(sounds);
+		}
+
 		// write zone header
 		buf->write(&mem);
 

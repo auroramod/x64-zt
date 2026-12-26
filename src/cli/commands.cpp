@@ -42,7 +42,7 @@ namespace zonetool::cli
 		const std::array build_options
 		{
 			option{"-use_usermaps", "writes zone to usermaps/<zone>/ instead of zone/"},
-			option{"-copy_to <folder>", "copies .ff, .pak, .xpak and .xsub to folder"},
+			option{"-copy_to <folder>", "copies .ff, .pak, _soundfile.pak, .xpak and .xsub to folder"},
 			option{"-more_memory", "doubles zone memory limit"},
 			option{"-keep_mp_traverse_nodes", "keeps invalid mp traverse nodes in aipaths (h2)"},
 			option{"-uncompressed", "writes zone without compression (iw8)"},

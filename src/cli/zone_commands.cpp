@@ -148,7 +148,7 @@ namespace zonetool::cli
 			std::filesystem::create_directories(copy_folder);
 
 			std::vector<std::filesystem::path> files;
-			for (const auto* extension : {".ff", ".pak", ".xpak"})
+			for (const auto* extension : {".ff", ".pak", "_soundfile.pak", ".xpak"})
 			{
 				files.emplace_back(output_folder / (zone + extension));
 			}
