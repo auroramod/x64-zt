@@ -30,6 +30,18 @@ namespace zonetool::iw5::converter::iw6
 				{"destructible_anim", {{&script_assets::anims, 5}}},
 			};
 
+			const std::unordered_map<std::string, script_assets> object_assets = // common_scripts/_dynamic_world
+			{
+				{"vending_machine", {{}, {"fx/explosions/tv_explosion"}, {"vending_machine_button_press", "vending_machine_soda_drop"}, {"vending_machine_hum"}, {}}},
+				{"interactive_tv", {{"com_tv1", "com_tv1_d", "com_tv1_testpattern", "com_tv2", "com_tv2_d", "com_tv2_testpattern"},
+					{"fx/explosions/tv_explosion"}, {"tv_shot_burst"}, {}, {}}},
+				{"trigger_multiple_dyn_metal_detector", {{}, {"fx/props/metal_detector_light"}, {"alarm_metal_detector"}, {}, {}}},
+				{"trigger_multiple_dyn_motion_light", {{"com_two_light_fixture_off", "com_two_light_fixture_on"}, {}, {"switch_auto_lights_off", "switch_auto_lights_on"}, {}, {}}},
+				{"trigger_multiple_dyn_photo_copier", {{}, {}, {"mach_copier_run"}, {}, {}}},
+				{"trigger_multiple_dyn_copier_no_light", {{}, {}, {"mach_copier_run"}, {}, {}}},
+				{"radiation", {{}, {}, {}, {"item_geigercouner_level2", "item_geigercouner_level3", "item_geigercouner_level4"}, {}}}, // maps/mp/_radiation
+			};
+
 			std::string add_effect_prefixes(const std::string& source)
 			{
 				static const std::string call = R"re((\b(?:loadfx\s*\(|destructible_(?:loop)?fx\s*\([^,;]*,)\s*))re";
@@ -38,6 +50,56 @@ namespace zonetool::iw5::converter::iw6
 
 				const auto result = std::regex_replace(source, literal_expr, "$1\"fx/");
 				return std::regex_replace(result, variable_expr, "$1\"fx/\" + $2");
+			}
+
+			std::string convert_includes(const std::string& source, const common_scripts& common)
+			{
+				static const std::regex include_expr(R"re(#include\s+([\w\\]+)\s*;)re", std::regex::icase);
+				static const std::regex name_expr(R"re("[^"]*"|[\w\\]+\s*::\s*\w+|::\s*(\w+)|\b(\w+)(?=\s*\())re");
+
+				const auto functions = script_text::read_functions(source);
+				std::unordered_map<std::string, std::string> paths;
+				for (auto it = std::sregex_iterator(source.begin(), source.end(), include_expr); it != std::sregex_iterator(); ++it)
+				{
+					const auto path = (*it)[1].str();
+					auto file = path;
+					std::ranges::replace(file, '\\', '/');
+					for (const auto& [name, function] : script_text::read_functions(common.find_source(file)))
+					{
+						if (!functions.contains(name))
+						{
+							paths.try_emplace(name, path);
+						}
+					}
+				}
+
+				std::string result;
+				auto start = source.begin();
+				for (auto it = std::sregex_iterator(source.begin(), source.end(), name_expr); it != std::sregex_iterator(); ++it)
+				{
+					const auto name = (*it)[1].str() + (*it)[2].str();
+					const auto path = paths.find(utils::string::to_lower(name));
+					result.append(start, (*it)[0].first);
+					result += path == paths.end() ? it->str() : path->second + "::" + name;
+					start = (*it)[0].second;
+				}
+
+				return std::regex_replace(result.append(start, source.end()), include_expr, "");
+			}
+
+			std::string add_vector_multiply(const std::string& source, const common_scripts& common)
+			{
+				static const std::string name = "vector_multiply"; // not in the iw6 utility script
+				static const std::regex call_expr("(common_scripts\\\\utility\\s*::\\s*)?\\b" + name + "(?=\\s*\\()", std::regex::icase);
+
+				if (!std::regex_search(source, call_expr) || script_text::read_functions(source).contains(name))
+				{
+					return source;
+				}
+
+				const auto functions = script_text::read_functions(common.find_source("common_scripts/utility"));
+				const auto function = functions.find(name);
+				return function == functions.end() ? source : std::regex_replace(source, call_expr, name) + "\n" + script_text::write_function(name, function->second);
 			}
 
 			void collect_call_assets(const std::vector<script_text::call>& calls, script_assets& assets)
@@ -84,11 +146,9 @@ namespace zonetool::iw5::converter::iw6
 
 			bool dump_common_script(const std::string& name, const std::string& source, const common_scripts& common, script_assets& assets)
 			{
-				static const std::regex weapon_expr(R"re(\bprecacheitem\s*\([^()]*\)\s*;)re", std::regex::icase);
-
 				try
 				{
-					script::dump(name, add_effect_prefixes(std::regex_replace(source, weapon_expr, ""))); // unknown item is a script error (0x1403BDB10)
+					script::dump(name, convert_source(source, common));
 				}
 				catch (const std::exception& e)
 				{
@@ -96,8 +156,7 @@ namespace zonetool::iw5::converter::iw6
 					return false;
 				}
 
-				collect_call_assets(script_text::read_calls(source), assets);
-				collect_assigned_sounds(source, common, assets);
+				collect_source_assets(source, common, assets);
 				return true;
 			}
 		}
@@ -107,21 +166,54 @@ namespace zonetool::iw5::converter::iw6
 			return name.starts_with("fx/") ? name : "fx/" + name; // Scr_LoadFX (0x1403B2F60)
 		}
 
+		std::string convert_source(const std::string& source, const common_scripts& common)
+		{
+			static const std::regex weapon_expr(R"re(\bprecacheitem\s*\([^()]*\)\s*;)re", std::regex::icase);
+
+			return add_effect_prefixes(add_vector_multiply(std::regex_replace(source, weapon_expr, ""), common)); // unknown item is a script error (0x1403BDB10)
+		}
+
+		void collect_source_assets(const std::string& source, const common_scripts& common, script_assets& assets)
+		{
+			collect_call_assets(script_text::read_calls(source), assets);
+			collect_assigned_sounds(source, common, assets);
+		}
+
+		void collect_object_assets(const std::set<std::string>& objects, const common_scripts& common, script_assets& assets)
+		{
+			const auto is_loaded = [&](const std::string& sound) { return common.is_looping_sound(sound).has_value(); };
+			for (const auto& [object, used] : object_assets)
+			{
+				if (!objects.contains(object))
+				{
+					continue;
+				}
+
+				assets.models.insert(used.models.begin(), used.models.end());
+				assets.effects.insert(used.effects.begin(), used.effects.end());
+				std::ranges::copy_if(used.sounds, std::inserter(assets.sounds, assets.sounds.end()), is_loaded);
+				std::ranges::copy_if(used.looping_sounds, std::inserter(assets.looping_sounds, assets.looping_sounds.end()), is_loaded);
+			}
+		}
+
 		bool dump_barrels(const std::string& source, const common_scripts& common, script_assets& assets)
 		{
-			return common.find_source && !source.empty() && dump_common_script("maps/mp/_explosive_barrels", source, common, assets);
+			static const std::regex noteworthy_expr(R"re(\w+\s*=\s*getentarray\s*\([^()]*"script_noteworthy"\s*\)\s*;)re", std::regex::icase);
+
+			const auto result = std::regex_replace(convert_includes(source, common), noteworthy_expr, ""); // not an entity field (0x1408747E0)
+			return !source.empty() && dump_common_script("maps/mp/_explosive_barrels", result, common, assets);
 		}
 
 		bool dump_pipes(const common_scripts& common, script_assets& assets)
 		{
-			const auto source = common.find_source ? common.find_source("common_scripts/_pipes") : std::string();
+			const auto source = convert_includes(common.find_source("common_scripts/_pipes"), common);
 			return !source.empty() && dump_common_script("common_scripts/_pipes", source, common, assets);
 		}
 
 		std::set<std::string> dump_destructibles(const std::set<std::string>& types, const common_scripts& common, script_assets& assets)
 		{
-			const auto source = !types.empty() && common.find_source ? common.find_source("common_scripts/_destructible_types") : std::string();
-			const auto functions = script_text::read_functions(source);
+			const auto source = !types.empty() ? common.find_source("common_scripts/_destructible_types") : std::string();
+			const auto functions = script_text::read_functions(convert_includes(source, common));
 
 			std::set<std::string> converted;
 			for (const auto& type : types)

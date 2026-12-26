@@ -1,7 +1,6 @@
 #include <std_include.hpp>
 #include "effects.hpp"
 #include "common_scripts.hpp"
-#include "../script.hpp"
 
 #include <utils/string.hpp>
 
@@ -50,17 +49,10 @@ namespace zonetool::iw5::converter::iw6
 			return effects;
 		}
 
-		void add_global_effects(const common_scripts& common, const find_rawfile_text& find_text, const std::set<std::string>& struct_names,
-			std::vector<effect>& effects, script_assets& assets)
+		void add_global_effects(const common_scripts& common, const std::set<std::string>& struct_names, std::vector<effect>& effects, script_assets& assets)
 		{
-			auto source = common.find_source ? common.find_source("maps/mp/_global_fx") : std::string();
-			if (source.empty())
-			{
-				source = script::strip_comments(find_text("maps/mp/_global_fx.gsc"));
-			}
-
 			std::set<std::string> added;
-			for (const auto& call : script_text::read_calls(source))
+			for (const auto& call : script_text::read_calls(common.find_source("maps/mp/_global_fx")))
 			{
 				if (call.name != "global_fx" || call.arguments.size() < 3)
 				{

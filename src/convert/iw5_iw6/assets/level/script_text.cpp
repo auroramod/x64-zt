@@ -65,6 +65,17 @@ namespace zonetool::iw5::converter::iw6
 			return arguments;
 		}
 
+		std::string join_arguments(const std::vector<std::string>& arguments)
+		{
+			std::string text;
+			for (const auto& argument : arguments)
+			{
+				text += (text.empty() ? "" : ", ") + argument;
+			}
+
+			return text;
+		}
+
 		std::vector<std::string> split_statements(const std::string& body)
 		{
 			std::vector<std::string> statements;
@@ -125,11 +136,32 @@ namespace zonetool::iw5::converter::iw6
 			return calls;
 		}
 
+		std::set<std::string> read_local_names(const std::string& text)
+		{
+			static const std::regex name_expr(R"re("[^"]*"|[\w\\]+\s*::\s*\w+|::\s*(\w+)|\b(\w+)\s*\()re");
+
+			std::set<std::string> names;
+			for (auto it = std::sregex_iterator(text.begin(), text.end(), name_expr); it != std::sregex_iterator(); ++it)
+			{
+				if (const auto name = (*it)[1].str() + (*it)[2].str(); !name.empty())
+				{
+					names.insert(utils::string::to_lower(name));
+				}
+			}
+
+			return names;
+		}
+
 		std::vector<std::string> read_main_statements(const std::string& source)
 		{
 			const auto functions = read_functions(source);
 			const auto main_function = functions.find("main");
 			return main_function == functions.end() ? std::vector<std::string>() : split_statements(main_function->second.body);
+		}
+
+		std::string write_function(const std::string& name, const function& function)
+		{
+			return std::format("\n{}( {} )\n{{{}}}\n", name, join_arguments(function.parameters), function.body);
 		}
 
 		std::string find_value(const value_list& values, const std::string_view key)

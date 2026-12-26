@@ -52,27 +52,33 @@ namespace zonetool::iw5::converter::iw6
 				return std::regex_replace(result, anim_expr, "\"$1\"");
 			}
 
-			std::optional<script_text::call> find_type_call(const script_text::function& make_type, const std::string& type)
+			std::optional<script_text::call> find_type_call(const script_text::function_map& functions, const std::string& type)
 			{
-				const auto label = make_type.body.find(std::format("case \"{}\"", type));
-				if (label == std::string::npos)
+				for (const auto& [name, function] : functions)
 				{
-					return {};
+					const auto& body = function.body;
+					const auto label = name.starts_with("maketype") ? body.find(std::format("case \"{}\"", type)) : std::string::npos;
+					if (label == std::string::npos)
+					{
+						continue;
+					}
+
+					const auto calls = script_text::read_calls(body.substr(label, std::min(body.find("break", label), body.find("return", label)) - label));
+					if (calls.empty())
+					{
+						continue;
+					}
+
+					auto call = calls.front();
+					for (auto& argument : call.arguments)
+					{
+						argument = evaluate(argument, {{function.parameters.front(), std::format("\"{}\"", type)}});
+					}
+
+					return call;
 				}
 
-				const auto calls = script_text::read_calls(make_type.body.substr(label, make_type.body.find("break", label) - label));
-				if (calls.empty())
-				{
-					return {};
-				}
-
-				auto call = calls.front();
-				for (auto& argument : call.arguments)
-				{
-					argument = evaluate(argument, {{make_type.parameters.front(), std::format("\"{}\"", type)}});
-				}
-
-				return call;
+				return {};
 			}
 
 			void convert_functions(const script_text::function_map& functions, const std::string& name, script_text::function_map& converted)
@@ -85,9 +91,9 @@ namespace zonetool::iw5::converter::iw6
 
 				const auto body = convert_anims(function->second.body);
 				converted[name] = {function->second.parameters, body};
-				for (const auto& call : script_text::read_calls(body))
+				for (const auto& local_name : script_text::read_local_names(body))
 				{
-					convert_functions(functions, call.name, converted);
+					convert_functions(functions, local_name, converted);
 				}
 			}
 
@@ -124,23 +130,11 @@ namespace zonetool::iw5::converter::iw6
 					}
 				}
 			}
-
-			std::string join(const std::vector<std::string>& values)
-			{
-				std::string text;
-				for (const auto& value : values)
-				{
-					text += (text.empty() ? "" : ", ") + value;
-				}
-
-				return text;
-			}
 		}
 
 		std::optional<converted_type> convert(const script_text::function_map& functions, const std::string& type)
 		{
-			const auto make_type = functions.find("maketype");
-			const auto type_call = make_type == functions.end() ? std::nullopt : find_type_call(make_type->second, type);
+			const auto type_call = find_type_call(functions, type);
 			if (!type_call || !functions.contains(type_call->name))
 			{
 				return {};
@@ -150,10 +144,10 @@ namespace zonetool::iw5::converter::iw6
 			convert_functions(functions, type_call->name, converted);
 
 			converted_type result;
-			result.source = std::format("main()\n{{\n\t{}( {} );\n}}\n", type_call->name, join(type_call->arguments));
+			result.source = std::format("main()\n{{\n\t{}( {} );\n}}\n", type_call->name, script_text::join_arguments(type_call->arguments));
 			for (const auto& [name, function] : converted)
 			{
-				result.source += std::format("\n{}( {} )\n{{{}}}\n", name, join(function.parameters), function.body);
+				result.source += script_text::write_function(name, function);
 			}
 
 			collect_calls(converted, *type_call, result.calls);

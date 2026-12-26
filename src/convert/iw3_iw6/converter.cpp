@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 #include "converter.hpp"
+#include "assets/destructibles.hpp"
 
 #include <game.hpp>
 
@@ -48,14 +49,19 @@
 #include <iw5_iw6/assets/material.hpp>
 #include <iw5_iw6/assets/physcollmap.hpp>
 #include <iw5_iw6/assets/physpreset.hpp>
+#include <iw5_iw6/assets/script.hpp>
 #include <iw5_iw6/assets/sound.hpp>
 #include <iw5_iw6/assets/soundcurve.hpp>
 #include <iw5_iw6/assets/xanim.hpp>
 #include <iw5_iw6/assets/xmodel.hpp>
 #include <iw5_iw6/assets/xsurface.hpp>
 
+#include <utils/string.hpp>
+
 namespace zonetool::convert::iw3_iw6
 {
+	const converter& definition();
+
 	namespace
 	{
 		template <typename S>
@@ -254,6 +260,53 @@ namespace zonetool::convert::iw3_iw6
 			return {"code_post_gfx_mp", "common_mp", "localized_common_mp"};
 		}
 
+		std::string find_script_source(const std::string& name)
+		{
+			const auto find_source = [](const std::string& script)
+			{
+				return zonetool::iw5::converter::iw6::script::strip_comments(find_rawfile_text(script + ".gsc"));
+			};
+
+			if (name == "common_scripts/_destructible_types")
+			{
+				return zonetool::iw3::converter::iw6::destructibles::convert_types(find_source("maps/mp/_destructible_types"), find_source("maps/mp/_destructible"));
+			}
+
+			return find_source(name == "common_scripts/_destructible" ? "maps/mp/_destructible" : name);
+		}
+
+		std::optional<bool> is_looping_sound(const std::string& name)
+		{
+			const auto sound = find_as<zonetool::iw3::snd_alias_list_t>(zonetool::iw3::ASSET_TYPE_SOUND, name.data());
+			if (!sound || !sound->count)
+			{
+				return {};
+			}
+
+			zonetool::iw3::SoundAliasFlags flags{};
+			flags.intValue = sound->head->flags;
+			return flags.looping != 0;
+		}
+
+		void dump_script_assets(const zonetool::iw5::converter::iw6::level::script_assets& assets)
+		{
+			namespace source = zonetool::iw3;
+
+			const auto dump_names = [](const source::XAssetType type, const std::set<std::string>& names, const std::size_t prefix = 0)
+			{
+				for (const auto& name : names)
+				{
+					source::dump_required_asset(type, type == source::ASSET_TYPE_SOUND ? name : utils::string::to_lower(name.substr(prefix)), &definition());
+				}
+			};
+
+			dump_names(source::ASSET_TYPE_XMODEL, assets.models);
+			dump_names(source::ASSET_TYPE_FX, assets.effects, "fx/"sv.size());
+			dump_names(source::ASSET_TYPE_SOUND, assets.sounds);
+			dump_names(source::ASSET_TYPE_SOUND, assets.looping_sounds);
+			dump_names(source::ASSET_TYPE_XANIMPARTS, assets.anims);
+		}
+
 		void setup(const std::filesystem::path& target_game_path)
 		{
 			zonetool::iw5::converter::iw6::stock_names::set_iw6_folder(target_game_path);
@@ -261,7 +314,7 @@ namespace zonetool::convert::iw3_iw6
 
 		void finish(const std::string& zone)
 		{
-			zonetool::iw5::converter::iw6::level::finish(zone, find_rawfile_text);
+			zonetool::iw5::converter::iw6::level::finish(zone, find_rawfile_text, {find_script_source, is_looping_sound, dump_script_assets});
 		}
 	}
 

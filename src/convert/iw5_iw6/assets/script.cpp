@@ -35,6 +35,12 @@ namespace zonetool::iw5::converter::iw6
 			return get_context<xsk::gsc::iw6_pc::context>().token_id(utils::string::to_lower(name));
 		}
 
+		bool is_engine_function(const std::string& name)
+		{
+			const auto& context = get_context<xsk::gsc::iw6_pc::context>();
+			return context.func_exists(name) || context.meth_exists(name);
+		}
+
 		std::string source_name(const char* name)
 		{
 			std::string result = name;

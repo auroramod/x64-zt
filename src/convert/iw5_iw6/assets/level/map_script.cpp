@@ -1,6 +1,8 @@
 #include <std_include.hpp>
 #include "map_script.hpp"
+#include "common_scripts.hpp"
 #include "script_text.hpp"
+#include "../script.hpp"
 
 #include <utils/string.hpp>
 
@@ -43,12 +45,43 @@ namespace zonetool::iw5::converter::iw6
 				const auto is_reverb = [](const std::string& value) { return std::regex_match(value, reverb_expr); };
 				return std::ranges::all_of(statements, is_reverb) ? statements : std::vector<std::string>();
 			}
+
+			bool read_called_functions(const script_text::function_map& functions, const std::string& name, script_text::function_map& called)
+			{
+				static const std::regex path_expr(R"re([\w\\]+\s*::)re");
+				static const std::unordered_set<std::string> keywords = {"if", "while", "for", "foreach", "switch", "return", "wait", "waittill", "notify", "endon", "isdefined"};
+
+				const auto function = functions.find(name);
+				if (function == functions.end())
+				{
+					return keywords.contains(name) || script::is_engine_function(name);
+				}
+
+				if (!called.insert(*function).second)
+				{
+					return true;
+				}
+
+				const auto names = script_text::read_local_names(function->second.body);
+				return !std::regex_search(function->second.body, path_expr)
+					&& std::ranges::all_of(names, [&](const std::string& local_name) { return read_called_functions(functions, local_name, called); });
+			}
+
+			script_text::function_map read_started_functions(const script_text::function_map& functions, const std::string& statement)
+			{
+				static const std::regex call_expr(R"re(^(?:thread\s+)?(\w+)\s*\(\s*\)\s*;$)re", std::regex::icase);
+
+				std::smatch match;
+				script_text::function_map called;
+				const auto is_converted = std::regex_match(statement, match, call_expr) && read_called_functions(functions, utils::string::to_lower(match[1].str()), called);
+				return is_converted ? called : script_text::function_map();
+			}
 		}
 
 		std::string convert_main(const std::string& map, const std::string& source, const bool has_barrel_script, const bool has_pipe_script,
-			std::set<std::string>& looping_sounds)
+			const common_scripts& common, script_assets& assets)
 		{
-			static const std::regex setup_expr(R"re(^(maps\\(mp|createart)\\(\w+_(precache|art|fog|fx)|_load)::main\s*\(\s*\)|setexpfog\s*\(.*|visionsetnaked\s*\(.*);$)re", std::regex::icase);
+			static const std::regex setup_expr(R"re(^(maps\\(mp|createart)\\(\w+_(precache|art|fog|fx)|_load|_destructible_dlc2?)::main\s*\(\s*\)|setexpfog\s*\(.*|visionsetnaked\s*\(.*);$)re", std::regex::icase);
 			static const std::regex minimap_expr(R"re(^maps\\mp\\_compass::setupminimap\s*(\(.*\);)$)re", std::regex::icase);
 			static const std::regex ambient_expr(R"re(^ambientplay\s*\(\s*"([^"]+)".*\);$)re", std::regex::icase);
 			static const std::regex keep_expr(R"re(^(setdvar\s*\(\s*"\w+"\s*,[^()]*\)|game\s*\[\s*"(attackers|defenders)"\s*\]\s*=\s*"\w+")re"
@@ -61,6 +94,7 @@ namespace zonetool::iw5::converter::iw6
 			text += has_pipe_script ? "\n\tif ( !level.createfx_enabled )\n\t\tthread common_scripts\\_pipes::main();\n\n" : "";
 
 			const auto functions = script_text::read_functions(source);
+			script_text::function_map started_functions;
 			auto after_team_block = false;
 			for (const auto& statement : script_text::read_main_statements(source))
 			{
@@ -86,11 +120,16 @@ namespace zonetool::iw5::converter::iw6
 				}
 				else if (std::regex_match(statement, match, ambient_expr))
 				{
-					looping_sounds.insert(match[1].str());
+					assets.looping_sounds.insert(match[1].str());
 					text += "\t" + statement + "\n";
 				}
 				else if (std::regex_match(statement, keep_expr) || keep_block)
 				{
+					text += "\t" + statement + "\n";
+				}
+				else if (const auto started = read_started_functions(functions, statement); !started.empty())
+				{
+					started_functions.insert(started.begin(), started.end());
 					text += "\t" + statement + "\n";
 				}
 				else
@@ -99,7 +138,14 @@ namespace zonetool::iw5::converter::iw6
 				}
 			}
 
-			return text + "}\n";
+			text += "}\n";
+			for (const auto& [name, function] : started_functions)
+			{
+				collect_source_assets(function.body, common, assets);
+				text += convert_source(script_text::write_function(name, function), common);
+			}
+
+			return text;
 		}
 
 		std::vector<model_anim> read_model_anims(const std::map<std::string, std::string>& scripts)

@@ -69,8 +69,14 @@
 #include "assets/weapon.hpp"
 #include "assets/vehicle.hpp"
 
+namespace zonetool
+{
+	struct converter;
+}
+
 namespace zonetool::iw4
 {
 	const char* type_to_string(XAssetType type);
 	std::int32_t type_to_int(const std::string& type);
+	void dump_required_asset(XAssetType type, const std::string& name, const converter* converter);
 }

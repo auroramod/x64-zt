@@ -51,6 +51,12 @@ namespace zonetool::iw5::converter::iw6
 				return script == sources.scripts.end() ? std::string() : script->second;
 			}
 
+			std::string find_damaged_model(const std::vector<mapents::entity>& entities, const std::string& target_name)
+			{
+				const auto machine = std::ranges::find_if(entities, [&](const auto& entity) { return script_text::find_value(entity.values, "targetname") == target_name; });
+				return machine == entities.end() ? std::string() : script_text::find_value(machine->values, "script_noteworthy");
+			}
+
 			std::string write_art(const std::string& map, const bool has_fog)
 			{
 				const auto fog = has_fog ? std::format("\tlevel.parse_fog_func = maps\\createart\\{}_fog::main;\n", map) : std::string();
@@ -169,9 +175,19 @@ namespace zonetool::iw5::converter::iw6
 				}
 
 				const auto target_name = script_text::find_value(entity.values, "targetname");
-				if (script_text::find_value(entity.values, "classname") == "script_struct")
+				const auto class_name = script_text::find_value(entity.values, "classname");
+				if (class_name == "script_struct")
 				{
 					sources.struct_names.insert(target_name);
+				}
+
+				sources.object_names.insert({target_name, class_name});
+				if (target_name == "vending_machine")
+				{
+					if (const auto model = find_damaged_model(entities, script_text::find_value(entity.values, "target")); !model.empty())
+					{
+						sources.object_models.insert(model);
+					}
 				}
 
 				sources.has_pipes |= target_name == "pipe_shootable";
@@ -234,7 +250,7 @@ namespace zonetool::iw5::converter::iw6
 
 			script_assets assets;
 			auto effects = read_effects(find_script(std::format("maps/mp/{}_fx.gsc", map)));
-			add_global_effects(common, find_text, sources.struct_names, effects, assets);
+			add_global_effects(common, sources.struct_names, effects, assets);
 			write_text(std::format("maps/mp/{}_fx.gsc", map), write_effects(effects));
 			script::dump(std::format("maps/mp/{}_fx", map), write_effects(effects));
 
@@ -244,10 +260,18 @@ namespace zonetool::iw5::converter::iw6
 			const auto has_barrel_script = dump_barrels(find_script("maps/mp/_explosive_barrels.gsc"), common, assets);
 			const auto has_pipe_script = sources.has_pipes && dump_pipes(common, assets);
 			const auto converted_types = dump_destructibles(sources.destructible_types, common, assets);
-			if (common.dump_assets)
+			collect_object_assets(sources.object_names, common, assets);
+			assets.models.insert(sources.object_models.begin(), sources.object_models.end());
+
+			const auto anims = read_model_anims(sources.scripts);
+			assets.anims.insert(sources.entity_anims.begin(), sources.entity_anims.end());
+			for (const auto& anim : anims)
 			{
-				common.dump_assets(assets);
+				assets.anims.insert(anim.anim);
 			}
+
+			const auto main_script = convert_main(map, main_source, has_barrel_script, has_pipe_script, common, assets);
+			common.dump_assets(assets);
 
 			for (const auto& effect : effects)
 			{
@@ -262,15 +286,8 @@ namespace zonetool::iw5::converter::iw6
 				}
 			}
 
-			const auto anims = read_model_anims(sources.scripts);
-			assets.anims.insert(sources.entity_anims.begin(), sources.entity_anims.end());
-			for (const auto& anim : anims)
-			{
-				assets.anims.insert(anim.anim);
-			}
-
 			script::dump(std::format("maps/mp/{}_precache", map), write_precache(map, sources, anims, converted_types));
-			script::dump(std::format("maps/mp/{}", map), convert_main(map, main_source, has_barrel_script, has_pipe_script, assets.looping_sounds));
+			script::dump(std::format("maps/mp/{}", map), main_script);
 			dump_net_const_strings(assets);
 			aipaths::dump_empty(map);
 		}

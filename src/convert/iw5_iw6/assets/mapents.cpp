@@ -61,6 +61,14 @@ namespace zonetool::iw5::converter::iw6
 				}
 			}
 
+			void convert_destructibles(std::vector<entity>& entities)
+			{
+				for (auto& ent : entities)
+				{
+					std::ranges::replace(ent.values, std::pair("targetname"s, "destructible"s), std::pair("targetname"s, "destructible_vehicle"s)); // iw3 name
+				}
+			}
+
 			std::string write_entities(const std::vector<entity>& entities)
 			{
 				std::string text;
@@ -121,6 +129,11 @@ namespace zonetool::iw5::converter::iw6
 
 			auto entities = parse_entities(iw6_asset->name, source);
 			convert_turrets(iw6_asset->name, entities);
+			if (current_source_game() == source_game::iw3)
+			{
+				convert_destructibles(entities);
+			}
+
 			level::collect_entities(entities);
 
 			const auto text = write_entities(entities);
