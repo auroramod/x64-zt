@@ -182,6 +182,31 @@ namespace zonetool::iw8::converter::iw9::material
 			return candidates;
 		}
 
+		std::size_t find_block(const function_text& function, const std::string& name)
+		{
+			return static_cast<std::size_t>(std::ranges::find(function.blocks, name, &dxil::basic_block::name) - function.blocks.begin());
+		}
+
+		std::unordered_set<std::size_t> get_reachable(const function_text& function, const std::size_t start)
+		{
+			std::unordered_set<std::size_t> reached{start};
+			std::vector<std::size_t> pending{start};
+			while (!pending.empty())
+			{
+				const auto block = pending.back();
+				pending.pop_back();
+				for (const auto successor : function.blocks[block].successors)
+				{
+					if (reached.emplace(successor).second)
+					{
+						pending.emplace_back(successor);
+					}
+				}
+			}
+
+			return reached;
+		}
+
 		std::optional<std::size_t> find_first_loop(const function_text& function)
 		{
 			std::optional<std::size_t> head;
@@ -199,8 +224,54 @@ namespace zonetool::iw8::converter::iw9::material
 			return head;
 		}
 
+		bool find_object_decals(material_reader& reader)
+		{
+			const auto& blocks = reader.function.blocks;
+			for (std::size_t i = 0; i < blocks.size(); i++)
+			{
+				const auto& branch = blocks[i].instructions.back();
+				const auto* condition = branch.targets.size() == 2 && !branch.operands.empty() ? reader.function.find(branch.operands.front()) : nullptr;
+				if (!condition || condition->operation != "icmp" || !contains(*condition, "icmp ne i32") || condition->argument(1) != "65535")
+				{
+					continue;
+				}
+
+				const auto decals = find_block(reader.function, branch.targets[0]);
+				const auto skipped = find_block(reader.function, branch.targets[1]);
+				const auto reached = get_reachable(reader.function, decals);
+				const auto joined = reached.contains(skipped);
+				if (!joined && blocks[skipped].successors.size() != 1)
+				{
+					unsupported("the object decals have no common exit");
+				}
+
+				const auto& exit = blocks[joined ? skipped : blocks[skipped].successors.front()];
+				const auto& source = blocks[joined ? i : skipped].name;
+				for (const auto& entry : exit.instructions)
+				{
+					for (const auto& input : entry.inputs)
+					{
+						if (input.block == source)
+						{
+							reader.loop_values.emplace_back(entry.result, input.value);
+						}
+					}
+				}
+
+				reader.decal_loop = i + 1;
+				return true;
+			}
+
+			return false;
+		}
+
 		void find_decal_loop(material_reader& reader)
 		{
+			if (find_object_decals(reader))
+			{
+				return;
+			}
+
 			const auto head = find_first_loop(reader.function);
 			const auto bindings = dxil::read_bindings(reader.function.footer);
 			const auto has_decals = std::ranges::any_of(bindings, [](const auto& entry)
@@ -330,7 +401,9 @@ namespace zonetool::iw8::converter::iw9::material
 				const auto values = reader.slice({value});
 				if (std::ranges::any_of(candidates, [&](const std::string& candidate) { return values.contains(candidate); }))
 				{
-					return reader.resolve(value);
+					const auto resolved = reader.resolve(value);
+					const auto* cast = function.find(resolved);
+					return cast && cast->is_call("bitcastF32toI32") ? reader.resolve(std::string(cast->argument(1))) : resolved;
 				}
 			}
 
@@ -513,9 +586,14 @@ namespace zonetool::iw8::converter::iw9::material
 				if (const auto constant = get_constant_id(shader, entry))
 				{
 					constexpr auto lighting_flags = 72;
+					const std::set<unsigned short> lighting_constants{MATERIAL_CONSTANT_ROUGH_LOBE, MATERIAL_CONSTANT_DUST, MATERIAL_CONSTANT_SUBSURFACE_WRAP}; // TODO: IW9 lighting has no equivalent term yet
 					if (used)
 					{
 						constants.emplace(get_constant_slot(*constant));
+					}
+					else if (lighting_constants.contains(*constant))
+					{
+						shader.dropped_constants.emplace(*constant);
 					}
 					else if (*constant != lighting_flags && !find_layer_slot(*constant, layer_constants))
 					{
@@ -530,10 +608,13 @@ namespace zonetool::iw8::converter::iw9::material
 
 		bool has_srgb_vertex_color(const MaterialVertexShader* shader)
 		{
-			const auto scale = std::bit_cast<std::array<char, 4>>(0.947867f);
 			const auto& program = shader->prog.loadDef;
 			const std::string_view code(reinterpret_cast<const char*>(program.program), program.programSize);
-			return code.find(std::string_view(scale.data(), scale.size())) != std::string_view::npos;
+			return std::ranges::any_of(std::array{0.947867f, 1.0f / 1.055f}, [&](const float value)
+			{
+				const auto scale = std::bit_cast<std::array<char, 4>>(value);
+				return code.contains(std::string_view(scale.data(), scale.size()));
+			});
 		}
 
 		std::string make_load(const std::string& result, const std::string_view type, const std::string& buffer, const std::string& address)
@@ -704,7 +785,12 @@ namespace zonetool::iw8::converter::iw9::material
 				auto name = this->material_inputs.at(std::stoul(entry.arguments.at(1))).name;
 				const auto source_component = std::stoul(entry.arguments.at(3));
 				auto component = source_component;
-				const auto layered = std::ranges::find(this->lighting_inputs, "NORMAL_TRANSFORM1", &dxil::signature_element::name) != this->lighting_inputs.end();
+				const auto has_layer = [&](const std::string_view transform)
+				{
+					return std::ranges::contains(this->lighting_inputs, transform, &dxil::signature_element::name);
+				};
+
+				const auto layered = has_layer("NORMAL_TRANSFORM1");
 				const auto vertex_color = name == "COLOR0";
 				if (name == "WEIGHTS0")
 				{
@@ -717,12 +803,12 @@ namespace zonetool::iw8::converter::iw9::material
 				}
 				else if (vertex_color)
 				{
-					if (layered || !this->material.srgb_vertex_color)
+					if ((layered && !has_layer("NORMAL_TRANSFORM3")) || !this->material.srgb_vertex_color)
 					{
 						unsupported("the lighting shader has no vertex color");
 					}
 
-					component = (source_component + 1) % 4; // IW9 stores ARGB
+					component = layered ? source_component : (source_component + 1) % 4; // IW9 models store ARGB
 				}
 
 				const auto input = std::ranges::find(this->lighting_inputs, name, &dxil::signature_element::name);
@@ -884,10 +970,31 @@ namespace zonetool::iw8::converter::iw9::material
 				return scaled ? "%mscale" : this->material_name(this->material.roles.*role);
 			}
 
+			std::string write_unoccluded_factor(const instruction& entry) const
+			{
+				const auto factor = this->lighting.unoccluded.find(entry.result);
+				if (factor == this->lighting.unoccluded.end() || entry.is_call("binary.f32"))
+				{
+					return {};
+				}
+
+				return std::format("  {} = {}\n", factor->second, dxil::replace_values(entry.body, [&](const std::string& value)
+				{
+					const auto operand = this->lighting.unoccluded.find(value);
+					return operand == this->lighting.unoccluded.end() ? lighting_name(value) : operand->second;
+				}));
+			}
+
 			std::string write_lighting_instruction(const instruction& entry, const bool after)
 			{
+				const auto ambient = this->lighting.ambient_diffuse.contains(entry.result);
 				auto text = dxil::replace_values(entry.body, [&](const std::string& value)
 				{
+					if (const auto factor = this->lighting.unoccluded.find(value); ambient && factor != this->lighting.unoccluded.end())
+					{
+						return factor->second;
+					}
+
 					if (const auto cleared = this->cleared.find(value); cleared != this->cleared.end())
 					{
 						return cleared->second;
@@ -918,7 +1025,7 @@ namespace zonetool::iw8::converter::iw9::material
 					}
 				}
 
-				return entry.result.empty() ? std::format("  {}\n", text) : std::format("  {} = {}\n", lighting_name(entry.result), text);
+				return entry.result.empty() ? std::format("  {}\n", text) : std::format("  {} = {}\n", lighting_name(entry.result), text) + this->write_unoccluded_factor(entry);
 			}
 
 			void clear_lighting_material()
@@ -1134,12 +1241,254 @@ namespace zonetool::iw8::converter::iw9::material
 			shader.material_offset = std::ranges::max_element(offsets, {}, &std::pair<const std::string, int>::second)->first;
 		}
 
+		value_set read_surface_uses(const function_text& function, const value_set& surface, const std::size_t block, const std::string& value)
+		{
+			value_set uses;
+			value_set visited;
+			std::vector<std::string> pending{value};
+			while (!pending.empty())
+			{
+				const auto current = pending.back();
+				pending.pop_back();
+				const auto* entry = function.find(current);
+				if (surface.contains(current))
+				{
+					uses.emplace(current);
+				}
+				else if (entry && entry->block == block && visited.emplace(current).second)
+				{
+					pending.insert(pending.end(), entry->operands.begin(), entry->operands.end());
+				}
+			}
+
+			return uses;
+		}
+
+		void find_object_lighting_roles(lighting_shader& shader, const std::size_t mask_block)
+		{
+			const auto& function = *shader.function;
+			const auto& block = function.blocks[mask_block];
+			std::vector<std::pair<std::string, std::string>> surface;
+			std::size_t exit_block{};
+			for (const auto successor : block.successors)
+			{
+				for (const auto& entry : function.blocks[successor].instructions)
+				{
+					const auto input = std::ranges::find(entry.inputs, block.name, &dxil::phi_input::block);
+					if (input != entry.inputs.end())
+					{
+						surface.emplace_back(entry.result, input->value);
+						exit_block = successor;
+					}
+				}
+			}
+
+			value_set names;
+			for (const auto& [name, value] : surface)
+			{
+				names.emplace(name);
+			}
+
+			const auto set_role = [&](const std::string& value, std::string material_roles::* role)
+			{
+				const auto used = std::ranges::any_of(shader.roles, [&](const auto& entry) { return entry.second == role; });
+				if (used || !function.find(value) || !shader.roles.emplace(value, role).second)
+				{
+					unsupported("the lighting shader has a different object surface");
+				}
+			};
+
+			const instruction* normal = nullptr;
+			for (const auto& entry : block.instructions)
+			{
+				normal = is_normal_length(function, entry) ? &entry : normal;
+			}
+
+			if (!normal)
+			{
+				unsupported("the lighting shader has no tangent normal");
+			}
+
+			set_role(normal->arguments.at(1), &material_roles::normal_x);
+			set_role(normal->arguments.at(2), &material_roles::normal_y);
+
+			std::string metal;
+			for (const auto& [name, value] : surface)
+			{
+				for (const auto* user : dxil::find_users(function, name))
+				{
+					if (user->operation == "fadd" && contains(*user, "0xBFB99999A0000000"))
+					{
+						set_role(value, &material_roles::metal);
+						metal = name;
+					}
+					else if (is_unary(user, "7"))
+					{
+						set_role(value, &material_roles::gloss);
+					}
+					else if (is_unary(user, "23"))
+					{
+						set_role(value, &material_roles::occlusion);
+					}
+					else if (user->operation == "fadd" && dxil::find_users(function, name).size() == 1)
+					{
+						const auto blended = std::ranges::any_of(dxil::find_users(function, user->result), [&](const instruction* next)
+						{
+							return next->operation == "fmul" && std::ranges::any_of(next->operands, [&](const std::string& operand) { return names.contains(operand); });
+						});
+
+						if (blended)
+						{
+							set_role(value, &material_roles::luminance);
+						}
+					}
+				}
+			}
+
+			std::vector<std::string> albedo;
+			for (const auto& [name, value] : surface)
+			{
+				auto color = name;
+				for (const auto* user : dxil::find_users(function, name))
+				{
+					color = user->is_call("binary.f32") && contains(*user, "1.270000e+02") ? user->result : color;
+				}
+
+				const auto diffuse = std::ranges::any_of(dxil::find_users(function, color), [&](const instruction* user)
+				{
+					const auto other = user->operation == "fmul" ? std::string(user->argument(user->argument(0) == color ? 1 : 0)) : std::string{};
+					return user->block == exit_block && !other.empty() && read_surface_uses(function, names, exit_block, other) == value_set{metal};
+				});
+
+				if (diffuse)
+				{
+					albedo.emplace_back(value);
+				}
+			}
+
+			if (albedo.size() != 3)
+			{
+				unsupported("the lighting shader has no object albedo");
+			}
+
+			set_role(albedo[0], &material_roles::red);
+			set_role(albedo[1], &material_roles::green);
+			set_role(albedo[2], &material_roles::blue);
+			shader.block = normal->block;
+			for (const auto& entry : block.instructions)
+			{
+				if (entry.operation == "phi" || shader.roles.contains(entry.result))
+				{
+					shader.position = entry.position + 1;
+				}
+			}
+
+			if (shader.roles.size() != 9 || shader.position > normal->position)
+			{
+				unsupported("the lighting shader has a different surface order");
+			}
+		}
+
+		bool add_unoccluded_factor(lighting_shader& shader, const std::string& value)
+		{
+			if (shader.unoccluded.contains(value))
+			{
+				return true;
+			}
+
+			const auto* entry = shader.function->find(value);
+			if (!entry || entry->operation != "fmul")
+			{
+				return false;
+			}
+
+			const auto found = std::ranges::any_of(entry->operands, [&](const std::string& operand) { return add_unoccluded_factor(shader, operand); });
+			if (found)
+			{
+				shader.unoccluded.emplace(value, "%v" + value.substr(1));
+			}
+
+			return found;
+		}
+
+		void find_ambient_diffuse(lighting_shader& shader)
+		{
+			const auto& function = *shader.function;
+			for_each_instruction(function, [&](const instruction& entry)
+			{
+				if (!entry.is_call("binary.f32") || entry.argument(0) != "36" || entry.operands.size() != 2)
+				{
+					return;
+				}
+
+				const auto screen = std::ranges::find_if(entry.operands, [&](const std::string& operand)
+				{
+					const auto* source = function.find(operand);
+					return source && source->operation == "fadd";
+				});
+
+				const auto users = dxil::find_users(function, entry.result);
+				const auto inverse = std::ranges::find_if(users, [](const instruction* user) { return user->operation == "fsub" && user->argument(0) == one; });
+				if (screen == entry.operands.end() || inverse == users.end())
+				{
+					return;
+				}
+
+				auto bounces = dxil::find_users(function, (*inverse)->result);
+				std::erase_if(bounces, [](const instruction* user) { return user->operation != "fmul"; });
+				if (bounces.size() != 6)
+				{
+					return;
+				}
+
+				if (!shader.unoccluded.empty())
+				{
+					unsupported("the lighting shader has two ambient terms");
+				}
+
+				shader.unoccluded.emplace(entry.result, "%d" + screen->substr(1));
+				shader.unoccluded.emplace((*inverse)->result, "%v" + (*inverse)->result.substr(1));
+				for (auto i = 0u; i < 3; i++) // 3 to 5 are specular
+				{
+					shader.ambient_diffuse.emplace(bounces[i]->result);
+					const auto* user = bounces[i];
+					do
+					{
+						const auto next = dxil::find_users(function, user->result);
+						if (next.size() != 1)
+						{
+							unsupported("the lighting shader has a different ambient bounce");
+						}
+
+						user = next.front();
+					}
+					while (user->operation != "fmul");
+
+					if (!add_unoccluded_factor(shader, user->result))
+					{
+						unsupported("the lighting shader has no ambient occlusion");
+					}
+
+					shader.unoccluded.erase(user->result);
+					shader.ambient_diffuse.emplace(user->result);
+				}
+			});
+		}
+
 		void find_lighting_roles(lighting_shader& shader)
 		{
 			const auto& function = *shader.function;
 			const auto mask_block = find_decal_mask_block(function);
 			const auto values = read_surface_values(function, mask_block);
 			shader.coverage = find_coverage(function, mask_block);
+			const auto& condition = function.blocks[mask_block].instructions.back().operands;
+			const auto* test = condition.empty() ? nullptr : function.find(condition.front());
+			if (test && test->argument(1) == "65535")
+			{
+				find_object_lighting_roles(shader, mask_block);
+				return;
+			}
+
 			const auto count = values.size();
 			if (count < 9)
 			{
@@ -1241,6 +1590,7 @@ namespace zonetool::iw8::converter::iw9::material
 		shader.function = dxil::parse_function(dxil::disassemble(container));
 		find_lighting_resources(shader);
 		find_lighting_roles(shader);
+		find_ambient_diffuse(shader);
 		return shader;
 	}
 

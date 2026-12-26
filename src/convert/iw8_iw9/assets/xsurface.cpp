@@ -209,7 +209,7 @@ namespace zonetool::iw8::converter::iw9::xsurface
 				skinned |= surface.blendVertSize || (surface.flags & SURF_FLAG_SKINNED);
 				subdiv |= surface.subdiv || surface.subdivLevelCount || (surface.flags & SURF_FLAG_SUBDIV);
 				dropped_flags |= surface.flags & (SURF_FLAG_REACTIVE_MOTION | SURF_FLAG_TENSION | SURF_FLAG_SELF_VISIBILITY |
-					SURF_FLAG_SECONDUV | SURF_FLAG_MAYHEM_CUSTOM_CHANNELS | SURF_FLAG_MAYHEM_SELFVIS);
+					SURF_FLAG_MAYHEM_CUSTOM_CHANNELS | SURF_FLAG_MAYHEM_SELFVIS);
 			}
 
 			if (skinned)
@@ -339,6 +339,16 @@ namespace zonetool::iw8::converter::iw9::xsurface
 				}
 			}
 
+			const auto second_uvs = data_at<std::uint32_t>(source, surface.sharedSecondUVDataOffset, surface.vertCount);
+			if ((surface.flags & SURF_FLAG_SECONDUV) && second_uvs)
+			{
+				const auto transforms = data_at<std::uint32_t>(source, surface.sharedNormalTransformDataOffset, surface.vertCount);
+				const std::vector<std::uint32_t> identity(surface.vertCount, 0xFF8080FF);
+				result->flags |= target::SURF_FLAG_SECONDUV;
+				result->sharedSecondUVDataOffset = append(data, second_uvs, surface.vertCount);
+				result->sharedNormalTransformDataOffset = append(data, transforms ? transforms : identity.data(), surface.vertCount);
+			}
+
 			if ((surface.flags & SURF_FLAG_LIGHTMAP_COORDS) && surface.lmapCoords)
 			{
 				result->flags |= target::SURF_FLAG_LIGHTMAP_COORDS;
@@ -365,8 +375,8 @@ namespace zonetool::iw8::converter::iw9::xsurface
 			result->sharedTriClusterDataOffset = 0xFFFFFFFF;
 			result->unknown50 = 0xFFFFFFFF;
 			result->sharedColorDataOffset = 0xFFFFFFFF;
-			result->sharedSelfVisibilityDataOffset = 0xFFFFFFFF;
-			result->unknown5C = 0xFFFFFFFF;
+			result->sharedSecondUVDataOffset = 0xFFFFFFFF;
+			result->sharedNormalTransformDataOffset = 0xFFFFFFFF;
 			result->sharedLmapCoordsDataOffset = 0xFFFFFFFF;
 			result->unknown64 = 0xFFFFFFFF;
 			result->unknown68 = 0xFFFFFFFF;

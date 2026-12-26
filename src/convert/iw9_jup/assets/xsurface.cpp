@@ -195,8 +195,8 @@ namespace zonetool::iw9::converter::jup::xsurface
 			result->sharedTangentFrameDataOffset = surface.sharedTangentFrameDataOffset;
 			result->unknown58 = surface.unknown50;
 			result->sharedColorDataOffset = surface.sharedColorDataOffset;
-			result->sharedSelfVisibilityDataOffset = surface.sharedSelfVisibilityDataOffset;
-			result->unknown64 = surface.unknown5C;
+			result->sharedSelfVisibilityDataOffset = surface.sharedSecondUVDataOffset;
+			result->unknown64 = surface.sharedNormalTransformDataOffset;
 			result->sharedLmapCoordsDataOffset = surface.sharedLmapCoordsDataOffset;
 			result->unknown6C = surface.unknown64;
 			result->unknown70 = surface.unknown68;

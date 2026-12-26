@@ -39,6 +39,7 @@ namespace zonetool::iw8::converter::iw9::material
 
 	zonetool::iw9::XHash name(const char* name);
 	zonetool::iw9::Material* reference(const Material* asset, utils::memory::allocator& allocator);
+	zonetool::iw9::GfxDecalVolumeMask* convert_decal_volume_mask(const GfxDecalVolumeMask* asset, utils::memory::allocator& allocator);
 	unsigned char camera_region(const Material* asset);
 	bool is_native(const Material* asset);
 	unsigned char world_surface_unknown1C(const Material* asset);

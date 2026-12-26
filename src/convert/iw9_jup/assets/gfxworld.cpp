@@ -212,7 +212,7 @@ namespace zonetool::iw9::converter::jup::gfxworld
 
 			add_dpvs_list(planes, 0, world->unknown20, world->unknown1540.primaryLightCount, allocator);
 			add_dpvs_list(planes, 1, 0, world->reflectionProbes.unknown68, allocator);
-			add_dpvs_list(planes, 2, 0, world->unknown2580.unknown8, allocator);
+			add_dpvs_list(planes, 2, 0, world->decalVolumes.collectionCount, allocator);
 		}
 
 		void convert_dpvs_planes(const GfxWorldDpvsPlanes& planes, target::GfxWorldDpvsPlanes& result, utils::memory::allocator& allocator)
@@ -921,7 +921,7 @@ namespace zonetool::iw9::converter::jup::gfxworld
 			result->unknown1598 = reinterpret_cast<target::GfxImage*>(asset->unknown2538);
 			copy_same(result->unknown15A0, asset->unknown2540);
 			copy_same(result->unknown15B8, asset->unknown2558);
-			copy_same(result->unknown15E0, asset->unknown2580);
+			copy_same(result->unknown15E0, asset->decalVolumes);
 			bool found_zone = false;
 			bool has_volumes = false;
 			bool has_chunks = false;

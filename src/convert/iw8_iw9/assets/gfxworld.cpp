@@ -105,6 +105,13 @@ namespace zonetool::iw8::converter::iw9
 		unsigned int append_colors(std::vector<char>& data, const GfxWorldDrawVerts& verts, const GfxWorldSurfData& source,
 			const std::vector<unsigned short>& unique_verts)
 		{
+			if (!source.colorOffset && source.layerCount > 1 && !unique_verts.empty())
+			{
+				const auto offset = static_cast<unsigned int>(data.size());
+				data.resize(data.size() + 4 * unique_verts.size()); // IW9 defaults to weight 1
+				return offset;
+			}
+
 			if (!source.colorOffset || !verts.auxData || unique_verts.empty())
 			{
 				return 0;
@@ -1165,6 +1172,57 @@ namespace zonetool::iw8::converter::iw9
 			dpvs.unknown878 = zeroed_bytes<char>(0x10 * dynent_count, allocator);
 		}
 
+		void convert_decal_volumes(const GfxWorld* asset, target::GfxWorld* result, utils::memory::allocator& allocator)
+		{
+			const auto& draw = asset->draw;
+			auto& decals = result->decalVolumes;
+			if (!draw.decalVolumeCollectionCount || !draw.decalVolumeMaterialCount)
+			{
+				return;
+			}
+
+			decals.materialCount = draw.decalVolumeMaterialCount;
+			decals.materials = allocator.allocate_array<target::Material*>(decals.materialCount);
+			for (auto i = 0u; i < decals.materialCount; i++)
+			{
+				decals.materials[i] = material::reference(draw.decalVolumeMaterials[i].material, allocator);
+			}
+
+			decals.maskCount = draw.decalVolumeMaskCount;
+			decals.masks = allocator.allocate_array<target::GfxDecalVolumeMask*>(decals.maskCount);
+			for (auto i = 0u; i < decals.maskCount; i++)
+			{
+				decals.masks[i] = material::convert_decal_volume_mask(draw.decalVolumeMasks[i].blendMapOverride, allocator);
+			}
+
+			decals.materialAndMaskIndirection = allocator.allocate_array<unsigned int>(decals.materialCount + decals.maskCount);
+
+			std::vector<unsigned int> first_decals;
+			auto decal_count = 0u;
+			for (const auto* zone : resolve_transient_zones(asset))
+			{
+				first_decals.push_back(decal_count);
+				decal_count += zone && zone->decalVolumes ? zone->decalVolumes->decalVolumeCount : 0;
+			}
+
+			decals.collectionCount = draw.decalVolumeCollectionCount;
+			decals.collections = allocator.allocate_array<target::GfxDecalVolumeCollection>(decals.collectionCount);
+			for (auto i = 0u; i < decals.collectionCount; i++)
+			{
+				const auto& source = draw.decalVolumeCollections[i];
+				if (source.transientZoneIndex < first_decals.size())
+				{
+					decals.collections[i].decalCount = source.decalCount;
+					decals.collections[i].firstZoneDecal = first_decals[source.transientZoneIndex] + source.firstZoneDecal;
+				}
+			}
+
+			result->dpvs.unknown30 = (decals.collectionCount + 31) / 32;
+			result->dpvs.unknown468 = zeroed_bytes<unsigned int>(result->dpvs.unknown30, allocator);
+			ZONETOOL_INFO("gfxworld \"%s\": %u decal volumes in %u collections, %u materials, %u masks", asset->name, decal_count,
+				decals.collectionCount, decals.materialCount, decals.maskCount);
+		}
+
 		std::vector<unsigned char> build_single_cell_umbra_tome(const GfxWorld* asset, const target::GfxWorld* world)
 		{
 			umbra_tome::object scene{};
@@ -1190,8 +1248,9 @@ namespace zonetool::iw8::converter::iw9
 			const auto primary_light_count = world->unknown1540.primaryLightCount;
 			const auto first_primary_light = std::min(world->unknown1540.lastSunPrimaryLightIndex + 1, primary_light_count);
 			const auto light_count = primary_light_count - first_primary_light;
+			const auto decal_collection_count = world->decalVolumes.collectionCount;
 
-			std::vector<umbra_tome::object> objects(surface_count + collection_count + probe_instance_count + light_count, scene);
+			std::vector<umbra_tome::object> objects(surface_count + collection_count + probe_instance_count + light_count + decal_collection_count, scene);
 			auto* object = objects.data();
 			for (auto i = 0u; i < surface_count; i++)
 			{
@@ -1211,6 +1270,11 @@ namespace zonetool::iw8::converter::iw9
 			for (auto i = first_primary_light; i < primary_light_count; i++)
 			{
 				(object++)->user_id = target::UMBRA_USER_ID_PRIMARY_LIGHT | i;
+			}
+
+			for (auto i = 0u; i < decal_collection_count; i++)
+			{
+				(object++)->user_id = target::UMBRA_USER_ID_DECAL_VOLUME | i;
 			}
 
 			const auto tome = umbra_tome::build_single_cell(scene.minimum, scene.maximum, objects);
@@ -1245,6 +1309,8 @@ namespace zonetool::iw8::converter::iw9
 				return index < probe_instances.size() && probe_instances[index] < world->reflectionProbes.unknown68
 					? target::UMBRA_USER_ID_REFLECTION_PROBE | probe_instances[index]
 					: target::UMBRA_USER_ID_UNUSED;
+			case UMBRA_USER_ID_DECAL_VOLUME:
+				return index < world->decalVolumes.collectionCount ? target::UMBRA_USER_ID_DECAL_VOLUME | index : target::UMBRA_USER_ID_UNUSED;
 			default:
 				return target::UMBRA_USER_ID_UNUSED;
 			}
@@ -2386,7 +2452,7 @@ namespace zonetool::iw8::converter::iw9
 
 		void warn_dropped_data(const GfxWorld* asset)
 		{
-			ZONETOOL_WARNING("gfxworld \"%s\": cells, brush models, decal volumes and volumetrics are not converted", asset->name);
+			ZONETOOL_WARNING("gfxworld \"%s\": cells, brush models and volumetrics are not converted", asset->name);
 		}
 	}
 
@@ -2435,6 +2501,7 @@ namespace zonetool::iw8::converter::iw9
 			convert_heightfields(asset, result, allocator);
 			convert_voxel_trees(asset, result, allocator);
 			convert_dpvs(asset, result, allocator);
+			convert_decal_volumes(asset, result, allocator);
 			convert_light_tree(asset, com_world, result, allocator);
 			convert_umbra(asset, order, result, allocator);
 			convert_transient_zones(asset, result, allocator);
@@ -2962,6 +3029,97 @@ namespace zonetool::iw8::converter::iw9
 				std::memcpy(result->collections, collections.data(), sizeof(unsigned short) * collections.size());
 				return result;
 			}
+
+			void convert_decal_volume(const GfxStaticDecalVolumePacked& source, target::GfxStaticDecalVolumePacked& result)
+			{
+				std::memcpy(result.obbCenter, source.obbCenter, sizeof(result.obbCenter));
+				result.obbQuat = source.obbQuat;
+				result.obbHalfSize = source.obbHalfSize;
+				result.opacityParams = source.opacityParams;
+				std::memcpy(result.uvMatrixAndOffset, source.uvMatrixAndOffset, sizeof(result.uvMatrixAndOffset));
+				result.packedMaterialInfo = source.packedMaterialInfo;
+				result.flags = target::DECAL_VOLUME_FLAG_OPACITY_MASK;
+				result.lodDistanceScale = half_float::float_to_half(1.0f);
+				result.lodGroup = 2; // stock map decals
+			}
+
+			float get_decal_area(const target::GfxStaticDecalVolumePacked& decal)
+			{
+				const auto depth = half_float::half_to_float(static_cast<unsigned short>((decal.obbHalfSize & 0x7FF) << 4));
+				const auto width = half_float::half_to_float(static_cast<unsigned short>((decal.obbHalfSize >> 11 & 0x7FF) << 4));
+				return 4.0f * depth * width;
+			}
+
+			Bounds merge_bounds(const std::span<const Bounds> entries)
+			{
+				Bounds result{};
+				for (auto axis = 0; axis < 3; axis++)
+				{
+					auto minimum = std::numeric_limits<float>::max();
+					auto maximum = std::numeric_limits<float>::lowest();
+					for (const auto& entry : entries)
+					{
+						minimum = std::min(minimum, entry.midPoint[axis] - entry.halfSize[axis]);
+						maximum = std::max(maximum, entry.midPoint[axis] + entry.halfSize[axis]);
+					}
+
+					result.midPoint[axis] = (minimum + maximum) * 0.5f;
+					result.halfSize[axis] = (maximum - minimum) * 0.5f;
+				}
+
+				return result;
+			}
+
+			target::GfxTransientDecalVolumes* convert_decal_volumes(const transient_zone_list& zones, const GfxWorld* world, utils::memory::allocator& allocator)
+			{
+				if (!world || !world->draw.decalVolumeCollectionCount)
+				{
+					return nullptr;
+				}
+
+				std::vector<GfxStaticDecalVolumePacked> decals;
+				std::vector<Bounds> bounds(world->draw.decalVolumeCollectionCount);
+				for (const auto* zone : zones)
+				{
+					const auto* source = zone ? zone->decalVolumes : nullptr;
+					if (!source || !source->decalVolumeCount)
+					{
+						continue;
+					}
+
+					decals.insert(decals.end(), source->decalVolumes, source->decalVolumes + source->decalVolumeCount);
+					if (source->firstCollection + source->collectionCount > bounds.size())
+					{
+						ZONETOOL_WARNING("transient zone \"%s\": decal volume collections are out of range", zone->name);
+						continue;
+					}
+
+					std::copy_n(source->collectionBounds, source->collectionCount, bounds.begin() + source->firstCollection);
+				}
+
+				if (decals.empty())
+				{
+					return nullptr;
+				}
+
+				const auto result = allocator.allocate<target::GfxTransientDecalVolumes>();
+				result->decalVolumeCount = static_cast<unsigned int>(decals.size());
+				result->collectionCount = static_cast<unsigned short>(bounds.size());
+				result->decalVolumes = allocator.allocate_array<target::GfxStaticDecalVolumePacked>(decals.size());
+				result->decalAreas = allocator.allocate_array<float>(decals.size());
+				for (std::size_t i = 0; i < decals.size(); i++)
+				{
+					convert_decal_volume(decals[i], result->decalVolumes[i]);
+					result->decalAreas[i] = get_decal_area(result->decalVolumes[i]);
+					result->maxDecalArea = std::max(result->maxDecalArea, result->decalAreas[i]);
+				}
+
+				const auto decal_bounds = merge_bounds(bounds);
+				std::memcpy(&result->decalBounds, &decal_bounds, sizeof(result->decalBounds));
+				result->collectionBounds = copied_array<target::Bounds>(bounds.data(), bounds.size(), allocator);
+				result->unknown58 = allocator.allocate_array<char>(0x10 * decals.size()); // TODO: decal id
+				return result;
+			}
 		}
 
 		target::GfxWorldTransientZone* convert(const GfxWorldTransientZone* asset, utils::memory::allocator& allocator)
@@ -2980,8 +3138,9 @@ namespace zonetool::iw8::converter::iw9
 			result->tempLightmapData = convert_lightmaps(zones, allocator);
 			convert_light_grid(zones, result->lightGrid, allocator);
 			result->reflectionProbes = convert_reflection_probes(zones, allocator);
+			result->decalVolumes = convert_decal_volumes(zones, world, allocator);
 
-			ZONETOOL_WARNING("transient zone \"%s\": decal volumes and the sun shadow are not converted", asset->name);
+			ZONETOOL_WARNING("transient zone \"%s\": the sun shadow is not converted", asset->name);
 			return result;
 		}
 

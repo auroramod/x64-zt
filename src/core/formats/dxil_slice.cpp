@@ -299,6 +299,16 @@ namespace dxil
 			}
 		}
 
+		for (std::size_t i = 0; i < function.blocks.size(); i++)
+		{
+			const auto& branch = function.blocks[i].instructions.back();
+			const auto* condition = branch.targets.size() == 2 && !branch.operands.empty() ? function.find(branch.operands.front()) : nullptr;
+			if (condition && condition->operation == "icmp" && condition->argument(1) == "65535")
+			{
+				return i;
+			}
+		}
+
 		throw std::runtime_error("dxil: the lighting shader has no decal loop");
 	}
 

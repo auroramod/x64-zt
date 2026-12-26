@@ -1853,13 +1853,12 @@ namespace zonetool::iw8::converter::iw9::material
 			return result;
 		}
 
-		unsigned char get_decal_size_log2(const Material* asset)
+		unsigned char get_decal_size_log2(const char* name, const GfxImage* channel)
 		{
-			const auto* channel = asset->decalVolumeMaterial->channels[0];
 			const auto* loaded = channel ? static_cast<const GfxImage*>(db_find_asset(ASSET_TYPE_IMAGE, channel->name)) : nullptr;
 			if (!loaded || !loaded->width || !loaded->height)
 			{
-				ZONETOOL_WARNING("material \"%s\": the decal color image size is not known, it uses 1024", asset->name);
+				ZONETOOL_WARNING("decal volume \"%s\": the image size is not known, it uses 1024", name);
 				return 10;
 			}
 
@@ -1897,7 +1896,7 @@ namespace zonetool::iw8::converter::iw9::material
 			result->packedTemperatureBaseAndScale = source->packedTemperatureBaseAndScale;
 			result->textureAtlasRowCount = source->textureAtlasRowCount;
 			result->textureAtlasColumnCount = source->textureAtlasColumnCount;
-			result->unknown86 = get_decal_size_log2(asset);
+			result->unknown86 = get_decal_size_log2(asset->name, source->channels[0]);
 			return result;
 		}
 
@@ -3608,6 +3607,22 @@ ps_output ps_main(ps_input input)
 	bool is_native(const Material* asset)
 	{
 		return asset && find_native(loaded_material(asset));
+	}
+
+	target::GfxDecalVolumeMask* convert_decal_volume_mask(const GfxDecalVolumeMask* asset, utils::memory::allocator& allocator)
+	{
+		if (!asset)
+		{
+			return nullptr;
+		}
+
+		const auto result = allocator.allocate<target::GfxDecalVolumeMask>();
+		result->name = target::xhash_named(asset->name);
+		result->blendMap = convert_image(asset->blendMap, allocator);
+		result->sizeLog2 = get_decal_size_log2(asset->name, asset->blendMap);
+		target::decal_volume_mask::dump(result);
+		add_csv_row(target::type_to_string(target::ASSET_TYPE_DECAL_VOLUME_MASK), target::xhash_name(result->name));
+		return result;
 	}
 
 	unsigned char camera_region(const Material* asset)

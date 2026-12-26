@@ -99,6 +99,13 @@ namespace zonetool::iw8::converter::iw9::material
 			return entry->second;
 		}
 
+		bool is_lighting_type(const unsigned int donor_type, const unsigned int type)
+		{
+			constexpr auto vertex_color = 0x2u;
+			const auto model = (type & 0xFFF00000) == 0 && type >= target::MTL_TYPE_MODEL;
+			return donor_type == type || (model && donor_type == (type & ~vertex_color)); // model shaders always have COLOR
+		}
+
 		std::vector<native_donor> find_donors(const native_query& query, const std::vector<stock_material>& stock_materials)
 		{
 			std::vector<native_donor> donors;
@@ -107,7 +114,7 @@ namespace zonetool::iw8::converter::iw9::material
 			{
 				const auto techset = library->techsets.find(stock.techset);
 				const auto flags = std::ranges::find(stock.constants, target::MATERIAL_CONSTANT_LAYER_COUNT, &target::MaterialConstantDef::index);
-				if (techset == library->techsets.end() || flags == stock.constants.end() || stock.material_type != query.material_type
+				if (techset == library->techsets.end() || flags == stock.constants.end() || !is_lighting_type(stock.material_type, query.material_type)
 					|| stock.camera_region != query.camera_region || stock.two_sided != query.two_sided || stock.sky || stock.has_glass_parms)
 				{
 					continue;
@@ -279,6 +286,10 @@ namespace zonetool::iw8::converter::iw9::material
 						const auto programs = splice_techniques(material, donor);
 						const auto name = std::format("iw8_iw9_{}", techset->name);
 						dump_techset(donor, name, programs);
+						for (const auto constant : material.dropped_constants)
+						{
+							ZONETOOL_WARNING("techset \"%s\": the light term of material constant %u is not converted", techset->name, static_cast<unsigned int>(constant));
+						}
 
 						native_material result{*donor.stock, material.textures, material.constants, donor.stock->constants[donor.lighting_flags_row]};
 						result.stock.techset = hash_value(target::xhash(name));

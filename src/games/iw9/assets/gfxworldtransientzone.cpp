@@ -135,8 +135,8 @@ namespace zonetool::iw9
 		{
 			walk.array(volumes.unknown28, volumes.unknown28Count, 3);
 			walk.array(volumes.unknown30, volumes.unknown30Count, 3);
-			walk.array(volumes.decalVolumes, volumes.decalVolumeCount * 0x30, 3);
-			walk.array(volumes.unknown40, volumes.decalVolumeCount, 3);
+			walk.array(volumes.decalVolumes, volumes.decalVolumeCount, 3);
+			walk.array(volumes.decalAreas, volumes.decalVolumeCount, 3);
 			walk.array(volumes.collectionBounds, volumes.collectionCount, 3);
 			walk.array(volumes.unknown58, volumes.decalVolumeCount * 0x10, 3);
 		}

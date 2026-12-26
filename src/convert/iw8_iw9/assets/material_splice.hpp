@@ -48,6 +48,7 @@ namespace zonetool::iw8::converter::iw9::material
 		std::map<unsigned short, unsigned short> constant_ids; // cb3 row, material constant
 		std::vector<material_slot> textures;
 		std::vector<material_slot> constants;
+		std::set<unsigned short> dropped_constants;
 		bool srgb_vertex_color;
 	};
 
@@ -59,6 +60,8 @@ namespace zonetool::iw8::converter::iw9::material
 		std::string material_buffer;
 		std::string material_offset;
 		std::string coverage;
+		dxil::value_map unoccluded; // value, value without material occlusion
+		dxil::value_set ambient_diffuse;
 		int texture_range;
 		int sampler_range;
 		std::size_t block;

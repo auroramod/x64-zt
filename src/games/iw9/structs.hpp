@@ -1366,8 +1366,8 @@ namespace zonetool::iw9
 		SURF_FLAG_LIGHTMAP_COORDS = 0x8,
 		SURF_FLAG_SUBDIV = 0x10,
 		SURF_FLAG_TENSION = 0x20,
-		SURF_FLAG_SELF_VISIBILITY = 0x40,
-		SURF_FLAG_SECONDUV = 0x80,
+		SURF_FLAG_SECONDUV = 0x40,
+		SURF_FLAG_UNKNOWN_80 = 0x80,
 		SURF_FLAG_MAYHEM_CUSTOM_CHANNELS = 0x100,
 		SURF_FLAG_MAYHEM_SELFVIS = 0x200,
 	};
@@ -1465,8 +1465,8 @@ namespace zonetool::iw9
 		unsigned int sharedTriClusterDataOffset;
 		unsigned int unknown50;
 		unsigned int sharedColorDataOffset;
-		unsigned int sharedSelfVisibilityDataOffset;
-		unsigned int unknown5C;
+		unsigned int sharedSecondUVDataOffset;
+		unsigned int sharedNormalTransformDataOffset;
 		unsigned int sharedLmapCoordsDataOffset;
 		unsigned int unknown64;
 		unsigned int unknown68;
@@ -2591,7 +2591,14 @@ namespace zonetool::iw9
 		GfxImageReflectionProbe* exclusiveProbeBuckets;
 	}; assert_sizeof(GfxReflectionProbeTransientData, 0x18);
 
-	struct GfxStaticDecalVolumePacked
+	enum GfxStaticDecalVolumeFlags : std::uint32_t
+	{
+		DECAL_VOLUME_FLAG_OPACITY_MASK = 0xFF,
+		DECAL_VOLUME_FLAG_MIRROR_DEPTH = 0x200,
+		DECAL_VOLUME_FLAG_MIRROR_DEPTH_2 = 0x400,
+	};
+
+	struct GfxStaticDecalVolumePacked // cs_decal_volume_generate_draw_data
 	{
 		vec3_t obbCenter;
 		unsigned int obbQuat;
@@ -2599,8 +2606,11 @@ namespace zonetool::iw9
 		unsigned int opacityParams;
 		unsigned int uvMatrixAndOffset[3];
 		unsigned int packedMaterialInfo;
-		unsigned int reserved;
-	}; assert_sizeof(GfxStaticDecalVolumePacked, 0x2C);
+		unsigned int flags;
+		unsigned short lodDistanceScale;
+		unsigned char lodGroup;
+		unsigned char unknown2F;
+	}; assert_sizeof(GfxStaticDecalVolumePacked, 0x30);
 
 	struct GfxStaticDecalVolumeUid
 	{
@@ -2794,13 +2804,14 @@ namespace zonetool::iw9
 		unsigned int decalVolumeCount;
 		unsigned short firstCollection;
 		unsigned short collectionCount;
-		char unknown8[0x1C];
+		float maxDecalArea;
+		Bounds decalBounds;
 		unsigned short unknown28Count;
 		unsigned short unknown30Count;
 		unsigned int* unknown28;
 		unsigned int* unknown30;
-		char* decalVolumes;
-		unsigned int* unknown40;
+		GfxStaticDecalVolumePacked* decalVolumes;
+		float* decalAreas;
 		char unknown48[0x8];
 		Bounds* collectionBounds;
 		char* unknown58;
@@ -4557,7 +4568,8 @@ namespace zonetool::iw9
 	{
 		XHash name;
 		GfxImage* blendMap;
-		char unknown10[8];
+		unsigned int sizeLog2;
+		char unknown14[4];
 	}; assert_sizeof(GfxDecalVolumeMask, 0x18);
 
 	enum MaterialGeometryType : std::uint32_t
@@ -12355,18 +12367,18 @@ namespace zonetool::iw9
 		unsigned char* unknown20;
 	}; assert_sizeof(GfxWorldUnknown2558, 0x28);
 
-	struct GfxWorldUnknown2580
+	struct GfxWorldDecalVolumes
 	{
-		unsigned int unknown0;
-		unsigned int unknown4;
-		unsigned int unknown8;
+		unsigned int materialCount;
+		unsigned int maskCount;
+		unsigned int collectionCount;
 		char unknownC[0x4];
-		Material** unknown10;
-		GfxDecalVolumeMask** unknown18;
-		unsigned char* unknown20;
-		unsigned char* unknown28;
+		Material** materials;
+		GfxDecalVolumeMask** masks;
+		GfxDecalVolumeCollection* collections;
+		unsigned int* materialAndMaskIndirection;
 		char unknown30[0x8];
-	}; assert_sizeof(GfxWorldUnknown2580, 0x38);
+	}; assert_sizeof(GfxWorldDecalVolumes, 0x38);
 
 	struct GfxWorldUnknown55C0
 	{
@@ -12542,7 +12554,7 @@ namespace zonetool::iw9
 		GfxImage* unknown2538;
 		char unknown2540[0x18];
 		GfxWorldUnknown2558 unknown2558;
-		GfxWorldUnknown2580 unknown2580;
+		GfxWorldDecalVolumes decalVolumes;
 		char unknown25B8[0x4];
 		unsigned int transientZoneCount;
 		GfxWorldTransientZone* transientZones[0x600];
