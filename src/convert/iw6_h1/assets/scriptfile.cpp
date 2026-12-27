@@ -78,6 +78,13 @@ namespace zonetool::iw6
 				return std::format("maps/mp/{}", filesystem::get_fastfile());
 			}
 
+			void start_common_script(std::string& map_script, const std::string& name)
+			{
+				static const std::regex load_expression(R"((\r?\n[ \t]*)maps\\mp\\_load::main\(\);)");
+				map_script = std::regex_replace(map_script, load_expression,
+					"$&$1if ( !level.createfx_enabled )$1    thread common_scripts\\" + name + "::init();", std::regex_constants::format_first_only);
+			}
+
 			void start_destructibles(std::string& map_script)
 			{
 				auto* precache = find_script(get_map_script_name() + "_precache.gsc");
@@ -94,10 +101,7 @@ namespace zonetool::iw6
 				}
 
 				dump(destructible);
-
-				static const std::regex load_expression(R"((\r?\n[ \t]*)maps\\mp\\_load::main\(\);)");
-				map_script = std::regex_replace(map_script, load_expression,
-					"$&$1if ( !level.createfx_enabled )$1    thread common_scripts\\_destructible::init();", std::regex_constants::format_first_only);
+				start_common_script(map_script, "_destructible");
 			}
 
 			void dump_as_gsc(ScriptFile* asset)
@@ -109,6 +113,7 @@ namespace zonetool::iw6
 				if (name == get_map_script_name() + ".gsc")
 				{
 					start_destructibles(decompiled_data);
+					start_common_script(decompiled_data, "_dynamic_world"); // not in the h1 _load
 				}
 
 				filesystem::file file(name);
