@@ -5,6 +5,7 @@
 #include <h1/assets/material.hpp>
 
 #include "techset.hpp"
+#include "techset/source_maps.hpp"
 
 #include <utils/string.hpp>
 
