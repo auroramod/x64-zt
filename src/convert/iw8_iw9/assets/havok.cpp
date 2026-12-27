@@ -1368,18 +1368,50 @@ namespace zonetool::iw8::converter::iw9::havok
 			return type->second;
 		}
 
+		std::uint32_t name_crc(const std::string& name)
+		{
+			return utils::cryptography::crc32::compute(reinterpret_cast<const std::uint8_t*>(name.data()), name.size());
+		}
+
+		std::uint32_t convert_library_name_crc(const std::uint32_t source, const std::string_view asset_name)
+		{
+			for (const std::string name :
+				{
+					"PBQ_Character", "PBQ_Critical", "PBQ_Debris", "PBQ_Debris_Triangle_Welded", "PBQ_Dynamic", "PBQ_SmallFast",
+					"PBQ_Static", "PBQ_Vehicle", "PBQ_Welded", "PBQ_Welded_Motion", "PBQ_Welded_Simple", "PBQ_Welded_Triangle",
+					"PM_Asphalt", "PM_Brick", "PM_Carpet", "PM_Ceramic", "PM_Cloth", "PM_Concrete", "PM_CP_Game_Ceramic",
+					"PM_CP_Game_Concrete", "PM_CP_Game_Rubber", "PM_CP_Game_Wood", "PM_Cushion", "PM_Dirt", "PM_Flesh",
+					"PM_Flesh_Extremety", "PM_Flesh_stickychunks", "PM_Foliage", "PM_Fruit", "PM_Glass", "PM_Grass", "PM_Ice",
+					"PM_Metal_Sheet", "PM_Metal_Solid", "PM_MP_Airdrop_Crate", "PM_MP_Uplink_Metal", "PM_No_Friction",
+					"PM_Paper", "PM_PhysicsVehicle", "PM_PhysicsVehicleHeli", "PM_PhysicsVolume", "PM_Plaster", "PM_Plastic",
+					"PM_Player_SoftContact", "PM_Rock", "PM_Rubber", "PM_Sand", "PM_Snow", "PM_Wood", "PM_Wood_Debris",
+					"PMP_Debris", "PMP_Dynamic", "PMP_Dynamic_CP_Interactions", "PMP_Dynamic_Negativeg",
+					"PMP_Dynamic_Uplink_Interactions", "PMP_Dynamic_Zerog", "PMP_Frozen", "PMP_Keyframed",
+					"PMP_Keyframed_Missileboat", "PMP_Ragdoll", "PMP_Static",
+				})
+			{
+				if (name_crc(name) == source)
+				{
+					return name_crc(utils::string::to_lower(name));
+				}
+			}
+
+			ZONETOOL_WARNING("physicsasset \"%.*s\" uses the unknown library name 0x%08X",
+				static_cast<int>(asset_name.size()), asset_name.data(), source);
+			return source;
+		}
+
 		class physics_transcoder
 		{
 		public:
 			physics_transcoder(const tag::file& source, const std::vector<tag::type_info>& target_types, const type_names& target_names,
-				tag::writer& writer, const std::string_view asset_name, const bool remap_clutter_crcs)
+				tag::writer& writer, const std::string_view asset_name)
 				: source_(source)
 				, source_types_(source.types())
 				, target_types_(target_types)
 				, target_names_(target_names)
 				, writer_(writer)
 				, asset_name_(asset_name)
-				, remap_clutter_crcs_(remap_clutter_crcs)
 			{
 			}
 
@@ -2029,40 +2061,29 @@ namespace zonetool::iw8::converter::iw9::havok
 					return true;
 				}
 
-				if (this->remap_clutter_crcs_ && owner == "HavokPhysicsAsset")
+				if (owner == "HavokPhysicsAsset" && member.name.ends_with("NameCRCLookup"))
 				{
-					std::optional<std::uint32_t> replacement;
-					if (member.name == "materialNameCRCLookup")
+					const auto lookup = this->find_source_member(source_type, source_offset, member.name);
+					const auto range = lookup ? this->read_range(lookup->type, lookup->offset) : source_range{};
+					if (!range.count)
 					{
-						replacement = 0xABEF8A33u;
-					}
-					else if (member.name == "motionPropertiesNameCRCLookup")
-					{
-						replacement = 0xD1B46964u;
-					}
-					else if (member.name == "bodyQualityNameCRCLookup")
-					{
-						replacement = 0xB8FC457Cu;
+						return false;
 					}
 
-					if (replacement)
+					std::vector<std::uint32_t> values(range.count);
+					std::memcpy(values.data(), this->source_.data().data() + range.offset, values.size() * sizeof(std::uint32_t));
+					for (auto& value : values)
 					{
-						if (const auto src = this->find_source_member(source_type, source_offset, member.name))
+						value = convert_library_name_crc(value, this->asset_name_);
+					}
+
+					const auto target_element = element_type(this->target_types_, member.type);
+					this->attach_array(member.type, out, base, fixups, range.count,
+						[this, values = std::move(values), target_element]
 						{
-							if (const auto range = this->read_range(src->type, src->offset); range.count)
-							{
-								std::vector<std::uint32_t> values(range.count, *replacement);
-								const auto target_element = element_type(this->target_types_, member.type);
-								this->attach_array(member.type, out, base, fixups, range.count,
-									[this, values = std::move(values), target_element]
-									{
-										return this->writer_.add_array(target_element, values.data(), values.size());
-									});
-							}
-						}
-
-						return true;
-					}
+							return this->writer_.add_array(target_element, values.data(), values.size());
+						});
+					return true;
 				}
 
 				return false;
@@ -2095,19 +2116,18 @@ namespace zonetool::iw8::converter::iw9::havok
 			const type_names& target_names_;
 			tag::writer& writer_;
 			std::string_view asset_name_;
-			bool remap_clutter_crcs_{false};
 			std::unordered_map<std::size_t, tag::writer::reference> converted_;
 		};
 
 		std::uint32_t convert_physics_asset(const tag::file& source, tag::writer& writer, const type_names& types,
-			const std::string_view asset_name, const bool remap_clutter_crcs)
+			const std::string_view asset_name)
 		{
-			physics_transcoder converter(source, target_compendium().types(), types, writer, asset_name, remap_clutter_crcs);
+			physics_transcoder converter(source, target_compendium().types(), types, writer, asset_name);
 			return converter.convert_root();
 		}
 
 		std::optional<std::string> convert_tagfile_internal(const std::string_view data, const std::string_view asset_name,
-			const type_storage storage, const bool remap_clutter_crcs)
+			const type_storage storage)
 		{
 			try
 			{
@@ -2117,7 +2137,7 @@ namespace zonetool::iw8::converter::iw9::havok
 				const tag::file source(data, &source_compendium());
 				const auto root_name = source.root().type_name();
 				const auto root = root_name == "HavokPhysicsShapeList" ? convert_shape_list(source, writer, names, asset_name)
-					: root_name == "HavokPhysicsAsset" ? convert_physics_asset(source, writer, names, asset_name, remap_clutter_crcs)
+					: root_name == "HavokPhysicsAsset" ? convert_physics_asset(source, writer, names, asset_name)
 					: convert_xmodel_lod(source, writer, names, asset_name);
 				return writer.finish(root);
 			}
@@ -2149,7 +2169,7 @@ namespace zonetool::iw8::converter::iw9::havok
 
 	std::optional<std::string> convert_tagfile(const std::string_view data, const std::string_view asset_name, const type_storage storage)
 	{
-		return convert_tagfile_internal(data, asset_name, storage, false);
+		return convert_tagfile_internal(data, asset_name, storage);
 	}
 
 	std::optional<std::string> convert_world_shape_list(const std::string_view base_data, const std::vector<std::string_view>& tile_datas,
@@ -2191,9 +2211,8 @@ namespace zonetool::iw8::converter::iw9::havok
 			return;
 		}
 
-		const auto is_clutter = asset->useCategory == 3 && asset->containsDynamicBodies;
 		const auto data = convert_tagfile_internal(std::string_view(asset->havokData, asset->havokDataSize),
-			asset->name, type_storage::compendium, is_clutter);
+			asset->name, type_storage::compendium);
 		if (!data)
 		{
 			return;
@@ -2219,7 +2238,7 @@ namespace zonetool::iw8::converter::iw9::havok
 		for (auto i = 0u; i < body_count; i++)
 		{
 			const auto cat = asset->simulationCategories ? static_cast<int>(asset->simulationCategories[i]) : 0;
-			sim_cats[i] = static_cast<target::PhysicsAssetSimulationCategory>(is_clutter && cat == 4 ? 5 : cat);
+			sim_cats[i] = static_cast<target::PhysicsAssetSimulationCategory>(cat);
 		}
 
 		std::vector<target::PhysicsSFXEventAsset*> sfx_events(body_count, nullptr);
