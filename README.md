@@ -3,7 +3,7 @@
 x64-zt is a standalone fastfile unlinker and linker for x64 Call of Duty titles. x64-zt can link, unlink, and convert assets between games with accurate conversions for the source & target engines in mind.
 
 > [!WARNING]
-> `main` currently contains the old x64-zt code. `develop` has been overhauled and is pending a major release. to try the new x64-zt, you can check out [Pre-build releases](https://github.com/auroramod/x64-zt/releases/tag/develop-latest) (which can be unstable and/or prone to errors)
+> `main` currently contains the old x64-zt code. `develop` has been overhauled and is pending a major release. to try the new x64-zt, you can check out [Pre-build releases](https://github.com/auroramod/x64-zt/releases) (which can be unstable and/or prone to errors)
 
 ## Asset conversion
 
