@@ -6,6 +6,9 @@
 ## Goal
 Direct converters in `sero7k/ZoneTool`: `src/convert/iw8_h1` (MW2019 -> MWR) and `src/convert/t9_h1` (Cold War -> MWR). No IW7 or BO3 step in between. Props and maps matter first; guns later.
 
+## The MW2019 plan
+For MW2019 -> H1, follow `IW8_TO_H1_CONVERTER_PLAN.md`. Note that `src/convert/t7_h1` on `main` already joins BO3 shaders to MWR light shaders: study it first.
+
 ## Read first
 Read these in **both** repos, https://github.com/sero7k/ZoneTool and https://github.com/auroramod/x64-zt (`develop`):
 - `AGENTS.md`: rules, proof levels, shader and map porting notes. The upstream copy can be newer than ours, so read both and follow the newer proven facts.
