@@ -14,13 +14,6 @@ namespace zonetool::h1::converter::s2::aipaths
 			{"step_up", "step_up_40"},
 		};
 
-		zonetool::s2::scr_string_t convert_traversal(const scr_string_t name)
-		{
-			const auto* value = name ? SL_ConvertToString(name) : nullptr;
-			const auto traversal = value ? traversals.find(value) : traversals.end();
-			return static_cast<zonetool::s2::scr_string_t>(traversal == traversals.end() ? name : SL_GetString(traversal->second));
-		}
-
 		zonetool::s2::nodeType convert_type(const std::uint16_t type)
 		{
 			switch (type)
@@ -122,6 +115,13 @@ namespace zonetool::h1::converter::s2::aipaths
 			new_asset->pathDynStates = asset->pathDynStates;
 			return new_asset;
 		}
+	}
+
+	zonetool::s2::scr_string_t convert_traversal(const scr_string_t name)
+	{
+		const auto* value = name ? SL_ConvertToString(name) : nullptr;
+		const auto traversal = value ? traversals.find(value) : traversals.end();
+		return static_cast<zonetool::s2::scr_string_t>(traversal == traversals.end() ? name : SL_GetString(traversal->second));
 	}
 
 	void dump(PathData* asset)

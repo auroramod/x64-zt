@@ -11,7 +11,7 @@
 #include <iw7/common/clip_collision.hpp>
 #include <iw7/common/havok_builder.hpp>
 #include <iw7/common/map_ents_builder.hpp>
-#include <iw7/common/navpower_builder.hpp>
+#include <formats/maps/navpower.hpp>
 
 #include <xsk/gsc/engine/h1.hpp>
 
@@ -865,7 +865,7 @@ namespace zonetool::h1
 					return new_asset;
 				}
 
-				void add_static_model_triangles(clipMap_t* asset, std::vector<target::navpower::builder::triangle>& triangles)
+				void add_static_model_triangles(clipMap_t* asset, std::vector<navpower::triangle>& triangles)
 				{
 					const auto& models = asset->info.sCollisionData;
 					std::unordered_map<const XModel*, decltype(xmodel::collision_triangles(nullptr))> model_tri_cache;
@@ -890,7 +890,7 @@ namespace zonetool::h1
 								continue;
 							}
 
-							target::navpower::builder::triangle tri{};
+							navpower::triangle tri{};
 							for (auto v = 0; v < 3; v++)
 							{
 								for (auto k = 0; k < 3; k++)
@@ -916,7 +916,7 @@ namespace zonetool::h1
 
 				void dump_navmesh(clipMap_t* asset, const shared::source& clip)
 				{
-					std::vector<target::navpower::builder::triangle> floors;
+					std::vector<navpower::triangle> floors;
 					for (const auto& source : shared::extract(clip, 1.0f))
 					{
 						if ((source.contents & (target::PHYSICS_CONTENTS_SOLID | target::PHYSICS_CONTENTS_PLAYERCLIP)) == 0)
@@ -924,7 +924,7 @@ namespace zonetool::h1
 							continue;
 						}
 
-						target::navpower::builder::triangle tri{};
+						navpower::triangle tri{};
 						std::memcpy(tri.verts, source.verts, sizeof(tri.verts));
 						floors.push_back(tri);
 

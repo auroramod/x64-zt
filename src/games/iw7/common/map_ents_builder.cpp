@@ -813,10 +813,10 @@ namespace zonetool::iw7
 			}
 		}
 
-		void dump_navmesh(const char* name, const std::vector<navpower::builder::triangle>& floors,
+		void dump_navmesh(const char* name, const std::vector<navpower::triangle>& floors,
 			const std::vector<std::array<float, 3>>& spawn_origins)
 		{
-			auto result = navpower::builder::build_graph(floors, spawn_origins);
+			auto result = navpower::build_graph(floors, spawn_origins);
 			if (result.graph.empty())
 			{
 				ZONETOOL_WARNING("clipmap: no navmesh generated for \"%s\"", name);

@@ -10,7 +10,7 @@
 #include <iw7/assets/mapents.hpp>
 #include <iw7/assets/scriptabledef.hpp>
 #include <iw7/common/havok_builder.hpp>
-#include <iw7/common/navpower_builder.hpp>
+#include <formats/maps/navpower.hpp>
 #include <iw7/common/map_ents_builder.hpp>
 #include <iw7/assets/navmesh.hpp>
 
@@ -504,7 +504,7 @@ namespace zonetool::iw5::converter::iw7
 				return new_asset;
 			}
 
-			void add_static_model_triangles(clipMap_t* asset, std::vector<zonetool::iw7::navpower::builder::triangle>& triangles)
+			void add_static_model_triangles(clipMap_t* asset, std::vector<navpower::triangle>& triangles)
 			{
 				for (auto i = 0u; asset->staticModelList && i < asset->numStaticModels; i++)
 				{
@@ -521,7 +521,7 @@ namespace zonetool::iw5::converter::iw7
 							continue;
 						}
 
-						zonetool::iw7::navpower::builder::triangle tri{};
+						navpower::triangle tri{};
 						for (auto v = 0; v < 3; v++)
 						{
 							for (auto k = 0; k < 3; k++)
@@ -547,7 +547,7 @@ namespace zonetool::iw5::converter::iw7
 
 			void dump_navmesh(clipMap_t* asset)
 			{
-				std::vector<zonetool::iw7::navpower::builder::triangle> floors;
+				std::vector<navpower::triangle> floors;
 				for (const auto& source : collision::extract(asset, 1.0f))
 				{
 					if ((source.contents & (zonetool::iw7::PHYSICS_CONTENTS_SOLID | zonetool::iw7::PHYSICS_CONTENTS_PLAYERCLIP)) == 0)
@@ -555,7 +555,7 @@ namespace zonetool::iw5::converter::iw7
 						continue;
 					}
 
-					zonetool::iw7::navpower::builder::triangle tri{};
+					navpower::triangle tri{};
 					std::memcpy(tri.verts, source.verts, sizeof(tri.verts));
 					floors.push_back(tri);
 

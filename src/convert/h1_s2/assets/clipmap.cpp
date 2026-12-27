@@ -4,6 +4,7 @@
 #include "clipmap.hpp"
 #include "comworld.hpp"
 #include "mapents.hpp"
+#include "navmesh.hpp"
 #include "physpreset.hpp"
 #include "sound.hpp"
 
@@ -659,6 +660,7 @@ namespace zonetool::h1::converter::s2::clipmap
 		add_csv_row("col_map_trzone", zone->name);
 		zonetool::s2::clip_map::dump(new_asset);
 		add_csv_row("col_map_mp", new_asset->name);
+		navmesh::dump(pending_clip_map);
 		pending_clip_map = nullptr;
 	}
 }

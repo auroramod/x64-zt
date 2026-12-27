@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "clip_collision.hpp"
-#include "navpower_builder.hpp"
+#include <formats/maps/navpower.hpp>
 
 namespace zonetool::iw7
 {
@@ -28,7 +28,7 @@ namespace zonetool::iw7
 		void build_cmodels(MapEnts* ents, const clip_collision::source& clip, const cplane_s* planes, int plane_count,
 			const std::vector<unsigned short>& cmodel_shape_index, utils::memory::allocator& allocator);
 
-		void dump_navmesh(const char* name, const std::vector<navpower::builder::triangle>& floors,
+		void dump_navmesh(const char* name, const std::vector<navpower::triangle>& floors,
 			const std::vector<std::array<float, 3>>& spawn_origins);
 	}
 }
