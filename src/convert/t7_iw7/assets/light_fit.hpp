@@ -71,12 +71,11 @@ namespace zonetool::t7
 
 			struct sample_pool
 			{
-				std::vector<sample> samples;
+				std::vector<std::pair<std::uint64_t, sample>> samples; // the smallest keys, largest first
 				double area = 0.0;
-				std::uint64_t seen = 0;
 
-				void add(const sample& s, std::mt19937& random);
-				void restore_area();
+				void add(const sample& s, std::uint64_t key);
+				std::vector<sample> take();
 			};
 
 			struct lit_region
@@ -105,7 +104,7 @@ namespace zonetool::t7
 			};
 
 			double cookie_level(const GfxConfig_Light& config, const light_cookies::slice& cookie, double x, double y);
-			double level_in_air(const GfxConfig_Light& config, const vec3& p);
+			double level_in_air(const GfxConfig_Light& config, const vec3& p, const light_cookies::slice* cookie = nullptr);
 			double level_behind(const GfxConfig_Light& config, const vec3& p, const vec3& normal, const world_lightmap::sun_blockers& blockers);
 
 			class fitter

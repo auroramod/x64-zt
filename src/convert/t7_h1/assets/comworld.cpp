@@ -215,6 +215,7 @@ namespace zonetool::t7::converter::h1::comworld
 			converted.lights[1] = comworld::convert_sun(source.gfx_world);
 			std::vector<const GfxConfig_Light*> configs;
 			std::vector<const iw7::light_cookies::slice*> cookies;
+			std::vector<const iw7::light_cookies::slice*> still;
 			converted.projectors.assign(converted.lights.size(), nullptr);
 			converted.shapes.resize(converted.lights.size());
 			converted.gfx_world = source.gfx_world;
@@ -226,6 +227,7 @@ namespace zonetool::t7::converter::h1::comworld
 				const auto is_projected = light_projector::can_project(source.gfx_world, light);
 				configs.push_back(&light.config);
 				cookies.push_back(is_projected ? nullptr : cookie);
+				still.push_back(is_projected && light_projector::is_still(source.gfx_world, light) ? cookie : nullptr);
 				if (is_projected)
 				{
 					converted.projectors[first_local_light + i] = &light;
@@ -233,28 +235,47 @@ namespace zonetool::t7::converter::h1::comworld
 			}
 
 			const iw7::light_fit::fitter fitter(source.gfx_world, configs);
-			std::vector<light_shape::converted_light> lights(selected.size());
+			std::vector<light_shape::converted_light> lights(selected.size()), cones(selected.size());
 			iw7::parallel_for(static_cast<std::uint32_t>(selected.size()), [&](const std::uint32_t i, std::uint32_t)
 			{
-				lights[i] = light_shape::convert(*configs[i], fitter, cookies[i], converted.projectors[first_local_light + i] != nullptr);
+				auto& projector = converted.projectors[first_local_light + i];
+				lights[i] = light_shape::convert(*configs[i], fitter, cookies[i], projector != nullptr);
+				if (projector && still[i])
+				{
+					auto whole = light_shape::convert(*configs[i], fitter, still[i], false);
+					if (whole.image && whole.error < lights[i].error) // cone and cookie in one image
+					{
+						lights[i] = std::move(whole);
+						projector = nullptr;
+					}
+				}
+				if (projector)
+				{
+					cones[i] = light_shape::convert(*configs[i], fitter, nullptr, false);
+				}
 			});
+			light_projector::keep_strongest_cones({converted.projectors.begin() + first_local_light, converted.projectors.end()}, lights, cones);
 
-			auto projectors = 0u;
+			auto projectors = 0u, shaped_projectors = 0u;
 			std::vector<light_projector::shaped_light> shaped;
 			for (std::size_t i = 0; i < selected.size(); i++)
 			{
 				const auto& light = source.com_world->primaryLights[selected[i]];
-				if (light_projector::can_project(source.gfx_world, light))
+				if (converted.projectors[first_local_light + i])
 				{
 					light_projector::project(source.gfx_world, light, lights[i]);
 					projectors++;
+					shaped_projectors += lights[i].image ? 1u : 0u;
 				}
 
 				converted.lights[first_local_light + i] = lights[i].light;
 				if (lights[i].image)
 				{
 					converted.shapes[first_local_light + i] = std::move(lights[i].image);
-					shaped.emplace_back(&converted.lights[first_local_light + i], &*converted.shapes[first_local_light + i]);
+					if (!converted.projectors[first_local_light + i])
+					{
+						shaped.emplace_back(&converted.lights[first_local_light + i], &*converted.shapes[first_local_light + i]);
+					}
 				}
 			}
 
@@ -271,8 +292,8 @@ namespace zonetool::t7::converter::h1::comworld
 				add_env({static_cast<std::uint16_t>(i)});
 			}
 
-			ZONETOOL_INFO("comworld: %zu of %u lights are on in lighting state %u, %u project an image, %zu the shape of their cone, %zu shapes left out for their edges", selected.size(),
-				source.com_world->primaryLightCount, map::lighting_state(), projectors, shaped.size(),
+			ZONETOOL_INFO("comworld: %zu of %u lights are on in lighting state %u, %u project an image (%u with their cone), %zu the shape of their cone, %zu shapes left out for their edges", selected.size(),
+				source.com_world->primaryLightCount, map::lighting_state(), projectors, shaped_projectors, shaped.size(),
 				static_cast<std::size_t>(std::ranges::count(lights, true, &light_shape::converted_light::has_edges)));
 		}
 	}
@@ -322,13 +343,10 @@ namespace zonetool::t7::converter::h1::comworld
 
 	float get_image_level(const std::uint16_t light, const std::array<double, 3>& position)
 	{
-		if (const auto& shape = converted.shapes[light])
-		{
-			return static_cast<float>(light_shape::get_level(*shape, position));
-		}
-
+		const auto& shape = converted.shapes[light];
 		const auto* source = converted.projectors[light];
-		return source ? light_projector::get_level(converted.gfx_world, *source, position) : 1.0f;
+		return (shape ? static_cast<float>(light_shape::get_level(*shape, position)) : 1.0f)
+			* (source ? light_projector::get_level(converted.gfx_world, *source, position) : 1.0f);
 	}
 
 	void dump(const map_source& source)
