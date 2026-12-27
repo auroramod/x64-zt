@@ -4,6 +4,20 @@ Scope: `src/convert/iw8_h1`. Maps, models, materials, **native shaders**, lighti
 
 This is a plan. Nothing in `iw8_h1` is built or tested.
 
+## Targets and game files
+
+Game folders are not in this public repository. Read `GAME_FILES.txt` (a local file of the user) for them.
+
+Do the targets in this order:
+
+1. One static prop with a native shader (the gate for everything else).
+2. **Map: Shipment.** Zones `mp_shipment`, `srv_mp_shipment` and `techsets_mp_shipment`. It is small. MWR also has `mp_shipment`, so build the port under another id (for example `mp_shipment_iw8`).
+3. **Gun: X16 pistol** (`golf21`), with no attachments first. Port all of it: def, view and world models, every view and third-person anim, anim package, muzzle flash, tracer, shell eject and impact effects, fire and foley sounds, notetracks, rumble, HUD icon and name. View anims need a retarget to the MWR arm rig. Attachment zones are `mp_av_attachment_vm_pi_golf21_*`.
+
+The pistol needs no lightgrid, probes or collision. It is the smaller job, so it can go before the map if money is short.
+
+**Check this first:** the installed MW2019 build is not identified. It has loose `.ff` and `.fp` files in its root folder, with no `Data/` and no `zone/` folder. `AGENTS.md` describes neither layout for this case. Run `inspect` and `verifyzone` on `mp_shipment` before you write converter code.
+
 ## 1. What changes compared with a JUP -> IW8 port
 
 | Topic | Source: IW8 1.20 | Target: H1 | Effect on the work |
