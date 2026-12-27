@@ -3,6 +3,8 @@
 
 #include <iw6/zone/loader.hpp>
 
+#include <zone/final_target.hpp>
+
 #include <utils/string.hpp>
 
 namespace zonetool::iw5::converter::iw6::stock_names
@@ -56,6 +58,17 @@ namespace zonetool::iw5::converter::iw6::stock_names
 
 			return names;
 		}
+
+		bool is_stock_name(const zonetool::iw6::XAssetType type, const char* name)
+		{
+			if (final_target::is_active())
+			{
+				return final_target::has_asset(zonetool::iw6::type_to_string(type), name);
+			}
+
+			static const auto names = read_names();
+			return names.contains(get_key(type, name));
+		}
 	}
 
 	void set_iw6_folder(const std::filesystem::path& folder)
@@ -65,8 +78,7 @@ namespace zonetool::iw5::converter::iw6::stock_names
 
 	const char* get_unique_name(const zonetool::iw6::XAssetType type, const char* name, utils::memory::allocator& allocator)
 	{
-		static const auto names = read_names();
-		if (!name || !names.contains(get_key(type, name)))
+		if (!name || !is_stock_name(type, name))
 		{
 			return name;
 		}

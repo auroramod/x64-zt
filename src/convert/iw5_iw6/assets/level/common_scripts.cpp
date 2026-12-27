@@ -144,11 +144,11 @@ namespace zonetool::iw5::converter::iw6
 				}
 			}
 
-			bool dump_common_script(const std::string& name, const std::string& source, const common_scripts& common, script_assets& assets)
+			bool dump_script(const std::string& name, const std::string& source, const common_scripts& common, script_assets& assets)
 			{
 				try
 				{
-					script::dump(name, convert_source(source, common));
+					script::dump(name, source);
 				}
 				catch (const std::exception& e)
 				{
@@ -158,6 +158,11 @@ namespace zonetool::iw5::converter::iw6
 
 				collect_source_assets(source, common, assets);
 				return true;
+			}
+
+			bool dump_common_script(const std::string& name, const std::string& source, const common_scripts& common, script_assets& assets)
+			{
+				return dump_script(name, convert_source(source, common), common, assets);
 			}
 		}
 
@@ -208,6 +213,38 @@ namespace zonetool::iw5::converter::iw6
 		{
 			const auto source = convert_includes(common.find_source("common_scripts/_pipes"), common);
 			return !source.empty() && dump_common_script("common_scripts/_pipes", source, common, assets);
+		}
+
+		void dump_destructible_script(const common_scripts& common, script_assets& assets)
+		{
+			static const std::regex type_expr(R"re(\bcommon_scripts\\_destructible_types\s*::\s*maketype\b)re", std::regex::icase);
+			static const std::regex effect_expr(R"re((?:\bcommon_scripts\\utility\s*::\s*|\b)_loadfx(?=\s*\())re", std::regex::icase); // not in the h1 utility script
+
+			const auto types = script_text::read_functions(common.find_source("common_scripts/_destructible_types"));
+			const auto index_function = types.find("getinfoindex");
+			auto source = convert_includes(common.find_source("common_scripts/_destructible"), common);
+			if (source.empty() || index_function == types.end())
+			{
+				ZONETOOL_WARNING("common_scripts/_destructible is not loaded, destructibles are static");
+				return;
+			}
+
+			source = std::regex_replace(std::regex_replace(source, type_expr, "get_type"), effect_expr, "loadfx");
+			source += "\n" + script_text::write_function("getinfoindex", index_function->second);
+			source += R"(
+get_type( type )
+{
+	index = getinfoindex( type );
+	if ( index < 0 && isdefined( level.destructible_functions[type] ) )
+	{
+		[[ level.destructible_functions[type] ]]();
+		index = getinfoindex( type );
+	}
+
+	return index;
+}
+)";
+			dump_script("common_scripts/_destructible", source, common, assets);
 		}
 
 		std::set<std::string> dump_destructibles(const std::set<std::string>& types, const common_scripts& common, script_assets& assets)

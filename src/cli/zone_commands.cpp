@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "commands.hpp"
 #include "game_registry.hpp"
+#include "map_route.hpp"
 
 #include <zone/csv_generator.hpp>
 #include <game_mode.hpp>
@@ -207,12 +208,6 @@ namespace zonetool::cli
 	{
 		constexpr std::string_view usage = "dumpmap <map> [--target <game>] [--skip-common]";
 
-		if (!settings.game->dump_map)
-		{
-			std::cout << std::format("dumpmap is not supported for {}\n", settings.game->name);
-			return;
-		}
-
 		std::string_view target_name;
 		auto skip_common = false;
 		for (auto i = 1u; i < args.size(); ++i)
@@ -232,8 +227,23 @@ namespace zonetool::cli
 			}
 		}
 
-		if (!require_zone(settings, args, usage))
+		const auto route = find_map_route(settings.game->name, target_name);
+		if (!settings.game->dump_map && !route)
 		{
+			std::cout << std::format("dumpmap{} is not supported for {}\n",
+				target_name.empty() ? "" : std::format(" --target {}", target_name), settings.game->name);
+			return;
+		}
+
+		const auto path = require_zone(settings, args, usage);
+		if (!path)
+		{
+			return;
+		}
+
+		if (route)
+		{
+			dump_map(settings, *route, args.front(), *path);
 			return;
 		}
 

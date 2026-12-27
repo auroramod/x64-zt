@@ -179,5 +179,15 @@ namespace zonetool::iw5::converter::iw6
 			const auto converted_asset = convert(asset, allocator);
 			zonetool::iw6::fx_world::dump(converted_asset);
 		}
+
+		std::set<std::string> get_glass_effects(const FxWorld* asset)
+		{
+			if (!asset || !asset->glassSys.defCount)
+			{
+				return {};
+			}
+
+			return {"fx/code/glass_shatter_piece", "fx/code/glass_shatter_64x64", "fx/code/glass_shatter_32x32"};
+		}
 	}
 }

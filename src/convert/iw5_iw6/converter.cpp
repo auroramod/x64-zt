@@ -4,6 +4,7 @@
 
 #include <game.hpp>
 #include <formats/archives/iwd.hpp>
+#include <zone/final_target.hpp>
 
 #include "assets/clipmap.hpp"
 #include "assets/comworld.hpp"
@@ -190,7 +191,14 @@ namespace zonetool::convert::iw5_iw6
 
 		void finish(const std::string& zone)
 		{
-			zonetool::iw5::converter::iw6::level::finish(zone, find_rawfile_text, {find_script_source, is_looping_sound, dump_script_assets});
+			namespace target = zonetool::iw5::converter::iw6;
+
+			target::level::finish(zone, find_rawfile_text, {find_script_source, is_looping_sound, dump_script_assets});
+			if (final_target::is_active())
+			{
+				const auto world = find_as<zonetool::iw5::FxWorld>(zonetool::iw5::ASSET_TYPE_FXWORLD, std::format("maps/mp/{}.d3dbsp", zone).data());
+				dump_script_assets({.effects = target::fxworld::get_glass_effects(world)});
+			}
 		}
 	}
 

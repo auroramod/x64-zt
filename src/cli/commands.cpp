@@ -71,7 +71,7 @@ namespace zonetool::cli
 		{
 			command{"inspect", "inspect <zone> | inspect --all", "Shows the fastfile header and container data", inspect},
 			command{"dumpzone", "dumpzone <zone> [--target <game>]", "Writes assets of a zone to dump/<zone>/", dump_zone, dump_options},
-			command{"dumpmap", "dumpmap <map> [--target <game>] [--skip-common]", "Writes map zones to dump/<map>/ (h1, h2, iw6, s1)",
+			command{"dumpmap", "dumpmap <map> [--target <game>] [--skip-common]", "Writes map zones to dump/<map>/ (h1, h2, iw6, s1, iw5 -> h1)",
 				dump_map, dump_options},
 			command{"dumpasset", "dumpasset <type> <name|*> <zone> [--target <game>]", "Writes one asset (* = all of the type) to dump/assets/",
 				dump_asset, dump_options},

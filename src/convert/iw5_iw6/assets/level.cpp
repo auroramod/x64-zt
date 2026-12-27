@@ -11,6 +11,8 @@
 
 #include <iw6/assets/netconststrings.hpp>
 
+#include <zone/final_target.hpp>
+
 #include <utils/string.hpp>
 
 namespace zonetool::iw5::converter::iw6
@@ -260,6 +262,11 @@ namespace zonetool::iw5::converter::iw6
 			const auto has_barrel_script = dump_barrels(find_script("maps/mp/_explosive_barrels.gsc"), common, assets);
 			const auto has_pipe_script = sources.has_pipes && dump_pipes(common, assets);
 			const auto converted_types = dump_destructibles(sources.destructible_types, common, assets);
+			if (!converted_types.empty() && final_target::is_active())
+			{
+				dump_destructible_script(common, assets);
+			}
+
 			collect_object_assets(sources.object_names, common, assets);
 			assets.models.insert(sources.object_models.begin(), sources.object_models.end());
 
