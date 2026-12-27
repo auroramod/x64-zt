@@ -172,7 +172,8 @@ namespace zonetool::iw8::converter::h1::material
 				throw std::runtime_error("its techset has no lit technique");
 			}
 
-			const auto& techset = techset::get(technique, find_srgb_textures(asset, technique));
+			const auto* light = asset->materialType & MTL_TYPE_MODEL ? "mc_l_sm_lmpb_r0c0n0sd0om0_nfwpf" : "wc_l_sm_lmpb_r0c0n0sd0om0_nfwpf";
+			const auto& techset = techset::get(technique, find_srgb_textures(asset, technique), light);
 			const auto* stock = stock::find_material(techset.light);
 			if (!stock)
 			{

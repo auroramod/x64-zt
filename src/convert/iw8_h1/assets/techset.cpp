@@ -20,9 +20,8 @@ namespace zonetool::iw8::converter::h1::techset
 			occlusion_map = 0x6001F931,
 		};
 
-		constexpr auto opaque_model_light = "mc_l_sm_lmpb_r0c0n0sd0om0_nfwpf";
-
 		std::unordered_map<std::string, std::unique_ptr<converted>> techsets;
+		std::unordered_map<std::string, std::string> failures;
 		utils::memory::allocator memory;
 
 		std::uint32_t hash_name(const std::string_view name)
@@ -300,7 +299,7 @@ namespace zonetool::iw8::converter::h1::techset
 		return nullptr;
 	}
 
-	const converted& get(const MaterialTechnique* technique, const std::set<std::uint32_t>& srgb_textures)
+	const converted& get(const MaterialTechnique* technique, const std::set<std::uint32_t>& srgb_textures, const std::string& light)
 	{
 		std::string key = technique->pixelShader ? technique->pixelShader->name : "";
 		for (const auto texture : srgb_textures)
@@ -308,20 +307,27 @@ namespace zonetool::iw8::converter::h1::techset
 			key += std::format(",{}", texture);
 		}
 
-		const auto name = std::format("iw8_{}_{}", opaque_model_light, utils::cryptography::sha1::compute(key, true).substr(0, 8));
+		const auto name = std::format("iw8_{}_{}", light, utils::cryptography::sha1::compute(key, true).substr(0, 8));
 		auto [entry, inserted] = techsets.try_emplace(name);
 		if (inserted)
 		{
 			auto result = std::make_unique<converted>();
 			result->name = name;
-			result->light = opaque_model_light;
-			builder(technique, srgb_textures, *result).run();
-			entry->second = std::move(result);
+			result->light = light;
+			try
+			{
+				builder(technique, srgb_textures, *result).run();
+				entry->second = std::move(result);
+			}
+			catch (const std::exception& e)
+			{
+				failures[name] = e.what();
+			}
 		}
 
 		if (!entry->second)
 		{
-			throw std::runtime_error("its techset is not converted");
+			throw std::runtime_error(failures.at(name));
 		}
 
 		return *entry->second;
@@ -330,6 +336,7 @@ namespace zonetool::iw8::converter::h1::techset
 	void clear()
 	{
 		techsets.clear();
+		failures.clear();
 		memory.clear();
 	}
 }

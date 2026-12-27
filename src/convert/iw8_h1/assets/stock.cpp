@@ -41,7 +41,7 @@ namespace zonetool::iw8::converter::h1::stock
 
 			auto previous_files = game_files::exchange(game_files::open_folder(h1_folder / "zone"));
 			const auto _ = gsl::finally([&previous_files] { game_files::set(std::move(previous_files)); });
-			for (const auto* name : {"techsets_common_mp", "techsets_common_core_mp", "code_post_gfx_mp"})
+			for (const auto* name : {"techsets_common_mp", "techsets_common_core_mp", "code_post_gfx_mp", "techsets_mp_shipment", "techsets_mp_bloc"})
 			{
 				const auto path = game_files::find_zone(name);
 				if (!path)

@@ -70,41 +70,6 @@ namespace zonetool::iw8::converter::h1::xsurface
 			return position;
 		}
 
-		tangent_frame unpack_tangent_frame(const std::uint32_t packed)
-		{
-			const std::array<float, 3> remaining
-			{
-				(static_cast<float>(packed & 0x3FF) * (2.0f / 1023.0f) - 1.0f) * 0.707107f,
-				(static_cast<float>((packed >> 10) & 0x3FF) * (2.0f / 1023.0f) - 1.0f) * 0.707107f,
-				(static_cast<float>((packed >> 20) & 0x1FF) * (2.0f / 511.0f) - 1.0f) * 0.707107f,
-			};
-
-			const auto remaining_length = remaining[0] * remaining[0] + remaining[1] * remaining[1] + remaining[2] * remaining[2];
-			const auto largest_index = packed >> 30;
-
-			std::array<float, 4> q{};
-			for (auto i = 0u, j = 0u; i < q.size(); i++)
-			{
-				q[i] = i == largest_index ? std::sqrt(1.0f - std::min(remaining_length, 1.0f)) : remaining[j++];
-			}
-
-			tangent_frame frame{};
-			frame.normal = {2.0f * (q[1] * q[3] + q[0] * q[2]), 2.0f * (q[1] * q[2] - q[0] * q[3]), 1.0f - 2.0f * (q[0] * q[0] + q[1] * q[1])};
-			frame.tangent = {1.0f - 2.0f * (q[1] * q[1] + q[2] * q[2]), 2.0f * (q[2] * q[3] + q[0] * q[1]), 2.0f * (q[0] * q[2] - q[1] * q[3])};
-			frame.binormal_sign = (packed >> 29) & 1 ? -1.0f : 1.0f;
-			return frame;
-		}
-
-		std::uint32_t pack_unit_vec(const std::array<float, 3>& value, const std::uint32_t alpha)
-		{
-			const auto pack_component = [](const float component)
-			{
-				return static_cast<std::uint32_t>(std::floor((std::clamp(component, -1.0f, 1.0f) + 1.0f) * 0.5f * 1023.0f + 0.5f));
-			};
-
-			return pack_component(value[0]) | (pack_component(value[1]) << 10) | (pack_component(value[2]) << 20) | (alpha << 30);
-		}
-
 		bool convert_vertices(const XSurface& surface, const std::string& data, target::XSurface& result, utils::memory::allocator& allocator)
 		{
 			const auto* vertices = data_at<GfxPackedVertex>(data, surface.sharedVertDataOffset, surface.vertCount);
@@ -256,6 +221,41 @@ namespace zonetool::iw8::converter::h1::xsurface
 			std::memcpy(result.partBits, surface.partBits.array, sizeof(result.partBits));
 			return true;
 		}
+	}
+
+	tangent_frame unpack_tangent_frame(const std::uint32_t packed)
+	{
+		const std::array<float, 3> remaining
+		{
+			(static_cast<float>(packed & 0x3FF) * (2.0f / 1023.0f) - 1.0f) * 0.707107f,
+			(static_cast<float>((packed >> 10) & 0x3FF) * (2.0f / 1023.0f) - 1.0f) * 0.707107f,
+			(static_cast<float>((packed >> 20) & 0x1FF) * (2.0f / 511.0f) - 1.0f) * 0.707107f,
+		};
+
+		const auto remaining_length = remaining[0] * remaining[0] + remaining[1] * remaining[1] + remaining[2] * remaining[2];
+		const auto largest_index = packed >> 30;
+
+		std::array<float, 4> q{};
+		for (auto i = 0u, j = 0u; i < q.size(); i++)
+		{
+			q[i] = i == largest_index ? std::sqrt(1.0f - std::min(remaining_length, 1.0f)) : remaining[j++];
+		}
+
+		tangent_frame frame{};
+		frame.normal = {2.0f * (q[1] * q[3] + q[0] * q[2]), 2.0f * (q[1] * q[2] - q[0] * q[3]), 1.0f - 2.0f * (q[0] * q[0] + q[1] * q[1])};
+		frame.tangent = {1.0f - 2.0f * (q[1] * q[1] + q[2] * q[2]), 2.0f * (q[2] * q[3] + q[0] * q[1]), 2.0f * (q[0] * q[2] - q[1] * q[3])};
+		frame.binormal_sign = (packed >> 29) & 1 ? -1.0f : 1.0f;
+		return frame;
+	}
+
+	std::uint32_t pack_unit_vec(const std::array<float, 3>& value, const std::uint32_t alpha)
+	{
+		const auto pack_component = [](const float component)
+		{
+			return static_cast<std::uint32_t>(std::floor((std::clamp(component, -1.0f, 1.0f) + 1.0f) * 0.5f * 1023.0f + 0.5f));
+		};
+
+		return pack_component(value[0]) | (pack_component(value[1]) << 10) | (pack_component(value[2]) << 20) | (alpha << 30);
 	}
 
 	bool dump(const XModelSurfs* asset, unsigned int vertex_lighting_index)

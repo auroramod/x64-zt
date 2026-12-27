@@ -151,11 +151,13 @@ namespace zonetool::iw8::converter::h1::xmodel
 		}
 	}
 
-	void dump(const XModel* asset)
+	bool dump(const XModel* asset)
 	{
-		if (!mark_dumped(ASSET_TYPE_XMODEL, asset->name) || !can_convert(asset) || !dump_surfaces(asset))
+		static std::unordered_map<std::string, bool> dumped;
+		const auto [entry, inserted] = dumped.try_emplace(asset->name, false);
+		if (!inserted || !can_convert(asset) || !dump_surfaces(asset))
 		{
-			return;
+			return entry->second;
 		}
 
 		if (asset->physicsAsset || asset->detailCollision)
@@ -166,5 +168,7 @@ namespace zonetool::iw8::converter::h1::xmodel
 		utils::memory::allocator allocator;
 		target::xmodel::dump(convert(asset, allocator));
 		add_csv_row("xmodel", asset->name);
+		entry->second = true;
+		return true;
 	}
 }
