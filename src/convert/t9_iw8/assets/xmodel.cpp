@@ -488,7 +488,7 @@ namespace zonetool::t9::converter::iw8::xmodel
 				info.positions.push_back({positions[i][0], positions[i][1], positions[i][2]});
 			}
 
-			for (auto i = 0u; i < 3 * entry.triCount; i++)
+			for (auto i = 0u; i < 3u * entry.triCount; i++)
 			{
 				info.indices.push_back(first_vertex + indices[i]);
 			}

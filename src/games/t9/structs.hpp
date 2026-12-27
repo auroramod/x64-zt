@@ -926,6 +926,7 @@ namespace zonetool::t9
 	{
 		TECHSET_FLAG_ALPHA_TEST = 0x10,
 		TECHSET_FLAG_OPAQUE_DEPTH = 0x10000,
+		TECHSET_FLAG_TWO_SIDED = 0x800000,
 	};
 
 	struct MaterialTechniqueSet
