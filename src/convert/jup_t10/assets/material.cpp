@@ -1514,6 +1514,18 @@ namespace zonetool::jup::converter::t10::material
 		}
 
 		utils::memory::allocator allocator;
+		if (const auto* image = static_cast<const GfxImage*>(db_find_asset(ASSET_TYPE_IMAGE, xhash_name({minimap_info->image_hash}))))
+		{
+			auto alias_image = *image;
+			alias_image.name.value = alias_hash;
+			gfximage::dump(&alias_image);
+			minimap_info->image_hash = alias_hash;
+		}
+		else
+		{
+			ZONETOOL_WARNING("Cannot find the compass image of \"%s\"", zone_name.data());
+		}
+
 		const auto* donor_material = minimap_info->donor;
 		target::Material converted;
 		std::memcpy(&converted, donor_material, sizeof(converted));

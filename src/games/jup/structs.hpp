@@ -9102,9 +9102,10 @@ namespace zonetool::jup
 		XHash name;
 		int flags;
 		char unknownC[0x4];
-		unsigned int unknown10;
+		unsigned short numServerEvents;
+		unsigned short numClientEvents;
 		unsigned int numEvents;
-		ScriptableEventDef* events;
+		ScriptableEventDef* events; // server events first
 	}; assert_sizeof(ScriptableStateBaseDef, 0x20);
 
 	struct ScriptableStateHealthDef

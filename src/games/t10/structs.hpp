@@ -8999,9 +8999,10 @@ namespace zonetool::t10
 		std::uint64_t unknown0;
 		unsigned int unknown8;
 		char unknownC[4];
-		unsigned int unknown10;
+		unsigned short numServerEvents;
+		unsigned short numClientEvents;
 		unsigned int numEvents;
-		ScriptableEventDef* events;
+		ScriptableEventDef* events; // server events first
 		ScriptableStateType type;
 		char unknown24[4];
 		union

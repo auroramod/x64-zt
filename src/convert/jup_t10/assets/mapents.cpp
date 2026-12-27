@@ -1853,6 +1853,36 @@ namespace zonetool::jup::converter::t10::mapents
 			return converted_count ? result : nullptr;
 		}
 
+		void convert_state_events(const std::string& def_name, const ScriptableStateBaseDef& source, target::ScriptableStateDef& result,
+			utils::memory::allocator& allocator)
+		{
+			if (!source.events || !source.numEvents)
+			{
+				return;
+			}
+
+			auto* events = allocator.allocate_array<target::ScriptableEventDef>(source.numEvents);
+			for (auto i = 0u; i < source.numEvents; i++)
+			{
+				if (!convert_scriptable_event(def_name, source.events[i], events[result.numEvents], allocator))
+				{
+					continue;
+				}
+
+				result.numEvents++;
+				if (i < source.numServerEvents)
+				{
+					result.numServerEvents++;
+				}
+				else if (i - source.numServerEvents < source.numClientEvents)
+				{
+					result.numClientEvents++;
+				}
+			}
+
+			result.events = result.numEvents ? events : nullptr;
+		}
+
 		target::ScriptableStateUsableDef* convert_usable(const std::string& def_name, const ScriptableStateUsableDef& source,
 			utils::memory::allocator& allocator)
 		{
@@ -1986,10 +2016,9 @@ namespace zonetool::jup::converter::t10::mapents
 						ds.unknown0 = ss.base.name.value;
 						ds.unknown8 = ss.base.flags;
 						std::memcpy(ds.unknownC, ss.base.unknownC, sizeof(ds.unknownC));
-						ds.unknown10 = ss.base.unknown10;
 						ds.type = static_cast<target::ScriptableStateType>(ss.type);
 
-						ds.events = convert_scriptable_events(xhash_name(asset->name), ss.base.events, ss.base.numEvents, ds.numEvents, allocator);
+						convert_state_events(xhash_name(asset->name), ss.base, ds, allocator);
 
 						if (ss.type == SCRIPTABLE_STATE_HEALTH)
 						{
