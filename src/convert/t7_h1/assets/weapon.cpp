@@ -2,8 +2,14 @@
 #include "weapon.hpp"
 #include "weapon/attachment.hpp"
 #include "weapon/camo.hpp"
+#include "weapon/impact.hpp"
 #include "weapon/parts.hpp"
 #include "weapon/reticle.hpp"
+#include "weapon/shell.hpp"
+#include "weapon/sight_material.hpp"
+#include "weapon/thermal.hpp"
+#include "weapon/ui_sight.hpp"
+#include "weapon/trail.hpp"
 
 #include <h1/assets/weaponattachment.hpp>
 #include <h1/assets/weapondef.hpp>
@@ -16,32 +22,33 @@ namespace zonetool::t7::converter::h1::weapon
 		namespace stage = zonetool::t7::converter::iw7;
 
 		std::vector<const WeaponVariantDef*> weapons;
-		std::map<std::string, std::string> strings;
-
-		const char* add_string(const char* name)
-		{
-			const auto* entry = name && *name ? stage::find_asset<LocalizeEntry>(ASSET_TYPE_LOCALIZE_ENTRY, name) : nullptr;
-			if (entry && entry->value)
-			{
-				strings.emplace(name, entry->value);
-			}
-
-			return name ? name : "";
-		}
 
 		std::vector<xmodel::part> find_parts(XModel** models, const char** tags, const float (&offsets)[5][3], const float (&rotations)[5][3])
 		{
-			constexpr auto scope = 0, ads_scope = 1; // BO3 swaps them when it aims
 			std::vector<xmodel::part> parts;
-			for (auto i = 0; models && i < 5; i++)
+			for (auto i = 0; models && i < attachment::model_slots; i++)
 			{
-				if (models[i] && !(i == scope && models[ads_scope]))
+				if (models[i])
 				{
-					parts.push_back({models[i], tags && tags[i] ? tags[i] : "", {std::to_array(offsets[i]), std::to_array(rotations[i])}});
+					parts.push_back({models[i], tags && tags[i] ? tags[i] : "", {std::to_array(offsets[i]), std::to_array(rotations[i])}, attachment::find_state(models, i)});
 				}
 			}
 
 			return parts;
+		}
+
+		const char* convert_fire_rumble(const char* name)
+		{
+			const std::string_view rumble = name;
+			for (const auto* stock : {"assault_fire", "smg_fire", "sniper_fire", "heavygun_fire", "pistol_fire", "shotgun_fire"})
+			{
+				if (rumble == stock)
+				{
+					return stock;
+				}
+			}
+
+			return rumble == "lmg_fire" ? "heavygun_fire" : rumble == "assault_fire_semi" ? "assault_fire" : "";
 		}
 
 		target::weapFireType_t convert_fire_type(const WeaponDef* def)
@@ -52,14 +59,19 @@ namespace zonetool::t7::converter::h1::weapon
 				return target::WEAPON_FIRETYPE_FULLAUTO;
 			case WEAPON_FIRETYPE_SINGLESHOT:
 				return target::WEAPON_FIRETYPE_SINGLESHOT;
-			case WEAPON_FIRETYPE_BURSTFIRE:
 			case WEAPON_FIRETYPE_AUTOBURSTFIRE:
+				ZONETOOL_WARNING("Bursts as long as the trigger is held need the client: H1 fires one burst");
+				[[fallthrough]];
+			case WEAPON_FIRETYPE_BURSTFIRE:
 				switch (def->burstCount)
 				{
 				case 2: return target::WEAPON_FIRETYPE_BURSTFIRE2;
 				case 3: return target::WEAPON_FIRETYPE_BURSTFIRE3;
 				case 4: return target::WEAPON_FIRETYPE_BURSTFIRE4;
 				case 5: return target::WEAPON_FIRETYPE_BURSTFIRE5;
+				case 6:
+					ZONETOOL_WARNING("Bursts of 6 shots need the client: H1 fires 5");
+					return target::WEAPON_FIRETYPE_BURSTFIRE5;
 				default: throw std::runtime_error(std::format("H1 has no burst of {} shots", def->burstCount));
 				}
 			default:
@@ -76,7 +88,12 @@ namespace zonetool::t7::converter::h1::weapon
 			case IMPACT_TYPE_BULLET_AP: return target::IMPACT_TYPE_BULLET_AP;
 			case IMPACT_TYPE_BULLET_EXPLODE: return target::IMPACT_TYPE_BULLET_EXPLODE;
 			case IMPACT_TYPE_SHOTGUN: return target::IMPACT_TYPE_SHOTGUN;
-			case IMPACT_TYPE_SHOTGUN_EXPLODE: return target::IMPACT_TYPE_SHOTGUN_EXPLODE;
+			case IMPACT_TYPE_GRENADE_BOUNCE: return target::IMPACT_TYPE_GRENADE_BOUNCE;
+			case IMPACT_TYPE_GRENADE_EXPLODE:
+			case IMPACT_TYPE_RIFLE_GRENADE: return target::IMPACT_TYPE_GRENADE_EXPLODE;
+			case IMPACT_TYPE_ROCKET_EXPLODE:
+			case IMPACT_TYPE_ROCKET_EXPLODE_XTREME: return target::IMPACT_TYPE_ROCKET_EXPLODE;
+			case IMPACT_TYPE_PROJECTILE_DUD: return target::IMPACT_TYPE_PROJECTILE_DUD;
 			default: return target::IMPACT_TYPE_NONE;
 			}
 		}
@@ -114,6 +131,12 @@ namespace zonetool::t7::converter::h1::weapon
 			COPY(fuseTime);
 			COPY(aiFuseTime);
 #undef COPY
+			if (timers.fireDelay >= timers.fireTime)
+			{
+				ZONETOOL_WARNING("Weapon \"%s\" charges %d ms before the shot, H1 fires at once", asset->name, timers.fireDelay);
+				timers.fireDelay = 0;
+			}
+
 			timers.reloadTime = asset->reloadTime;
 			timers.reloadEmptyTime = asset->reloadEmptyTime;
 			timers.altRaiseTime = asset->altRaiseTime;
@@ -150,12 +173,22 @@ namespace zonetool::t7::converter::h1::weapon
 
 		void convert_sounds(const WeaponDef* def, const class_values& values, target::WeaponDef* result, utils::memory::allocator& allocator)
 		{
-			const auto* shot = def->fireSound && *def->fireSound ? def->fireSound : def->killcamStartFireSound;
-			const auto* shot_player = def->fireSoundPlayer && *def->fireSoundPlayer ? def->fireSoundPlayer : def->killcamStartFireSoundPlayer;
-			result->fireSound = convert_sound(shot, allocator);
-			result->fireSoundPlayer = convert_sound(shot_player, allocator);
-			result->fireLastSound = convert_sound(def->lastShotSound, allocator);
-			result->fireLastSoundPlayer = convert_sound(def->lastShotSoundPlayer, allocator);
+			const auto gun_shot = find_shot_sounds(def);
+			const auto shot = convert_shot_sounds(gun_shot, gun_shot, values);
+			result->fireSound = make_sound(shot.world, allocator);
+			result->fireSoundPlayer = make_sound(shot.player, allocator);
+			const auto last_shot = convert_shot_sounds({def->lastShotSound ? def->lastShotSound : "", def->lastShotSoundPlayer ? def->lastShotSoundPlayer : ""}, gun_shot, values);
+			result->fireLastSound = make_sound(last_shot.world, allocator);
+			result->fireLastSoundPlayer = make_sound(last_shot.player, allocator);
+			const auto decay = convert_shot_sounds({def->loopFireEndSound ? def->loopFireEndSound : "", def->loopFireEndSoundPlayer ? def->loopFireEndSoundPlayer : ""}, gun_shot, values);
+			result->fireStopSound = make_sound(decay.world, allocator); // the client plays it, H1 only for beams (1.4 0x1400B0BA0)
+			result->fireStopSoundPlayer = make_sound(decay.player, allocator);
+			if (def->crackSoundRange > 0.0f)
+			{
+				result->missileConeSoundAlias = convert_sound(def->crackSound, allocator); // the client plays it in the cone of the shot
+				result->missileConeSoundHeight = def->crackSoundRange;
+				result->missileConeSoundRadiusAtBase = def->crackSoundRange * std::tan(def->crackSoundAngle * std::numbers::pi_v<float> / 180.0f);
+			}
 #define CONVERT_SOUND(__name__) result->__name__ = convert_sound(def->__name__, allocator);
 			CONVERT_SOUND(emptyFireSound);
 			CONVERT_SOUND(emptyFireSoundPlayer);
@@ -184,15 +217,61 @@ namespace zonetool::t7::converter::h1::weapon
 
 		void convert_effects(const WeaponDef* def, target::WeaponDef* result, utils::memory::allocator& allocator)
 		{
-#define CONVERT_EFFECT(__name__) result->__name__ = convert_effect(def->__name__, allocator);
-			CONVERT_EFFECT(viewFlashEffect);
-			CONVERT_EFFECT(worldFlashEffect);
-			CONVERT_EFFECT(viewShellEjectEffect);
-			CONVERT_EFFECT(worldShellEjectEffect);
-			CONVERT_EFFECT(viewLastShotEjectEffect);
-			CONVERT_EFFECT(worldLastShotEjectEffect);
-#undef CONVERT_EFFECT
+			result->viewFlashEffect = trail::convert_flash(def->viewFlashEffect, def->tracerType, allocator);
+			result->worldFlashEffect = trail::convert_flash(def->worldFlashEffect, def->tracerType, allocator);
+			result->viewShellEjectEffect = shell::convert(def->viewShellEjectEffect, def->shellCasingPlayer, allocator);
+			result->worldShellEjectEffect = shell::convert(def->worldShellEjectEffect, def->shellCasing, allocator);
+			result->viewLastShotEjectEffect = shell::convert(def->viewLastShotEjectEffect, def->shellCasingPlayer, allocator);
+			result->worldLastShotEjectEffect = shell::convert(def->worldLastShotEjectEffect, def->shellCasing, allocator);
 			result->tracerType = convert_tracer(def->tracerType, allocator);
+			convert_tracer(def->enemyTracerType, allocator); // the client finds it by its name
+		}
+
+		target::weapProjExposion_t convert_explosion_type(const int type)
+		{
+			switch (type)
+			{
+			case 1: return target::WEAPPROJEXP_GRENADE;
+			case 2: return target::WEAPPROJEXP_ROCKET;
+			default: return target::WEAPPROJEXP_NONE;
+			}
+		}
+
+		void convert_projectile(const WeaponDef* def, target::WeaponDef* result, utils::memory::allocator& allocator)
+		{
+			if (def->requireLockonToFire)
+			{
+				throw std::runtime_error("it fires at locked targets only");
+			}
+
+			const auto model = [&](const XModel* asset) { return asset ? convert_model(asset, allocator) : nullptr; };
+			result->weapType = target::WEAPTYPE_PROJECTILE;
+			result->projectileModel = model(def->projectileModel);
+			result->rocketModel = model(def->rocketModel);
+			result->projExplosion = convert_explosion_type(def->projExplosionType);
+			result->explosionRadius = def->explosionRadius;
+			result->explosionRadiusMin = def->explosionRadiusMin;
+			result->explosionInnerDamage = def->explosionInnerDamage;
+			result->explosionOuterDamage = def->explosionOuterDamage;
+			result->projectileSpeed = def->projectileSpeed;
+			result->projectileSpeedUp = def->projectileSpeedUp;
+			result->projectileSpeedForward = def->projectileSpeedForward;
+			result->projectileActivateDist = def->projectileActivateDist;
+			result->projectileCurvature = def->projectileCurvature;
+			result->projIgnitionDelay = def->projIgnitionDelay;
+			result->projImpactExplode = def->projImpactExplode;
+			result->projExplosionEffectForceNormalUp = def->projExplosionEffectForceNormalUp;
+			result->projLifetime = 5.0f; // stock RPG
+			result->explodeCount = 1;
+			std::ranges::fill(result->projectileColor, 1.0f);
+			result->projTrailEffect = convert_effect(def->projTrailEffect, allocator);
+			result->projExplosionEffect = convert_effect(def->projExplosionEffect, allocator);
+			result->projDudEffect = convert_effect(def->projDudEffect, allocator);
+			result->projIgnitionEffect = convert_effect(def->projIgnitionEffect, allocator);
+			result->projExplosionSound = convert_sound(def->projExplosionSound, allocator);
+			result->projDudSound = convert_sound(def->projDudSound, allocator);
+			result->projIgnitionSound = convert_sound(def->projIgnitionSound, allocator);
+			result->projectileSound = convert_sound(def->projectileSound, allocator);
 		}
 
 		void convert_notetracks(const char* name, const std::vector<std::string>& sounds, target::WeaponDef* result, utils::memory::allocator& allocator)
@@ -361,7 +440,6 @@ namespace zonetool::t7::converter::h1::weapon
 			COPY(boltAction);
 			COPY(aimDownSight);
 			COPY(rechamberWhileAds);
-			COPY(clipOnly);
 			COPY(noAdsWhenMagEmpty);
 			COPY(suppressAmmoReserveDisplay);
 			COPY(noPartialReload);
@@ -384,6 +462,7 @@ namespace zonetool::t7::converter::h1::weapon
 
 			const auto clips = def->ammoCountClipRelative ? asset->clipSize : 1;
 			result->clipSize = asset->clipSize;
+			result->clipOnly = def->clipOnly && !(asset->szXAnims && asset->szXAnims[WEAP_ANIM_RELOAD]); // lmg_infinite prints its rounds in BO3
 			result->startAmmo = def->startAmmo * clips;
 			result->maxAmmo = def->maxAmmo * clips;
 			result->ammoDropStockMin = def->dropAmmoMin * clips;
@@ -467,13 +546,62 @@ namespace zonetool::t7::converter::h1::weapon
 			result->fU_3604[2] = 0.59f;
 		}
 
+		anim_set find_anims(const WeaponVariantDef* asset)
+		{
+			const auto* ads_up = asset->szXAnims && asset->szXAnims[WEAP_ANIM_ADS_UP] ? stage::find_asset<XAnimParts>(ASSET_TYPE_XANIMPARTS, asset->szXAnims[WEAP_ANIM_ADS_UP]) : nullptr;
+			return {.hip = view_anim::find_hip(ads_up)};
+		}
+
+		const WeaponVariantDef* find_variant(const WeaponVariantDef* asset, const std::string_view part, const std::string_view new_part)
+		{
+			std::string name = asset->name;
+			const auto place = name.rfind(part);
+			if (place == std::string::npos)
+			{
+				return nullptr;
+			}
+
+			name.replace(place, part.size(), new_part);
+			const auto* variant = stage::find_asset<WeaponVariantDef>(ASSET_TYPE_WEAPON, name.data());
+			return variant && variant->weapDef && variant->szXAnims ? variant : nullptr;
+		}
+
+		void convert_dual_wield(const WeaponVariantDef* asset, const class_values& values, target::WeaponDef* result, anim_set& anims, utils::memory::allocator& allocator)
+		{
+			const auto* dual = find_dual_wield(asset);
+			convert_timers(dual ? dual : asset, result->akimboStateTimers);
+			result->noDualWield = !dual;
+			if (!dual)
+			{
+				result->szXAnimsRightHanded = allocator.allocate_array<target::XAnimParts*>(target::NUM_WEAP_ANIMS);
+				result->szXAnimsLeftHanded = allocator.allocate_array<target::XAnimParts*>(target::NUM_WEAP_ANIMS);
+				return;
+			}
+
+			const auto* left = find_variant(dual, "_dw", "_lh");
+			auto dual_anims = find_anims(dual);
+			dual_anims.shown = view_anim::hands::right;
+			result->szXAnimsRightHanded = convert_anims(dual->szXAnims, values, dual_anims, allocator);
+			dual_anims.shown = view_anim::hands::left;
+			result->szXAnimsLeftHanded = convert_anims(left ? left->szXAnims : dual->szXAnims, values, dual_anims, allocator);
+			result->fireAnimLengthAkimbo = get_anim_length(dual->szXAnims[WEAP_ANIM_FIRE]);
+			result->akimboStateTimers.reloadTimeDualWield = dual->reloadTime;
+			for (const auto& sound : dual_anims.sounds)
+			{
+				if (std::ranges::find(anims.sounds, sound) == anims.sounds.end())
+				{
+					anims.sounds.emplace_back(sound);
+				}
+			}
+		}
+
 		target::WeaponDef* convert(const WeaponVariantDef* asset, const std::string& name, anim_set& anims, utils::memory::allocator& allocator)
 		{
 			const auto* def = asset->weapDef;
 			const auto& values = get_class_values(def);
 			auto* result = allocator.allocate<target::WeaponDef>();
 			result->szInternalName = allocator.duplicate_string(name);
-			result->szDisplayName = add_string(asset->displayName);
+			result->szDisplayName = asset->displayName ? asset->displayName : "";
 			for (auto* text : {&result->szAltWeaponName, &result->lobWorldModelName, &result->szAdsrBaseSetting, &result->szAmmoName, &result->szSharedAmmoCapName,
 				&result->szUseHintString, &result->dropHintString, &result->szScript, &result->projectileName, &result->fireMedRumble, &result->fireHighRumble,
 				&result->turretBarrelSpinRumble, &result->accuracyGraphName[0], &result->accuracyGraphName[1]})
@@ -484,10 +612,11 @@ namespace zonetool::t7::converter::h1::weapon
 			const auto view_parts = find_parts(asset->attachViewModel, asset->attachViewModelTag, asset->attachViewModelOffset, asset->attachViewModelRotation);
 			const auto world_parts = find_parts(asset->attachWorldModel, asset->attachWorldModelTag, asset->attachWorldModelOffset, asset->attachWorldModelRotation);
 			const auto hidden_bones = attachment::find_hidden_bones(asset);
+			const auto tag_groups = attachment::find_tag_groups(asset);
 			result->gunModel = allocator.allocate_array<target::XModel*>(2);
-			result->gunModel[0] = convert_model(name + "_view", def->gunModel, {view_parts, {}, hidden_bones}, def->camo, allocator);
+			result->gunModel[0] = convert_model(name + "_view", def->gunModel, {.parts = view_parts, .hidden_bones = hidden_bones, .tag_groups = tag_groups}, def->camo, allocator);
 			result->worldModel = allocator.allocate_array<target::XModel*>(2);
-			result->worldModel[0] = convert_model(name + "_world", def->worldModel, {world_parts, {}, hidden_bones}, def->camo, allocator);
+			result->worldModel[0] = convert_model(name + "_world", def->worldModel, {.parts = world_parts, .hidden_bones = hidden_bones, .tag_groups = tag_groups}, def->camo, allocator);
 			if (!result->gunModel[0] || !result->worldModel[0])
 			{
 				throw std::runtime_error("its models are not converted");
@@ -504,12 +633,10 @@ namespace zonetool::t7::converter::h1::weapon
 			}
 
 			result->szXAnims = convert_anims(asset->szXAnims, values, anims, allocator);
-			result->szXAnimsRightHanded = allocator.allocate_array<target::XAnimParts*>(target::NUM_WEAP_ANIMS);
-			result->szXAnimsLeftHanded = allocator.allocate_array<target::XAnimParts*>(target::NUM_WEAP_ANIMS);
 			result->fireAnimLength = asset->szXAnims ? get_anim_length(asset->szXAnims[WEAP_ANIM_FIRE]) : 0;
 			result->fireAnimLengthAkimbo = result->fireAnimLength;
 			convert_timers(asset, result->stateTimers);
-			convert_timers(asset, result->akimboStateTimers);
+			convert_dual_wield(asset, values, result, anims, allocator);
 
 			result->hideTags = allocator.allocate_array<target::scr_string_t>(32);
 			for (auto i = 0; asset->hideTags && i < 32; i++)
@@ -530,7 +657,7 @@ namespace zonetool::t7::converter::h1::weapon
 			result->meleeImpactRumble = "defaultweapon_melee";
 			if (def->fireRumble && def->fireRumble->name)
 			{
-				result->fireRumble = def->fireRumble->name == "lmg_fire"sv ? "heavygun_fire" : def->fireRumble->name;
+				result->fireRumble = convert_fire_rumble(def->fireRumble->name);
 			}
 
 			set_stock_values(values, result);
@@ -543,20 +670,25 @@ namespace zonetool::t7::converter::h1::weapon
 			convert_damage(def, result, allocator);
 			convert_sounds(def, values, result, allocator);
 			convert_effects(def, result, allocator);
+			if (def->weaponType == WEAPTYPE_PROJECTILE)
+			{
+				convert_projectile(def, result, allocator);
+			}
+
 			return result;
 		}
 
 		void dump(const WeaponVariantDef* asset)
 		{
-			if (asset->weapDef->weaponType != WEAPTYPE_BULLET)
+			if (asset->weapDef->weaponType != WEAPTYPE_BULLET && asset->weapDef->weaponType != WEAPTYPE_PROJECTILE)
 			{
 				throw std::runtime_error(std::format("weapon type {} is not supported", static_cast<int>(asset->weapDef->weaponType)));
 			}
 
+			ui_sight::set_widget(asset->weapDef->reticleWidget);
 			utils::memory::allocator allocator;
 			const auto name = get_name(asset);
-			const auto* ads_up = asset->szXAnims && asset->szXAnims[WEAP_ANIM_ADS_UP] ? stage::find_asset<XAnimParts>(ASSET_TYPE_XANIMPARTS, asset->szXAnims[WEAP_ANIM_ADS_UP]) : nullptr;
-			anim_set anims{.hip = view_anim::find_hip(ads_up)};
+			auto anims = find_anims(asset);
 			auto* converted = convert(asset, name, anims, allocator);
 			const auto attachments = attachment::convert(asset, converted, anims, allocator);
 			converted->numAttachments = static_cast<unsigned char>(attachments.size());
@@ -567,8 +699,25 @@ namespace zonetool::t7::converter::h1::weapon
 			add_csv_row("weapon", name);
 		}
 
-		void dump_strings(const std::string& zone)
+		void dump_strings(const std::string& zone) // before the weapons, which refer to them
 		{
+			std::set<std::string> names;
+			for (const auto* asset : weapons)
+			{
+				names.emplace(asset->displayName ? asset->displayName : "");
+				names.merge(attachment::find_display_names(asset));
+			}
+
+			std::map<std::string, std::string> strings;
+			for (const auto& name : names)
+			{
+				const auto* entry = name.empty() ? nullptr : stage::find_asset<LocalizeEntry>(ASSET_TYPE_LOCALIZE_ENTRY, utils::string::to_upper(name).data());
+				if (entry && entry->value)
+				{
+					strings.emplace(name, entry->value);
+				}
+			}
+
 			if (strings.empty())
 			{
 				return;
@@ -591,6 +740,12 @@ namespace zonetool::t7::converter::h1::weapon
 		return std::format("h2_t7{}_mp", gun); // H1 takes attachments for its known prefixes only
 	}
 
+	const WeaponVariantDef* find_dual_wield(const WeaponVariantDef* asset)
+	{
+		constexpr std::string_view mode = "_mp";
+		return std::string_view(asset->name).ends_with(mode) ? find_variant(asset, mode, "_dw_mp") : nullptr;
+	}
+
 	void add(const WeaponVariantDef* asset)
 	{
 		if (asset && asset->name && asset->name[0] != ',' && asset->weapDef)
@@ -606,6 +761,7 @@ namespace zonetool::t7::converter::h1::weapon
 
 	void dump(const std::string& zone)
 	{
+		dump_strings(weapons.empty() ? zone : get_name(weapons.front())); // one file for each dumpasset
 		auto converted = 0u;
 		for (const auto* asset : weapons)
 		{
@@ -621,11 +777,13 @@ namespace zonetool::t7::converter::h1::weapon
 		}
 
 		ZONETOOL_INFO("Weapons: %u of %zu converted", converted, weapons.size());
-		dump_strings(zone);
 		view_anim::finish();
 		camo::finish();
 		reticle::finish();
+		thermal::finish();
+		ui_sight::finish();
+		sight_material::finish();
+		impact::dump();
 		weapons.clear();
-		strings.clear();
 	}
 }

@@ -300,7 +300,9 @@ namespace zonetool::t7
 		const char* unknown60;
 		std::uint32_t flags;
 		std::uint32_t curveFlags; // 6 bits each: dry max at 2, wet max, dry min, wet min
-		char unknown70[0x2C];
+		std::uint32_t unknown70;
+		std::uint32_t contexts[4][2]; // type and value
+		char unknown94[8];
 		float reverbSend;
 		float centerSend;
 		float volMin;
@@ -3463,6 +3465,7 @@ namespace zonetool::t7
 		WEAPCLASS_PISTOL = 4,
 		WEAPCLASS_GRENADE = 5,
 		WEAPCLASS_ROCKETLAUNCHER = 6,
+		WEAPCLASS_PISTOL_SPREAD = 13,
 	};
 
 	enum playerAnimType_t : std::int32_t
@@ -3478,7 +3481,16 @@ namespace zonetool::t7
 		IMPACT_TYPE_BULLET_AP = 3,
 		IMPACT_TYPE_BULLET_EXPLODE = 4,
 		IMPACT_TYPE_SHOTGUN = 5,
-		IMPACT_TYPE_SHOTGUN_EXPLODE = 6,
+		IMPACT_TYPE_GRENADE_BOUNCE = 6,
+		IMPACT_TYPE_GRENADE_EXPLODE = 7,
+		IMPACT_TYPE_RIFLE_GRENADE = 8,
+		IMPACT_TYPE_ROCKET_EXPLODE = 9,
+		IMPACT_TYPE_ROCKET_EXPLODE_XTREME = 10,
+		IMPACT_TYPE_PROJECTILE_DUD = 11,
+		IMPACT_TYPE_MORTAR_SHELL = 12,
+		IMPACT_TYPE_TANK_SHELL = 13,
+		IMPACT_TYPE_BOLT = 14,
+		IMPACT_TYPE_BLADE = 15,
 	};
 
 	enum weapFireType_t : std::int32_t
@@ -3810,7 +3822,10 @@ namespace zonetool::t7
 		const char* holdFireSoundPlayer;
 		const char* chargeShotMaxSound;
 		const char* chargeShotMaxSoundPlayer;
-		char unknown468[0x68];
+		float crackSoundRange;
+		float crackSoundAngle;
+		float whizbyRange;
+		char unknown474[0x5C];
 		TagFxSet* tagFXFirstPersonOn;
 		TagFxSet* tagFXFirstPersonOnAlt;
 		TagFxSet* tagFXFirstPersonLoop;
@@ -6183,13 +6198,13 @@ namespace zonetool::t7
 		float speed;
 		float beamLength;
 		float beamWidth;
-		float tailRadius;
-		float unknown2C;
 		float screwRadius;
 		float screwDist;
-		float fadeTime;
-		float fadeScale;
+		float fadeTime; // 0x142470AC4
+		float fadeScale; // of the width at the end
 		float texRepeatRate;
+		int unknown3C;
+		float unknown40;
 		float colors[5][4];
 		char unknown94[0x4];
 	};
@@ -6670,6 +6685,19 @@ namespace zonetool::t7
 		float points[8][2];
 	};
 
+	struct SndPan
+	{
+		char name[0x40];
+		std::uint32_t id;
+		float front;
+		float back;
+		float surround;
+		float center;
+		float lfe;
+		float left;
+		float right;
+	}; static_assert(sizeof(SndPan) == 0x60);
+
 	struct SndDriverGlobals
 	{
 		const char* name;
@@ -6679,9 +6707,9 @@ namespace zonetool::t7
 		std::uint32_t curveCount;
 		char unknown1C[4];
 		SndCurve* curves;
-		std::uint32_t unknown30Count;
+		std::uint32_t panCount;
 		char unknown2C[4];
-		std::uint8_t* unknown30;
+		SndPan* pans;
 		std::uint32_t unknown40Count;
 		char unknown3C[4];
 		std::uint8_t* unknown40;

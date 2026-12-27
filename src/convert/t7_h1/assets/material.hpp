@@ -35,6 +35,7 @@ namespace zonetool::t7::converter::h1::material
 	void clear_effects();
 	const MaterialTextureDef* find_texture(const Material* asset, const std::string& name);
 	std::string use_image(const MaterialTextureDef* def);
+	std::string use_image(const GfxImage* image); // "" when H1 cannot create it
 	std::string use_reversed_image(const MaterialTextureDef* def, std::uint32_t columns, std::uint32_t rows);
 	std::uint8_t find_sampler_state(const Material* asset, const std::string& sampler);
 	bool is_srgb_image(const MaterialTextureDef* def);
@@ -49,6 +50,7 @@ namespace zonetool::t7::converter::h1::material
 	void set_dumped(const std::string& name); // another converter writes it
 	void use_invisible(const std::string& name);
 	bool use_weapon(const Material* asset, const std::string& name, const weapon_values& values);
+	bool use_camo_pattern(const Material* asset, const std::string& name, const weapon_values& values); // the pattern comes from the camo row
 	bool use_over_gun(const Material* asset, const std::string& name, const weapon_values& values); // the client fills the gun's own textures in
 	void use_scene_glow(); // no map gives the exposure of the scene
 	void finish();

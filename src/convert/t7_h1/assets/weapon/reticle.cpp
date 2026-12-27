@@ -44,10 +44,13 @@ namespace zonetool::t7::converter::h1::reticle
 		{
 			for (const auto* buffer : buffers)
 			{
-				if (buffer && buffer->deviceSlot == 0 && buffer->data.loadDef.initData && buffer->data.loadDef.initDataSize >= values_offset + sizeof(values))
+				if (buffer && buffer->deviceSlot == 0 && buffer->data.loadDef.initData && buffer->data.loadDef.initDataSize >= values_offset + offsetof(values, multiplier))
 				{
 					values result{};
-					std::memcpy(&result, reinterpret_cast<const char*>(buffer->data.loadDef.initData) + values_offset, sizeof(result));
+					const auto is_whole = buffer->data.loadDef.initDataSize >= values_offset + sizeof(values);
+					std::memcpy(&result, reinterpret_cast<const char*>(buffer->data.loadDef.initData) + values_offset, is_whole ? sizeof(result) : offsetof(values, multiplier));
+					result.multiplier = is_whole ? result.multiplier : 1.0f; // reticle_dynamic has none
+					result.glow_multiplier = is_whole ? result.glow_multiplier : 1.0f;
 					return result;
 				}
 			}
@@ -96,9 +99,9 @@ namespace zonetool::t7::converter::h1::reticle
 			auto peak = 0.0f;
 			std::vector<float> texels;
 			texels.reserve(static_cast<std::size_t>(image->width) * image->height * 4);
-			for (auto y = 0u; y < image->height; y++)
+			for (auto x = 0u; x < image->width; x++) // H1 swaps the axes (reflexsight.hlsl)
 			{
-				for (auto x = 0u; x < image->width; x++)
+				for (auto y = 0u; y < image->height; y++)
 				{
 					float texel[4]{};
 					image->fetch(0, x, y, texel);
@@ -114,7 +117,7 @@ namespace zonetool::t7::converter::h1::reticle
 				texels[i] = i % 4 == 3 ? 1.0f : texels[i] / peak;
 			}
 
-			return gfximage::dump_rgba(name, image->width, image->height, texels, DXGI_FORMAT_BC6H_UF16, target::TS_COLOR_MAP, false);
+			return gfximage::dump_rgba(name, image->height, image->width, texels, DXGI_FORMAT_BC6H_UF16, target::TS_COLOR_MAP, false);
 		}
 
 		std::optional<std::string> dump_white(const std::string& name)

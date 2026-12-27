@@ -13,26 +13,48 @@ namespace zonetool::t7::converter::h1::sound
 	{
 		std::map<std::string, alias::sound_list> wanted;
 
-		std::optional<played_sound> want(const std::string& alias, const std::optional<iw7::sound::played_sound>& played)
+		std::optional<played_sound> want(const std::string& alias, const std::optional<iw7::sound::played_sound>& played,
+			const std::optional<alias::weapon_mix>& mix = {})
 		{
 			if (!played)
 			{
 				return {};
 			}
 
-			wanted.try_emplace(played->name, played->name, utils::string::to_lower(alias), played->loop);
+			wanted.try_emplace(played->name, played->name, utils::string::to_lower(alias), played->loop, mix);
 			return played_sound{played->name, played->loop, played->range};
+		}
+
+		std::optional<played_sound> use_mixed(const std::string& alias, const bool loop, const std::optional<alias::weapon_mix>& mix)
+		{
+			const auto played = alias.empty() || !alias::has_variant(alias) ? std::nullopt : iw7::sound::use(alias, loop);
+			return want(alias, played, mix);
 		}
 	}
 
 	std::optional<played_sound> use(const std::string& alias, const bool loop)
 	{
-		return want(alias, alias.empty() ? std::nullopt : iw7::sound::use(alias, loop));
+		return use_mixed(alias, loop, {});
 	}
 
 	std::string use_once(const std::string& alias)
 	{
 		const auto played = want(alias, alias.empty() ? std::nullopt : iw7::sound::use_once(alias));
+		return played ? played->name : "";
+	}
+
+	std::string use_shot(const std::string& alias, const std::string& gun_shot, const float volume)
+	{
+		const auto loudest = alias::find_loudest(gun_shot);
+		const auto played = use_mixed(alias, false, alias::weapon_mix{alias::weapon_layer::shot, loudest > 0.0f ? volume / loudest : 0.0f});
+		return played ? played->name : "";
+	}
+
+	std::string use_foley(const std::string& alias)
+	{
+		constexpr auto magazine_level = 0.0708f; // -23 dB, all BO3 guns
+		constexpr auto magazine_volume = 0.398f; // all stock guns
+		const auto played = use_mixed(alias, false, alias::weapon_mix{alias::weapon_layer::foley, magazine_volume / magazine_level});
 		return played ? played->name : "";
 	}
 
@@ -69,7 +91,7 @@ namespace zonetool::t7::converter::h1::sound
 		{
 			const auto sound = next->second;
 			done.insert(sound.name);
-			dumped += alias::dump(sound, [](const std::string& secondary) { return use(secondary, false).has_value(); });
+			dumped += alias::dump(sound, [&](const std::string& secondary) { return use_mixed(secondary, false, sound.mix).has_value(); });
 			next = std::ranges::find_if(wanted, [&](const auto& entry) { return !done.contains(entry.first); });
 		}
 

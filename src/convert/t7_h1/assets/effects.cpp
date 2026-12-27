@@ -419,7 +419,8 @@ namespace zonetool::t7::converter::h1::effects
 		const auto* asset = find_effect(name);
 		if (!asset)
 		{
-			return "";
+			const auto added = name ? names.find({name, {}}) : names.end(); // add()
+			return added != names.end() ? added->second : "";
 		}
 
 		const auto found = find_variant(asset, variant);
@@ -427,6 +428,17 @@ namespace zonetool::t7::converter::h1::effects
 		if (added)
 		{
 			waiting.emplace_back(asset, found);
+		}
+
+		return entry->second;
+	}
+
+	std::string add(const FxEffectDef* asset)
+	{
+		const auto [entry, added] = names.try_emplace({asset->name, {}}, make_name(asset->name, {}));
+		if (added)
+		{
+			dump_effect(asset, {});
 		}
 
 		return entry->second;

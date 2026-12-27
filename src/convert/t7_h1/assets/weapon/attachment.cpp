@@ -1,6 +1,9 @@
 #include <std_include.hpp>
 #include "attachment.hpp"
+#include "thermal.hpp"
+#include "trail.hpp"
 #include "../sound.hpp"
+#include "../weapon.hpp"
 
 #include <h1/assets/weaponattachment.hpp>
 #include <t7_iw7/map_common.hpp>
@@ -14,7 +17,7 @@ namespace zonetool::t7::converter::h1::attachment
 		constexpr auto max_attachments = 64;
 		constexpr auto max_uniques = 128;
 		constexpr auto max_tags = 32;
-		constexpr auto model_slots = 5;
+		constexpr auto max_changed_tags = 4;
 		constexpr auto clip_slot = 4;
 		constexpr auto attachment_optic = 1;
 		constexpr auto attachment_underbarrel = 2;
@@ -24,6 +27,7 @@ namespace zonetool::t7::converter::h1::attachment
 			const WeaponAttachment* asset;
 			const WeaponAttachmentUnique* unique;
 			const WeaponAttachmentUnique* none;
+			const TracerDef* tracer;
 		};
 
 		template <typename T>
@@ -79,7 +83,9 @@ namespace zonetool::t7::converter::h1::attachment
 					const auto* model = is_replaced ? find_loaded(ASSET_TYPE_XMODEL, models[slot]) : nullptr;
 					for (auto i = 0; model && i < model->numBones; i++)
 					{
-						names.emplace(SL_ConvertToString(static_cast<std::uint32_t>(model->boneNames[i])));
+						const auto state = i == 0 ? find_state(models, slot) : xmodel::skeleton::shown::always;
+						names.emplace(state == xmodel::skeleton::shown::hip ? xmodel::skeleton::hip_bone : state == xmodel::skeleton::shown::ads ? xmodel::skeleton::ads_bone
+							: SL_ConvertToString(static_cast<std::uint32_t>(model->boneNames[i])));
 					}
 				}
 			}
@@ -87,9 +93,25 @@ namespace zonetool::t7::converter::h1::attachment
 			return names;
 		}
 
+		std::set<std::string> find_changed_tags(const WeaponVariantDef* weapon, const WeaponAttachmentUnique* unique)
+		{
+			auto tags = get_tags(unique->hideTags ? unique->hideTags : weapon->hideTags);
+			tags.merge(find_replaced_bones(weapon, unique));
+			return tags;
+		}
+
+		std::string get_group_name(const std::string& attachment)
+		{
+			return "tag_" + attachment;
+		}
+
+		bool needs_tag_group(const std::set<std::string>& tags, const std::set<std::string>& other)
+		{
+			return std::ranges::count_if(tags, [&](const std::string& tag) { return !other.contains(tag); }) > max_changed_tags;
+		}
+
 		target::scr_string_t* make_tags(const std::string& name, const std::set<std::string>& tags, const std::set<std::string>& other, utils::memory::allocator& allocator)
 		{
-			constexpr auto max_changed_tags = 4u;
 			auto* result = allocator.allocate_array<target::scr_string_t>(max_changed_tags);
 			auto count = 0u;
 			for (const auto& tag : tags)
@@ -252,22 +274,19 @@ namespace zonetool::t7::converter::h1::attachment
 			}
 		}
 
-		void convert_sounds(const gun_attachment& gun, field_list& fields)
+		void convert_sounds(const WeaponDef* def, const gun_attachment& gun, field_list& fields)
 		{
-			const auto set = [&](const std::size_t offset, const char* WeaponAttachmentUnique::* sound, const char* WeaponAttachmentUnique::* killcam_sound)
+			const auto shot = weapon::convert_shot_sounds(weapon::find_shot_sounds(gun.unique, gun.none), weapon::find_shot_sounds(def), weapon::get_class_values(def));
+			const auto set = [&](const std::size_t offset, const std::string& name)
 			{
-				const std::string_view shot = gun.unique->*sound ? gun.unique->*sound : "";
-				const std::string_view killcam = gun.unique->*killcam_sound ? gun.unique->*killcam_sound : "";
-				const auto unchanged = gun.none && gun.none->*sound && shot == gun.none->*sound;
-				const std::string alias(shot.empty() || unchanged ? killcam : shot);
-				if (const auto name = sound::use(alias); !name.empty())
+				if (!name.empty())
 				{
 					fields.set(target::WAFIELD_TYPE_SOUND, offset, name);
 				}
 			};
 
-			set(OFFSET(fireSound), &WeaponAttachmentUnique::fireSound, &WeaponAttachmentUnique::killcamStartFireSound);
-			set(OFFSET(fireSoundPlayer), &WeaponAttachmentUnique::fireSoundPlayer, &WeaponAttachmentUnique::killcamStartFireSoundPlayer);
+			set(OFFSET(fireSound), shot.world);
+			set(OFFSET(fireSoundPlayer), shot.player);
 		}
 
 		void convert_effects(const gun_attachment& gun, field_list& fields, utils::memory::allocator& allocator)
@@ -281,7 +300,7 @@ namespace zonetool::t7::converter::h1::attachment
 					return;
 				}
 
-				if (const auto* converted = weapon::convert_effect(asset, allocator))
+				if (const auto* converted = weapon::trail::convert_flash(asset, gun.tracer, allocator))
 				{
 					fields.set(target::WAFIELD_TYPE_FX, offset, converted->name);
 				}
@@ -309,6 +328,23 @@ namespace zonetool::t7::converter::h1::attachment
 			}
 		}
 
+		void convert_thermal(const gun_attachment& gun, field_list& fields)
+		{
+			const auto shows_heat = [](const CosmeticVariantModel& entry) { return thermal::has_screen(entry.model) || thermal::has_screen(entry.modelAds); };
+			if (std::ranges::any_of(gun.unique->cosmetics[0].viewModels, shows_heat))
+			{
+				fields.set(target::WAFIELD_TYPE_BOOL, OFFSET(thermalScope), 1.0f);
+			}
+		}
+
+		void set_dual_wield(field_list& fields)
+		{
+			fields.set(target::WAFIELD_TYPE_INT, OFFSET(ammoCounterClip), static_cast<float>(target::AMMO_COUNTER_CLIP_SHOTGUN)); // as HMW
+			fields.set(target::WAFIELD_TYPE_FLOAT, OFFSET(dualWieldViewModelOffset), 0.0f);
+			fields.set(target::WAFIELD_TYPE_BOOL, OFFSET(aimDownSight), 0.0f);
+			fields.set(target::WAFIELD_TYPE_BOOL, OFFSET(noDualWield), 0.0f);
+		}
+
 #undef OFFSET
 #undef TIME_OFFSET
 
@@ -328,7 +364,7 @@ namespace zonetool::t7::converter::h1::attachment
 			xmodel::additions added{.taken_bones = hidden};
 			for (const auto& source : sources.subspan(keeps_clip ? 1 : 0))
 			{
-				const auto* model = source.modelAds ? source.modelAds : source.model;
+				const auto* model = source.model ? source.model : source.modelAds;
 				if (!model)
 				{
 					continue;
@@ -342,7 +378,13 @@ namespace zonetool::t7::converter::h1::attachment
 					continue;
 				}
 
-				added.parts.push_back({model, tag == root ? "" : tag, {std::to_array(source.offset), std::to_array(source.angles)}});
+				const auto is_swapped = source.model && source.modelAds;
+				const xmodel::part part{model, tag == root ? "" : tag, {std::to_array(source.offset), std::to_array(source.angles)}};
+				added.parts.emplace_back(part).state = is_swapped ? xmodel::skeleton::shown::hip : xmodel::skeleton::shown::always;
+				if (is_swapped)
+				{
+					added.parts.push_back({source.modelAds, part.bone, part.place, xmodel::skeleton::shown::ads});
+				}
 			}
 
 			return added.parts.empty() ? nullptr : weapon::convert_attached_model(name, root, added, camo, allocator);
@@ -359,8 +401,7 @@ namespace zonetool::t7::converter::h1::attachment
 				: gun.asset->attachmentType == attachment_underbarrel ? target::ATTACHMENT_UNDERBARREL : target::ATTACHMENT_OTHER;
 
 			const auto hidden = get_tags(weapon->hideTags);
-			auto changed = gun.unique->hideTags ? get_tags(gun.unique->hideTags) : hidden;
-			changed.merge(find_replaced_bones(weapon, gun.unique));
+			const auto changed = find_changed_tags(weapon, gun.unique);
 
 			const auto& cosmetic = gun.unique->cosmetics[0];
 			const auto keeps_clip = has_same_clip(weapon, gun.unique);
@@ -369,26 +410,53 @@ namespace zonetool::t7::converter::h1::attachment
 			result->worldModels = allocator.allocate_array<target::XModel*>(2);
 			result->worldModels[0] = convert_models(name + "_world", cosmetic.worldModels, keeps_clip, changed, gun.unique->camo, allocator);
 
-			result->hideTags = make_tags(name, changed, hidden, allocator);
+			result->hideTags = make_tags(name, needs_tag_group(changed, hidden) ? std::set{get_group_name(name)} : changed, hidden, allocator);
 			result->showTags = make_tags(name, hidden, changed, allocator);
 
 			field_list fields(base, allocator);
 			convert_values(gun.asset, fields);
-			convert_sounds(gun, fields);
+			convert_sounds(weapon->weapDef, gun, fields);
 			convert_effects(gun, fields, allocator);
 			convert_anims(gun, base, anims, fields);
+			convert_thermal(gun, fields);
 			fields.write(result);
 			return result;
 		}
 	}
 
+	xmodel::skeleton::shown find_state(XModel* const* models, const int slot)
+	{
+		constexpr auto scope = 0, ads_scope = 1;
+		if (slot > ads_scope || !models[scope] || !models[ads_scope])
+		{
+			return xmodel::skeleton::shown::always;
+		}
+
+		return slot == scope ? xmodel::skeleton::shown::hip : xmodel::skeleton::shown::ads;
+	}
+
 	std::string get_name(const WeaponVariantDef* weapon, const WeaponAttachment* asset)
 	{
-		std::string attachment = asset->name;
+		std::string attachment = std::string_view(asset->name) == "dw" ? "akimbo" : asset->name; // akimbo mode (0x140203845)
 		std::string gun = weapon->baseName;
 		attachment.resize(std::min(attachment.size(), attachment.find('_')));
 		std::erase(gun, '_');
 		return attachment + gun;
+	}
+
+	std::set<std::string> find_display_names(const WeaponVariantDef* weapon)
+	{
+		std::set<std::string> names;
+		for (auto i = 1; weapon->attachments && i < max_attachments; i++)
+		{
+			const auto* asset = find_loaded(ASSET_TYPE_ATTACHMENT, weapon->attachments[i]);
+			if (asset && asset->displayName)
+			{
+				names.emplace(asset->displayName);
+			}
+		}
+
+		return names;
 	}
 
 	std::set<std::string> find_hidden_bones(const WeaponVariantDef* weapon)
@@ -407,6 +475,42 @@ namespace zonetool::t7::converter::h1::attachment
 		return bones;
 	}
 
+	std::map<std::string, std::set<std::string>> find_tag_groups(const WeaponVariantDef* weapon)
+	{
+		const auto hidden = get_tags(weapon->hideTags);
+		std::map<std::string, std::set<std::string>> groups;
+		for (auto i = 1; weapon->attachments && i < max_attachments; i++)
+		{
+			const auto* asset = find_loaded(ASSET_TYPE_ATTACHMENT, weapon->attachments[i]);
+			const auto* unique = asset ? find_unique(weapon, asset->attachmentIndex) : nullptr;
+			const auto changed = unique ? find_changed_tags(weapon, unique) : std::set<std::string>{};
+			if (needs_tag_group(changed, hidden))
+			{
+				auto& tags = groups[get_group_name(get_name(weapon, asset))];
+				std::ranges::set_difference(changed, hidden, std::inserter(tags, tags.end()));
+			}
+		}
+
+		return groups;
+	}
+
+	target::WeaponAttachment* make_dual_wield(const WeaponVariantDef* weapon, const WeaponAttachment* asset, const target::WeaponDef* base, utils::memory::allocator& allocator)
+	{
+		auto* result = allocator.allocate<target::WeaponAttachment>();
+		result->szInternalName = allocator.duplicate_string(get_name(weapon, asset));
+		result->szDisplayName = asset->displayName ? asset->displayName : "";
+		result->type = target::ATTACHMENT_OTHER;
+		result->viewModels = allocator.allocate_array<target::XModel*>(2);
+		result->worldModels = allocator.allocate_array<target::XModel*>(2);
+		result->hideTags = allocator.allocate_array<target::scr_string_t>(4);
+		result->showTags = allocator.allocate_array<target::scr_string_t>(4);
+
+		field_list fields(base, allocator);
+		set_dual_wield(fields);
+		fields.write(result);
+		return result;
+	}
+
 	std::vector<target::WeaponAttachment*> convert(const WeaponVariantDef* weapon, const target::WeaponDef* base, weapon::anim_set& anims,
 		utils::memory::allocator& allocator)
 	{
@@ -414,6 +518,15 @@ namespace zonetool::t7::converter::h1::attachment
 		for (auto i = 1; weapon->attachments && i < max_attachments; i++)
 		{
 			const auto* asset = find_loaded(ASSET_TYPE_ATTACHMENT, weapon->attachments[i]);
+			if (asset && std::string_view(asset->name) == "dw" && weapon::find_dual_wield(weapon))
+			{
+				auto* attachment = make_dual_wield(weapon, asset, base, allocator);
+				target::weapon_attachment::dump(attachment);
+				add_csv_row("attachment", attachment->szInternalName);
+				converted.emplace_back(allocator.allocate<target::WeaponAttachment>())->szInternalName = attachment->szInternalName;
+				continue;
+			}
+
 			const auto* unique = asset ? find_unique(weapon, asset->attachmentIndex) : nullptr;
 			if (!asset || !unique)
 			{
@@ -429,7 +542,7 @@ namespace zonetool::t7::converter::h1::attachment
 
 			try
 			{
-				auto* attachment = convert(weapon, {asset, unique, find_unique(weapon, 0)}, base, anims, allocator);
+				auto* attachment = convert(weapon, {asset, unique, find_unique(weapon, 0), weapon->weapDef->tracerType}, base, anims, allocator);
 				target::weapon_attachment::dump(attachment);
 				add_csv_row("attachment", attachment->szInternalName);
 				converted.emplace_back(allocator.allocate<target::WeaponAttachment>())->szInternalName = attachment->szInternalName;

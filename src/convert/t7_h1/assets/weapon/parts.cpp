@@ -2,6 +2,8 @@
 #include "camo.hpp"
 #include "parts.hpp"
 #include "reticle.hpp"
+#include "thermal.hpp"
+#include "ui_sight.hpp"
 #include "../effects.hpp"
 #include "../material.hpp"
 #include "../sound.hpp"
@@ -17,12 +19,14 @@ namespace zonetool::t7::converter::h1::weapon
 	{
 		namespace stage = zonetool::t7::converter::iw7;
 
-		constexpr class_values rifle{target::WEAPCLASS_RIFLE, target::PLAYERANIMTYPE_AUTORIFLE, "med", "melee_swing_large", "weapon_heavy", "", 450};
-		constexpr class_values sniper{target::WEAPCLASS_SNIPER, target::PLAYERANIMTYPE_SNIPER, "lrg", "melee_swing_large", "weapon_heavy", "", 600};
-		constexpr class_values mg{target::WEAPCLASS_MG, target::PLAYERANIMTYPE_AUTORIFLE, "lrg", "melee_swing_large", "weapon_heavy", "", 450};
-		constexpr class_values smg{target::WEAPCLASS_SMG, target::PLAYERANIMTYPE_SMG, "sml", "melee_swing_small", "weapon_heavy", "", 300};
-		constexpr class_values spread{target::WEAPCLASS_SPREAD, target::PLAYERANIMTYPE_AUTORIFLE, "med", "melee_swing_large", "weapon_heavy", "", 500};
-		constexpr class_values pistol{target::WEAPCLASS_PISTOL, target::PLAYERANIMTYPE_PISTOL, "handgun", "melee_swing_small", "weapon_light", "_pistol", 150};
+		constexpr class_values rifle{target::WEAPCLASS_RIFLE, target::PLAYERANIMTYPE_AUTORIFLE, "med", "melee_swing_large", "weapon_heavy", "", 450, 0.365f};
+		constexpr class_values sniper{target::WEAPCLASS_SNIPER, target::PLAYERANIMTYPE_SNIPER, "lrg", "melee_swing_large", "weapon_heavy", "", 600, 0.47f};
+		constexpr class_values mg{target::WEAPCLASS_MG, target::PLAYERANIMTYPE_AUTORIFLE, "lrg", "melee_swing_large", "weapon_heavy", "", 450, 0.42f};
+		constexpr class_values smg{target::WEAPCLASS_SMG, target::PLAYERANIMTYPE_SMG, "sml", "melee_swing_small", "weapon_heavy", "", 300, 0.395f};
+		constexpr class_values spread{target::WEAPCLASS_SPREAD, target::PLAYERANIMTYPE_AUTORIFLE, "med", "melee_swing_large", "weapon_heavy", "", 500, 0.435f};
+		constexpr class_values pistol{target::WEAPCLASS_PISTOL, target::PLAYERANIMTYPE_PISTOL, "handgun", "melee_swing_small", "weapon_light", "_pistol", 150, 0.335f};
+		constexpr class_values pistol_spread{target::WEAPCLASS_SPREAD, target::PLAYERANIMTYPE_PISTOL, "handgun", "melee_swing_small", "weapon_light", "_pistol", 150, 0.435f};
+		constexpr class_values launcher{target::WEAPCLASS_ROCKETLAUNCHER, target::PLAYERANIMTYPE_ROCKET_LAUNCHER, "lrg", "melee_swing_large", "weapon_heavy", "", 450, 0.47f};
 
 		struct anim_slot
 		{
@@ -91,9 +95,10 @@ namespace zonetool::t7::converter::h1::weapon
 			{target::WEAP_ANIM_ADDITIVE_MANTLE_OVER_16, "h1_vm_mp_mantle_21_over"},
 		};
 
-		bool is_thermal_screen(const Material* asset)
+		std::string find_first(const std::initializer_list<const char*> names)
 		{
-			return asset->techniqueSet && asset->techniqueSet->name && std::string_view(asset->techniqueSet->name).find("/thermal_scope#") != std::string_view::npos;
+			const auto name = std::ranges::find_if(names, [](const char* entry) { return entry && *entry; });
+			return name != names.end() ? *name : "";
 		}
 
 		void use_materials(const XModel* asset)
@@ -111,10 +116,13 @@ namespace zonetool::t7::converter::h1::weapon
 				{
 					reticle::use(material, name);
 				}
-				else if (is_thermal_screen(material))
+				else if (thermal::is_screen(material))
 				{
-					ZONETOOL_WARNING("Material \"%s\" shows the thermal scene, H1 has no such screen: the scope is clear", material->name);
-					material::use_invisible(name);
+					thermal::use_screen(material, name);
+				}
+				else if (ui_sight::is_sight(material))
+				{
+					ui_sight::use(material, name);
 				}
 				else
 				{
@@ -133,6 +141,26 @@ namespace zonetool::t7::converter::h1::weapon
 			auto* model = allocator.allocate<target::XModel>();
 			model->name = allocator.duplicate_string(name);
 			return model;
+		}
+
+		std::set<std::string> find_materials(const XModel* base, const std::vector<xmodel::part>& parts)
+		{
+			std::vector models{base};
+			std::ranges::transform(parts, std::back_inserter(models), &xmodel::part::model);
+			std::set<std::string> names;
+			for (const auto* model : models)
+			{
+				model = model && model->name[0] == ',' ? stage::find_asset<XModel>(ASSET_TYPE_XMODEL, model->name + 1) : model;
+				for (const auto* material : model ? stage::xmodel::materials(model) : std::vector<const Material*>{})
+				{
+					if (material)
+					{
+						names.emplace(material->name + (material->name[0] == ',' ? 1 : 0));
+					}
+				}
+			}
+
+			return names;
 		}
 
 		void use_materials(const std::vector<xmodel::part>& parts)
@@ -169,9 +197,38 @@ namespace zonetool::t7::converter::h1::weapon
 		case WEAPCLASS_SMG: return smg;
 		case WEAPCLASS_SPREAD: return spread;
 		case WEAPCLASS_PISTOL: return pistol;
+		case WEAPCLASS_PISTOL_SPREAD: return pistol_spread;
+		case WEAPCLASS_GRENADE:
+		case WEAPCLASS_ROCKETLAUNCHER: return launcher;
 		case WEAPCLASS_RIFLE: return def->playerAnimType == PLAYERANIMTYPE_SNIPER ? sniper : rifle;
 		default: throw std::runtime_error(std::format("weapon class {} is not supported", static_cast<int>(def->weaponClass)));
 		}
+	}
+
+	shot_sounds find_shot_sounds(const WeaponDef* def)
+	{
+		return {find_first({def->fireSound, def->loopFireSound, def->killcamStartFireSound}), find_first({def->fireSoundPlayer, def->loopFireSoundPlayer, def->killcamStartFireSoundPlayer})};
+	}
+
+	shot_sounds find_shot_sounds(const WeaponAttachmentUnique* unique, const WeaponAttachmentUnique* none)
+	{
+		const auto find = [](const WeaponAttachmentUnique* asset)
+		{
+			return asset ? shot_sounds{find_first({asset->fireSound, asset->loopFireSound, asset->killcamStartFireSound}),
+				find_first({asset->fireSoundPlayer, asset->loopFireSoundPlayer, asset->killcamStartFireSoundPlayer})} : shot_sounds{};
+		};
+
+		auto sounds = find(unique);
+		const auto unchanged = find(none);
+		sounds.world = sounds.world == unchanged.world ? "" : sounds.world;
+		sounds.player = sounds.player == unchanged.player ? "" : sounds.player;
+		return sounds;
+	}
+
+	shot_sounds convert_shot_sounds(const shot_sounds& sounds, const shot_sounds& gun, const class_values& values)
+	{
+		constexpr auto world_volume = 0.708f; // stock guns
+		return {sound::use_shot(sounds.world, gun.world, world_volume), sound::use_shot(sounds.player, gun.player, values.shot_volume)};
 	}
 
 	target::XModel* convert_model(const XModel* asset, utils::memory::allocator& allocator)
@@ -187,11 +244,13 @@ namespace zonetool::t7::converter::h1::weapon
 
 	target::XModel* convert_model(const std::string& name, const XModel* asset, xmodel::additions added, const WeaponCamo* camo, utils::memory::allocator& allocator)
 	{
-		added.overlays = asset ? camo::use(camo) : std::vector<xmodel::overlay>{};
-		if (!asset || (added.parts.empty() && added.overlays.empty() && added.hidden_bones.empty()))
+		added.overlays = asset ? camo::use(camo, find_materials(asset, added.parts)) : std::vector<xmodel::overlay>{};
+		if (!asset)
 		{
-			return convert_model(asset, allocator);
+			return nullptr;
 		}
+
+		added.second_names = {{"tag_flash", "tag_flash_silenced"}, {"tag_laser1", "tag_laser"}}; // 0x1401FEA60, 0x140969E40
 
 		use_materials(asset);
 		use_materials(added.parts);
@@ -201,21 +260,25 @@ namespace zonetool::t7::converter::h1::weapon
 	target::XModel* convert_attached_model(const std::string& name, const std::string& root, xmodel::additions added, const WeaponCamo* camo, utils::memory::allocator& allocator)
 	{
 		use_materials(added.parts);
-		added.overlays = camo::use(camo);
+		added.overlays = camo::use(camo, find_materials(nullptr, added.parts));
 		return make_model(xmodel::use_attached(name, root, added), allocator);
 	}
 
-	target::snd_alias_list_t* convert_sound(const char* name, utils::memory::allocator& allocator)
+	target::snd_alias_list_t* make_sound(const std::string& name, utils::memory::allocator& allocator)
 	{
-		const auto sound = name ? sound::use(name) : "";
-		if (sound.empty())
+		if (name.empty())
 		{
 			return nullptr;
 		}
 
 		auto* list = allocator.allocate<target::snd_alias_list_t>();
-		list->name = allocator.duplicate_string(sound);
+		list->name = allocator.duplicate_string(name);
 		return list;
+	}
+
+	target::snd_alias_list_t* convert_sound(const char* name, utils::memory::allocator& allocator)
+	{
+		return make_sound(name ? sound::use_foley(name) : "", allocator);
 	}
 
 	target::FxEffectDef* convert_effect(const FxEffectDef* asset, utils::memory::allocator& allocator)
@@ -241,8 +304,7 @@ namespace zonetool::t7::converter::h1::weapon
 
 		if (asset->type)
 		{
-			ZONETOOL_WARNING("Tracer \"%s\" is a standing beam, H1 has no such tracer", asset->name);
-			return nullptr;
+			return nullptr; // trail::use
 		}
 
 		auto* tracer = allocator.allocate<target::TracerDef>();
@@ -281,7 +343,7 @@ namespace zonetool::t7::converter::h1::weapon
 
 		const auto is_ads = source_slot == WEAP_ANIM_ADS_UP || source_slot == WEAP_ANIM_ADS_DOWN;
 		const auto is_additive = source_slot == WEAP_ANIM_JUMP || source_slot == WEAP_ANIM_JUMP_LAND || source_slot == WEAP_ANIM_WALK;
-		const auto converted = is_ads ? view_anim::use_ads(anim, anims.hip) : is_additive ? view_anim::use_additive(anim) : view_anim::use_arms(anim, anims.hip);
+		const auto converted = is_ads ? view_anim::use_ads(anim, anims.hip) : is_additive ? view_anim::use_additive(anim) : view_anim::use_arms(anim, anims.hip, anims.shown);
 		for (const auto& sound : view_anim::sounds(converted))
 		{
 			if (!std::ranges::contains(anims.sounds, sound))

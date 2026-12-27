@@ -95,6 +95,7 @@ namespace zonetool::t7::converter::h1::material
 		std::uint32_t bending_decals;
 		std::unordered_map<std::string, bool> dumped_materials;
 		std::optional<weapon_values> shader_values;
+		auto takes_camo_pattern = false;
 		auto over_gun = false;
 
 		enum texture_hash : std::uint32_t
@@ -123,8 +124,18 @@ namespace zonetool::t7::converter::h1::material
 			return hash;
 		}
 
+		bool is_camo_pattern(const texture_input& texture)
+		{
+			return takes_camo_pattern && texture.def && texture.def->nameHash == hash_name("colorMap");
+		}
+
 		std::uint32_t get_texture_hash(const texture_input& texture)
 		{
+			if (is_camo_pattern(texture))
+			{
+				return hash_name("decalColorMap1"); // the camo row of H1 replaces it
+			}
+
 			const auto hash = texture.def ? texture.def->nameHash : hash_name(texture.name);
 			if (!over_gun)
 			{
@@ -994,9 +1005,10 @@ namespace zonetool::t7::converter::h1::material
 				texture.semantic = target::TS_2D;
 				texture.samplerState = find_sampler_state(asset, shader, techset, texture.nameHash);
 				texture.u.image = allocator.allocate<target::GfxImage>();
-				const auto image = get_image(input.def);
+				const auto is_pattern = is_camo_pattern(input);
+				const std::string image = is_pattern ? "camo_transparent_col" : get_image(input.def);
 				texture.u.image->name = allocator.duplicate_string(image);
-				stage::add_csv_row("image", image, image.starts_with('$'));
+				stage::add_csv_row("image", image, is_pattern || image.starts_with('$'));
 				textures.emplace(texture.nameHash, texture);
 			}
 
@@ -1433,6 +1445,11 @@ namespace zonetool::t7::converter::h1::material
 		return get_image(def);
 	}
 
+	std::string use_image(const GfxImage* image)
+	{
+		return convert_image(image).value_or("");
+	}
+
 	std::string use_reversed_image(const MaterialTextureDef* def, const std::uint32_t columns, const std::uint32_t rows)
 	{
 		if (!def || !def->image || !def->image->name || def->image->name[0] == ',')
@@ -1509,6 +1526,13 @@ namespace zonetool::t7::converter::h1::material
 	{
 		write_invisible(name, true);
 		set_dumped(name);
+	}
+
+	bool use_camo_pattern(const Material* asset, const std::string& name, const weapon_values& values)
+	{
+		takes_camo_pattern = true;
+		const auto _ = gsl::finally([] { takes_camo_pattern = false; });
+		return use_weapon(asset, name, values);
 	}
 
 	bool use_weapon(const Material* asset, const std::string& name, const weapon_values& values)

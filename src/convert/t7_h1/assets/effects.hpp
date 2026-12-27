@@ -16,6 +16,7 @@ namespace zonetool::t7::converter::h1::effects
 
 	std::string use(const FxEffectDef* asset, const effect_variant& variant = {}); // "" when it is not loaded
 	std::string use(const char* name, const effect_variant& variant = {});
+	std::string add(const FxEffectDef* asset); // one that no zone has, dumps it at once
 
 	struct effect_loop
 	{

@@ -429,6 +429,31 @@ namespace zonetool::t7::converter::h1::xmodel
 			}
 		}
 
+		void add_tag_group(std::vector<model_lod>& lods, target::XModel* asset, const std::string& name, const std::set<std::string>& tags, utils::memory::allocator& allocator)
+		{
+			std::vector<int> bones;
+			for (const auto& tag : tags)
+			{
+				if (const auto bone = skeleton::find_bone(asset, tag); bone >= 0)
+				{
+					bones.emplace_back(bone);
+				}
+			}
+
+			auto* root = allocator.allocate<target::XModel>();
+			root->name = asset->name;
+			skeleton::make_root(root, name, allocator);
+			const auto group = static_cast<int>(asset->numBones);
+			skeleton::attach(asset, root, 0, {}, skeleton::shown::always, allocator);
+			for (auto& lod : lods)
+			{
+				for (auto& surface : std::span(lod.surfs->surfs, lod.surfs->numsurfs))
+				{
+					surfaces::add_part_bit(surface, bones, group);
+				}
+			}
+		}
+
 		void limit_surfaces(const std::string& name, std::vector<model_lod>& lods)
 		{
 			std::size_t count = 0;
@@ -460,7 +485,7 @@ namespace zonetool::t7::converter::h1::xmodel
 				const std::string name = SL_ConvertToString(bone);
 				if (taken_bones.contains(name))
 				{
-					bone = static_cast<target::scr_string_t>(SL_GetString((name + "_attach").data()));
+					bone = static_cast<target::scr_string_t>(SL_GetString((name + skeleton::taken_suffix).data()));
 				}
 			}
 		}
@@ -527,9 +552,14 @@ namespace zonetool::t7::converter::h1::xmodel
 				auto* skeleton = allocator.allocate<target::XModel>();
 				skeleton->name = model->name;
 				skeleton::convert(model, {}, skeleton, allocator);
+				if (part.state != skeleton::shown::always)
+				{
+					skeleton->boneNames[0] = static_cast<target::scr_string_t>(SL_GetString(part.state == skeleton::shown::hip ? skeleton::hip_bone : skeleton::ads_bone));
+				}
+
 				rename_bones(skeleton, added.taken_bones);
 				const auto part_lods = get_lods(model, 1.0f, shift_bones(model, new_asset->numBones), {}, allocator);
-				const auto place = skeleton::attach(new_asset, skeleton, parent, part.place, allocator);
+				const auto place = skeleton::attach(new_asset, skeleton, parent, part.place, part.state, allocator);
 				for (const auto& lod : part_lods)
 				{
 					surfaces::move(lod.surfs, place);
@@ -542,9 +572,37 @@ namespace zonetool::t7::converter::h1::xmodel
 				new_asset->radius = std::max(new_asset->radius, distance + model->radius);
 			}
 
+			for (const auto& [bone, second_name] : added.second_names)
+			{
+				const auto parent = skeleton::find_bone(new_asset, bone);
+				if (parent >= 0 && skeleton::find_bone(new_asset, second_name) < 0)
+				{
+					auto* copy = allocator.allocate<target::XModel>();
+					copy->name = new_asset->name;
+					skeleton::make_root(copy, second_name, allocator);
+					skeleton::attach(new_asset, copy, parent, {}, skeleton::shown::always, allocator);
+				}
+			}
+
 			if (!added.hidden_bones.empty())
 			{
 				split_surfaces(lods, new_asset, added.hidden_bones, allocator);
+			}
+
+			for (const auto& [group, tags] : added.tag_groups)
+			{
+				add_tag_group(lods, new_asset, group, tags, allocator);
+			}
+
+			if (is_merged)
+			{
+				for (auto& lod : lods)
+				{
+					for (auto& surface : std::span(lod.surfs->surfs, lod.surfs->numsurfs))
+					{
+						surfaces::make_rigid(surface, allocator);
+					}
+				}
 			}
 
 			if (!added.overlays.empty())

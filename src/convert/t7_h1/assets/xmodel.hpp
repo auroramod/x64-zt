@@ -10,6 +10,7 @@ namespace zonetool::t7::converter::h1::xmodel
 		const XModel* model;
 		std::string bone; // "" is the root
 		skeleton::placement place;
+		skeleton::shown state = skeleton::shown::always;
 	};
 
 	struct overlay // a second surface on the surfaces of a material
@@ -23,6 +24,8 @@ namespace zonetool::t7::converter::h1::xmodel
 		std::vector<part> parts;
 		std::vector<overlay> overlays;
 		std::set<std::string> hidden_bones; // H1 hides whole surfaces (0x658D10)
+		std::map<std::string, std::set<std::string>> tag_groups; // a new bone that hides the surfaces of these bones
+		std::vector<std::pair<std::string, std::string>> second_names; // a bone, the name of its copy
 		std::set<std::string> taken_bones; // H1 hides a name in all models of a gun (0x2BC0A0)
 	};
 
