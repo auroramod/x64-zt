@@ -29,6 +29,17 @@ namespace zonetool::iw3::converter::iw4
 				return text;
 			}
 
+			std::string write_crate_entities(const zonetool::iw3::clipMap_t* clip_map)
+			{
+				const auto& world = clip_map->cmodels[0];
+				const auto origin = std::format("{} {} {}", std::lround((world.mins[0] + world.maxs[0]) * 0.5f),
+					std::lround((world.mins[1] + world.maxs[1]) * 0.5f), std::lround(world.mins[2]) - 512);
+
+				return std::format("\n{{\n\"classname\" \"script_origin\"\n\"targetname\" \"care_package\"\n\"target\" \"care_package_collision\"\n\"origin\" \"{}\"\n}}\n"
+					"{{\n\"classname\" \"script_brushmodel\"\n\"script_gameobjectname\" \"airdrop_pallet\"\n\"targetname\" \"care_package_collision\"\n"
+					"\"origin\" \"{}\"\n\"model\" \"*{}\"\n}}\n", origin, origin, clip_map->numSubModels);
+			}
+
 			zonetool::iw4::TriggerSlab convert_side(const zonetool::iw3::cplane_s& plane, const zonetool::iw3::cbrush_t& brush)
 			{
 				auto low = 0.0f;
@@ -128,17 +139,24 @@ namespace zonetool::iw3::converter::iw4
 			const auto new_asset = allocator.allocate<zonetool::iw4::MapEnts>();
 
 			COPY_POINTER_RAW(name);
-			new_asset->entityString = allocator.duplicate_string(convert_trigger_models({asset->entityString.get(), static_cast<std::size_t>(asset->numEntityChars)}));
-			COPY_VALUE(numEntityChars);
+			auto entities = convert_trigger_models(asset->entityString.get());
 
 			if (clip_map)
 			{
+				if (clipmap::needs_crate_model(clip_map->name.get()))
+				{
+					entities += write_crate_entities(clip_map);
+				}
+
 				add_triggers(new_asset->trigger, clip_map, allocator);
 			}
 			else
 			{
 				ZONETOOL_WARNING("map_ents \"%s\": the clip map is not loaded, the triggers have no shapes", asset->name.get());
 			}
+
+			new_asset->entityString = allocator.duplicate_string(entities);
+			new_asset->numEntityChars = static_cast<int>(entities.size() + 1);
 
 			return new_asset;
 		}

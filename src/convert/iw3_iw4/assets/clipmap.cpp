@@ -57,6 +57,112 @@ namespace zonetool::iw3::converter::iw4
 				map_ents->stageCount = 1;
 				map_ents->stages = stage;
 			}
+
+			template <typename T>
+			T& append(x86::pointer<T>& list, const std::size_t count, x86::allocator& allocator)
+			{
+				const auto items = allocator.allocate<T>(count + 1);
+				std::copy_n(list.get(), count, items);
+				list = items;
+				return items[count];
+			}
+
+			template <typename T>
+			void rebase(x86::pointer<T>& field, const T* from, T* to, const std::size_t count)
+			{
+				if (field && field.get() >= from && field.get() < from + count)
+				{
+					field = to + (field.get() - from);
+				}
+			}
+
+			void add_box_edges(zonetool::iw4::clipMap_t* clipmap, x86::allocator& allocator)
+			{
+				static const std::array<unsigned char, 24> box_edges
+				{
+					2, 4, 3, 5, 5, 3, 4, 2, 5, 1, 4, 0, 0, 4, 1, 5, 0, 2, 1, 3, 3, 1, 2, 0,
+				};
+
+				const auto edges = allocator.allocate<unsigned char>(clipmap->numBrushEdges + box_edges.size());
+				std::copy_n(clipmap->brushEdges.get(), clipmap->numBrushEdges, edges);
+				std::ranges::copy(box_edges, edges + clipmap->numBrushEdges);
+
+				for (auto i = 0; i < clipmap->numBrushes; i++)
+				{
+					rebase(clipmap->brushes[i].baseAdjacentSide, clipmap->brushEdges.get(), edges, clipmap->numBrushEdges);
+				}
+
+				clipmap->brushEdges = edges;
+				clipmap->numBrushEdges += static_cast<unsigned int>(box_edges.size());
+			}
+
+			void add_crate_model(zonetool::iw4::clipMap_t* clipmap, x86::allocator& allocator)
+			{
+				const auto contents = 0x8031640;
+
+				auto& material = append(clipmap->materials, clipmap->numMaterials, allocator);
+				material.material = allocator.duplicate_string("clip_nosight_metal");
+				material.surfaceFlags = 0xD440A0;
+				material.contentFlags = contents;
+
+				const auto first_edge = clipmap->numBrushEdges;
+				add_box_edges(clipmap, allocator);
+
+				auto& brush = append(clipmap->brushes, clipmap->numBrushes, allocator);
+				brush.baseAdjacentSide = clipmap->brushEdges.get() + first_edge;
+				for (auto side = 0; side < 6; side++)
+				{
+					static const unsigned char first_offsets[6]{0, 8, 16, 4, 12, 20};
+					brush.axialMaterialNum[side / 3][side % 3] = static_cast<short>(clipmap->numMaterials);
+					brush.firstAdjacentSideOffsets[side / 3][side % 3] = first_offsets[side];
+					brush.edgeCount[side / 3][side % 3] = 4;
+				}
+
+				append(clipmap->brushBounds, clipmap->numBrushes, allocator) = get_crate_bounds(0.0f);
+				append(clipmap->brushContents, clipmap->numBrushes, allocator) = contents;
+
+				const auto leaf_brushes = clipmap->leafbrushes.get();
+				auto& leaf_brush = append(clipmap->leafbrushes, clipmap->numLeafBrushes, allocator);
+				leaf_brush = clipmap->numBrushes;
+
+				auto& node = append(clipmap->leafbrushNodes, clipmap->leafbrushNodesCount, allocator);
+				node.leafBrushCount = 1;
+				node.contents = contents;
+				node.data.leaf.brushes = &leaf_brush;
+
+				for (unsigned int i = 0; i < clipmap->leafbrushNodesCount; i++)
+				{
+					if (clipmap->leafbrushNodes[i].leafBrushCount > 0)
+					{
+						rebase(clipmap->leafbrushNodes[i].data.leaf.brushes, leaf_brushes, clipmap->leafbrushes.get(), clipmap->numLeafBrushes);
+					}
+				}
+
+				auto& model = append(clipmap->cmodels, clipmap->numSubModels, allocator);
+				model.bounds = get_crate_bounds(1.0f);
+				model.radius = std::hypot(std::abs(model.bounds.midPoint[0]) + model.bounds.halfSize[0],
+					std::abs(model.bounds.midPoint[1]) + model.bounds.halfSize[1], std::abs(model.bounds.midPoint[2]) + model.bounds.halfSize[2]);
+				model.leaf.firstCollAabbIndex = static_cast<unsigned short>(clipmap->aabbTreeCount);
+				model.leaf.brushContents = contents;
+				model.leaf.bounds = get_crate_bounds(0.125f);
+				model.leaf.leafBrushNode = static_cast<int>(clipmap->leafbrushNodesCount);
+
+				clipmap->numMaterials++;
+				clipmap->numBrushes++;
+				clipmap->numLeafBrushes++;
+				clipmap->leafbrushNodesCount++;
+				clipmap->numSubModels++;
+			}
+		}
+
+		bool needs_crate_model(const std::string& map_name)
+		{
+			return map_name.starts_with("maps/mp/");
+		}
+
+		zonetool::iw4::Bounds get_crate_bounds(const float padding)
+		{
+			return {{-1.0f, 0.25f, 0.0f}, {29.0f + padding, 16.75f + padding, 15.0f + padding}}; // com_plasticcase_green_big_us_dirt
 		}
 
 		void compute_bounds(zonetool::iw4::Bounds& bounds, const float* mins, const float* maxs)
@@ -221,6 +327,11 @@ namespace zonetool::iw3::converter::iw4
 			new_asset->brushes = brushes;
 			new_asset->brushBounds = brush_bounds;
 			new_asset->brushContents = brush_contents;
+
+			if (needs_crate_model(asset->name.get()))
+			{
+				add_crate_model(new_asset, allocator);
+			}
 
 			const auto map_ents = mapents::convert(asset->mapEnts.get(), asset, allocator);
 			new_asset->mapEnts = map_ents;

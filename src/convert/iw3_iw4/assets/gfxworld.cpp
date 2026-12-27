@@ -2,6 +2,7 @@
 
 #include "../include.hpp"
 #include "gfxworld.hpp"
+#include "clipmap.hpp"
 #include "gfx_image.hpp"
 #include "material.hpp"
 #include "techset.hpp"
@@ -383,8 +384,9 @@ namespace zonetool::iw3::converter::iw4
 			copy_layout(new_asset->lightGrid, asset->lightGrid);
 			copy_layout(new_asset->dpvsDyn, asset->dpvsDyn);
 
-			new_asset->modelCount = asset->modelCount;
-			const auto models = allocator.allocate<zonetool::iw4::GfxBrushModel>(asset->modelCount);
+			const auto has_crate_model = clipmap::needs_crate_model(asset->name.get());
+			new_asset->modelCount = asset->modelCount + (has_crate_model ? 1 : 0);
+			const auto models = allocator.allocate<zonetool::iw4::GfxBrushModel>(new_asset->modelCount);
 			for (auto i = 0; i < asset->modelCount; i++)
 			{
 				const auto& source = asset->models[i];
@@ -397,6 +399,15 @@ namespace zonetool::iw3::converter::iw4
 				models[i].startSurfIndex = source.startSurfIndex;
 				models[i].surfaceCountNoDecal = source.surfaceCountNoDecal;
 			}
+
+			if (has_crate_model)
+			{
+				auto& model = models[asset->modelCount];
+				model.bounds = clipmap::get_crate_bounds(0.0f);
+				model.writable.bounds = model.bounds;
+				model.radius = std::hypot(model.bounds.halfSize[0], model.bounds.halfSize[1], model.bounds.halfSize[2]);
+			}
+
 			new_asset->models = models;
 
 			compute_bounds(new_asset->bounds, asset->mins, asset->maxs);
