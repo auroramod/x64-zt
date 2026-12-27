@@ -11,9 +11,9 @@ namespace zonetool::iw8::converter::h1
 		std::unordered_set<std::string> dumped_assets;
 	}
 
-	void add_csv_row(const std::string_view type, const std::string_view name)
+	void add_csv_row(const std::string_view type, const std::string_view name, const bool referenced)
 	{
-		auto row = std::format("{},{}", type, name);
+		auto row = std::format("{},{}{}", type, referenced ? "," : "", name);
 		if (std::ranges::find(csv_rows, row) == csv_rows.end())
 		{
 			csv_rows.emplace_back(std::move(row));
@@ -57,6 +57,9 @@ namespace zonetool::convert::iw8_h1
 
 			switch (type)
 			{
+			case source::ASSET_TYPE_MATERIAL:
+				target::material::dump(static_cast<source::Material*>(header));
+				break;
 			case source::ASSET_TYPE_XMODEL:
 				target::xmodel::dump(static_cast<source::XModel*>(header));
 				break;
@@ -65,13 +68,16 @@ namespace zonetool::convert::iw8_h1
 			}
 		}
 
-		void setup(const std::filesystem::path&)
+		void setup(const std::filesystem::path& target_game_path)
 		{
+			zonetool::iw8::converter::h1::stock::set_h1_folder(target_game_path);
 		}
 
 		void finish(const std::string& zone_name)
 		{
 			zonetool::iw8::converter::h1::write_csv(zone_name);
+			zonetool::iw8::converter::h1::techset::clear();
+			zonetool::iw8::converter::h1::stock::clear();
 		}
 
 		std::vector<std::string> required_zones(const std::string& zone_name)

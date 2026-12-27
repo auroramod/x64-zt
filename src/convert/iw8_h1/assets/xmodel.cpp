@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "xmodel.hpp"
+#include "material.hpp"
 #include "xsurface.hpp"
 
 #include <h1/assets/xmodel.hpp>
@@ -105,6 +106,7 @@ namespace zonetool::iw8::converter::h1::xmodel
 			{
 				if (const auto* material = asset->materialHandles[i])
 				{
+					material::dump(material);
 					result->materialHandles[i] = allocator.allocate<target::Material>();
 					result->materialHandles[i]->name = material->name;
 				}
