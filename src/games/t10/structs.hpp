@@ -3332,6 +3332,19 @@ namespace zonetool::t10
 		unsigned int unknownC;
 	}; assert_sizeof(GfxLightGridTopLevelNode, 0x10);
 
+	struct GfxLightGridInternalNode
+	{
+		unsigned int childMask[2];
+		unsigned int firstChild[2];
+	}; assert_sizeof(GfxLightGridInternalNode, 0x10);
+
+	struct GfxLightGridProbe
+	{
+		unsigned int l0; // R11G11B10F
+		unsigned char shRatios[3][8];
+		unsigned int network;
+	}; assert_sizeof(GfxLightGridProbe, 0x20);
+
 	struct GfxLightGridChunk
 	{
 		DataBlob blob;
@@ -3353,7 +3366,8 @@ namespace zonetool::t10
 
 	struct GfxLightGridChunkList
 	{
-		char unknown0[0x80];
+		char unknown0[0x10];
+		vec4_t boundingSlabs[7];
 		unsigned int chunkCount;
 		char unknown84[4];
 		GfxLightGridChunk** chunks;
@@ -6283,6 +6297,14 @@ namespace zonetool::t10
 		GfxShaderLoadDefFlags flags;
 	}; assert_sizeof(GfxShaderLoadDef, 0x10);
 
+	struct GfxShaderProgramHeader
+	{
+		std::uint64_t unknown0;
+		std::uint64_t program; // -4: data follows
+		unsigned int programSize;
+		unsigned int unknown14;
+	}; assert_sizeof(GfxShaderProgramHeader, 0x18);
+
 	struct MaterialShaderProgram
 	{
 		void* shader;
@@ -6423,6 +6445,11 @@ namespace zonetool::t10
 		GFX_RASTERIZER_CULL_MASK = 0x3,
 	};
 
+	enum GfxBlendBits : std::uint64_t
+	{
+		GFX_BLEND_PREMULTIPLIED = 0x28050,
+	};
+
 	struct GfxStateBits
 	{
 		unsigned __int64 depthStencilRasterizerBits;
@@ -6496,8 +6523,20 @@ namespace zonetool::t10
 		unsigned int bytecodeSize;
 		unsigned int unknown24;
 		GfxShaderLoadDef loadDef;
-		char unknown38[0x58];
+		char unknown38[0x38];
+		unsigned int programHash;
+		unsigned int unknown74;
+		std::uint64_t constantBufferMask;
+		std::uint64_t resourceMask;
+		std::uint64_t unorderedAccessMask;
 	}; assert_sizeof(MaterialShader, 0x90);
+	assert_offsetof(MaterialShader, programHash, 0x70);
+
+	enum MaterialShaderStage
+	{
+		MATERIAL_SHADER_VERTEX,
+		MATERIAL_SHADER_PIXEL,
+	};
 
 	struct MaterialTechnique
 	{
@@ -6526,10 +6565,34 @@ namespace zonetool::t10
 		unsigned __int64 mask[7];
 	};
 
+	enum MaterialTechniqueSlot : std::uint32_t
+	{
+		TECHNIQUE_SLOT_LIT = 24,
+		TECHNIQUE_SLOT_LIT_1 = 25,
+		TECHNIQUE_SLOT_LIT_2 = 165,
+		TECHNIQUE_SLOT_LIT_3 = 166,
+		TECHNIQUE_SLOT_LIT_4 = 306,
+		TECHNIQUE_SLOT_LIT_5 = 307,
+	};
+
 	enum MaterialTechniqueSetFlags : std::uint64_t
 	{
+		TECHSET_FLAG_UNKNOWN_0 = 0x1,
 		TECHSET_FLAG_WIND = 0x2,
 		TECHSET_FLAG_ALPHA_TEST = 0x20,
+		TECHSET_FLAG_UNKNOWN_13 = 0x2000,
+		TECHSET_FLAG_UNKNOWN_38 = 0x4000000000,
+		TECHSET_FLAG_UNKNOWN_46 = 0x400000000000,
+		TECHSET_FLAG_SKINNED = 0x1000000000000,
+	};
+
+	enum MaterialVertexType : std::uint64_t
+	{
+		MATERIAL_VERTEX_TYPE_2 = 2,
+		MATERIAL_VERTEX_TYPE_5 = 5,
+		MATERIAL_VERTEX_TYPE_9 = 9, // JUP 8
+		MATERIAL_VERTEX_TYPE_16 = 16, // JUP 10
+		MATERIAL_VERTEX_TYPE_17 = 17, // JUP 11
 	};
 
 	struct MaterialTechniqueSet
@@ -6537,7 +6600,7 @@ namespace zonetool::t10
 		XHash name;
 		std::uint64_t unknown8;
 		std::uint64_t unknown10;
-		std::uint64_t unknown18;
+		std::uint64_t vertexType;
 		TechniqueMask techniqueMask;
 		MaterialTechnique** maskedTechniques;
 	}; assert_sizeof(MaterialTechniqueSet, 0x60);
@@ -6744,16 +6807,26 @@ namespace zonetool::t10
 		MATERIAL_UNKNOWN10_DECAL_VOLUME = 0x800000,
 	};
 
+	enum MaterialSlot : std::uint8_t
+	{
+		MATERIAL_SLOT_LAYER_TEXTURE = 0x52,
+		MATERIAL_SLOT_LAYER_CONSTANT = 0x67,
+		MATERIAL_SLOT_LAYER_TYPE = MATERIAL_SLOT_LAYER_CONSTANT + 7,
+	};
+
+	enum MaterialLayerLimit : std::uint8_t
+	{
+		MATERIAL_LAYER_COUNT = 4,
+		MATERIAL_LAYER_CONSTANT_COUNT = 0x0A,
+		MATERIAL_LAYER_TEXTURE_COUNT = 0x0E,
+	};
+
 	struct MaterialBufferLayout
 	{
-		unsigned int unknown0;
-		unsigned int unknown4;
-		unsigned int unknown8[2];
-		unsigned int unknown10;
-		unsigned int unknown14;
-		unsigned int unknown18;
-		unsigned int unknown1C;
-		unsigned int unknown20;
+		unsigned int constantMask[4];
+		unsigned int textureMask[3];
+		unsigned int layerConstantMask;
+		unsigned int layerTextureMask;
 		unsigned int layerCount;
 		unsigned int bufferSize;
 		unsigned int unknown2C;
@@ -11800,6 +11873,16 @@ namespace zonetool::t10
 		unsigned int unknown90;
 	}; assert_sizeof(GfxWorldStaticModelExpansion, 0x94);
 
+	enum GfxStaticModelSurfEmitType : std::uint32_t
+	{
+		SMODEL_SURF_EMIT_VIEWS = 0x7,
+		SMODEL_SURF_EMIT_WIND = 0x800,
+		SMODEL_SURF_EMIT_UNKNOWN_1000 = 0x1000,
+		SMODEL_SURF_EMIT_UNKNOWN_2000 = 0x2000,
+		SMODEL_SURF_EMIT_UNKNOWN_4000 = 0x4000,
+		SMODEL_SURF_EMIT_UNKNOWN_8000 = 0x8000,
+	};
+
 	struct GfxWorldStaticModelSurfMaterial
 	{
 		unsigned short smodelMaterialIndex;
@@ -11918,6 +12001,22 @@ namespace zonetool::t10
 		unsigned int unknown40[6];
 	}; assert_sizeof(GfxSplineTransform, 0x58);
 
+	enum GfxStaticModelMaterialRangeType
+	{
+		GFX_STATIC_MODEL_MATERIAL_RANGE_OPAQUE,
+		GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_1, // follows opaque
+		GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_2, // empty in stock maps
+		GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_3, // follows range 1
+		GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_4, // empty in stock maps
+		GFX_STATIC_MODEL_MATERIAL_RANGE_COUNT,
+	};
+
+	struct GfxStaticModelMaterialRange
+	{
+		unsigned int first; // material count when empty
+		unsigned int count;
+	}; assert_sizeof(GfxStaticModelMaterialRange, 0x8);
+
 	struct GfxWorldStaticModels
 	{
 		unsigned int surfaceCount;
@@ -11937,16 +12036,7 @@ namespace zonetool::t10
 		unsigned int unknown38Count;
 		unsigned int unknown3CCount;
 		unsigned int unknown40;
-		unsigned int unknown44;
-		unsigned int unknown48;
-		unsigned int unknown4C;
-		unsigned int unknown50;
-		unsigned int unknown54;
-		unsigned int unknown58;
-		unsigned int unknown5C;
-		unsigned int unknown60;
-		unsigned int unknown64;
-		unsigned int unknown68;
+		GfxStaticModelMaterialRange materialRanges[GFX_STATIC_MODEL_MATERIAL_RANGE_COUNT];
 		unsigned int unknown6C;
 		unsigned int* surfaces;
 		GfxWorldStaticModel* models;
@@ -12080,6 +12170,13 @@ namespace zonetool::t10
 		float skySH2[8];
 		DataBlob blob;
 	}; assert_sizeof(GfxWorldImageBlob, 0x88);
+
+	struct GfxWorldFallbackProbe
+	{
+		unsigned short sh[3][9];
+		unsigned short unknown36[2];
+		unsigned short unknown3A[3];
+	}; assert_sizeof(GfxWorldFallbackProbe, 0x40);
 
 	struct GfxWorldImages
 	{
@@ -12710,12 +12807,12 @@ namespace zonetool::t10
 		unsigned int* lightmapTransientIndex;
 		GfxWorldLightset lightset;
 		GfxWorldImages images;
-		int outdoorLookupMatrixCount;
+		int fallbackProbeCount;
 		char unknown5ADC[0x4];
-		unsigned char* outdoorLookupMatrices;
-		int outdoorLookupMatrixCount2;
+		GfxWorldFallbackProbe* fallbackProbes;
+		int fallbackProbeCount2;
 		char unknown5AEC[0x4];
-		unsigned char* outdoorLookupMatrices2;
+		GfxWorldFallbackProbe* fallbackProbes2;
 		GfxWorldReflectionProbes reflectionProbes;
 		int lightingZoneCount;
 		char unknown5B6C[0x4];
@@ -13213,7 +13310,7 @@ namespace zonetool::t10
 		unsigned int numEdgeIndices;
 		unsigned int numEdgeAdjacencyMetadata;
 		unsigned int numEdgeAdjacency;
-		char unknown84[4];
+		bool valid;
 	}; assert_sizeof(MapEdgeList, 0x88);
 	assert_offsetof(MapEdgeList, numEdges, 0x6C);
 	assert_offsetof(MapEdgeList, numEdgeAdjacency, 0x80);

@@ -568,6 +568,7 @@ namespace zonetool::jup::converter::t10::mapents
 			result->staticQueryTypes = asset->staticQueryTypes;
 			result->numDynamicEdges = asset->numDynamicEdges;
 			result->numStaticEdges = asset->numStaticEdges;
+			result->valid = asset->valid;
 
 			result->numEdges = asset->numEdges;
 			result->edges = reinterpret_cast<decltype(result->edges)>(copy_bytes(asset->edges, sizeof(*asset->edges) * asset->numEdges, allocator));

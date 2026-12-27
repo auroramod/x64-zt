@@ -271,6 +271,7 @@ namespace zonetool::iw9::converter::jup::scriptable
 			{
 				std::memcpy(&result[i], &states[i], sizeof(target::ScriptableStateDef));
 				result[i].base.name.value = translate_hash(states[i].base.name.value);
+				result[i].base.numServerEvents = 0;
 				result[i].base.numClientEvents = static_cast<unsigned short>(states[i].base.numEvents);
 				result[i].base.events = convert_events(states[i].base.events, states[i].base.numEvents, part_hashes, allocator);
 				if (states[i].data.base)
@@ -278,6 +279,7 @@ namespace zonetool::iw9::converter::jup::scriptable
 					const auto base = allocator.allocate<target::ScriptableStateBaseDef>();
 					std::memcpy(base, states[i].data.base, sizeof(target::ScriptableStateBaseDef));
 					base->name.value = translate_hash(states[i].data.base->name.value);
+					base->numServerEvents = 0;
 					base->numClientEvents = static_cast<unsigned short>(states[i].data.base->numEvents);
 					base->events = convert_events(states[i].data.base->events, states[i].data.base->numEvents, part_hashes, allocator);
 					result[i].data.base = base;

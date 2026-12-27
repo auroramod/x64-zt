@@ -478,8 +478,8 @@ namespace zonetool::t10
 			walk.array(world.lightmapTransientIndex, world.lightmapCount, 3);
 			walk_lightset(walk, world.lightset);
 			walk_images(walk, world.images);
-			walk.array(world.outdoorLookupMatrices, world.outdoorLookupMatrixCount * 0x40, 63);
-			walk.array(world.outdoorLookupMatrices2, world.outdoorLookupMatrixCount2 * 0x40, 63);
+			walk.array(world.fallbackProbes, world.fallbackProbeCount, 63);
+			walk.array(world.fallbackProbes2, world.fallbackProbeCount2, 63);
 			walk_reflection_probes(walk, world.reflectionProbes);
 			walk.array(world.lightingZoneBounds, world.lightingZoneCount, 3);
 			walk_heightfields(walk, world.heightfields, world.heightfieldCount);
