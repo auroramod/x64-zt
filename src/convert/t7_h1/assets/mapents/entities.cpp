@@ -277,7 +277,6 @@ namespace zonetool::t7::converter::h1::mapents
 			auto placed = 0u;
 			auto breakable = 0u;
 			auto missing = 0u;
-			auto rattling = 0u;
 			auto free_slots = 0u; // BO3 fills them while it runs (0x14146FB30)
 			for (auto list = 0; clip_map && list < 2; list++)
 			{
@@ -290,7 +289,7 @@ namespace zonetool::t7::converter::h1::mapents
 
 					if (!def.xModel && !def.brushModel)
 					{
-						(def.rattleFx || def.rattleSound ? rattling : free_slots)++;
+						free_slots += def.rattleFx || def.rattleSound ? 0 : 1; // rattle_script
 						continue;
 					}
 
@@ -326,11 +325,6 @@ namespace zonetool::t7::converter::h1::mapents
 			if (missing)
 			{
 				ZONETOOL_WARNING("mapents: %u dynents are missing, they are brushes or their model did not convert", missing);
-			}
-
-			if (rattling)
-			{
-				ZONETOOL_WARNING("mapents: %u effects of things that rattle near explosions are left out", rattling);
 			}
 
 			if (free_slots)
@@ -371,7 +365,7 @@ namespace zonetool::t7::converter::h1::mapents
 				AxisToAngles(inst->placement.axis, angles);
 				auto& ent = output.emplace_back();
 				ent.set("classname", "script_model");
-				ent.set("model", xmodel::use(&prop->model, prop->scale));
+				ent.set("model", xmodel::use_with_root(&prop->model, prop->scale));
 				ent.set("targetname", scene_name);
 				ent.set("script_noteworthy", prop->anim);
 				ent.set("origin", write_vector(inst->placement.origin));

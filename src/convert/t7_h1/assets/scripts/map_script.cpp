@@ -352,6 +352,43 @@ forget_out_of_bounds()
 }
 )";
 
+		constexpr auto spawn_functions = R"(
+free_blocked_spawns()
+{
+    level.moved_spawns = [];
+    wait( 0.05 );
+
+    foreach ( points in level.spawnpointarray )
+    {
+        foreach ( point in points )
+        {
+            if ( !canspawn( point.origin + ( 0, 0, 1 ) ) )
+                point move_to_free_place();
+        }
+    }
+}
+
+move_to_free_place()
+{
+    for ( away = 4; away <= 48; away += 4 )
+    {
+        for ( i = 0; i < 16; i++ )
+        {
+            place = self.origin + anglestoforward( ( 0, i * 22.5, 0 ) ) * away;
+            ground = playerphysicstrace( place + ( 0, 0, 18 ), place - ( 0, 0, 18 ) );
+
+            if ( ground[2] < place[2] - 17 || !canspawn( ground + ( 0, 0, 1 ) ) || !bullettracepassed( self.origin + ( 0, 0, 40 ), ground + ( 0, 0, 40 ), 0, undefined ) )
+                continue;
+
+            level.moved_spawns[level.moved_spawns.size] = self;
+            self.origin = ground;
+            self.sighttracepoint = ground + ( 0, 0, 50 );
+            return;
+        }
+    }
+}
+)";
+
 		constexpr auto water_functions = R"(
 watch_water()
 {
@@ -390,7 +427,7 @@ stay_in_water( water )
         else
         {
             breath = 1;
-            radiusdamage( self.origin + anglestoforward( self.angles ) * 5, 1, 20, 20, undefined, "MOD_TRIGGER_HURT" );
+            self dodamage( 20, self.origin, undefined, undefined, "MOD_TRIGGER_HURT", "none", "none" );
         }
 
         wait( 0.1 );
@@ -410,6 +447,37 @@ set_water_speed( slow )
         self.movespeedscaler = level.baseplayermovescale;
 
     self maps\mp\gametypes\_weapons::updatemovespeedscale();
+}
+)";
+
+		constexpr auto waterfall_functions = R"(
+watch_waterfall( sound )
+{
+    level endon( "game_ended" );
+
+    for (;;)
+    {
+        self waittill( "trigger", player );
+
+        if ( isplayer( player ) && !isdefined( player.in_waterfall ) && maps\mp\_utility::isreallyalive( player ) )
+            player thread stand_in_waterfall( self, sound );
+    }
+}
+
+stand_in_waterfall( waterfall, sound )
+{
+    self endon( "disconnect" );
+    self.in_waterfall = 1;
+    self setwatersheeting( 1 );
+
+    if ( sound != "" )
+        self playlocalsound( sound );
+
+    while ( maps\mp\_utility::isreallyalive( self ) && self istouching( waterfall ) )
+        wait( 0.05 );
+
+    self.in_waterfall = undefined;
+    self setwatersheeting( 1, 2 );
 }
 )";
 
@@ -501,8 +569,13 @@ push_in_undertow( volume, direction, speed )
 			const auto random = ent.is("script_label", "random");
 			if (!alias || !ent.get("origin") || !ent.is("classname", "script_struct") || !(line || random || ent.is("script_label", "looper")))
 			{
-				const auto is_bump = alias && ent.is("targetname", "audio_bump_trigger") && !sound::use(*alias).empty(); // watch_bump plays it
-				if (alias && !is_bump && !ent.is("targetname", "audio_step_trigger"))
+				const auto line_without_end = alias && ent.is("script_label", "line_emitter") && !ent.get("targetOrigin");
+				const auto is_bump = ent.is("targetname", "audio_bump_trigger"); // watch_bump, sound::use reports a missing sound
+				if (line_without_end)
+				{
+					ZONETOOL_INFO("sound \"%s\" at %s is a line without an end, BO3 has no place for it either", alias->data(), ent.get("origin") ? ent.get("origin")->data() : "");
+				}
+				else if (alias && !is_bump && !ent.is("script_label", "sound_rattle") && !ent.is("targetname", "audio_step_trigger"))
 				{
 					const auto* label = ent.get("script_label");
 					const auto* trigger = ent.is("classname", "script_struct") ? nullptr : ent.get("targetname");
@@ -580,6 +653,11 @@ push_in_undertow( volume, direction, speed )
 			script += std::format("    maps\\mp\\_compass::setupminimap( \"{}\" );\n", features.compass);
 		}
 
+		if (!features.compass_range.empty())
+		{
+			script += std::format("    setdvar( \"compassmaxrange\", \"{}\" );\n", features.compass_range);
+		}
+
 		script += "    game[\"attackers\"] = \"allies\";\n    game[\"defenders\"] = \"axis\";\n";
 		for (const auto& effect : scenes.effects)
 		{
@@ -591,7 +669,8 @@ push_in_undertow( volume, direction, speed )
 			script += std::format("    maps\\mp\\{}_sound::main();\n", map);
 		}
 
-		std::string functions;
+		script += "    level thread free_blocked_spawns();\n"; // the hull of H1 is a box
+		std::string functions = spawn_functions;
 		if (!features.submodels.empty() || !scenes.anims.empty())
 		{
 			script += "    level.submodels = [];\n" + features.submodels;
@@ -620,6 +699,11 @@ push_in_undertow( volume, direction, speed )
 		if (features.events)
 		{
 			script += std::format("    maps\\mp\\{}_events::main();\n", map);
+		}
+
+		if (features.rattles)
+		{
+			script += std::format("    maps\\mp\\{}_rattles::main();\n", map);
 		}
 
 		if (features.rotating_objects)
@@ -670,6 +754,12 @@ push_in_undertow( volume, direction, speed )
 		{
 			script += make_threads(mapents::undertow_name, "watch_undertow()");
 			functions += undertow_functions;
+		}
+
+		if (features.waterfall)
+		{
+			script += make_threads(mapents::waterfall_name, std::format("watch_waterfall( \"{}\" )", *features.waterfall));
+			functions += waterfall_functions;
 		}
 
 		return script + "}\n" + functions;

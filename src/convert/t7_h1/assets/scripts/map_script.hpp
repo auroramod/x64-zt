@@ -20,6 +20,7 @@ namespace zonetool::t7::converter::h1::scripts::map_script
 	struct map_features
 	{
 		std::string compass;
+		std::string compass_range;
 		scenes::scene_script scenes;
 		std::string submodels;
 		std::string emitters;
@@ -29,8 +30,10 @@ namespace zonetool::t7::converter::h1::scripts::map_script
 		bool rotating_objects;
 		bool destructibles;
 		bool events; // of the BO3 map script
+		bool rattles;
 		bool water;
 		bool undertow;
+		std::optional<std::string> waterfall; // sound
 	};
 
 	std::string make_emitters(const map_source& source); // body of the sound script
