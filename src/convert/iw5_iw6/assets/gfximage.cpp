@@ -348,7 +348,7 @@ namespace zonetool::iw5::converter::iw6
 
 			void shrink_falloff_row(std::vector<std::uint8_t>& pixels, const std::uint32_t width)
 			{
-				const auto scale = std::max(1024 / width, 1u); // lookup unit (0x1405CC39F)
+				const auto scale = 1024u / 512u; // lookup units (iw6 0x1405CC39F, iw5 0x663B6B)
 				for (auto x = 0u; x < width; x++)
 				{
 					for (auto channel = 0u; channel < 4; channel++)
