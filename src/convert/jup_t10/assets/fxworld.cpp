@@ -587,6 +587,57 @@ namespace zonetool::jup::converter::t10::fxworld
 			return false;
 		}
 
+		const ParticleModuleInitKillWrapBox* find_wrap_box(const ParticleStateDef& state)
+		{
+			for (auto g = 0; state.moduleGroupDefs && g < 3; g++)
+			{
+				const auto& group = state.moduleGroupDefs[g];
+				for (auto m = 0; group.moduleDefs && m < group.numModules; m++)
+				{
+					if (group.moduleDefs[m].moduleType == 0x0B)
+					{
+						return reinterpret_cast<const ParticleModuleInitKillWrapBox*>(group.moduleDefs[m].moduleData);
+					}
+				}
+			}
+
+			return nullptr;
+		}
+
+		const std::uint8_t* wrap_spawn_box(const std::uint8_t* source, const ParticleModuleInitKillWrapBox& wrap, utils::memory::allocator& allocator)
+		{
+			auto* box = allocator.allocate<ParticleModuleInitSpawnShapeBox>();
+			std::memcpy(box, source, sizeof(*box));
+
+			auto volume = 1.0f;
+			for (auto axis = 0; axis < 3; axis++)
+			{
+				const auto low = wrap.m_offset.v[axis] - wrap.m_bounds.v[axis];
+				const auto size = wrap.m_bounds.v[axis] * 2.0f;
+				if (size <= 0.0f)
+				{
+					return source;
+				}
+
+				auto& min = box->m_dimensionsMin.v[axis];
+				auto& max = box->m_dimensionsMax.v[axis];
+				const auto shift = std::floor((min - low) / size) * size;
+				min -= shift;
+				max -= shift;
+				if (max > low + size)
+				{
+					min = low;
+					max = low + size;
+				}
+
+				box->m_offset.v[axis] = (min + max) * 0.5f;
+				volume *= (max - min) * 0.5f;
+			}
+
+			box->m_volumeCubeRoot = std::cbrt(volume);
+			return reinterpret_cast<const std::uint8_t*>(box);
+		}
+
 		void use_cpu_materials(const std::uint8_t* source, std::uint8_t* converted, utils::memory::allocator& allocator)
 		{
 			const auto& assets = *reinterpret_cast<const ParticleLinkedAssetListDef*>(source + 0x10);
@@ -763,10 +814,11 @@ namespace zonetool::jup::converter::t10::fxworld
 					*reinterpret_cast<target::ParticleLinkedAssetListDef*>(dst + 0x08), allocator);
 				return dst;
 			}
-			case 0x0D: // InitLightSpot: 0x60 -> 0x80
+			case 0x0D: // InitLightSpot: 0x60 -> 0x80, m_fovCollimation@0x34
 			{
 				auto* dst = alloc(0x80);
-				std::memcpy(dst, src, 0x60);
+				std::memcpy(dst, src, 0x2C);
+				std::memcpy(dst + 0x34, src + 0x2C, 0x34);
 				convert_linked_assets(jup_type, *reinterpret_cast<const ParticleLinkedAssetListDef*>(src + 0x08),
 					*reinterpret_cast<target::ParticleLinkedAssetListDef*>(dst + 0x08), allocator);
 				return dst;
@@ -1244,6 +1296,7 @@ namespace zonetool::jup::converter::t10::fxworld
 					{
 						const auto& ss = se.stateDefs[s];
 						auto& ds = de.stateDefs[s];
+						const auto* wrap_box = had_compute ? find_wrap_box(ss) : nullptr;
 						ds.elementType = ss.elementType;
 						ds.flags = ss.flags;
 						if (ss.moduleGroupDefs)
@@ -1293,6 +1346,11 @@ namespace zonetool::jup::converter::t10::fxworld
 										}
 
 										source_data = reset_size(sm.moduleType, source_data, allocator); // t10 scales mayhem by size (0x85585F9)
+									}
+
+									if (wrap_box && source_data && sm.moduleType == 0x1E)
+									{
+										source_data = wrap_spawn_box(source_data, *wrap_box, allocator); // t10 CPU wrap snaps to the far plane (0x85B6F23)
 									}
 
 									auto* mdata = convert_module_data(sm.moduleType, source_data, allocator);

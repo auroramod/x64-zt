@@ -1494,6 +1494,29 @@ namespace zonetool::t10
 		XAnimTypedNotifyParam* params;
 	}; assert_sizeof(XAnimTypedNotify, 0x18);
 
+	struct XAnimStreamNotify
+	{
+		unsigned short nameIndex;
+		unsigned short unknown2;
+		float time;
+		unsigned int unknown8;
+		unsigned short unknownC;
+		unsigned short unknownE;
+	}; assert_sizeof(XAnimStreamNotify, 0x10);
+
+	enum XAnimStreamOffset
+	{
+		XANIM_STREAM_DATA_BYTE = 0,
+		XANIM_STREAM_DATA_SHORT = 1,
+		XANIM_STREAM_DATA_INT = 2,
+		XANIM_STREAM_RANDOM_DATA_SHORT = 3,
+		XANIM_STREAM_RANDOM_DATA_BYTE = 7,
+		XANIM_STREAM_BONE_NAMES = 13,
+		XANIM_STREAM_NOTIFY = 16,
+		XANIM_STREAM_NOTIFY_NAME_COUNT = 22,
+		XANIM_STREAM_DELTA_PART = 24,
+	};
+
 	struct XAnimStreamHeader
 	{
 		int offsets[39];
@@ -1503,20 +1526,36 @@ namespace zonetool::t10
 	struct XAnimParts
 	{
 		XHash name;
-		char unknown8[0x24];
-		unsigned char unknown2C;
+		unsigned int randomDataShortCount;
+		unsigned int randomDataByteCount;
+		unsigned int indexCount;
+		float framerate;
+		float frequency;
+		unsigned int dataByteCount;
+		unsigned short dataShortCount;
+		unsigned short dataIntCount;
+		unsigned short randomDataIntCount;
+		unsigned short numframes;
+		char unknown28[0x4];
+		unsigned char flags;
 		unsigned short boneCounts[10];
-		unsigned char unknown42[2];
+		unsigned char streamNotifyCount;
+		unsigned char assetType;
 		char unknown44[0xC];
 		scr_string_t* names;
 		unsigned short nameCount;
 		unsigned char streamCount;
-		char unknown5B[0x9];
+		char unknown5B;
+		unsigned short unknown5C;
+		char unknown5E[0x2];
+		unsigned int streamSize;
 		unsigned char notifyCount;
 		char unknown65[0x3];
 		XAnimNotify* notify;
 		XAnimStream* streams;
 	}; assert_sizeof(XAnimParts, 0x78);
+	assert_offsetof(XAnimParts, numframes, 0x26);
+	assert_offsetof(XAnimParts, streamNotifyCount, 0x42);
 	assert_offsetof(XAnimParts, notifyCount, 0x64);
 
 	struct ID3D12Resource;
@@ -8625,10 +8664,21 @@ namespace zonetool::t10
 	{
 		XAnimParts* animation;
 		scr_string_t unknown8;
-		char unknownC[0x1C];
+		bool stateful;
+		bool overrideAnimation;
+		bool pauseOnExit;
+		bool clientOnlyInMP;
+		float startTimeMin;
+		float startTimeMax;
+		bool startTimeNormalized;
+		float playbackRateMin;
+		float playbackRateMax;
+		float blendTime;
 		unsigned int eventAtEndCount;
 		ScriptableEventDef* eventsAtEnd;
-		char unknown38[0x10];
+		unsigned short eventStreamBufferOffsetClient;
+		unsigned short eventStreamBufferOffsetServer;
+		char unknown3C[0xC];
 	}; assert_sizeof(ScriptableEventAnimationDef, 0x48);
 
 	struct ScriptableEventNoteTrackDef

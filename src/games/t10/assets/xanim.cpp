@@ -19,7 +19,16 @@ namespace zonetool::t10
 		{
 			for (auto i = 0u; i < asset.streamCount; i++)
 			{
-				walk.keyed(streams[i].data, (streams[i].flags & SHADER_LOAD_DEF_RESIDENT) ? streams[i].size : 0, 127); // sub_28ABCF0
+				const auto resident = (streams[i].flags & SHADER_LOAD_DEF_RESIDENT) != 0;
+				walk.keyed(streams[i].data, resident ? streams[i].size : 0, 127); // sub_28ABCF0
+
+				if constexpr (std::is_same_v<Walk, depend_walk>)
+				{
+					if (!resident)
+					{
+						xpak::add_build_entry(streams[i].size | static_cast<std::uint64_t>(streams[i].flags) << 32);
+					}
+				}
 			}
 		}
 	}

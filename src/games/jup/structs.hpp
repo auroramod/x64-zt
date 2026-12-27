@@ -12143,6 +12143,12 @@ namespace zonetool::jup
 		GFX_WORLD_SURFACE_WIND = 0x100,
 	};
 
+	enum GfxWorldSurfaceMask : std::uint16_t
+	{
+		GFX_SURFACE_MASK_TESSELLATED = 0x40,
+		GFX_SURFACE_MASK_OPAQUE = 0x6F,
+	};
+
 	struct GfxWorldSurface
 	{
 		unsigned int xyzOffset;

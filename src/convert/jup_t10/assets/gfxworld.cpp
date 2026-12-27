@@ -771,6 +771,11 @@ namespace zonetool::jup::converter::t10::gfxworld
 
 		unsigned short convert_surface_mask(const unsigned short mask)
 		{
+			if (mask == GFX_SURFACE_MASK_TESSELLATED)
+			{
+				return convert_surface_mask(GFX_SURFACE_MASK_OPAQUE); // T10 donors have no tessellation
+			}
+
 			auto result = static_cast<unsigned short>(mask | 0x80);
 			if (mask & 0x8)
 			{
@@ -944,9 +949,11 @@ namespace zonetool::jup::converter::t10::gfxworld
 			result.unknown160 = copy_bytes<unsigned int>(surfaces.unknown148, surfaces.unknown128 * sizeof(unsigned int), allocator);
 			result.unknown154Count = surfaces.unknown13C;
 			result.unknown158 = copy_bytes<unsigned char>(surfaces.unknown140, surfaces.unknown13C * 0x10, allocator);
-			result.materialFlags = copy_bytes<unsigned int>(surfaces.materialFlags, surfaces.materialCount * sizeof(unsigned int), allocator);
-			result.unknown16CCount = surfaces.unknown150;
-			result.unknown178 = copy_bytes<unsigned char>(surfaces.unknown160, surfaces.unknown150 * 0x10, allocator);
+			if (surfaces.materialFlags && surfaces.materialCount)
+			{
+				result.materialFlags = allocator.allocate_array<unsigned int>(surfaces.materialCount);
+				std::fill_n(result.materialFlags, surfaces.materialCount, 0xFFFFFFFFu); // no tessellation constants
+			}
 		}
 
 		void convert_primary_light_counts(const GfxWorldCells& cells, target::GfxWorldPrimaryLightCounts& result)

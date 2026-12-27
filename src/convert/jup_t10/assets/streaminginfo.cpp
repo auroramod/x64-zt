@@ -2,12 +2,15 @@
 
 #include "../include.hpp"
 #include "streaminginfo.hpp"
+#include "gfximage.hpp"
 
 namespace zonetool::jup::converter::t10::streaminginfo
 {
 	namespace
 	{
 		namespace target = zonetool::t10;
+
+		StreamingInfo* pending_info{};
 
 		std::uint16_t convert_image_flags(const std::uint8_t flags)
 		{
@@ -22,35 +25,67 @@ namespace zonetool::jup::converter::t10::streaminginfo
 			return result;
 		}
 
-		void convert_flag_set(const AlwaysloadedFlagSet& set, target::AlwaysloadedFlagSet& converted, const std::string& name,
-			utils::memory::allocator& allocator)
+		void add_image_flags(const AlwaysloadedFlagSet& set, std::map<std::uint64_t, std::uint8_t>& flags)
 		{
-			const auto image_total = set.imageCount + set.unknown2C;
-			converted.imageCount = set.imageCount;
-			converted.unknown24 = set.unknown2C;
-			converted.unknown20 = 1;
-			if (set.images && image_total)
+			const auto source = reinterpret_cast<const std::uint8_t*>(set.imageFlags);
+			for (auto i = 0u; set.images && source && i < set.imageCount; i++)
 			{
-				converted.images = allocator.allocate_array<target::GfxImage*>(image_total);
-				for (auto i = 0u; i < image_total; i++)
+				if (set.images[i] && gfximage::is_dumped(set.images[i]->name.value))
 				{
-					if (set.images[i])
+					flags[bare_hash(set.images[i]->name.value)] |= source[i];
+				}
+			}
+		}
+
+		void convert_flag_set(const AlwaysloadedFlagSet& set, target::AlwaysloadedFlagSet& converted,
+			std::map<std::uint64_t, std::uint8_t> shared_flags, const std::string& name, utils::memory::allocator& allocator)
+		{
+			const auto source_flags = reinterpret_cast<const std::uint8_t*>(set.imageFlags);
+			std::vector<target::GfxImage*> images;
+			std::vector<std::uint16_t> flags;
+			for (auto i = 0u; set.images && i < set.imageCount; i++)
+			{
+				auto image_flags = source_flags ? source_flags[i] : std::uint8_t{};
+				if (set.images[i])
+				{
+					if (const auto shared = shared_flags.find(bare_hash(set.images[i]->name.value)); shared != shared_flags.end())
 					{
-						converted.images[i] = name_reference<target::GfxImage>(set.images[i]->name.value, allocator);
+						image_flags |= shared->second;
+						shared_flags.erase(shared);
 					}
+				}
+
+				images.emplace_back(set.images[i] ? name_reference<target::GfxImage>(set.images[i]->name.value, allocator) : nullptr);
+				flags.emplace_back(convert_image_flags(image_flags));
+			}
+
+			for (const auto& [image, image_flags] : shared_flags)
+			{
+				images.emplace_back(name_reference<target::GfxImage>(image, allocator));
+				flags.emplace_back(convert_image_flags(image_flags));
+			}
+
+			converted.imageCount = static_cast<unsigned int>(images.size());
+			for (auto i = set.imageCount; set.images && i < set.imageCount + set.unknown2C; i++)
+			{
+				if (set.images[i] && !shared_flags.contains(bare_hash(set.images[i]->name.value)))
+				{
+					images.emplace_back(name_reference<target::GfxImage>(set.images[i]->name.value, allocator));
 				}
 			}
 
-			if (set.imageFlags && set.imageCount)
+			converted.unknown24 = static_cast<unsigned int>(images.size()) - converted.imageCount;
+			converted.unknown20 = 1;
+			if (!images.empty())
 			{
-				const auto source = reinterpret_cast<const std::uint8_t*>(set.imageFlags);
-				const auto words = (16 * set.imageCount + 31) >> 5;
-				converted.imageFlags = allocator.allocate_array<unsigned int>(words);
-				const auto flags = reinterpret_cast<std::uint16_t*>(converted.imageFlags);
-				for (auto i = 0u; i < set.imageCount; i++)
-				{
-					flags[i] = convert_image_flags(source[i]);
-				}
+				converted.images = allocator.allocate_array<target::GfxImage*>(images.size());
+				std::ranges::copy(images, converted.images);
+			}
+
+			if (!flags.empty())
+			{
+				converted.imageFlags = allocator.allocate_array<unsigned int>((16 * flags.size() + 31) >> 5);
+				std::ranges::copy(flags, reinterpret_cast<std::uint16_t*>(converted.imageFlags));
 			}
 
 			std::vector<target::AlwaysloadedTypedAssets> typed;
@@ -115,16 +150,38 @@ namespace zonetool::jup::converter::t10::streaminginfo
 
 	void dump(StreamingInfo* asset)
 	{
+		pending_info = asset;
+	}
+
+	void dump_pending()
+	{
+		const auto* asset = std::exchange(pending_info, nullptr);
+		if (!asset)
+		{
+			return;
+		}
+
+		std::array<std::map<std::uint64_t, std::uint8_t>, std::size(StreamingInfo{}.alwaysloadedFlagSets)> shared_flags;
+		visit_common_assets(ASSET_TYPE_STREAMING_INFO, [] { return false; }, [&](void* header)
+		{
+			for (auto i = 0u; i < shared_flags.size(); i++)
+			{
+				add_image_flags(static_cast<const StreamingInfo*>(header)->alwaysloadedFlagSets[i], shared_flags[i]);
+			}
+		});
+
 		utils::memory::allocator allocator;
 		const auto name = xhash_name(asset->name);
 		const auto result = allocator.allocate<target::StreamingInfo>();
 		result->name.value = asset->name.value;
 		for (auto i = 0u; i < std::size(result->alwaysloadedFlagSets); i++)
 		{
-			convert_flag_set(asset->alwaysloadedFlagSets[i], result->alwaysloadedFlagSets[i], name, allocator);
+			convert_flag_set(asset->alwaysloadedFlagSets[i], result->alwaysloadedFlagSets[i], shared_flags[i], name, allocator);
 		}
 
 		result->transientInfo = convert_transient_info(asset->transientInfo, name, allocator);
+		ZONETOOL_INFO("streaminginfo \"%s\": %u of %u alwaysloaded images come from shared zones", name.data(),
+			result->alwaysloadedFlagSets[0].imageCount - asset->alwaysloadedFlagSets[0].imageCount, result->alwaysloadedFlagSets[0].imageCount);
 		target::streaming_info::dump(result);
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_STREAMING_INFO), target::get_asset_name(target::ASSET_TYPE_STREAMING_INFO, result));
 	}

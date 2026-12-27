@@ -5,6 +5,7 @@
 #include "fxworld.hpp"
 #include "mapents.hpp"
 #include "physics.hpp"
+#include "xanim.hpp"
 #include "xmodel.hpp"
 
 #include <formats/archives/xpak.hpp>
@@ -1554,6 +1555,34 @@ namespace zonetool::jup::converter::t10::mapents
 				std::memcpy(d, sb, 0x8);
 				*reinterpret_cast<target::XModel**>(d + 0x10) = data.unknown10 ? xmodel::reference(data.unknown10, allocator) : nullptr;
 				dst.data = d;
+				return true;
+			}
+			case SCRIPTABLE_EVENT_ANIMATION:
+			{
+				const auto& animation = src.data.animation;
+				if (!animation.animation || !xanim::is_supported(animation.animation))
+				{
+					ZONETOOL_WARNING("scriptable \"%s\": an animation event has no xanim that T10 can hold", def_name.data());
+					return false;
+				}
+
+				dst.type = target::SCRIPTABLE_EVENT_ANIMATION;
+				auto* data = allocator.allocate<target::ScriptableEventAnimationDef>();
+				data->animation = name_reference<target::XAnimParts>(animation.animation->name.value, allocator);
+				data->stateful = animation.stateful;
+				data->overrideAnimation = animation.overrideAnimation;
+				data->pauseOnExit = animation.pauseOnExit;
+				data->clientOnlyInMP = animation.clientOnlyInMP;
+				data->startTimeMin = animation.startTimeMin;
+				data->startTimeMax = animation.startTimeMax;
+				data->startTimeNormalized = animation.startTimeNormalized;
+				data->playbackRateMin = animation.playbackRateMin;
+				data->playbackRateMax = animation.playbackRateMax;
+				data->blendTime = animation.blendTime;
+				data->eventsAtEnd = convert_scriptable_events(def_name, animation.eventsAtEnd, animation.eventAtEndCount, data->eventAtEndCount, allocator);
+				data->eventStreamBufferOffsetClient = animation.eventStreamBufferOffsetClient;
+				data->eventStreamBufferOffsetServer = animation.eventStreamBufferOffsetServer;
+				dst.data = reinterpret_cast<unsigned char*>(data);
 				return true;
 			}
 			case SCRIPTABLE_EVENT_MOVE: // 0x29 -> 0x2A (0x2C)

@@ -1706,15 +1706,30 @@ namespace zonetool::sat
 	struct XAnimParts
 	{
 		XHash name;
-		char unknown8[0x24];
+		unsigned int randomDataShortCount;
+		unsigned int randomDataByteCount;
+		unsigned int indexCount;
+		float framerate;
+		float frequency;
+		unsigned int dataByteCount;
+		unsigned short dataShortCount;
+		unsigned short dataIntCount;
+		unsigned short randomDataIntCount;
+		unsigned short numframes;
+		char unknown28[0x4];
 		unsigned short boneCounts[10];
-		unsigned char unknown40;
-		unsigned char unknown41[2];
+		unsigned char flags;
+		unsigned char streamNotifyCount;
+		unsigned char assetType;
 		char unknown43[5];
 		scr_string_t* names;
 		unsigned short nameCount;
 		unsigned char streamCount;
-		char unknown53[0x9];
+		char unknown53;
+		unsigned short unknown54;
+		unsigned char unknown56;
+		char unknown57;
+		unsigned int streamSize;
 		unsigned char notifyCount;
 		char unknown5D[0x3];
 		XAnimNotify* notify;
@@ -8669,10 +8684,21 @@ namespace zonetool::sat
 	{
 		XAnimParts* animation;
 		scr_string_t unknown8;
-		char unknownC[0x1C];
+		bool stateful;
+		bool overrideAnimation;
+		bool pauseOnExit;
+		bool clientOnlyInMP;
+		float startTimeMin;
+		float startTimeMax;
+		bool startTimeNormalized;
+		float playbackRateMin;
+		float playbackRateMax;
+		float blendTime;
 		unsigned int eventAtEndCount;
 		ScriptableEventDef* eventsAtEnd;
-		char unknown38[0x10];
+		unsigned short eventStreamBufferOffsetClient;
+		unsigned short eventStreamBufferOffsetServer;
+		char unknown3C[0xC];
 	}; assert_sizeof(ScriptableEventAnimationDef, 0x48);
 
 	struct ScriptableEventNoteTrackDef

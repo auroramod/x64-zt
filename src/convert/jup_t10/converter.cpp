@@ -25,7 +25,7 @@ namespace zonetool::jup::converter::t10
 				type == "lightstate" || type == "xmodelsurfs" || type == "xmodeldetailcollision" ||
 				type == "physicsfxshape" || type == "physicssfxeventasset" || type == "decalvolumemask" ||
 				type == "gfxumbratome" || type == "edgelist" || type == "collisiontile" || type == "techset" ||
-				type == "sndasset" || type == "dynamicbones")
+				type == "sndasset" || type == "dynamicbones" || type == "xanim")
 			{
 				return 0;
 			}
@@ -294,6 +294,9 @@ namespace zonetool::convert::jup_t10
 			case source::ASSET_TYPE_MAYHEM:
 				target::mayhem::dump(header_as<source::MayhemData>(header));
 				break;
+			case source::ASSET_TYPE_XANIMPARTS:
+				target::xanim::dump(header_as<source::XAnimParts>(header));
+				break;
 			case source::ASSET_TYPE_XANIM_DYNAMICBONES:
 				target::dynamicbones::dump(header_as<source::XAnimDynamicBones>(header));
 				break;
@@ -417,6 +420,7 @@ namespace zonetool::convert::jup_t10
 			zonetool::jup::converter::t10::material::dump_missing_jup_images();
 			zonetool::jup::converter::t10::material::dump_minimap_alias(zone_name);
 			zonetool::jup::converter::t10::material::dump_donor_techsets(zone_name);
+			zonetool::jup::converter::t10::streaminginfo::dump_pending();
 			zonetool::jup::converter::t10::gfximage::reset();
 			zonetool::jup::converter::t10::write_server_csv(zone_name);
 			zonetool::jup::converter::t10::write_loading_csv(zone_name);
