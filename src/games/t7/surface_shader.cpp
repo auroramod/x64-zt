@@ -120,6 +120,23 @@ namespace zonetool::t7::surface_shader
 			return result;
 		}
 
+		std::optional<gbuffer_shader> find_drawn(const MaterialTechniqueSet* techset, const std::optional<gbuffer_shader>& own)
+		{
+			if (!own || !techset->name || !std::string_view(techset->name).starts_with(volume_decal_prefix))
+			{
+				return own;
+			}
+
+			std::lock_guard _(mutex);
+			const auto [entry, inserted] = volume_decals.try_emplace(techset);
+			if (inserted)
+			{
+				entry->second = find_gbuffer(find_world_techset(techset));
+			}
+
+			return entry->second;
+		}
+
 		bool multiplies_color(const MaterialTechnique* technique)
 		{
 			if (!technique->stateMap)
@@ -159,18 +176,7 @@ namespace zonetool::t7::surface_shader
 			return {};
 		}
 
-		auto drawn = own;
-		if (std::string_view(techset->name).starts_with(volume_decal_prefix))
-		{
-			std::lock_guard _(mutex);
-			const auto [entry, inserted] = volume_decals.try_emplace(techset);
-			if (inserted)
-			{
-				entry->second = find_gbuffer(find_world_techset(techset));
-			}
-			drawn = entry->second;
-		}
-
+		const auto drawn = find_drawn(techset, own);
 		const auto targets = drawn ? get_targets(drawn->shader) : 0;
 		if (!(targets & 1) || targets > 7)
 		{
@@ -190,13 +196,14 @@ namespace zonetool::t7::surface_shader
 	std::optional<surface> find_normal_decal(const Material* material)
 	{
 		const auto own = material ? find_gbuffer(material->techniqueSet) : std::nullopt;
-		const auto targets = own ? get_targets(own->shader) : 0;
+		const auto drawn = own ? find_drawn(material->techniqueSet, own) : std::nullopt;
+		const auto targets = drawn ? get_targets(drawn->shader) : 0;
 		if ((targets & 3) != 2 || targets > 7)
 		{
 			return {};
 		}
 
-		return surface{own->shader, own->shader, own->technique, targets, true, false};
+		return surface{drawn->shader, own->shader, own->technique, targets, true, false};
 	}
 
 	bool writes_only_stencil(const Material* material)
@@ -211,12 +218,13 @@ namespace zonetool::t7::surface_shader
 	std::optional<surface> find_scatter_decal(const Material* material)
 	{
 		const auto own = material ? find_gbuffer(material->techniqueSet) : std::nullopt;
-		if (!own || get_targets(own->shader) != 4)
+		const auto drawn = own ? find_drawn(material->techniqueSet, own) : std::nullopt;
+		if (!drawn || get_targets(drawn->shader) != 4)
 		{
 			return {};
 		}
 
-		return surface{own->shader, own->shader, own->technique, 4, true, false};
+		return surface{drawn->shader, own->shader, own->technique, 4, true, false};
 	}
 
 	std::optional<forward_surface> find_forward(const Material* material)
