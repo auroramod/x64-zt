@@ -422,7 +422,8 @@ namespace zonetool::iw3::converter::iw4
 			new_asset->sceneDynModel.value = asset->sceneDynModel.value;
 			new_asset->sceneDynBrush.value = asset->sceneDynBrush.value;
 
-			COPY_POINTER_RAW(primaryLightEntityShadowVis);
+			const auto shadow_lights = asset->primaryLightCount - asset->sunPrimaryLightIndex - 1;
+			new_asset->primaryLightEntityShadowVis = allocator.allocate<std::uint32_t>(shadow_lights * 8192); // 4096 in iw3
 			new_asset->primaryLightDynEntShadowVis[0].value = asset->primaryLightDynEntShadowVis[0].value;
 			new_asset->primaryLightDynEntShadowVis[1].value = asset->primaryLightDynEntShadowVis[1].value;
 			new_asset->primaryLightForModelDynEnt.value = asset->nonSunPrimaryLightForModelDynEnt.value;
