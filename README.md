@@ -7,36 +7,50 @@ x64-zt is a standalone fastfile unlinker and linker for x64 Call of Duty titles.
 
 ## Asset conversion
 
-Each arrow is one `--target` port. You can "chain" port stuff, so a IW7 map can go to IW8, build it, then port the IW8 zone to IW9, and so on forward. For example, S1 → S2 works because S1 → H1 and H1 → S2 both work well. S1 → H2 is **S1 → H1 → H2**, a well studied pipeline with no known errors. Other chains can lose data that the source engine has due to being work in progress, but we try our best to minimize data lost and provide accurate conversion.
+x64-zt can take a map, weapon or other asset from one Call of Duty and convert it to work in another. Each arrow below is a conversion that you can do:
 
 ![x64-zt conversion graph](.github/assets/conversion.svg)
 
-A star on an arrow marks a native shader conversion process, which basically means tldr it is converting the accurate DirectX shaders (including different versions DXBC) from the source engine to target engine in the highest quality achievable. This is a work in progress rework for most games to get rid of donors and low quality ports.
+**No arrow between two games?** Go through the games in between to achieve it *(green line conversion with star is best)*. For example, to get an IW7 map into IW9:
 
-The [x64-zt documentation](https://docs.auroramod.dev/x64-zt#game-conversion-support) has more information about asset conversion and how to get started very easily.
+1. Convert the map from IW7 to IW8, and build it.
+2. Convert that new IW8 map to IW9, and build it again.
+
+**What does the star mean?** Shaders are the small programs that tell a game how to draw a surface. A star means that x64-zt converts the original shaders, so the result looks as close to the original game as possible. Without a star, it usually uses the closest shaders that the new game already has. More games will get a star over time.
 
 ## Quick start
 
-1. Put `zonetool.exe` in the game folder next to game exe
-2. Dump a zone:
+A **zone** (or fastfile) is a `.ff` file that holds game assets, such as a map. Put `zonetool.exe` in your game folder, next to the game exe, and open a terminal there.
 
-   ```bash
-   zonetool.exe dumpzone mp_shipment
-   ```
+**1. Dump a zone** to get its files:
 
-   The assets + `mp_shipment.csv` go to `dump/mp_shipment/`.
-3. Put the asset files in `zonetool/<name>/` (create folder if it doesn't exist), and the asset list CSV (like `mp_shipment.csv` or `mod.csv`) in `zone_source/<name>.csv`. A dump CSV is a good start, or the `generatecsv` command for maps. Then build:
+```bash
+zonetool.exe dumpzone mp_shipment
+```
 
-   ```bash
-   zonetool.exe buildzone <name>
-   ```
+**2. Copy the files** to where x64-zt builds from. `my_zone` can be any name:
 
-   The result is `zone/<name>.ff` in the game folder.
+| Copy | To |
+|---|---|
+| Everything in `dump/mp_shipment/` | `zonetool/my_zone/` |
+| `dump/mp_shipment/mp_shipment.csv` (the asset list) | `zone_source/my_zone.csv` |
+
+**3. Make your changes**, then build:
+
+```bash
+zonetool.exe buildzone my_zone
+```
+
+Your new zone is `zone/my_zone.ff`.
+
+**To convert to another game**, add `--target` when you dump. Then do steps 2 and 3 in the folder of that game:
+
+```bash
+zonetool.exe dumpzone mp_shipment --target s2
+```
 
 > [!CAUTION]
-> `buildzone` replaces a zone that has the same name. Back up the stock zone first, or give your zone a new name.
-
-The [x64-zt documentation](https://docs.auroramod.dev/x64-zt) has every command, option, conversion with `--target`, folder layout and the common errors to help you with everything you need.
+> `buildzone` replaces a zone that has the same name. Use a new name, or back up the original first.
 
 ## Building
 
@@ -56,7 +70,7 @@ Then open `build/x64-zt.sln`, or build Release x64 with MSBuild. The result is `
 
 ## Guides
 
-- [x64-zt](https://docs.auroramod.dev/x64-zt)
+- [x64-zt documentation](https://docs.auroramod.dev/x64-zt)
 - [Zonetool Extra](https://docs.auroramod.dev/zonetool-extra)
 - [Map porting IW3/4/5 → H1](https://docs.auroramod.dev/map-porting-iw5)
 - [Map porting S1 ↔ H1 ↔ H2](https://docs.auroramod.dev/map-porting-s1)
