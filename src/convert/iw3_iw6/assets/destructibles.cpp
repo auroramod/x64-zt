@@ -39,9 +39,19 @@ namespace zonetool::iw3::converter::iw6
 			}
 		}
 
+		std::string convert_names(const std::string& source)
+		{
+			static const std::regex path_expr(R"re(maps\\mp\\_destructible)re");
+			static const std::regex target_expr(R"re("destructible"(?=\s*,\s*"targetname"))re");
+			static const std::regex physics_expr(R"re(\bphysicslaunch(?=\s*\())re", std::regex::icase); // iw3 engine name
+
+			auto result = std::regex_replace(source, path_expr, R"(common_scripts\_destructible)");
+			result = std::regex_replace(result, target_expr, "\"destructible_vehicle\"");
+			return std::regex_replace(result, physics_expr, "physicslaunchclient");
+		}
+
 		std::string convert_types(const std::string& types, const std::string& destructible)
 		{
-			static const std::regex include_expr(R"re(maps\\mp\\_destructible)re");
 			static const std::regex call_expr(R"re(\bdestructible_(create|part|state|explode|anim)\s*\(([^()]*)\)\s*;)re");
 
 			std::string result;
@@ -56,7 +66,7 @@ namespace zonetool::iw3::converter::iw6
 				start = (*it)[0].second;
 			}
 
-			result = std::regex_replace(result.append(start, types.end()), include_expr, R"(common_scripts\_destructible)");
+			result = convert_names(result.append(start, types.end()));
 			const auto functions = script_text::read_functions(destructible);
 			const auto explode_anim = functions.find("explodeanim");
 			return explode_anim == functions.end() ? result : result + script_text::write_function(explode_anim->first, explode_anim->second);

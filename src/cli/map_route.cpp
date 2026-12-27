@@ -50,7 +50,7 @@ namespace zonetool::cli
 
 	std::optional<map_route> find_map_route(const std::string_view source, const std::string_view target)
 	{
-		if (source != "iw5" || target != "h1")
+		if (target != "h1")
 		{
 			return {};
 		}

@@ -87,19 +87,37 @@ namespace zonetool::iw5::converter::iw6
 				return std::regex_replace(result.append(start, source.end()), include_expr, "");
 			}
 
-			std::string add_vector_multiply(const std::string& source, const common_scripts& common)
+			std::string add_function(const std::string& source, const std::string& script, const std::string& name, const common_scripts& common)
 			{
-				static const std::string name = "vector_multiply"; // not in the iw6 utility script
-				static const std::regex call_expr("(common_scripts\\\\utility\\s*::\\s*)?\\b" + name + "(?=\\s*\\()", std::regex::icase);
+				const std::regex call_expr("(\\w+(\\\\\\w+)+\\s*::\\s*)?\\b" + name + "(?=\\s*\\()", std::regex::icase);
 
 				if (!std::regex_search(source, call_expr) || script_text::read_functions(source).contains(name))
 				{
 					return source;
 				}
 
-				const auto functions = script_text::read_functions(common.find_source("common_scripts/utility"));
+				const auto functions = script_text::read_functions(common.find_source(script));
 				const auto function = functions.find(name);
 				return function == functions.end() ? source : std::regex_replace(source, call_expr, name) + "\n" + script_text::write_function(name, function->second);
+			}
+
+			std::string add_vector_multiply(const std::string& source, const common_scripts& common)
+			{
+				return add_function(source, "common_scripts/utility", "vector_multiply", common); // not in the iw6 utility script
+			}
+
+			std::string rename_engine_names(const std::string& source)
+			{
+				auto result = source;
+				for (const auto& [name, function] : script_text::read_functions(source))
+				{
+					if (script::is_engine_function(name))
+					{
+						result = std::regex_replace(result, std::regex("\\b" + name + "(?=\\s*\\()", std::regex::icase), "script_" + name);
+					}
+				}
+
+				return result;
 			}
 
 			void collect_call_assets(const std::vector<script_text::call>& calls, script_assets& assets)
@@ -230,6 +248,8 @@ namespace zonetool::iw5::converter::iw6
 			}
 
 			source = std::regex_replace(std::regex_replace(source, type_expr, "get_type"), effect_expr, "loadfx");
+			source = add_function(source, "maps/mp/_utility", "array_levelthread", common); // not in the h1 mp utility script
+			source = rename_engine_names(add_vector_multiply(source, common));
 			source += "\n" + script_text::write_function("getinfoindex", index_function->second);
 			source += R"(
 get_type( type )

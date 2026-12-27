@@ -3,6 +3,7 @@
 #include "assets/destructibles.hpp"
 
 #include <game.hpp>
+#include <zone/final_target.hpp>
 
 #include <iw3_iw4/assets/clipmap.hpp>
 #include <iw3_iw4/assets/comworld.hpp>
@@ -267,12 +268,15 @@ namespace zonetool::convert::iw3_iw6
 				return zonetool::iw5::converter::iw6::script::strip_comments(find_rawfile_text(script + ".gsc"));
 			};
 
+			namespace destructibles = zonetool::iw3::converter::iw6::destructibles;
+
 			if (name == "common_scripts/_destructible_types")
 			{
-				return zonetool::iw3::converter::iw6::destructibles::convert_types(find_source("maps/mp/_destructible_types"), find_source("maps/mp/_destructible"));
+				const auto types = find_source("maps/mp/_destructible_types");
+				return final_target::is_active() ? destructibles::convert_names(types) : destructibles::convert_types(types, find_source("maps/mp/_destructible"));
 			}
 
-			return find_source(name == "common_scripts/_destructible" ? "maps/mp/_destructible" : name);
+			return name == "common_scripts/_destructible" ? destructibles::convert_names(find_source("maps/mp/_destructible")) : find_source(name);
 		}
 
 		std::optional<bool> is_looping_sound(const std::string& name)

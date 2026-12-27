@@ -25,6 +25,7 @@ namespace zonetool::iw5::converter::iw6
 			std::set<std::string> struct_names;
 			std::set<std::string> object_names;
 			std::set<std::string> object_models;
+			script_assets glass_assets;
 			bool has_pipes;
 		};
 
@@ -38,6 +39,7 @@ namespace zonetool::iw5::converter::iw6
 		};
 
 		void collect_entities(const std::vector<mapents::entity>& entities);
+		void collect_glass_assets(const script_assets& assets);
 		bool collect_rawfile(const std::string& name, const std::string& text);
 		void collect_scriptfile(const ScriptFile* asset);
 		void finish(const std::string& map, const find_rawfile_text& find_text, const common_scripts& common);

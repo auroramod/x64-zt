@@ -204,6 +204,12 @@ namespace zonetool::iw5::converter::iw6
 			}
 		}
 
+		void collect_glass_assets(const script_assets& assets)
+		{
+			sources.glass_assets.effects.insert(assets.effects.begin(), assets.effects.end());
+			sources.glass_assets.sounds.insert(assets.sounds.begin(), assets.sounds.end());
+		}
+
 		bool collect_rawfile(const std::string& name, const std::string& text)
 		{
 			if (name.ends_with(".gsc"))
@@ -240,6 +246,11 @@ namespace zonetool::iw5::converter::iw6
 			{
 				sources = {};
 			});
+
+			if (final_target::is_active())
+			{
+				common.dump_assets(sources.glass_assets);
+			}
 
 			const auto main_source = find_script(std::format("maps/mp/{}.gsc", map));
 			if (main_source.empty())
