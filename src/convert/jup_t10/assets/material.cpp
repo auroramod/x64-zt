@@ -27,7 +27,6 @@ namespace zonetool::jup::converter::t10::material
 		constexpr std::uint64_t default_white_image = 0x3c29eeff15212c37ull;
 		constexpr std::uint32_t ts_flag_lit = 0x8u;
 		constexpr std::uint32_t ts_flag_alpha_test = 0x20u;
-		constexpr std::uint32_t ts_flag_backface_cull = 0x0C00u;
 		constexpr std::uint32_t ts_flag_extra_features = 0x00017000u;
 
 		bool is_tint_mask_slot(const unsigned char slot)
@@ -120,6 +119,7 @@ namespace zonetool::jup::converter::t10::material
 			bool world;
 			bool model;
 			bool lit;
+			bool spline;
 			bool vblend;
 			bool two_sided;
 			bool alpha_test;
@@ -130,12 +130,24 @@ namespace zonetool::jup::converter::t10::material
 			std::set<unsigned char> const_slots;
 		};
 
-		void apply_techset_flags(material_profile& prof, const std::uint32_t ts_flags)
+		template <typename Techset>
+		bool is_two_sided(const Techset* techset)
 		{
-			if (prof.bucket == 0 && !prof.sky && (ts_flags & ts_flag_lit) != 0)
+			const auto technique = techset && techset->maskedTechniques ? techset->maskedTechniques[0] : nullptr;
+			return technique && (technique->stateBits.depthStencilRasterizerBits & GFX_RASTERIZER_CULL_MASK) == GFX_RASTERIZER_CULL_NONE;
+		}
+
+		void apply_techset_flags(material_profile& prof, const std::uint32_t ts_flags, const bool two_sided)
+		{
+			if (prof.bucket > 1 || prof.sky || !(ts_flags & ts_flag_lit))
 			{
-				prof.two_sided = (ts_flags & ts_flag_backface_cull) == 0;
-				prof.alpha_test = (ts_flags & ts_flag_alpha_test) != 0;
+				return;
+			}
+
+			prof.two_sided = two_sided;
+			prof.alpha_test = (ts_flags & ts_flag_alpha_test) != 0;
+			if (prof.bucket == 0)
+			{
 				prof.ts_extra = ts_flags & ts_flag_extra_features;
 			}
 		}
@@ -184,6 +196,10 @@ namespace zonetool::jup::converter::t10::material
 						{
 							const auto* ts = static_cast<const target::MaterialTechniqueSet*>(asset.header);
 							this->techset_flags_.try_emplace(bare_hash(ts->name.value), static_cast<std::uint32_t>(ts->unknown8));
+							if (is_two_sided(ts))
+							{
+								this->two_sided_techsets_.emplace(bare_hash(ts->name.value));
+							}
 						}
 					}
 
@@ -234,9 +250,10 @@ namespace zonetool::jup::converter::t10::material
 					prof.world = (material->unknown10 & target::MATERIAL_UNKNOWN10_WORLD) != 0;
 					prof.model = (material->unknown10 & target::MATERIAL_UNKNOWN10_MODEL) != 0;
 					prof.lit = (material->unknown10 & target::MATERIAL_UNKNOWN10_LIT) != 0;
+					prof.spline = (material->unknown10 & target::MATERIAL_UNKNOWN10_SPLINE) != 0;
 					prof.vblend = (material->unknown10 & target::MATERIAL_UNKNOWN10_VERTEX_BLEND) != 0;
 					prof.bucket = draw_bucket(material->unknown18[0], material->unknown18[1]);
-					apply_techset_flags(prof, this->techset_flags(material->techniqueSet->name.value));
+					apply_techset_flags(prof, this->techset_flags(material->techniqueSet->name.value), this->is_techset_two_sided(material->techniqueSet->name.value));
 					prof.tex_slots = slot_set(material->unknown30, material->unknown30Count);
 					prof.const_slots = slot_set(material->unknown40, material->unknown40Count);
 					prof.layers = layer_count(prof.tex_slots, prof.const_slots);
@@ -284,6 +301,11 @@ namespace zonetool::jup::converter::t10::material
 				return entry != this->techset_flags_.end() ? entry->second : 0u;
 			}
 
+			bool is_techset_two_sided(const std::uint64_t techset) const
+			{
+				return this->two_sided_techsets_.contains(bare_hash(techset));
+			}
+
 			bool owns_image(const std::uint64_t name) const
 			{
 				return this->image_owners_.contains(bare_hash(name));
@@ -315,6 +337,7 @@ namespace zonetool::jup::converter::t10::material
 			std::unordered_map<std::uint64_t, database*> image_owners_;
 			std::unordered_map<std::uint64_t, int> techset_counts_;
 			std::unordered_map<std::uint64_t, std::uint32_t> techset_flags_;
+			std::unordered_set<std::uint64_t> two_sided_techsets_;
 			std::vector<donor_candidate> candidates_;
 			std::unordered_map<std::uint64_t, const target::Material*> materials_;
 			const target::GfxWorldWeatherVolumeLighting* blitz_pbg_{};
@@ -650,10 +673,11 @@ namespace zonetool::jup::converter::t10::material
 			prof.world = (asset->unknown10 & MATERIAL_UNKNOWN10_WORLD) != 0;
 			prof.model = (asset->unknown10 & MATERIAL_UNKNOWN10_MODEL) != 0;
 			prof.lit = (asset->unknown10 & MATERIAL_UNKNOWN10_LIT) != 0;
+			prof.spline = (asset->unknown10 & MATERIAL_UNKNOWN10_SPLINE) != 0;
 			prof.vblend = (asset->unknown10 & MATERIAL_UNKNOWN10_VERTEX_BLEND) != 0;
 			prof.bucket = draw_bucket(asset->cameraRegion, asset->sortKey);
 			const auto ts_flags = asset->techniqueSet ? static_cast<std::uint32_t>(asset->techniqueSet->unknown8) : 0u;
-			apply_techset_flags(prof, ts_flags);
+			apply_techset_flags(prof, ts_flags, is_two_sided(asset->techniqueSet));
 			prof.tex_slots = converted_slot_set(asset->unknown28, asset->unknown18Count, convert_texture_slot);
 			prof.const_slots = converted_slot_set(asset->unknown38, asset->unknown38Count, convert_constant_slot);
 			prof.layers = layer_count(prof.tex_slots, prof.const_slots);
@@ -667,7 +691,7 @@ namespace zonetool::jup::converter::t10::material
 				return false;
 			}
 
-			if (cand.lit != src.lit)
+			if (cand.lit != src.lit || cand.spline != src.spline)
 			{
 				return false;
 			}
@@ -677,7 +701,8 @@ namespace zonetool::jup::converter::t10::material
 				return false;
 			}
 
-			if (require_bucket && src.bucket == 0 && !src.sky &&
+			const auto two_sided_cutout = src.bucket == 1 && src.two_sided && src.alpha_test;
+			if (require_bucket && (src.bucket == 0 || two_sided_cutout) && !src.sky &&
 				(cand.two_sided != src.two_sided || cand.alpha_test != src.alpha_test))
 			{
 				return false;
@@ -769,7 +794,7 @@ namespace zonetool::jup::converter::t10::material
 			auto best_score = std::numeric_limits<int>::min();
 			for (const auto& entry : table.candidates())
 			{
-				if (bare_hash(entry.material->techniqueSet->name.value) != techset)
+				if (bare_hash(entry.material->techniqueSet->name.value) != techset || entry.profile.spline != src.spline)
 				{
 					continue;
 				}
@@ -833,8 +858,9 @@ namespace zonetool::jup::converter::t10::material
 				cand.world = (same->unknown10 & target::MATERIAL_UNKNOWN10_WORLD) != 0;
 				cand.model = (same->unknown10 & target::MATERIAL_UNKNOWN10_MODEL) != 0;
 				cand.lit = (same->unknown10 & target::MATERIAL_UNKNOWN10_LIT) != 0;
+				cand.spline = (same->unknown10 & target::MATERIAL_UNKNOWN10_SPLINE) != 0;
 				cand.bucket = draw_bucket(same->unknown18[0], same->unknown18[1]);
-				apply_techset_flags(cand, table.techset_flags(same->techniqueSet->name.value));
+				apply_techset_flags(cand, table.techset_flags(same->techniqueSet->name.value), table.is_techset_two_sided(same->techniqueSet->name.value));
 				if (matches_domain(src, cand, true))
 				{
 					return same;
@@ -852,6 +878,16 @@ namespace zonetool::jup::converter::t10::material
 			if (const auto* best = find_best_in_domain(src, true))
 			{
 				return best;
+			}
+
+			if (src.bucket == 1 && src.two_sided && src.alpha_test)
+			{
+				auto opaque = src;
+				opaque.bucket = 0;
+				if (const auto* best = find_best_in_domain(opaque, true))
+				{
+					return best;
+				}
 			}
 
 			if (const auto* best = find_best_in_domain(src, false))

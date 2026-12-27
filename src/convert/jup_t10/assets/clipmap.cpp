@@ -176,9 +176,9 @@ namespace zonetool::jup::converter::t10::clipmap
 				ZONETOOL_WARNING("clipmap \"%s\": %u records of unknown21F8 are not converted", name.data(), asset->unknown21F0);
 			}
 
-			if (asset->unknown28.unknown0 || asset->unknown28.unknown10 || asset->unknown28.unknown20 || asset->unknown28.unknown30 || asset->unknown28.unknown40)
+			if (asset->triggers.count || asset->triggers.hullCount || asset->triggers.slabCount || asset->triggers.windingCount || asset->triggers.windingPointCount)
 			{
-				ZONETOOL_WARNING("clipmap \"%s\": the map entity physics records are not converted", name.data());
+				ZONETOOL_WARNING("clipmap \"%s\": the triggers are not converted", name.data());
 			}
 
 			result->mapName = map_name(name, allocator);

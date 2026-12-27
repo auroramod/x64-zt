@@ -6122,6 +6122,7 @@ namespace zonetool::jup
 		MATERIAL_UNKNOWN10_VERTEX_BLEND = 0x2,
 		MATERIAL_UNKNOWN10_GPU_PARTICLE = 0x8000,
 		MATERIAL_UNKNOWN10_LIT = 0x10000,
+		MATERIAL_UNKNOWN10_SPLINE = 0x20000,
 		MATERIAL_UNKNOWN10_MODEL = 0x80000,
 		MATERIAL_UNKNOWN10_WORLD = 0x200000,
 		MATERIAL_UNKNOWN10_EFFECT = 0x400000,
@@ -12020,7 +12021,7 @@ namespace zonetool::jup
 
 	enum StaticModelCollectionFlags : std::uint8_t
 	{
-		STATIC_MODEL_COLLECTION_FLAG_UNKNOWN_40 = 0x40,
+		STATIC_MODEL_COLLECTION_FLAG_SPLINED = 0x40,
 		STATIC_MODEL_COLLECTION_FLAG_UNKNOWN_80 = 0x80,
 	};
 
@@ -12136,6 +12137,11 @@ namespace zonetool::jup
 		unsigned short triCount;
 	}; assert_sizeof(GfxWorldTriCluster, 0x20);
 
+	enum GfxWorldSurfaceFlags : unsigned short
+	{
+		GFX_WORLD_SURFACE_WIND = 0x100,
+	};
+
 	struct GfxWorldSurface
 	{
 		unsigned int xyzOffset;
@@ -12226,6 +12232,61 @@ namespace zonetool::jup
 		XModel* unknown0;
 		char unknown8[0x8];
 	}; assert_sizeof(GfxWorldStaticModelInst, 0x10);
+
+	struct GfxSplinePaletteRange
+	{
+		float minimum;
+		float scale;
+	}; assert_sizeof(GfxSplinePaletteRange, 0x8);
+
+	struct GfxSplinePalettes
+	{
+		float scales[0x400];
+		float offsets[0x400];
+		float unknown2000[0x80];
+		float unknown2200[0x80];
+		float unknown2400[0x80];
+		float unknown2600[0x100];
+		float lodDistances[0x80];
+		GfxSplinePaletteRange twistRange;
+		float ranges[62];
+	}; assert_sizeof(GfxSplinePalettes, 0x2D00);
+
+	struct GfxSplineCluster
+	{
+		unsigned int unknown0 : 8;
+		unsigned int surfaceIndex : 16;
+		unsigned int unknown0_24 : 8;
+		unsigned int lodDistance : 7;
+		unsigned int unknown4 : 7;
+		unsigned int unknown4_14 : 8;
+		unsigned int unknown4_22 : 10;
+		unsigned int transformIndex : 17;
+		unsigned int twist : 15;
+		unsigned int indexOffset;
+		unsigned int scaleIndex : 10;
+		unsigned int offsetIndex : 10;
+		unsigned int unknown10_20 : 12;
+	}; assert_sizeof(GfxSplineCluster, 0x14);
+
+	struct GfxSplineTransform
+	{
+		unsigned int unknown0[9];
+		unsigned int unknown24_0 : 20;
+		unsigned int unknown24_20 : 12;
+		unsigned int unknown28_0 : 20;
+		unsigned int unknown28_20 : 12;
+		unsigned int unknown2C_0 : 18;
+		unsigned int unknown2C_18 : 14;
+		unsigned int unknown30[3];
+		unsigned int unknown3C_0 : 20;
+		unsigned int unknown3C_20 : 12;
+		unsigned int unknown40_0 : 6;
+		unsigned int tangentY : 8;
+		unsigned int tangentX : 9;
+		unsigned int tangentZ : 9;
+		unsigned int unknown44[4];
+	}; assert_sizeof(GfxSplineTransform, 0x54);
 
 	struct GfxWorldStaticModels
 	{
@@ -13769,27 +13830,20 @@ namespace zonetool::jup
 		char* stringPool;
 	}; assert_sizeof(MapEntsEntityTable, 0x40);
 
-	struct MapEntsPhysicsRecord
+	struct MapEntsTriggers
 	{
-		char unknown0[0x10];
-		PhysicsAsset* physicsAsset;
-		char unknown18[0x8];
-	}; assert_sizeof(MapEntsPhysicsRecord, 0x20);
-
-	struct MapEntsUnknown48
-	{
-		unsigned int unknown0;
-		MapEntsPhysicsRecord* unknown8;
-		unsigned int unknown10;
-		char* unknown18;
-		unsigned int unknown20;
-		char* unknown28;
-		unsigned int unknown30;
-		char* unknown38;
-		unsigned int unknown40;
-		char* unknown48;
-		char* unknown50;
-	}; assert_sizeof(MapEntsUnknown48, 0x58);
+		unsigned int count;
+		TriggerModel* models;
+		unsigned int hullCount;
+		TriggerHull* hulls;
+		unsigned int slabCount;
+		TriggerSlab* slabs;
+		unsigned int windingCount;
+		TriggerWinding* windings;
+		unsigned int windingPointCount;
+		TriggerWindingPoint* windingPoints;
+		unsigned short* unknown50;
+	}; assert_sizeof(MapEntsTriggers, 0x58);
 
 	struct MapEntsByteList
 	{
@@ -14512,7 +14566,7 @@ namespace zonetool::jup
 	{
 		XHash name;
 		MapEntsEntityTable entityTable;
-		MapEntsUnknown48 unknown48;
+		MapEntsTriggers triggers;
 		unsigned int unknownA0;
 		MapEntsByteList unknownA8;
 		MapEntsSpawnList spawnList;
@@ -14855,7 +14909,7 @@ namespace zonetool::jup
 		MapEnts* mapEnts;
 		ClipMapUnknown18* unknown18;
 		unsigned char unknown20;
-		MapEntsUnknown48 unknown28;
+		MapEntsTriggers triggers;
 		float gravity;
 		float northYaw;
 		unsigned int unknown88;

@@ -4,6 +4,7 @@
 #include "havok.hpp"
 #include "fxworld.hpp"
 #include "mapents.hpp"
+#include "physics.hpp"
 #include "xmodel.hpp"
 
 #include <formats/archives/xpak.hpp>
@@ -150,6 +151,21 @@ namespace zonetool::jup::converter::t10::mapents
 			std::vector<char> pool;
 			std::unordered_map<std::uint64_t, std::uint32_t> key_indices;
 			std::unordered_map<std::string, std::uint32_t> string_offsets;
+			std::vector<std::uint32_t> guids;
+			std::vector<std::uint32_t> vectors;
+			std::unordered_map<std::uint32_t, std::uint32_t> guid_indices;
+			std::unordered_map<std::uint32_t, std::uint32_t> vector_indices;
+
+			const auto used_index = [](const std::uint32_t index, std::vector<std::uint32_t>& used, std::unordered_map<std::uint32_t, std::uint32_t>& indices)
+			{
+				const auto [entry, added] = indices.try_emplace(index, static_cast<std::uint32_t>(used.size()));
+				if (added)
+				{
+					used.emplace_back(index);
+				}
+
+				return entry->second;
+			};
 
 			for (const auto& entity : entities)
 			{
@@ -176,6 +192,14 @@ namespace zonetool::jup::converter::t10::mapents
 
 						data = offset->second;
 					}
+					else if (item.type == ENTITY_ITEM_GUID)
+					{
+						data = used_index(item.index, guids, guid_indices);
+					}
+					else if (item.type == ENTITY_ITEM_VECTOR)
+					{
+						data = used_index(item.index, vectors, vector_indices);
+					}
 
 					items.emplace_back((first ? 0x80000000u : 0u) | (item.type << 28) | (key_index->second << 20) | data);
 					first = false;
@@ -192,12 +216,19 @@ namespace zonetool::jup::converter::t10::mapents
 			table.stringPool = allocator.allocate_array<char>(pool.size());
 			std::memcpy(table.stringPool, pool.data(), pool.size());
 
-			table.guidCount = source.guidCount;
-			table.guids = reinterpret_cast<target::MapEntsGuid*>(allocator.allocate_array<target::MapEntsGuid>(source.guidCount));
-			std::memcpy(table.guids, source.guids, sizeof(target::MapEntsGuid) * source.guidCount);
-			table.vectorCount = source.vectorCount;
-			table.vectors = allocator.allocate_array<vec3_t>(source.vectorCount);
-			std::memcpy(table.vectors, source.vectors, sizeof(vec3_t) * source.vectorCount);
+			table.guidCount = static_cast<unsigned int>(guids.size());
+			table.guids = allocator.allocate_array<target::MapEntsGuid>(guids.size());
+			for (auto i = 0u; i < guids.size(); i++)
+			{
+				std::memcpy(&table.guids[i], &source.guids[guids[i]], sizeof(target::MapEntsGuid));
+			}
+
+			table.vectorCount = static_cast<unsigned int>(vectors.size());
+			table.vectors = allocator.allocate_array<vec3_t>(vectors.size());
+			for (auto i = 0u; i < vectors.size(); i++)
+			{
+				std::memcpy(&table.vectors[i], &source.vectors[vectors[i]], sizeof(vec3_t));
+			}
 		}
 
 		template <typename T>
@@ -275,76 +306,77 @@ namespace zonetool::jup::converter::t10::mapents
 			return asset ? name_reference<target::PhysicsAsset>(asset->name.value, allocator) : nullptr;
 		}
 
-		std::optional<std::uint32_t> brush_model_index(const entity& entity)
+		std::optional<std::uint32_t> sub_model_index(const entity& entity)
 		{
 			const auto model_key = scr_hash("model");
 			for (const auto& item : entity)
 			{
-				if (item.key == model_key && item.string.starts_with("?0:"))
+				if (item.key == model_key && item.string.starts_with('*'))
 				{
-					return static_cast<std::uint32_t>(std::stoul(item.string.substr(3)));
+					return static_cast<std::uint32_t>(std::stoul(item.string.substr(1)));
 				}
 			}
 
 			return {};
 		}
 
-		target::ScriptBrushModelDef** convert_brush_models(const MapEnts* asset, const std::string& map_name, const std::vector<entity>& entities,
-			unsigned int& count, utils::memory::allocator& allocator)
+		std::map<std::uint32_t, entity> extract_brush_entities(std::vector<entity>& entities, const unsigned int sub_model_count)
 		{
-			std::map<std::uint32_t, const entity*> brush_entities;
-			for (const auto& entity : entities)
+			std::map<std::uint32_t, entity> brush_entities;
+			std::erase_if(entities, [&](const entity& entity)
 			{
-				if (const auto index = brush_model_index(entity))
-				{
-					brush_entities.try_emplace(*index, &entity);
-				}
+				const auto index = sub_model_index(entity);
+				return index && *index < sub_model_count && brush_entities.try_emplace(*index, entity).second;
+			});
+
+			return brush_entities;
+		}
+
+		target::PhysicsAsset* convert_shape(PhysicsAsset* asset, const unsigned short shape_index, const havok::shape_list* shapes,
+			const std::string& name, utils::memory::allocator& allocator)
+		{
+			if (!asset || !asset->havokData || !shapes || shape_index == 0xFFFF)
+			{
+				return physics_reference(asset, allocator);
 			}
 
+			const auto hash = target::xhash(name).value;
+			physics::dump(asset, hash, *shapes, shape_index);
+			return name_reference<target::PhysicsAsset>(hash, allocator);
+		}
+
+		target::ScriptBrushModelDef** convert_brush_models(const MapEnts* asset, const std::string& map_name, const std::map<std::uint32_t, entity>& brush_entities,
+			const havok::shape_list* shapes, unsigned int& count, utils::memory::allocator& allocator)
+		{
 			if (brush_entities.empty())
 			{
 				return nullptr;
 			}
 
-			count = brush_entities.rbegin()->first + 1;
-			const auto result = allocator.allocate_array<target::ScriptBrushModelDef*>(count);
-			const auto guid_key = t10_guid_key;
+			const auto result = allocator.allocate_array<target::ScriptBrushModelDef*>(brush_entities.size());
 			const auto model_key = scr_hash("model");
 
-			for (auto i = 0u; i < count; i++)
+			for (const auto& [sub_model, source_entity] : brush_entities)
 			{
+				const auto name = std::format("{}_brushmodel_{}", map_name, count);
+				const auto& cmodel = asset->cmodels[sub_model];
 				const auto def = allocator.allocate<target::ScriptBrushModelDef>();
-				def->name = target::xhash(std::format("{}_brushmodel_{}", map_name, i));
-				def->navObstacleIdx = 0xFFFF;
-				result[i] = def;
+				def->name = target::xhash(name);
+				def->physicsAsset = convert_shape(cmodel.physicsAsset, cmodel.physicsShapeOverrideIdx, shapes, name, allocator);
+				std::memcpy(def->midPoint, cmodel.bounds.midPoint, sizeof(def->midPoint));
+				std::memcpy(def->halfSize, cmodel.bounds.halfSize, sizeof(def->halfSize));
+				def->navObstacleIdx = cmodel.navObstacleIdx;
+				def->subModelIndex = sub_model;
 
-				const auto submodel = i + 1;
-				if (submodel < asset->numSubModels)
-				{
-					const auto& cmodel = asset->cmodels[submodel];
-					def->physicsAsset = physics_reference(cmodel.physicsAsset, allocator);
-					std::memcpy(def->midPoint, cmodel.bounds.midPoint, sizeof(def->midPoint));
-					std::memcpy(def->halfSize, cmodel.bounds.halfSize, sizeof(def->halfSize));
-					def->navObstacleIdx = cmodel.navObstacleIdx;
-				}
-
-				def->unknown7C = submodel;
-
-				const auto entity = brush_entities.find(i);
-				if (entity == brush_entities.end())
-				{
-					continue;
-				}
-
-				auto brush_entity = *entity->second;
+				auto brush_entity = source_entity;
 				for (auto& item : brush_entity)
 				{
 					if (item.key == model_key)
 					{
-						item.string = std::format("*{}", submodel);
+						item.string = std::format("*{}", count);
 					}
 
-					if (item.key == guid_key && item.type == ENTITY_ITEM_GUID && item.index < asset->entityTable.guidCount)
+					if (item.key == t10_guid_key && item.type == ENTITY_ITEM_GUID && item.index < asset->entityTable.guidCount)
 					{
 						std::memcpy(&def->guid, &asset->entityTable.guids[item.index], sizeof(def->guid));
 					}
@@ -353,33 +385,50 @@ namespace zonetool::jup::converter::t10::mapents
 				write_entities({brush_entity}, asset->entityTable, def->entityTable, allocator);
 				target::script_brush_model::dump(def);
 				add_csv_row(target::type_to_string(target::ASSET_TYPE_SCRIPTBRUSHMODEL), target::get_asset_name(target::ASSET_TYPE_SCRIPTBRUSHMODEL, def));
+				result[count++] = def;
 			}
 
 			return result;
 		}
 
-		void convert_physics(const MapEntsUnknown48& source, target::MapGamePhysics& physics, utils::memory::allocator& allocator)
+		int convert_trigger_contents(const int contents)
 		{
-			physics.recordCount = source.unknown0;
-			if (source.unknown8 && source.unknown0)
+			return contents ? static_cast<int>(contents | target::PHYSICS_CONTENTS_PLAYER) : 0;
+		}
+
+		void convert_triggers(const MapEntsTriggers& source, const std::string& map_name, const havok::shape_list* shapes,
+			target::MapGameTriggers& triggers, utils::memory::allocator& allocator)
+		{
+			triggers.count = source.count;
+			triggers.models = allocator.allocate_array<target::MapGameTriggerModel>(source.count);
+			for (auto i = 0u; i < source.count; i++)
 			{
-				physics.records = allocator.allocate_array<target::MapGamePhysicsRecord>(source.unknown0);
-				for (auto i = 0u; i < source.unknown0; i++)
-				{
-					std::memcpy(physics.records[i].unknown0, source.unknown8[i].unknown0, sizeof(physics.records[i].unknown0));
-					physics.records[i].physicsAsset = physics_reference(source.unknown8[i].physicsAsset, allocator);
-				}
+				const auto& model = source.models[i];
+				auto& converted = triggers.models[i];
+				converted.contents = convert_trigger_contents(model.contents);
+				converted.hullCount = model.hullCount;
+				converted.firstHull = model.firstHull;
+				converted.windingCount = model.windingCount;
+				converted.firstWinding = model.firstWinding;
+				converted.flags = model.flags;
+				converted.physicsAsset = convert_shape(model.physicsAsset, model.physicsShapeOverrideIdx, shapes,
+					std::format("{}_trigger_{}", map_name, i), allocator);
 			}
 
-			physics.unknown34 = source.unknown10;
-			physics.unknown8 = copy_bytes(source.unknown18, 0x20 * source.unknown10, allocator);
-			physics.unknown38 = source.unknown20;
-			physics.unknown10 = copy_bytes(source.unknown28, 0x14 * source.unknown20, allocator);
-			physics.unknown3C = source.unknown30;
-			physics.unknown18 = copy_bytes(source.unknown38, 0x14 * source.unknown30, allocator);
-			physics.unknown40 = source.unknown40;
-			physics.unknown20 = copy_bytes(source.unknown48, 0xC * source.unknown40, allocator);
-			physics.unknown28 = copy_bytes(source.unknown50, 2 * source.unknown0, allocator);
+			triggers.hullCount = source.hullCount;
+			triggers.hulls = reinterpret_cast<target::TriggerHull*>(copy_bytes(source.hulls, sizeof(TriggerHull) * source.hullCount, allocator));
+			for (auto i = 0u; i < source.hullCount; i++)
+			{
+				triggers.hulls[i].contents = convert_trigger_contents(triggers.hulls[i].contents);
+			}
+
+			triggers.slabCount = source.slabCount;
+			triggers.slabs = reinterpret_cast<target::TriggerSlab*>(copy_bytes(source.slabs, sizeof(TriggerSlab) * source.slabCount, allocator));
+			triggers.windingCount = source.windingCount;
+			triggers.windings = reinterpret_cast<target::TriggerWinding*>(copy_bytes(source.windings, sizeof(TriggerWinding) * source.windingCount, allocator));
+			triggers.windingPointCount = source.windingPointCount;
+			triggers.windingPoints = reinterpret_cast<target::TriggerWindingPoint*>(copy_bytes(source.windingPoints, sizeof(TriggerWindingPoint) * source.windingPointCount, allocator));
+			triggers.unknown28 = reinterpret_cast<unsigned short*>(copy_bytes(source.unknown50, sizeof(unsigned short) * source.count, allocator));
 		}
 
 		void convert_spawn_list(const MapEntsSpawnList& source, target::MapEntsSpawnList& list, utils::memory::allocator& allocator)
@@ -666,7 +715,7 @@ namespace zonetool::jup::converter::t10::mapents
 		void dump_game_objects(const MapEnts* asset, const std::string& map_name, utils::memory::allocator& allocator)
 		{
 			unsigned int dropped{};
-			const auto entities = read_entities(asset->entityTable, dropped);
+			auto entities = read_entities(asset->entityTable, dropped);
 			if (dropped)
 			{
 				ZONETOOL_WARNING("mapents \"%s\": %u entity keys have no T10 name and are dropped", map_name.data(), dropped);
@@ -675,9 +724,18 @@ namespace zonetool::jup::converter::t10::mapents
 			const auto result = allocator.allocate<target::MapGameObjects>();
 			result->name.value = asset->name.value;
 			result->entities = allocator.allocate<target::MapGameEntities>();
+
+			std::optional<havok::shape_list> shapes;
+			if (asset->havokEntsShapeData && asset->havokEntsShapeDataSize)
+			{
+				shapes.emplace(std::string_view(asset->havokEntsShapeData, asset->havokEntsShapeDataSize), map_name);
+			}
+
+			const auto* shape_list = shapes ? &*shapes : nullptr;
+			const auto brush_entities = extract_brush_entities(entities, asset->numSubModels);
 			write_entities(entities, asset->entityTable, result->entities->entityTable, allocator);
-			result->entities->scriptBrushModels = convert_brush_models(asset, map_name, entities, result->entities->scriptBrushModelCount, allocator);
-			convert_physics(asset->unknown48, result->physics, allocator);
+			result->entities->scriptBrushModels = convert_brush_models(asset, map_name, brush_entities, shape_list, result->entities->scriptBrushModelCount, allocator);
+			convert_triggers(asset->triggers, map_name, shape_list, result->triggers, allocator);
 
 			target::map_game_objects::dump(result);
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_MAP_GAME_OBJECTS), target::get_asset_name(target::ASSET_TYPE_MAP_GAME_OBJECTS, result));

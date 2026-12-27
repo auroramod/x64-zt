@@ -605,8 +605,8 @@ namespace zonetool::iw9::converter::jup::gfxworld
 				auto queued_collections = 0u;
 				for (auto i = 0u; i < smodels.unknown8; i++)
 				{
-					queued_collections += (collections[i].flags & target::STATIC_MODEL_COLLECTION_FLAG_UNKNOWN_40) != 0;
-					collections[i].flags &= ~target::STATIC_MODEL_COLLECTION_FLAG_UNKNOWN_40;
+					queued_collections += (collections[i].flags & target::STATIC_MODEL_COLLECTION_FLAG_SPLINED) != 0;
+					collections[i].flags &= ~target::STATIC_MODEL_COLLECTION_FLAG_SPLINED;
 				}
 				result.collections = reinterpret_cast<unsigned char*>(collections);
 

@@ -1226,7 +1226,7 @@ namespace zonetool::t10
 		vec3_t halfSize;
 		MapEntsGuid guid;
 		unsigned int navObstacleIdx;
-		unsigned int unknown7C;
+		unsigned int subModelIndex;
 	}; assert_sizeof(ScriptBrushModelDef, 0x80);
 
 	struct RagdollAsset
@@ -6473,10 +6473,12 @@ namespace zonetool::t10
 		unsigned char renderTargetFormatCount;
 		char unknown7E[2];
 		MaterialRenderTargetFormat* renderTargetFormats;
-		char unknown88[0x18];
+		char unknown88[8];
+		GfxStateBits stateBits;
 		MaterialShaderArgument* args;
 		char unknownA8[0x28];
 	}; assert_sizeof(MaterialTechnique, 0xD0);
+	assert_offsetof(MaterialTechnique, stateBits, 0x90);
 	assert_offsetof(MaterialTechnique, shaders, 0x48);
 	assert_offsetof(MaterialTechnique, renderTargetFormatCount, 0x7D);
 
@@ -6696,6 +6698,7 @@ namespace zonetool::t10
 		MATERIAL_UNKNOWN10_VERTEX_BLEND = 0x2,
 		MATERIAL_UNKNOWN10_GPU_PARTICLE = 0x2000,
 		MATERIAL_UNKNOWN10_LIT = 0x4000,
+		MATERIAL_UNKNOWN10_SPLINE = 0x8000,
 		MATERIAL_UNKNOWN10_MODEL = 0x20000,
 		MATERIAL_UNKNOWN10_WORLD = 0x100000,
 		MATERIAL_UNKNOWN10_EFFECT = 0x200000,
@@ -11781,8 +11784,9 @@ namespace zonetool::t10
 	struct GfxWorldStaticModelLodInstance
 	{
 		unsigned int instanceIndex;
-		unsigned int unknown4;
-		unsigned int unknown8;
+		unsigned int surfaceIndex;
+		unsigned int vertCount : 31;
+		unsigned int hasTension : 1;
 	}; assert_sizeof(GfxWorldStaticModelLodInstance, 0xC);
 
 	struct GfxWorldStaticModelWind
@@ -12498,7 +12502,7 @@ namespace zonetool::t10
 	enum GfxPbgFlags : unsigned short
 	{
 		PBG_FLAG_EXPOSURE = 0x1,
-		PBG_FLAG_GRADING = 0x2,
+		PBG_FLAG_BLOOM = 0x2,
 		PBG_FLAG_EFFECTS = 0x4,
 		PBG_FLAG_ATMOSPHERIC_FOG = 0x8,
 		PBG_FLAG_VOLUMETRIC_FOG = 0x10,
@@ -14368,26 +14372,31 @@ namespace zonetool::t10
 		ScriptBrushModelDef** scriptBrushModels;
 	}; assert_sizeof(MapGameEntities, 0x60);
 
-	struct MapGamePhysicsRecord
+	struct MapGameTriggerModel
 	{
-		char unknown0[0x10];
+		int contents;
+		unsigned short hullCount;
+		unsigned short firstHull;
+		unsigned short windingCount;
+		unsigned short firstWinding;
+		unsigned int flags;
 		PhysicsAsset* physicsAsset;
-	}; assert_sizeof(MapGamePhysicsRecord, 0x18);
+	}; assert_sizeof(MapGameTriggerModel, 0x18);
 
-	struct MapGamePhysics
+	struct MapGameTriggers
 	{
-		MapGamePhysicsRecord* records;
-		char* unknown8;
-		char* unknown10;
-		char* unknown18;
-		char* unknown20;
-		char* unknown28;
-		unsigned int recordCount;
-		unsigned int unknown34;
-		unsigned int unknown38;
-		unsigned int unknown3C;
-		unsigned int unknown40;
-	}; assert_sizeof(MapGamePhysics, 0x48);
+		MapGameTriggerModel* models;
+		TriggerHull* hulls;
+		TriggerSlab* slabs;
+		TriggerWinding* windings;
+		TriggerWindingPoint* windingPoints;
+		unsigned short* unknown28;
+		unsigned int count;
+		unsigned int hullCount;
+		unsigned int slabCount;
+		unsigned int windingCount;
+		unsigned int windingPointCount;
+	}; assert_sizeof(MapGameTriggers, 0x48);
 
 	struct MapGameObjects
 	{
@@ -14398,7 +14407,7 @@ namespace zonetool::t10
 		MapEntsUnknown438* unknown20;
 		MapEntsUnknown488* unknown28;
 		MapEntsDynEnts* dynEnts;
-		MapGamePhysics physics;
+		MapGameTriggers triggers;
 		char unknown80[0x8];
 	}; assert_sizeof(MapGameObjects, 0x88);
 

@@ -281,8 +281,8 @@ namespace zonetool::t10::converter::sat::static_models
 				[&](const GfxWorldStaticModelLodInstance& from, target::GfxWorldStaticModelLodInstance& to)
 			{
 				to.instanceIndex = static_model_order::target_instance(order, from.instanceIndex);
-				to.unknown4 = from.unknown4;
-				to.unknown8 = from.unknown8;
+				to.unknown4 = from.surfaceIndex;
+				to.unknown8 = from.vertCount | from.hasTension << 31;
 			}));
 
 			result.unknown5770Count = source.unknown54E0 ? source.unknown54D8Count : 1;

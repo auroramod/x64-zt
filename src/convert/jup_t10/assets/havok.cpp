@@ -159,18 +159,24 @@ namespace zonetool::jup::converter::t10::havok
 				, source_(this->source_data_)
 				, target_(this->target_data_)
 			{
-				std::unordered_map<std::string, std::uint32_t> target_names;
 				for (auto i = 1u; i < this->target_.types().size(); i++)
 				{
-					target_names.try_emplace(full_name(this->target_.types(), i), i);
+					this->target_names_.try_emplace(full_name(this->target_.types(), i), i);
 				}
 
-				this->types_.resize(this->source_.types().size());
-				for (auto i = 1u; i < this->source_.types().size(); i++)
+				this->types_ = this->target_types(this->source_);
+			}
+
+			std::vector<std::uint32_t> target_types(const tag::file& file) const
+			{
+				std::vector<std::uint32_t> types(file.types().size());
+				for (auto i = 1u; i < types.size(); i++)
 				{
-					const auto entry = target_names.find(full_name(this->source_.types(), i));
-					this->types_[i] = entry == target_names.end() ? 0 : entry->second;
+					const auto entry = this->target_names_.find(full_name(file.types(), i));
+					types[i] = entry == this->target_names_.end() ? 0 : entry->second;
 				}
+
+				return types;
 			}
 
 			std::uint32_t target_type(const std::uint32_t source_type, const std::string_view owner) const
@@ -200,6 +206,7 @@ namespace zonetool::jup::converter::t10::havok
 			std::string target_data_;
 			tag::file source_;
 			tag::file target_;
+			std::unordered_map<std::string, std::uint32_t> target_names_;
 			std::vector<std::uint32_t> types_;
 		};
 
@@ -435,6 +442,259 @@ namespace zonetool::jup::converter::t10::havok
 
 		data_chunk->body = std::move(target_data);
 		write_value(reference->body, 0, 0x6D46A415FF05F4F5ull); // T10 physicsglobaltypecompendium
+
+		root[0].body.clear();
+		for (const auto& chunk : contents)
+		{
+			write_chunk(root[0].body, chunk);
+		}
+
+		std::string result;
+		write_chunk(result, root[0]);
+		return result;
+	}
+
+	shape_list::shape_list(const std::string_view data, const std::string_view owner)
+		: owner_(owner)
+		, file_(data)
+		, types_(compendiums().target_types(this->file_))
+	{
+		for (const auto& item : this->file_.items())
+		{
+			if (item.type && (item.flags & tag::item_object))
+			{
+				this->objects_.emplace(item.offset);
+			}
+		}
+	}
+
+	std::size_t shape_list::block_end(const std::size_t offset) const
+	{
+		const auto next = this->objects_.upper_bound(offset);
+		return next == this->objects_.end() ? this->file_.data().size() : *next;
+	}
+
+	std::string shape_list::replace_shape(const std::string_view asset_data, const std::size_t shape_index) const
+	{
+		const auto fail = [this, shape_index](const std::string_view reason)
+		{
+			return std::runtime_error(std::format("havok shape {} of \"{}\" {}", shape_index, this->owner_, reason));
+		};
+
+		const auto& target_types = compendiums().target();
+		const auto& source_data = this->file_.data();
+		auto root = read_chunks(asset_data);
+		auto contents = read_chunks(root.at(0).body);
+		auto& data = find_chunk(contents, "DATA")->body;
+		auto* index_chunk = find_chunk(contents, "INDX");
+		auto index = read_chunks(index_chunk->body);
+		auto& items_body = find_chunk(index, "ITEM")->body;
+		auto& patches_body = find_chunk(index, "PTCH")->body;
+
+		std::vector<tag::item> items;
+		for (std::size_t offset = 0; offset + 12 <= items_body.size(); offset += 12)
+		{
+			const auto type_and_flags = read_value<std::uint32_t>(items_body, offset);
+			items.push_back({type_and_flags & 0xFFFFFF, type_and_flags >> 24, read_value<std::uint32_t>(items_body, offset + 4),
+				read_value<std::uint32_t>(items_body, offset + 8)});
+		}
+
+		std::map<std::uint32_t, std::vector<std::uint32_t>> patches;
+		for (std::size_t offset = 0; offset + 8 <= patches_body.size();)
+		{
+			auto& pointers = patches[read_value<std::uint32_t>(patches_body, offset)];
+			const auto count = read_value<std::uint32_t>(patches_body, offset + 4);
+			offset += 8;
+			for (auto i = 0u; i < count; i++, offset += 4)
+			{
+				pointers.emplace_back(read_value<std::uint32_t>(patches_body, offset));
+			}
+		}
+
+		const auto find_item = [&](const std::string_view type_name) -> const tag::item&
+		{
+			const auto found = std::ranges::find_if(items, [&](const tag::item& item)
+			{
+				return item.type && target_types.type(item.type).name == type_name;
+			});
+
+			if (found == items.end() || found->count != 1)
+			{
+				throw fail(std::format("needs an asset with one {}", type_name));
+			}
+
+			return *found;
+		};
+
+		const auto body = find_item("hknpPhysicsSystemData::ExtendedBodyCinfo");
+		const auto asset = find_item("HavokPhysicsAsset");
+		const auto shape_item = read_value<std::uint64_t>(data, body.offset + target_types.find_member(body.type, "shape")->offset);
+		const auto filter_offset = body.offset + target_types.find_member(body.type, "collisionFilterInfo")->offset;
+		write_value(data, filter_offset, read_value<std::uint32_t>(data, filter_offset) | target::PHYSICS_CONTENTS_PLAYER);
+
+		const auto old_shape = items.at(shape_item).offset;
+		std::vector<std::uint64_t> new_indices(items.size());
+		std::vector<tag::item> new_items;
+		for (auto i = 0u; i < items.size(); i++)
+		{
+			if (i == shape_item || items[i].offset < old_shape)
+			{
+				new_indices[i] = new_items.size();
+				new_items.emplace_back(items[i]);
+			}
+		}
+
+		data.resize(old_shape);
+		for (auto& pointers : patches | std::views::values)
+		{
+			std::erase_if(pointers, [&](const std::uint32_t offset) { return offset >= old_shape; });
+			for (const auto offset : pointers)
+			{
+				const auto old_index = read_value<std::uint64_t>(data, offset);
+				if (old_index && !new_indices.at(old_index))
+				{
+					throw fail("belongs to an asset with data behind its shape");
+				}
+
+				write_value(data, offset, new_indices[old_index]);
+			}
+		}
+
+		const auto align = [&data](const std::size_t alignment)
+		{
+			data.resize((data.size() + alignment - 1) / alignment * alignment);
+		};
+
+		const auto tag_data = this->file_.root()["shapeTagData"];
+		std::vector<std::uint16_t> tags;
+		const auto convert_tag = [&](const std::size_t offset)
+		{
+			const auto tag = read_value<std::uint16_t>(data, offset);
+			if (tag == 0xFFFF)
+			{
+				return;
+			}
+
+			const auto found = std::ranges::find(tags, tag);
+			write_value(data, offset, static_cast<std::uint16_t>(found - tags.begin()));
+			if (found == tags.end())
+			{
+				tags.emplace_back(tag);
+			}
+		};
+
+		std::unordered_map<std::size_t, std::size_t> blocks;
+		std::vector<std::size_t> pending;
+		const auto add_block = [&](const std::size_t begin)
+		{
+			const auto [entry, added] = blocks.try_emplace(begin, 0);
+			if (added)
+			{
+				if (!this->objects_.contains(begin))
+				{
+					throw fail("points outside the shape objects");
+				}
+
+				align(128);
+				data.resize(data.size() + begin % 128);
+				entry->second = data.size();
+				data.append(source_data.substr(begin, this->block_end(begin) - begin));
+				pending.emplace_back(begin);
+			}
+
+			return entry->second;
+		};
+
+		const auto root_shape = this->file_.root()["shapes"][shape_index].deref().offset();
+		add_block(root_shape);
+		while (!pending.empty())
+		{
+			const auto begin = pending.back();
+			const auto end = this->block_end(begin);
+			const auto target_begin = blocks.at(begin);
+			pending.pop_back();
+
+			for (const auto& item : this->file_.items())
+			{
+				if (!item.type || item.offset < begin || item.offset >= end)
+				{
+					continue;
+				}
+
+				const auto type = this->types_[item.type];
+				if (!type || !same_layout(this->file_, item.type, target_types, type))
+				{
+					throw fail(std::format("uses {} with a different T10 layout", this->file_.type(item.type).name));
+				}
+
+				const tag::item converted{type, item.flags, static_cast<std::uint32_t>(target_begin + item.offset - begin), item.count};
+				if (item.offset == root_shape && (item.flags & tag::item_object))
+				{
+					new_items[new_indices[shape_item]] = converted;
+				}
+				else
+				{
+					new_items.emplace_back(converted);
+				}
+
+				const auto* shape_tag = this->file_.find_member(item.type, "shapeTag");
+				const auto* child_shape = shape_tag ? this->file_.find_member(item.type, "shape") : nullptr;
+				for (auto i = 0u; shape_tag && i < item.count; i++)
+				{
+					const auto element = i * this->file_.type_size(item.type);
+					convert_tag(converted.offset + element + shape_tag->offset);
+					if (!child_shape)
+					{
+						continue;
+					}
+
+					const auto field = item.offset + element + child_shape->offset;
+					const auto relative = read_value<std::int64_t>(source_data, field);
+					if (relative)
+					{
+						const auto target_field = converted.offset + element + child_shape->offset;
+						const auto child = add_block(static_cast<std::size_t>(field + relative));
+						write_value(data, target_field, static_cast<std::int64_t>(child - target_field));
+					}
+				}
+			}
+		}
+
+		if (!tags.empty())
+		{
+			align(16);
+			const auto* member = target_types.find_member(asset.type, "shapeTagData");
+			const auto field = static_cast<std::uint32_t>(asset.offset + member->offset);
+			patches[member->type].emplace_back(field);
+			write_value<std::uint64_t>(data, field, new_items.size());
+			new_items.push_back({target_types.resolve(member->type).subtype, tag::item_array, static_cast<std::uint32_t>(data.size()), static_cast<std::uint32_t>(tags.size())});
+			for (const auto tag : tags)
+			{
+				data.append(source_data.substr(tag_data[tag].offset(), target_types.type_size(new_items.back().type)));
+			}
+		}
+
+		align(16);
+		items_body.clear();
+		for (const auto& item : new_items)
+		{
+			const std::array<std::uint32_t, 3> values{item.type | (item.flags << 24), item.offset, item.count};
+			items_body.append(reinterpret_cast<const char*>(values.data()), sizeof(values));
+		}
+
+		patches_body.clear();
+		for (const auto& [type, pointers] : patches)
+		{
+			const std::array<std::uint32_t, 2> header{type, static_cast<std::uint32_t>(pointers.size())};
+			patches_body.append(reinterpret_cast<const char*>(header.data()), sizeof(header));
+			patches_body.append(reinterpret_cast<const char*>(pointers.data()), pointers.size() * sizeof(std::uint32_t));
+		}
+
+		index_chunk->body.clear();
+		for (const auto& chunk : index)
+		{
+			write_chunk(index_chunk->body, chunk);
+		}
 
 		root[0].body.clear();
 		for (const auto& chunk : contents)

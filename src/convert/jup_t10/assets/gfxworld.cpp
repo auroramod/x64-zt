@@ -92,19 +92,6 @@ namespace zonetool::jup::converter::t10::gfxworld
 			return static_cast<unsigned short>(sign | std::min(rounded, 0x7C00u));
 		}
 
-		struct vision_params
-		{
-			float min_ev;
-			float max_ev;
-			float exposure_bias;
-			std::optional<float> mid_ev;
-			std::optional<float> min_ev_bias;
-			std::optional<float> max_ev_bias;
-			float min_bias_limit;
-			float max_bias_limit;
-			std::string clut_name;
-		};
-
 		float srgb_to_linear(const float value)
 		{
 			const auto c = std::clamp(value, 0.0f, 1.0f);
@@ -194,26 +181,6 @@ namespace zonetool::jup::converter::t10::gfxworld
 			return out;
 		}
 
-		float exposure_bias_at(const vision_params& vision, const float ev)
-		{
-			if (!vision.mid_ev || !vision.min_ev_bias || !vision.max_ev_bias ||
-				!(vision.min_ev < *vision.mid_ev && *vision.mid_ev < vision.max_ev) ||
-				!(*vision.min_ev_bias < vision.exposure_bias && vision.exposure_bias < *vision.max_ev_bias))
-			{
-				return vision.exposure_bias;
-			}
-
-			constexpr auto gamma = 2.2f;
-			const auto encoded_key = [](const float bias) { return std::pow(0.18f * std::exp2(bias), 1.0f / gamma); };
-			const auto min_key = encoded_key(*vision.min_ev_bias);
-			const auto mid_key = encoded_key(vision.exposure_bias);
-			const auto max_key = encoded_key(*vision.max_ev_bias);
-			const auto range = vision.max_ev - vision.min_ev;
-			const auto exponent = std::log((mid_key - min_key) / (max_key - min_key)) / std::log((*vision.mid_ev - vision.min_ev) / range);
-			const auto key = min_key + (max_key - min_key) * std::pow(std::max((ev - vision.min_ev) / range, 0.0f), exponent);
-			return std::clamp(std::log2(std::pow(key, gamma) / 0.18f), vision.min_bias_limit, vision.max_bias_limit);
-		}
-
 		std::string find_map_vision_text(const GfxWorld* world)
 		{
 			const auto preferred = world->baseName && *world->baseName
@@ -242,52 +209,6 @@ namespace zonetool::jup::converter::t10::gfxworld
 			});
 
 			return exact.empty() ? fallback : exact;
-		}
-
-		std::optional<vision_params> find_map_vision(const GfxWorld* world)
-		{
-			const auto text = find_map_vision_text(world);
-			const auto min_ev = parse_vision_float(text, "#x0a8205722fb04624a");
-			const auto max_ev = parse_vision_float(text, "#x02301bd1bbf7bd9b0");
-			if (!min_ev || !max_ev)
-			{
-				return {};
-			}
-
-			vision_params found{};
-			found.min_ev = *min_ev;
-			found.max_ev = *max_ev;
-			found.exposure_bias = parse_vision_float(text, "#x075d16961f3342827").value_or(0.0f);
-			found.mid_ev = parse_vision_float(text, "#x088a6fb1edae5abaa");
-			found.min_ev_bias = parse_vision_float(text, "#x08c03304fd2546cc7");
-			found.max_ev_bias = parse_vision_float(text, "#x0e83a78dfd9da3a8d");
-			found.clut_name = parse_vision_string(text, "#x0296239ab95968496").value_or("");
-			found.min_bias_limit = parse_vision_float(text, "#x066de1d1d8c817a25").value_or(-6.0f);
-			found.max_bias_limit = parse_vision_float(text, "#x01b4040b94566e453").value_or(6.0f);
-			return found;
-		}
-
-		void convert_exposure(const vision_params& vision, target::GfxPbgExposure& entry)
-		{
-			entry.minEv = float_to_fp16(-18.0f);
-			entry.maxEv = float_to_fp16(18.0f);
-			for (auto i = 0u; i < std::size(entry.evBias); i++)
-			{
-				entry.evBias[i] = float_to_fp16(exposure_bias_at(vision, -18.0f + static_cast<float>(i) * 0.125f));
-				entry.adjustedEvBias[i] = 0;
-			}
-		}
-
-		void set_linear_bloom(target::GfxPbgBloomGpuParams& bloom)
-		{
-			for (auto i = 0u; i < std::size(bloom.curves); i++)
-			{
-				auto& curve = bloom.curves[i];
-				std::ranges::fill(curve.offset, 0.0f);
-				std::ranges::fill(curve.gain, 1.0f);
-				std::ranges::fill(curve.gamma, 1.0f);
-				bloom.exponents[i] = 1.0f;
-			}
 		}
 
 		void read_vision_float(const std::string& text, const std::string_view key, float& value)
@@ -452,6 +373,11 @@ namespace zonetool::jup::converter::t10::gfxworld
 			read_vision_float(vision, "#x04990438cf2a8553d", fog.density);
 			fog.baseHeight = parse_vision_float(vision, "#x076b0f04ffbf82174").value_or(0.0f);
 			fog.halfHeight = parse_vision_float(vision, "#x0ce13b28db3e95954").value_or(0.0f);
+			if (fog.halfHeight <= 0.0f)
+			{
+				fog.halfHeight = 1000000.0f; // no height falloff
+			}
+
 			read_vision_color(vision, "#x09b31889c6fbe799c", fog.color);
 			read_vision_float(vision, "#x0509dc618c2d756d5", fog.anisotropy);
 			fog.scale = parse_vision_float(vision, "#x0235f7a0a2d539f42").value_or(1.0f);
@@ -591,7 +517,6 @@ namespace zonetool::jup::converter::t10::gfxworld
 			result->unknown4D0 = copy_bytes<unsigned char>(src->unknown4D0, src->unknown4C8Count * 0x1525C, allocator);
 			result->bloomCpuParams = copy_array(src->bloomCpuParams, src->bloomCount, allocator);
 			result->bloomGpuParams = copy_array(src->bloomGpuParams, src->bloomCount, allocator);
-			std::for_each_n(result->bloomGpuParams, result->bloomCount, set_linear_bloom);
 			result->unknown508 = copy_bytes<unsigned char>(src->unknown508, src->unknown500Count * 0x290, allocator);
 			result->unknown518 = copy_bytes<unsigned char>(src->unknown518, src->unknown500Count * 0xB4, allocator);
 			result->atmosphericFogs = copy_array(src->atmosphericFogs, src->atmosphericFogCount, allocator);
@@ -617,15 +542,16 @@ namespace zonetool::jup::converter::t10::gfxworld
 				return name_reference<target::GfxImage>(img->name.value, allocator);
 			};
 
-			const auto vision = find_map_vision(world);
+			const auto text = find_map_vision_text(world);
+			const auto clut_name = parse_vision_string(text, "#x0296239ab95968496").value_or("");
 			result->bloomCurveImage = copy_lut(src->bloomCurveImage);
 
-			if (const auto converted_lut = vision ? dump_converted_clut(vision->clut_name, src->gradingLut, allocator) : nullptr)
+			if (const auto converted_lut = !text.empty() ? dump_converted_clut(clut_name, src->gradingLut, allocator) : nullptr)
 			{
 				result->gradingLut = converted_lut;
-				result->displayLut = dump_lut_strip(vision->clut_name + "_t10_identity", grading_lut::identity(), src->gradingLut, allocator);
+				result->displayLut = dump_lut_strip(clut_name + "_t10_identity", grading_lut::identity(), src->gradingLut, allocator);
 				ZONETOOL_INFO("gfxworld \"%s\": converted grading CLUT \"%s\" -> hash_%016llx",
-					xhash_name(world->name).data(), vision->clut_name.data(), converted_lut->name.value);
+					xhash_name(world->name).data(), clut_name.data(), converted_lut->name.value);
 			}
 			else
 			{
@@ -633,18 +559,13 @@ namespace zonetool::jup::converter::t10::gfxworld
 				result->displayLut = copy_lut(src->displayLut);
 			}
 
-			if (!vision)
+			if (text.empty())
 			{
-				ZONETOOL_WARNING("gfxworld \"%s\": no map vision text, the exposure and fog are stock values", xhash_name(world->name).data());
+				ZONETOOL_WARNING("gfxworld \"%s\": no map vision text, the exposure, bloom and fog are stock values", xhash_name(world->name).data());
 				return result;
 			}
 
-			for (auto i = 0u; i < result->exposureCount; i++)
-			{
-				convert_exposure(*vision, result->exposures[i]);
-			}
-
-			const auto text = find_map_vision_text(world);
+			result->pbgFlags &= ~(target::PBG_FLAG_EXPOSURE | target::PBG_FLAG_BLOOM); // from the vision set, as in JUP
 			const auto* fog_spline = find_fog_spline(world);
 			for (auto i = 0u; i < result->atmosphericFogCount; i++)
 			{
@@ -925,6 +846,10 @@ namespace zonetool::jup::converter::t10::gfxworld
 				auto& ugb = result[infos[i].ugbIndex];
 				ugb.packedIndexOffset = packed_info->offset;
 				ugb.packedIndexSize = packed_info->size;
+				if (infos[i].flags & GFX_WORLD_SURFACE_WIND)
+				{
+					ugb.colorOffset = 0; // wind weights, opacity in T10
+				}
 			}
 
 			return reinterpret_cast<unsigned char*>(result);
@@ -1467,7 +1392,8 @@ namespace zonetool::jup::converter::t10::gfxworld
 				return nullptr;
 			}
 
-			auto stripped = 0u;
+			auto splined_surfaces = 0u;
+			const auto expansions = reinterpret_cast<const GfxWorldStaticModelExpansion*>(smodels.smodelExpansionData);
 			const auto result = allocator.allocate_array<target::GfxWorldStaticModelCollection>(smodels.collectionCount);
 			for (auto i = 0u; i < smodels.collectionCount; i++)
 			{
@@ -1476,19 +1402,18 @@ namespace zonetool::jup::converter::t10::gfxworld
 				result[i].smodelIndex = source[i].smodelIndex;
 				result[i].transientGfxWorldPlaced = source[i].transientGfxWorldPlaced;
 				result[i].clutterIndex = source[i].clutterIndex;
-				result[i].flags = source[i].flags & ~target::STATIC_MODEL_COLLECTION_FLAG_UNKNOWN_40;
+				result[i].flags = source[i].flags;
 				if (!(result[i].flags & target::STATIC_MODEL_COLLECTION_FLAG_CLUTTER))
 				{
 					result[i].flags |= target::STATIC_MODEL_COLLECTION_FLAG_SUN_SHADOW;
 				}
 
 				result[i].pad = source[i].pad;
-				stripped += (source[i].flags & STATIC_MODEL_COLLECTION_FLAG_UNKNOWN_40) != 0;
-			}
-
-			if (stripped)
-			{
-				ZONETOOL_WARNING("gfxworld \"%s\": %u static model collections lose flag 0x40, the runtime queues are not converted", xhash_name(world->name).data(), stripped); // TODO: runtime queues
+				if (source[i].flags & STATIC_MODEL_COLLECTION_FLAG_SPLINED)
+				{
+					result[i].unknown10 = splined_surfaces;
+					splined_surfaces += source[i].instanceCount * expansions[source[i].smodelIndex].numSurfs;
+				}
 			}
 
 			return result;
@@ -1570,6 +1495,181 @@ namespace zonetool::jup::converter::t10::gfxworld
 			return result;
 		}
 
+		unsigned int rescale(const std::uint64_t value, const unsigned int from, const unsigned int to)
+		{
+			return static_cast<unsigned int>((value * to + from / 2) / from);
+		}
+
+		unsigned char* convert_spline_palettes(const GfxSplinePalettes& source, utils::memory::allocator& allocator)
+		{
+			const auto result = allocator.allocate<target::GfxSplinePalettes>();
+			std::ranges::copy(source.scales, result->scales);
+			std::ranges::copy(source.offsets, result->offsets);
+			std::copy(std::begin(source.unknown2000) + 1, std::end(source.unknown2000), result->unknown4000 + 1);
+			std::ranges::copy(source.unknown2200, result->unknown4000 + 0x80);
+			std::ranges::copy(source.unknown2400, result->unknown4000 + 0x180);
+			std::ranges::copy(source.lodDistances, result->lodDistances);
+			std::memcpy(&result->twistRange, &source.twistRange, sizeof(result->twistRange));
+			std::ranges::copy(source.ranges, result->ranges);
+			return reinterpret_cast<unsigned char*>(result);
+		}
+
+		unsigned char* convert_spline_clusters(const unsigned char* source, const unsigned int count, utils::memory::allocator& allocator)
+		{
+			const auto clusters = reinterpret_cast<const GfxSplineCluster*>(source);
+			if (!clusters || !count)
+			{
+				return nullptr;
+			}
+
+			const auto result = allocator.allocate_array<target::GfxSplineCluster>(count);
+			for (auto i = 0u; i < count; i++)
+			{
+				const auto& from = clusters[i];
+				auto& to = result[i];
+				to.unknown0 = from.unknown0;
+				to.surfaceIndex = rescale(from.surfaceIndex, 0xFFFF, 0xFFFFF);
+				to.lodDistance = from.lodDistance;
+				to.unknown4 = from.unknown4;
+				to.unknown4_23 = from.unknown4_22;
+				to.unknown4_26 = from.unknown4_22 >> 3;
+				to.transformIndex = from.transformIndex;
+				to.twist = from.twist;
+				const auto index_offset = from.indexOffset >> 1 | from.unknown0_24 << 25;
+				to.windIndex = index_offset;
+				to.indexOffset = index_offset >> 5;
+				to.unknownC_24 = index_offset >> 24;
+				to.scaleIndex = from.scaleIndex;
+				to.offsetIndex = from.offsetIndex;
+			}
+
+			return reinterpret_cast<unsigned char*>(result);
+		}
+
+		unsigned char* convert_spline_transforms(const unsigned char* source, const unsigned int count, utils::memory::allocator& allocator)
+		{
+			const auto transforms = reinterpret_cast<const GfxSplineTransform*>(source);
+			if (!transforms || !count)
+			{
+				return nullptr;
+			}
+
+			const auto result = allocator.allocate_array<target::GfxSplineTransform>(count);
+			for (auto i = 0u; i < count; i++)
+			{
+				const auto& from = transforms[i];
+				auto& to = result[i];
+				std::memcpy(&to, from.unknown0, sizeof(from.unknown0));
+				to.unknown24 = from.unknown24_0;
+				to.unknown28_0 = from.unknown28_0;
+				to.tangentX = from.tangentX;
+				to.unknown2C_0 = from.unknown2C_0 | from.unknown40_0 << 18;
+				to.tangentY = from.tangentY;
+				std::ranges::copy(from.unknown30, to.unknown30);
+				to.unknown3C_0 = from.unknown3C_0;
+				to.tangentZ = from.tangentZ;
+				to.unknown40[0] = rescale(from.unknown24_20, 0xFFF, 0xFFFF) | rescale(from.unknown28_20, 0xFFF, 0xFFFF) << 16;
+				std::ranges::copy(from.unknown44, to.unknown40 + 1);
+				to.unknown40[5] = rescale(from.unknown2C_18, 0x3FFF, 0xFFFF) | rescale(from.unknown3C_20, 0xFFF, 0xFFFF) << 16;
+			}
+
+			return reinterpret_cast<unsigned char*>(result);
+		}
+
+		std::vector<const XSurface*> get_model_surfaces(const XModel* model, std::vector<unsigned int>& lod_clusters)
+		{
+			std::vector<const XSurface*> result;
+			for (auto i = 0u; model && i < model->numLods; i++)
+			{
+				const auto& lod = model->lodInfo[i];
+				if (!lod.modelSurfs || !lod.modelSurfs->surfs)
+				{
+					return {};
+				}
+
+				auto& clusters = lod_clusters.emplace_back();
+				for (auto j = 0u; j < lod.modelSurfs->numsurfs; j++)
+				{
+					clusters += lod.modelSurfs->surfs[j].triClusterCount;
+					result.push_back(&lod.modelSurfs->surfs[j]);
+				}
+			}
+
+			return result;
+		}
+
+		void convert_spline_surface_instances(const GfxWorldStaticModels& smodels, target::GfxWorldStaticModels& result, utils::memory::allocator& allocator)
+		{
+			const auto collections = reinterpret_cast<const GfxStaticModelCollection*>(smodels.collections);
+			const auto expansions = reinterpret_cast<const GfxWorldStaticModelExpansion*>(smodels.smodelExpansionData);
+			std::vector<target::GfxWorldStaticModelLodInstance> instances;
+			for (auto i = 0u; i < smodels.collectionCount; i++)
+			{
+				const auto& collection = collections[i];
+				if (!(collection.flags & STATIC_MODEL_COLLECTION_FLAG_SPLINED))
+				{
+					continue;
+				}
+
+				const auto* model = smodels.models[collection.smodelIndex].unknown0;
+				const auto& expansion = expansions[collection.smodelIndex];
+				std::vector<unsigned int> lod_clusters;
+				const auto surfaces = get_model_surfaces(model, lod_clusters);
+				if (surfaces.size() != expansion.numSurfs)
+				{
+					ZONETOOL_WARNING("spline model \"%s\" has %zu surfaces, the world has %u", model ? model->name : "", surfaces.size(), static_cast<unsigned int>(expansion.numSurfs));
+				}
+
+				for (auto surface = 0u; surface < expansion.numSurfs; surface++)
+				{
+					for (auto instance = 0u; instance < collection.instanceCount; instance++)
+					{
+						auto& entry = instances.emplace_back();
+						entry.instanceIndex = collection.firstInstance + instance;
+						entry.surfaceIndex = expansion.firstStaticModelSurfaceIndex + surface;
+						if (surface < surfaces.size())
+						{
+							entry.vertCount = surfaces[surface]->vertCount;
+							entry.hasTension = (surfaces[surface]->flags & SURF_FLAG_TENSION) != 0;
+						}
+					}
+				}
+
+				result.unknown40 += collection.instanceCount * (lod_clusters.empty() ? 0u : std::ranges::max(lod_clusters)); // TODO: 8% under stock in one map
+			}
+
+			result.unknown3CCount = static_cast<unsigned int>(instances.size());
+			result.unknown54D0 = copy_bytes<unsigned char>(instances.data(), instances.size() * sizeof(instances[0]), allocator);
+		}
+
+		void convert_splines(const GfxWorld* world, target::GfxWorldStaticModels& result, utils::memory::allocator& allocator)
+		{
+			const auto& smodels = world->smodels;
+			if (!smodels.palettes || !smodels.paletteCount)
+			{
+				return;
+			}
+
+			if (smodels.runtimeQueue1Count > 1)
+			{
+				ZONETOOL_WARNING("gfxworld \"%s\": %u spline clusters have no segment count", xhash_name(world->name).data(), smodels.runtimeQueue1Count); // TODO: segment count
+			}
+
+			result.paletteCount = smodels.paletteCount;
+			result.palettes = convert_spline_palettes(*reinterpret_cast<const GfxSplinePalettes*>(smodels.palettes), allocator);
+			std::memcpy(&result.unknown178.palettes, result.palettes, sizeof(result.unknown178.palettes));
+			result.runtimeQueue0Count = smodels.runtimeQueue0Count;
+			result.runtimeQueue1Count = smodels.runtimeQueue1Count;
+			result.runtimeQueue2Count = smodels.runtimeQueue2Count;
+			result.unknown5490 = convert_spline_clusters(smodels.runtimeQueue0, smodels.runtimeQueue0Count, allocator);
+			result.unknown54A0 = convert_spline_clusters(smodels.runtimeQueue1, smodels.runtimeQueue1Count, allocator);
+			result.unknown54B0 = convert_spline_transforms(smodels.runtimeQueue2, smodels.runtimeQueue2Count, allocator);
+			result.unknown54C0 = copy_bytes<unsigned char>(smodels.unknown170, smodels.runtimeQueue0Count * sizeof(Bounds), allocator);
+			convert_spline_surface_instances(smodels, result, allocator);
+			result.unknown54D8Count = 1;
+			result.unknown54E0 = reinterpret_cast<unsigned char*>(allocator.allocate<target::GfxWorldStaticModelWind>());
+		}
+
 		void convert_static_models(const GfxWorld* world, target::GfxWorldStaticModels& result, utils::memory::allocator& allocator)
 		{
 			const auto& smodels = world->smodels;
@@ -1582,11 +1682,6 @@ namespace zonetool::jup::converter::t10::gfxworld
 			result.unknown18Count = smodels.lmapTransformsCount;
 			result.materialCount = smodels.materialCount;
 			result.unknown20Size = (smodels.materialCount + 3) & ~3u;
-
-			if (smodels.runtimeQueue0Count || smodels.runtimeQueue1Count || smodels.runtimeQueue2Count || smodels.paletteCount)
-			{
-				ZONETOOL_WARNING("gfxworld \"%s\": the static model runtime queues and palettes are not converted", xhash_name(world->name).data()); // TODO: queues and palettes
-			}
 
 			result.surfaces = copy_bytes<unsigned int>(smodels.surfaces, smodels.surfaceCount * sizeof(unsigned int), allocator);
 
@@ -1628,6 +1723,8 @@ namespace zonetool::jup::converter::t10::gfxworld
 			result.smodelSurfMatIndirection = convert_static_model_surface_materials(smodels, allocator);
 			result.unknown148 = result.unknown20Size ? allocator.allocate_array<unsigned char>(result.unknown20Size) : nullptr;
 			result.smodelSurfUGBIndirection = copy_bytes<unsigned int>(smodels.smodelSurfUGBIndirection, smodels.surfaceCount * sizeof(unsigned int), allocator);
+
+			convert_splines(world, result, allocator);
 
 			const auto surface_materials = reinterpret_cast<const GfxSModelSurfMatIndirection*>(smodels.smodelSurfMatIndirection);
 			const auto opaque_count = surface_materials ? leading_opaque_material_count(surface_materials, smodels.surfaceCount, smodels.materialCount) : 0u;

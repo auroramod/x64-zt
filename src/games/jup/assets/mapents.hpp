@@ -21,21 +21,21 @@ namespace zonetool::jup
 	}
 
 	template <typename Walk>
-	void walk_map_ents_unknown_48(Walk& walk, MapEntsUnknown48& data)
+	void walk_map_ents_triggers(Walk& walk, MapEntsTriggers& triggers)
 	{
-		if (const auto records = walk.array(data.unknown8, data.unknown0, 7))
+		if (const auto models = walk.array(triggers.models, triggers.count, 7))
 		{
-			for (auto i = 0u; i < data.unknown0; i++)
+			for (auto i = 0u; i < triggers.count; i++)
 			{
-				walk.asset(ASSET_TYPE_PHYSICSASSET, records[i].physicsAsset);
+				walk.asset(ASSET_TYPE_PHYSICSASSET, models[i].physicsAsset);
 			}
 		}
 
-		walk_bytes(walk, data.unknown18, 0x20 * data.unknown10, 3);
-		walk_bytes(walk, data.unknown28, 0x14 * data.unknown20, 3);
-		walk_bytes(walk, data.unknown38, 0x14 * data.unknown30, 3);
-		walk_bytes(walk, data.unknown48, 0xC * data.unknown40, 3);
-		walk_bytes(walk, data.unknown50, 2 * data.unknown0, 0);
+		walk_bytes(walk, triggers.hulls, sizeof(TriggerHull) * triggers.hullCount, 3);
+		walk_bytes(walk, triggers.slabs, sizeof(TriggerSlab) * triggers.slabCount, 3);
+		walk_bytes(walk, triggers.windings, sizeof(TriggerWinding) * triggers.windingCount, 3);
+		walk_bytes(walk, triggers.windingPoints, sizeof(TriggerWindingPoint) * triggers.windingPointCount, 3);
+		walk_bytes(walk, triggers.unknown50, sizeof(unsigned short) * triggers.count, 0);
 	}
 
 	class map_ents : public asset_interface

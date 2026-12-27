@@ -52,7 +52,7 @@ namespace zonetool::jup
 		{
 			walk.asset(ASSET_TYPE_MAP_ENTS, asset.mapEnts);
 			walk_unknown_18(walk, &asset);
-			walk_map_ents_unknown_48(walk, asset.unknown28);
+			walk_map_ents_triggers(walk, asset.triggers);
 			walk.array(asset.havokWorldShapeData, asset.havokWorldShapeDataSize, 15);
 			walk_bytes(walk, asset.unknown21D8, 0x10 * asset.unknown21D0, 7);
 			walk.array(asset.unknown21E8, 0x2018, 3);

@@ -424,7 +424,7 @@ namespace zonetool::jup
 		void walk_map_ents(Walk walk, MapEnts& asset)
 		{
 			walk_entity_table(walk, asset.entityTable);
-			walk_map_ents_unknown_48(walk, asset.unknown48);
+			walk_map_ents_triggers(walk, asset.triggers);
 			walk_bytes(walk, asset.unknownA8.unknown8, 0x20 * asset.unknownA8.unknown0, 3);
 			walk_spawn_list(walk, asset.spawnList);
 			walk_spline_list(walk, asset.splineList);
