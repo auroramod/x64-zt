@@ -55,14 +55,14 @@
 	<path class="edge yellow" d="M510 281H545" marker-end="url(#end-yellow)"/>
 	<path class="edge yellow" d="M695 281H730" marker-start="url(#end-yellow)"/>
 	<path class="edge green" d="M730 281H765" marker-end="url(#end-green)"/>
-	<path class="edge yellow" d="M915 281H985" marker-end="url(#end-yellow)"/>
+	<path class="edge green" d="M915 281H985" marker-end="url(#end-green)"/>
 	<path class="edge yellow" d="M780 199L815 253" marker-end="url(#end-yellow)"/>
 	<path class="edge red" d="M920 199L865 253" marker-end="url(#end-red)"/>
 	<g class="node"><rect x="545" y="413" width="150" height="56" rx="6"/><text x="620" y="437" class="code">T7</text><text x="620" y="457" class="name">Black Ops III</text></g>
 	<path class="edge yellow" d="M620 413V309" marker-end="url(#end-yellow)"/>
 	<path class="edge green" d="M840 309V413" marker-end="url(#end-green)"/>
 	<text x="848" y="365" class="label">backport</text>
-	<path class="edge red" d="M1060 309V413" marker-end="url(#end-red)"/>
+	<path class="edge yellow" d="M1060 309V413" marker-end="url(#end-yellow)"/>
 	<g class="node"><rect x="1205" y="333" width="150" height="56" rx="6"/><text x="1280" y="357" class="code">T10</text><text x="1280" y="377" class="name">Black Ops 6</text></g>
 	<path class="edge red" d="M1135 430L1215 389" marker-end="url(#end-red)"/>
 	<g class="node"><rect x="1205" y="443" width="150" height="56" rx="6"/><text x="1280" y="467" class="code">SAT</text><text x="1280" y="487" class="name">Black Ops 7</text></g>
@@ -77,6 +77,8 @@
 	<use href="#native" x="620" y="361"/>
 	<use href="#native" x="435" y="381"/>
 	<use href="#native" x="365" y="361"/>
+	<use href="#native" x="950" y="281"/>
+	<use href="#native" x="1060" y="361"/>
 	<!-- legend -->
 	<path class="edge green" d="M20 425H60"/><text x="70" y="429" class="label">supported</text>
 	<path class="edge yellow" d="M20 450H60"/><text x="70" y="454" class="label">partial</text>
