@@ -382,6 +382,7 @@ ps_output ps_main(ps_input input)
 
 				if (!shader || !shader->prog.loadDef.program)
 				{
+					errors.emplace(std::format("pixel shader {} is not loaded", xhash_name(technique->pixelShader->name)));
 					continue;
 				}
 

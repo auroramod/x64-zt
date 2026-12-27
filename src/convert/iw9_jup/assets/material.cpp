@@ -162,9 +162,9 @@ namespace zonetool::iw9::converter::jup::material
 			return signature;
 		}
 
-		std::string pass_signature(const Material* material)
+		std::string pass_signature(const Material* material, const unsigned int ignored_type = 0)
 		{
-			return std::format("{}|{}|{}", slot_signature(material), static_cast<unsigned int>(material->unknown10), material->cameraRegion);
+			return std::format("{}|{}|{}", slot_signature(material), static_cast<unsigned int>(material->unknown10) & ~ignored_type, material->cameraRegion);
 		}
 
 		std::string full_signature(const Material* material)
@@ -587,6 +587,10 @@ namespace zonetool::iw9::converter::jup::material
 				else if (const auto passes = control.pass_signatures.find(pass_signature(asset)); passes != control.pass_signatures.end())
 				{
 					techset = passes->second;
+				}
+				else if (const auto unblended = control.pass_signatures.find(pass_signature(asset, target::MATERIAL_UNKNOWN10_VERTEX_BLEND)); unblended != control.pass_signatures.end())
+				{
+					techset = unblended->second; // TODO: the splicer has no vertex blend models
 				}
 			}
 

@@ -237,7 +237,7 @@ namespace zonetool::convert::iw9_jup
 				return {"global_shared_mp", "ingame_shared_mp"};
 			}
 
-			return {"ingame", "global_shared_mp", "ingame_shared_mp", "techsets_" + zone_name, "ww_" + zone_name, "eng_" + zone_name};
+			return {"ingame", "techsets_global", "global_shared_mp", "ingame_shared_mp", "techsets_" + zone_name, "ww_" + zone_name, "eng_" + zone_name};
 		}
 	}
 

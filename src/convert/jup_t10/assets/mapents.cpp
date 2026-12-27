@@ -1951,6 +1951,12 @@ namespace zonetool::jup::converter::t10::mapents
 			}
 			return result;
 		}
+
+		scr_string_t convert_anim_tree(const scr_string_t name)
+		{
+			const auto* tree = name ? SL_ConvertToString(name) : nullptr;
+			return tree && tree == "iw8_scriptables"s ? static_cast<scr_string_t>(SL_GetString("scriptables")) : name;
+		}
 	}
 
 	void dump(ScriptableDef* asset)
@@ -1987,7 +1993,7 @@ namespace zonetool::jup::converter::t10::mapents
 		result->eventStreamSizeRequiredClient = asset->eventStreamSizeRequiredClient;
 		result->usablePartCount = asset->usablePartCount;
 		result->ffMemCost = asset->ffMemCost;
-		result->animationTreeName = asset->animationTreeName;
+		result->animationTreeName = convert_anim_tree(asset->animationTreeName);
 		std::memcpy(result->unknown8C, asset->unknown6C, 0x18);
 		std::memcpy(result->unknown8C + 0x18, asset->unknown6C + 0x1C, 4); // maxDistance (JUP +0x88 -> T10 +0xA4)
 

@@ -353,7 +353,6 @@ namespace zonetool::jup::converter::t10::material
 
 		struct minimap_record
 		{
-			std::uint64_t orig_name;
 			const target::Material* donor;
 			std::uint64_t image_hash;
 			unsigned int contents;
@@ -372,6 +371,7 @@ namespace zonetool::jup::converter::t10::material
 		std::map<std::uint64_t, std::uint64_t> external_materials;
 		std::unordered_set<std::uint64_t> dumped_materials;
 		std::optional<minimap_record> minimap_info;
+		std::unordered_set<std::uint64_t> minimap_names;
 
 		std::uint64_t request_external_material(const std::uint64_t name, const std::uint64_t target_name)
 		{
@@ -1081,7 +1081,6 @@ namespace zonetool::jup::converter::t10::material
 			if (asset->techniqueSet && bare_hash(asset->techniqueSet->name.value) == jup_minimap_techset)
 			{
 				minimap_record rec{};
-				rec.orig_name = bare_hash(asset->name.value);
 				rec.donor = donor_material;
 				rec.image_hash = find_texture(asset, 0x55);
 				rec.contents = asset->contents;
@@ -1092,6 +1091,7 @@ namespace zonetool::jup::converter::t10::material
 				rec.unknown17 = asset->unknown17;
 				std::memcpy(rec.unknown1D, asset->unknown1D, sizeof(rec.unknown1D));
 				minimap_info = rec;
+				minimap_names.emplace(bare_hash(asset->name.value));
 			}
 
 			const auto jup_constants = read_constants(asset);
@@ -1507,7 +1507,8 @@ namespace zonetool::jup::converter::t10::material
 
 		const auto alias_name = "compass_map_" + zone_name;
 		const auto alias_hash = target::xhash(alias_name).value;
-		if (alias_hash == minimap_info->orig_name)
+		const auto has_own_minimap = std::exchange(minimap_names, {}).contains(alias_hash);
+		if (has_own_minimap)
 		{
 			minimap_info.reset();
 			return;

@@ -395,9 +395,9 @@ namespace havok::tagfile
 					type_member member{};
 					member.name = member_strings.at(bodies.read());
 					member.flags = static_cast<std::uint32_t>(bodies.read());
-					if (member.flags & member_has_attribute)
+					if (member.flags & member_has_alignment)
 					{
-						bodies.read();
+						member.alignment_shift = static_cast<std::uint32_t>(bodies.read());
 					}
 					member.offset = static_cast<std::uint32_t>(bodies.read());
 					member.type = static_cast<std::uint32_t>(bodies.read());
@@ -752,6 +752,86 @@ namespace havok::tagfile
 		return this->compendium_types_.empty() ? type : this->compendium_types_.at(type);
 	}
 
+	void writer::remove_unused_types()
+	{
+		std::vector<std::uint32_t> new_ids(this->types_.size());
+		std::vector<std::uint32_t> pending;
+		const auto add_type = [&](const std::uint32_t type)
+		{
+			if (type && !new_ids.at(type))
+			{
+				new_ids[type] = 1;
+				pending.emplace_back(type);
+			}
+		};
+
+		for (const auto& entry : this->items_)
+		{
+			add_type(entry.type);
+		}
+
+		for (const auto type : this->patches_ | std::views::keys)
+		{
+			add_type(type);
+		}
+
+		while (!pending.empty())
+		{
+			const auto& info = this->types_[pending.back()];
+			pending.pop_back();
+			add_type(info.parent);
+			add_type(info.subtype);
+			for (const auto& [name, value] : info.templates)
+			{
+				add_type(name.starts_with('t') ? value : 0);
+			}
+
+			for (const auto& member : info.members)
+			{
+				add_type(member.type);
+			}
+		}
+
+		std::vector<type_info> types(1);
+		for (auto i = 1u; i < this->types_.size(); i++)
+		{
+			if (new_ids[i])
+			{
+				new_ids[i] = static_cast<std::uint32_t>(types.size());
+				types.emplace_back(std::move(this->types_[i]));
+			}
+		}
+
+		for (auto& info : types)
+		{
+			info.parent = new_ids[info.parent];
+			info.subtype = new_ids[info.subtype];
+			for (auto& [name, value] : info.templates)
+			{
+				value = name.starts_with('t') ? new_ids[value] : value;
+			}
+
+			for (auto& member : info.members)
+			{
+				member.type = new_ids[member.type];
+			}
+		}
+
+		for (auto& entry : this->items_)
+		{
+			entry.type = new_ids[entry.type];
+		}
+
+		decltype(this->patches_) patches;
+		for (auto& [type, offsets] : this->patches_)
+		{
+			patches.emplace(new_ids[type], std::move(offsets));
+		}
+
+		this->patches_ = std::move(patches);
+		this->types_ = std::move(types);
+	}
+
 	std::string writer::type_section() const
 	{
 		std::vector<std::string> type_names;
@@ -813,6 +893,10 @@ namespace havok::tagfile
 				{
 					append_packed(bodies, name_index(member_names, member.name));
 					append_packed(bodies, member.flags);
+					if (member.flags & member_has_alignment)
+					{
+						append_packed(bodies, member.alignment_shift);
+					}
 					append_packed(bodies, member.offset);
 					append_packed(bodies, member.type);
 				}
@@ -873,6 +957,11 @@ namespace havok::tagfile
 		if (!root_item || root_item >= this->items_.size())
 		{
 			throw std::runtime_error("havok tagfile: bad root item");
+		}
+
+		if (this->compendium_types_.empty())
+		{
+			this->remove_unused_types();
 		}
 
 		std::string item_table;

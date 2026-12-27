@@ -533,27 +533,49 @@ namespace zonetool::jup::converter::t10::havok
 		write_value(data, filter_offset, read_value<std::uint32_t>(data, filter_offset) | target::PHYSICS_CONTENTS_PLAYER);
 
 		const auto old_shape = items.at(shape_item).offset;
+		auto old_shape_end = data.size();
+		for (const auto& pointers : patches | std::views::values)
+		{
+			for (const auto offset : pointers)
+			{
+				const auto target = offset < old_shape ? items.at(read_value<std::uint64_t>(data, offset)).offset : 0;
+				if (target > old_shape)
+				{
+					old_shape_end = std::min<std::size_t>(old_shape_end, target);
+				}
+			}
+		}
+
+		const auto is_old_shape = [&](const std::uint32_t offset)
+		{
+			return offset >= old_shape && offset < old_shape_end;
+		};
+
 		std::vector<std::uint64_t> new_indices(items.size());
 		std::vector<tag::item> new_items;
 		for (auto i = 0u; i < items.size(); i++)
 		{
-			if (i == shape_item || items[i].offset < old_shape)
+			if (i == shape_item || !is_old_shape(items[i].offset))
 			{
 				new_indices[i] = new_items.size();
 				new_items.emplace_back(items[i]);
 			}
 		}
 
-		data.resize(old_shape);
+		if (old_shape_end == data.size())
+		{
+			data.resize(old_shape);
+		}
+
 		for (auto& pointers : patches | std::views::values)
 		{
-			std::erase_if(pointers, [&](const std::uint32_t offset) { return offset >= old_shape; });
+			std::erase_if(pointers, is_old_shape);
 			for (const auto offset : pointers)
 			{
 				const auto old_index = read_value<std::uint64_t>(data, offset);
 				if (old_index && !new_indices.at(old_index))
 				{
-					throw fail("belongs to an asset with data behind its shape");
+					throw fail("shares data with the shape of its asset");
 				}
 
 				write_value(data, offset, new_indices[old_index]);

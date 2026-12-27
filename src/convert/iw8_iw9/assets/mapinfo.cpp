@@ -122,9 +122,15 @@ namespace zonetool::iw8::converter::iw9::mapinfo
 					return;
 				}
 
+				std::string text = source->value ? source->value : "";
+				if (utils::string::to_lower(source->name).starts_with("mp_chyron/") && text.ends_with(':'))
+				{
+					text.pop_back();
+				}
+
 				target::LocalizeEntry result{};
 				result.name = target::xhash_named(source->name);
-				result.value = source->value;
+				result.value = text.data();
 				target::localize::dump(&result);
 				add_csv_row("localize", target::get_asset_name(target::ASSET_TYPE_LOCALIZE_ENTRY, &result));
 			};
