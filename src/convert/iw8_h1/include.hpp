@@ -5,6 +5,8 @@
 
 namespace zonetool::iw8::converter::h1
 {
+	namespace target = zonetool::h1;
+
 	void add_csv_row(std::string_view type, std::string_view name, bool referenced = false);
 	bool mark_dumped(XAssetType type, std::string_view name);
 }

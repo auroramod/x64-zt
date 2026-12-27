@@ -3,5 +3,5 @@
 
 namespace zonetool::iw8::converter::h1::xmodel
 {
-	void dump(const XModel* asset);
+	bool dump(const XModel* asset);
 }

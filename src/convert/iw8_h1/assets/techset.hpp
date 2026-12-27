@@ -14,6 +14,6 @@ namespace zonetool::iw8::converter::h1::techset
 	};
 
 	const MaterialTechnique* find_technique(const MaterialTechniqueSet* techset, std::uint32_t type);
-	const converted& get(const MaterialTechnique* technique, const std::set<std::uint32_t>& srgb_textures);
+	const converted& get(const MaterialTechnique* technique, const std::set<std::uint32_t>& srgb_textures, const std::string& light);
 	void clear();
 }

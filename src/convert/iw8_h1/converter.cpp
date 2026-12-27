@@ -50,6 +50,8 @@ namespace zonetool::convert::iw8_h1
 {
 	namespace
 	{
+		zonetool::iw8::converter::h1::map::source map_source;
+
 		void dump_asset(const std::int32_t type, void* header)
 		{
 			namespace source = zonetool::iw8;
@@ -61,7 +63,22 @@ namespace zonetool::convert::iw8_h1
 				target::material::dump(static_cast<source::Material*>(header));
 				break;
 			case source::ASSET_TYPE_XMODEL:
-				target::xmodel::dump(static_cast<source::XModel*>(header));
+				if (!map_source.gfx_world) // a map converts the models that it places
+				{
+					target::xmodel::dump(static_cast<source::XModel*>(header));
+				}
+				break;
+			case source::ASSET_TYPE_GFXWORLD:
+				map_source.gfx_world = static_cast<const source::GfxWorld*>(header);
+				break;
+			case source::ASSET_TYPE_COMWORLD:
+				map_source.com_world = static_cast<const source::ComWorld*>(header);
+				break;
+			case source::ASSET_TYPE_CLIPMAP:
+				map_source.clip_map = static_cast<const source::clipMap_t*>(header);
+				break;
+			case source::ASSET_TYPE_MAP_ENTS:
+				map_source.map_ents = static_cast<const source::MapEnts*>(header);
 				break;
 			default:
 				break;
@@ -75,6 +92,13 @@ namespace zonetool::convert::iw8_h1
 
 		void finish(const std::string& zone_name)
 		{
+			if (map_source.gfx_world && map_source.com_world && map_source.clip_map && map_source.map_ents)
+			{
+				zonetool::iw8::converter::h1::map::set_name(zone_name + "_iw8");
+				zonetool::iw8::converter::h1::map::dump(map_source);
+				map_source = {};
+			}
+
 			zonetool::iw8::converter::h1::write_csv(zone_name);
 			zonetool::iw8::converter::h1::techset::clear();
 			zonetool::iw8::converter::h1::stock::clear();

@@ -29,7 +29,7 @@ MW2019 -> H1 and Cold War -> H1 **must both convert the source shaders natively*
 - `iw8_iw7/.../shaders.hpp` has hand-written HLSL only for some cases. It is not a general converter.
 
 ## State
-- **`iw8_h1` converts models, opaque materials with their own surface shader, and 2D images.** `t9_h1` does not exist.
+- **`iw8_h1` converts models, opaque materials with their own surface shader, and 2D images.** The map converter is incomplete, see Shipment below. `t9_h1` does not exist.
 - **Target 1 is done.** `com_junktire` draws in H1 on `mp_shipment` as a script model: right shape, its own surface shader, no crash. Tested in the game in daylight, next to the stock `afr_junktire`.
 - Command: `dumpasset xmodel com_junktire mp_shipment --target h1 -target_path <H1 folder>`, then `buildzone` and `verifyzone`.
 - Not tested in the game: a side by side with MW2019, a spot light, full shadow, the lower LODs, a static model of a map.
@@ -68,11 +68,41 @@ MW2019 -> H1 and Cold War -> H1 **must both convert the source shaders natively*
 - The H1 `lpo_` light shaders have the texture coordinate in `TEXCOORD1.w` and `TEXCOORD5.w`. The `l_` ones have it in `TEXCOORD0`.
 - Control: the converted tire has a mean albedo of 0.039 and a specular color of 0.039. The stock H1 tire has 0.036 and 0.010, so the converted one looks a little lighter.
 
-## Next
-1. Survey the lit techsets of `techsets_mp_shipment`: count how many surface shaders the converter takes, and list the reason for each one that it does not.
-2. Add the missing material features by count.
-3. World, collision and entities of Shipment under the name `mp_shipment_iw8`.
+## Shipment (`mp_shipment_iw8`): in progress, never loaded in the game
+Command: `dumpzone mp_shipment --target h1 -target_path <H1 folder>` (about 80 s). H1 rows are in `mp_shipment.csv`; ignore `mp_shipment.iw8.csv`. No zone was built from it yet.
 
+Converted by the code, checked only from logs and files:
+- 9535 static models, umbra tome, sun, spawn points (`spawnList.json`), collision mesh: 173975 triangles and 9895 hulls become 2071 brushes and 177955 triangles.
+
+Broken or missing:
+- **World surfaces: 280 of 1039.** The other 759: 686 read vertex weights or colors (`twc4`, `twc`), 11 layered `tw4`, 36 read a debug constant, 24 are not opaque, 1 reads `cb2[7]`, 1 is the sky.
+- **The collision has the wrong origin.** It spans x -922..951, y -934..1050; the spawns are at x -1012..336, y 1350..2624. The decoder is right (vertices are inside the section bounds). The likely offset is the center of the minimap corners, (-320, 1984). This is not proven: compare with render vertices when most surfaces convert.
+- Static models have no collision. Their source is `clipMap->staticModelCollisionModelLists[0].models[]`.
+- 22 lamps, lightmaps, probes, light grid, sky, decals, glass, triggers, objectives, minimap, effects and sounds are not converted. The light is neutral. A vision file and a loadscreen zone are also missing.
+
+## How to convert the layered world materials (proven from stock files, not coded)
+- IW8 pixel inputs: `WEIGHTS0.yzw` and `WEIGHTS1.x` are the weights of layers 1 to 4; `TEXCOORDS0.xy/zw`, `1.xy/zw`, `2.xy` are the UVs of layers 0 to 4; `NORMAL_TRANSFORM1..4` are bytes * 2 / 255 - 1.
+- IW8 vertex data: the color stride is 8 bytes when `layerCount` is above 4, else 4. `convert_vertex` always uses 4, which is wrong for 5 layers.
+- H1 has the same system. Use these stock techsets as the light (all in `techsets_mp_countdown`):
+
+| Layers | Techset | worldVertFormat | Stride |
+|---|---|---|---|
+| 2 | `l_sm_lmpb_r0c0nl0sld0oml0_b1c1vl1nl1sl1oml1_nfwpf` | 4 | 12 |
+| 3 | the same with `_b2c2vl2nl2sl2oml2` | 15 | 24 |
+| 4 | `l_sm_lmpb_r0c0nl0sld0oml0_b1c1nl1sl1_b2c2nl2sl2_b3c3nl3sl3_nfwpf` | 34 | 36 |
+| 5 | the same with `_b4c4nl4sl4` | 63 | 52 |
+
+- H1 layer data per vertex (`draw.vld.data`, offset in `srfTriangles_t.vertexLayerData`): UVs of layers 1 to n as float2, then the normal transforms as bytes * 2.007874 / 255 - 1. The neutral transform is `0xFE7F7FFE`. The 5 layer format has 4 more bytes, probably the weight of layer 4; their position is not proven.
+- H1 pixel inputs: weights in `COLOR0.yzw` and `TEXCOORD12.x`; UV 0 in `TEXCOORD0.xy`; UVs 1 to 4 in `TEXCOORD6.xy/zw` and `TEXCOORD7.xy/zw`; normal transforms in `COLOR1`, `TEXCOORD8`, `TEXCOORD15`, `TEXCOORD16`. With 2 layers, `TEXCOORD6.xy` has the weights and `.zw` has UV 1. The `feo` shaders pack `TEXCOORD0` at other components, so read the component mask of the signature.
+- Give the maps of layers 1 to 4 of the H1 shader (`colorMap1` and so on) alpha 0. Their blend is texture alpha * weight, so only the joined surface stays. Checked in the 5 layer shader only.
+- `cb7[189].w & 1` is a debug tint: use 0.
+
+## Next
+1. Convert the layered materials as above, then the color input of `twc` and the debug constant.
+2. Prove the collision offset. Add static model collision.
+3. Build the zone, load it, fix crashes.
+4. Lightmaps, probes, lamps, sky, decals, then triggers, effects and sounds.
+5. The X16 pistol `golf21`.
 ## Then: t9_h1
 Same rules as iw8_h1: upstream check and native shaders. Do not pick stock H1 techsets as the result (`t9_iw8` does that; do not copy that part). Cold War materials and shaders are very different from H1, so prove one simple opaque material in the game before doing the rest.
 
