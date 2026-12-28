@@ -421,6 +421,7 @@ namespace zonetool::convert::jup_t10
 			zonetool::jup::converter::t10::fxworld::dump_missing_jup_effects();
 			zonetool::jup::converter::t10::mapents::dump_sound_banks();
 			zonetool::jup::converter::t10::material::dump_region_materials();
+			zonetool::jup::converter::t10::xmodel::dump_requested_models();
 			zonetool::jup::converter::t10::material::dump_missing_jup_materials();
 			zonetool::jup::converter::t10::mapinfo::dump(zone_name);
 			zonetool::jup::converter::t10::hwconfig::dump_missing_map_config(zone_name);

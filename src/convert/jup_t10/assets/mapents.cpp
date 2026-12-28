@@ -76,6 +76,14 @@ namespace zonetool::jup::converter::t10::mapents
 				return t10_guid_key;
 			}
 
+			for (const auto* name : {"script_float", "script_int", "script_spawndelay"}) // no gsc-tool names
+			{
+				if (iw9_context().hash_id(name) == key)
+				{
+					return scr_hash(name);
+				}
+			}
+
 			const auto name = iw9_context().hash_name(key);
 			if (name.starts_with("_id_"))
 			{
@@ -714,6 +722,20 @@ namespace zonetool::jup::converter::t10::mapents
 			dst.unknownF8 = reinterpret_cast<target::MapEntsScriptableLimits*>(copy_bytes(src.unknown168, 0xC * src.unknown170, allocator));
 		}
 
+		void request_infil_models(const std::vector<entity>& entities)
+		{
+			const auto has_helicopter = std::ranges::any_of(entities | std::views::join, [](const entity_item& item)
+			{
+				return item.key == scr_hash("script_noteworthy") && item.string == "infil_blima";
+			});
+
+			if (has_helicopter)
+			{
+				xmodel::request_source_model("veh9_mil_air_heli_blima_mp");
+				xmodel::request_source_model("equipment_fast_rope_wm_01_infil_heli_l");
+			}
+		}
+
 		void dump_game_objects(const MapEnts* asset, const std::string& map_name, utils::memory::allocator& allocator)
 		{
 			unsigned int dropped{};
@@ -722,6 +744,8 @@ namespace zonetool::jup::converter::t10::mapents
 			{
 				ZONETOOL_WARNING("mapents \"%s\": %u entity keys have no T10 name and are dropped", map_name.data(), dropped);
 			}
+
+			request_infil_models(entities);
 
 			const auto result = allocator.allocate<target::MapGameObjects>();
 			result->name.value = asset->name.value;

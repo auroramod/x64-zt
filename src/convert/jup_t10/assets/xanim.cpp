@@ -44,9 +44,14 @@ namespace zonetool::jup::converter::t10::xanim
 					return;
 				}
 
-				this->align(alignof(T));
+				this->write_bytes(index, source, count * sizeof(T), alignof(T));
+			}
+
+			void write_bytes(const target::XAnimStreamOffset index, const void* source, const std::size_t size, const std::size_t alignment)
+			{
+				this->align(alignment);
 				this->set(index, static_cast<int>(this->data_.size()));
-				this->data_.append(reinterpret_cast<const char*>(source), count * sizeof(T));
+				this->data_.append(static_cast<const char*>(source), size);
 			}
 
 			std::string finish()
@@ -90,26 +95,164 @@ namespace zonetool::jup::converter::t10::xanim
 			return true;
 		}
 
+		template <typename T>
+		void write_delta_quat(stream_writer& writer, const T* quat, const std::size_t index_size,
+			const target::XAnimStreamOffset index, const target::XAnimStreamOffset frames_index)
+		{
+			if (!quat)
+			{
+				return;
+			}
+
+			T header{};
+			header.size = quat->size;
+			if (!quat->size)
+			{
+				std::memcpy(header.u.frame0, quat->u.frame0, sizeof(header.u.frame0));
+				writer.write(index, &header, 1);
+				return;
+			}
+
+			const auto count = quat->size + 1u;
+			constexpr auto indices_offset = offsetof(T, u) + sizeof(quat->u.frames.frames);
+			std::string data(reinterpret_cast<const char*>(&header), indices_offset);
+			data.append(reinterpret_cast<const char*>(&quat->u.frames.indices), count * index_size);
+			writer.write_bytes(index, data.data(), data.size(), alignof(T));
+			writer.write_bytes(frames_index, quat->u.frames.frames, count * sizeof(*quat->u.frames.frames), alignof(short));
+		}
+
+		void write_delta_trans(stream_writer& writer, const XAnimPartTrans* trans, const std::size_t index_size)
+		{
+			if (!trans)
+			{
+				return;
+			}
+
+			XAnimPartTrans header{};
+			header.size = trans->size;
+			header.smallTrans = trans->smallTrans;
+			if (!trans->size)
+			{
+				std::memcpy(&header.u.frame0, &trans->u.frame0, sizeof(header.u.frame0));
+				writer.write_bytes(target::XANIM_STREAM_DELTA_TRANS, &header, offsetof(XAnimPartTrans, u) + sizeof(header.u.frame0), alignof(XAnimPartTrans));
+				return;
+			}
+
+			const auto& frames = trans->u.frames;
+			const auto count = trans->size + 1u;
+			std::memcpy(&header.u.frames.mins, &frames.mins, sizeof(frames.mins));
+			std::memcpy(&header.u.frames.size, &frames.size, sizeof(frames.size));
+			std::string data(reinterpret_cast<const char*>(&header), offsetof(XAnimPartTrans, u) + offsetof(XAnimPartTransFrames, indices));
+			data.append(reinterpret_cast<const char*>(&frames.indices), count * index_size);
+			writer.write_bytes(target::XANIM_STREAM_DELTA_TRANS, data.data(), data.size(), alignof(XAnimPartTrans));
+			if (trans->smallTrans)
+			{
+				writer.write(target::XANIM_STREAM_DELTA_TRANS_BYTE_FRAMES, frames.frames._1, count);
+			}
+			else
+			{
+				writer.write(target::XANIM_STREAM_DELTA_TRANS_SHORT_FRAMES, frames.frames._2, count);
+			}
+		}
+
+		void write_delta_part(stream_writer& writer, const XAnimParts* asset, const std::size_t index_size)
+		{
+			if (!asset->deltaPart)
+			{
+				return;
+			}
+
+			constexpr std::array<std::uint64_t, 3> empty_delta_part{};
+			writer.write(target::XANIM_STREAM_DELTA_PART, empty_delta_part.data(), empty_delta_part.size());
+			write_delta_trans(writer, asset->deltaPart->trans, index_size);
+			write_delta_quat(writer, asset->deltaPart->quat, index_size, target::XANIM_STREAM_DELTA_QUAT, target::XANIM_STREAM_DELTA_QUAT_FRAMES);
+			write_delta_quat(writer, asset->deltaPart->quat2, index_size, target::XANIM_STREAM_DELTA_QUAT2, target::XANIM_STREAM_DELTA_QUAT2_FRAMES);
+		}
+
+		void write_unknown30(stream_writer& writer, const XAnimParts* asset)
+		{
+			if (!asset->unknown30)
+			{
+				return;
+			}
+
+			const auto& source = *asset->unknown30;
+			auto header = source;
+			header.unknown0 = nullptr;
+			header.unknown8 = nullptr;
+			header.unknown10 = nullptr;
+			writer.write(target::XANIM_STREAM_UNKNOWN30, &header, 1);
+			writer.write(target::XANIM_STREAM_UNKNOWN30_UNKNOWN0, source.unknown0, source.unknown0Count);
+			writer.write(target::XANIM_STREAM_UNKNOWN30_UNKNOWN8, source.unknown8, source.unknown8Count);
+			writer.write(target::XANIM_STREAM_UNKNOWN30_UNKNOWN10, source.unknown10, (asset->numframes + 1) * source.unknown10Count);
+		}
+
+		bool is_audio_notify(const XAnimPartsNotify& notify)
+		{
+			constexpr std::array types = {1, 2, 2, 1};
+			return notify.paramCount == types.size() && std::string_view(SL_ConvertToString(notify.name)) == "AudioOneShot"
+				&& std::ranges::equal(std::span(notify.params, notify.paramCount), types, {}, &XAnimNotifyParam::type);
+		}
+
+		std::vector<target::XAnimStreamNotifyParam> convert_audio_params(const XAnimPartsNotify& notify, const unsigned short alias)
+		{
+			const auto number = [](const float value)
+			{
+				target::XAnimStreamNotifyParam param{target::XANIM_STREAM_NOTIFY_PARAM_FLOAT};
+				param.number = value;
+				return param;
+			};
+			const auto integer = [](const std::uint64_t value)
+			{
+				return target::XAnimStreamNotifyParam{target::XANIM_STREAM_NOTIFY_PARAM_INT, 0, value};
+			};
+
+			const auto* tag = SL_ConvertToString(notify.params[3].value);
+			return {
+				{target::XANIM_STREAM_NOTIFY_PARAM_STRING, 0, alias},
+				number(std::bit_cast<float>(notify.params[1].value)),
+				number(std::bit_cast<float>(notify.params[2].value)),
+				{target::XANIM_STREAM_NOTIFY_PARAM_BONE, 0, tag && *tag ? xmodel::bone_hash_64(tag) : 0},
+				integer(0), integer(0), integer(1), integer(1), integer(1), integer(0),
+				number(1.0f), number(0.0f), number(0.0f), number(0.0f),
+			};
+		}
+
 		void write_notifies(stream_writer& writer, const XAnimParts* asset, target::XAnimParts& result, utils::memory::allocator& allocator)
 		{
 			std::vector<scr_string_t> names;
 			std::vector<target::XAnimStreamNotify> notifies;
+			std::vector<target::XAnimStreamNotifyParam> params;
+			const auto add_name = [&](const scr_string_t name)
+			{
+				const auto existing = std::ranges::find(names, name);
+				const auto index = static_cast<unsigned short>(std::distance(names.begin(), existing));
+				if (existing == names.end())
+				{
+					names.emplace_back(name);
+				}
+				return index;
+			};
+
 			for (const auto& notify : std::span(asset->notify, asset->notifyCount))
 			{
-				auto name = std::ranges::find(names, notify.name);
-				if (name == names.end())
-				{
-					name = names.insert(names.end(), notify.name);
-				}
-
 				auto& converted = notifies.emplace_back();
-				converted.nameIndex = static_cast<unsigned short>(std::distance(names.begin(), name));
+				converted.nameIndex = add_name(notify.name);
 				converted.time = notify.time;
-				converted.unknownE = 0x40;
+				converted.flags = target::XANIM_STREAM_NOTIFY_DEFAULT;
+				if (notify.paramCount)
+				{
+					const auto audio = convert_audio_params(notify, add_name(notify.params[0].value));
+					converted.flags |= target::XANIM_STREAM_NOTIFY_CUSTOM_PARAMS;
+					converted.firstParam = static_cast<unsigned short>(params.size());
+					converted.paramCount = static_cast<unsigned char>(audio.size());
+					params.insert(params.end(), audio.begin(), audio.end());
+				}
 			}
 
 			writer.write(target::XANIM_STREAM_NOTIFY, notifies.data(), notifies.size());
-			writer.set(target::XANIM_STREAM_NOTIFY_NAME_COUNT, static_cast<int>(names.size()));
+			writer.write(target::XANIM_STREAM_NOTIFY_PARAMS, params.data(), params.size());
+			writer.set(target::XANIM_STREAM_NOTIFY_COUNTS, static_cast<int>(names.size() | params.size() << 16));
 
 			result.streamNotifyCount = asset->notifyCount;
 			result.nameCount = static_cast<unsigned short>(names.size());
@@ -147,12 +290,12 @@ namespace zonetool::jup::converter::t10::xanim
 				ZONETOOL_WARNING("xanim \"%s\": %u bone names have no known string", xhash_name(asset->name).data(), unresolved);
 			}
 
-			if (asset->deltaPart)
-			{
-				constexpr std::array<std::uint64_t, 3> empty_delta_part{};
-				writer.write(target::XANIM_STREAM_DELTA_PART, empty_delta_part.data(), empty_delta_part.size());
-			}
-
+			const auto index_size = asset->numframes >= 256 ? sizeof(unsigned short) : sizeof(unsigned char);
+			writer.write(target::XANIM_STREAM_INDICES, reinterpret_cast<const std::uint8_t*>(asset->indices.data), asset->indexCount * index_size);
+			write_delta_part(writer, asset, index_size);
+			write_unknown30(writer, asset);
+			writer.write(target::XANIM_STREAM_BLEND_SHAPE_NAMES, asset->blendShapeWeightNames, asset->blendShapeWeightCount);
+			writer.write(target::XANIM_STREAM_BLEND_SHAPE_WEIGHTS, asset->blendShapeWeights, asset->blendShapeWeightCount * (asset->numframes + 1));
 			write_notifies(writer, asset, result, allocator);
 
 			if (!write_source<std::uint8_t>(writer, target::XANIM_STREAM_RANDOM_DATA_BYTE, source,
@@ -172,6 +315,7 @@ namespace zonetool::jup::converter::t10::xanim
 			result->name.value = asset->name.value;
 			result->randomDataShortCount = asset->randomDataShortCount;
 			result->randomDataByteCount = asset->randomDataByteCount;
+			result->indexCount = asset->indexCount;
 			result->framerate = asset->framerate;
 			result->frequency = asset->frequency;
 			result->dataByteCount = asset->dataByteCount;
@@ -181,6 +325,9 @@ namespace zonetool::jup::converter::t10::xanim
 			result->flags = asset->flags;
 			std::ranges::copy(asset->boneCount, result->boneCounts);
 			result->assetType = asset->assetType;
+			result->ikType = asset->ikType;
+			result->fingerPoseType = asset->fingerPoseType;
+			result->blendShapeWeightCount = asset->blendShapeWeightCount;
 			result->unknown5C = 10;
 
 			const auto data = convert_stream(asset, *result, allocator);
@@ -206,10 +353,8 @@ namespace zonetool::jup::converter::t10::xanim
 
 	bool is_supported(const XAnimParts* asset)
 	{
-		const auto* delta = asset->deltaPart;
-		return asset->data.streamCount <= 1 && !asset->indexCount && !asset->randomDataIntCount && !asset->unknown30 && !asset->unknown38
-			&& !asset->blendShapeWeightCount && (!delta || (!delta->trans && !delta->quat2 && !delta->quat))
-			&& std::ranges::none_of(std::span(asset->notify, asset->notifyCount), [](const XAnimPartsNotify& notify) { return notify.paramCount != 0; });
+		return asset->data.streamCount <= 1 && !asset->randomDataIntCount && !asset->unknown38
+			&& std::ranges::all_of(std::span(asset->notify, asset->notifyCount), [](const XAnimPartsNotify& notify) { return !notify.paramCount || is_audio_notify(notify); });
 	}
 
 	void dump(XAnimParts* asset)
@@ -217,7 +362,7 @@ namespace zonetool::jup::converter::t10::xanim
 		const auto name = xhash_name(asset->name);
 		if (!is_supported(asset))
 		{
-			ZONETOOL_WARNING("xanim \"%s\": root motion, long tracks, blend shapes and notify parameters have no T10 conversion", name.data());
+			ZONETOOL_WARNING("xanim \"%s\": multiple streams, int keys and non-audio notify parameters have no T10 conversion", name.data());
 			return;
 		}
 

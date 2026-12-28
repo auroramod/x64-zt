@@ -371,6 +371,7 @@ namespace zonetool::jup::converter::t10::material
 		std::map<std::uint64_t, std::set<unsigned int>> layer_masks;
 		std::map<std::uint64_t, std::uint64_t> external_materials;
 		std::unordered_set<std::uint64_t> dumped_materials;
+		std::unordered_set<std::uint64_t> model_materials;
 		std::unordered_map<std::uint64_t, std::uint64_t> material_techset_flags;
 		std::optional<minimap_record> minimap_info;
 		std::unordered_set<std::uint64_t> minimap_names;
@@ -1461,6 +1462,7 @@ namespace zonetool::jup::converter::t10::material
 		const auto name = bare_hash(asset->name.value);
 		if (asset->techniqueSet || asset->decalVolumeMaterial)
 		{
+			model_materials.emplace(name);
 			return name;
 		}
 
@@ -1479,10 +1481,11 @@ namespace zonetool::jup::converter::t10::material
 			}
 		});
 
+		const auto is_single_asset = dumped_materials.empty();
 		for (auto* material : materials)
 		{
 			const auto name = bare_hash(material->name.value);
-			if (!dumped_materials.contains(name))
+			if (!dumped_materials.contains(name) && (!is_single_asset || model_materials.contains(name)))
 			{
 				ZONETOOL_INFO("material hash_%016llx comes from the region zone", name);
 				dump(material);
@@ -1497,6 +1500,7 @@ namespace zonetool::jup::converter::t10::material
 			}
 		}
 
+		model_materials.clear();
 		dumped_materials.clear();
 		material_techset_flags.clear();
 	}

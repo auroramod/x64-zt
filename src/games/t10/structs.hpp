@@ -1497,12 +1497,38 @@ namespace zonetool::t10
 	struct XAnimStreamNotify
 	{
 		unsigned short nameIndex;
-		unsigned short unknown2;
+		unsigned short firstParam;
 		float time;
 		unsigned int unknown8;
 		unsigned short unknownC;
-		unsigned short unknownE;
+		unsigned char flags;
+		unsigned char paramCount;
 	}; assert_sizeof(XAnimStreamNotify, 0x10);
+
+	enum XAnimStreamNotifyFlags : unsigned char
+	{
+		XANIM_STREAM_NOTIFY_CUSTOM_PARAMS = 0x4,
+		XANIM_STREAM_NOTIFY_DEFAULT = 0x40,
+	};
+
+	enum XAnimStreamNotifyParamType : unsigned int
+	{
+		XANIM_STREAM_NOTIFY_PARAM_STRING = 1,
+		XANIM_STREAM_NOTIFY_PARAM_FLOAT = 2,
+		XANIM_STREAM_NOTIFY_PARAM_INT = 4,
+		XANIM_STREAM_NOTIFY_PARAM_BONE = 5,
+	};
+
+	struct XAnimStreamNotifyParam
+	{
+		XAnimStreamNotifyParamType type;
+		unsigned int unknown4;
+		union
+		{
+			unsigned __int64 value;
+			float number;
+		};
+	}; assert_sizeof(XAnimStreamNotifyParam, 0x10);
 
 	enum XAnimStreamOffset
 	{
@@ -1512,9 +1538,24 @@ namespace zonetool::t10
 		XANIM_STREAM_RANDOM_DATA_SHORT = 3,
 		XANIM_STREAM_RANDOM_DATA_BYTE = 7,
 		XANIM_STREAM_BONE_NAMES = 13,
+		XANIM_STREAM_INDICES = 15,
 		XANIM_STREAM_NOTIFY = 16,
-		XANIM_STREAM_NOTIFY_NAME_COUNT = 22,
+		XANIM_STREAM_NOTIFY_PARAMS = 20,
+		XANIM_STREAM_NOTIFY_COUNTS = 22,
 		XANIM_STREAM_DELTA_PART = 24,
+		XANIM_STREAM_DELTA_TRANS = 25,
+		XANIM_STREAM_DELTA_TRANS_BYTE_FRAMES = 26,
+		XANIM_STREAM_DELTA_TRANS_SHORT_FRAMES = 27,
+		XANIM_STREAM_DELTA_QUAT = 28,
+		XANIM_STREAM_DELTA_QUAT2 = 29,
+		XANIM_STREAM_DELTA_QUAT_FRAMES = 30,
+		XANIM_STREAM_DELTA_QUAT2_FRAMES = 31,
+		XANIM_STREAM_UNKNOWN30 = 32,
+		XANIM_STREAM_UNKNOWN30_UNKNOWN0 = 33,
+		XANIM_STREAM_UNKNOWN30_UNKNOWN8 = 34,
+		XANIM_STREAM_UNKNOWN30_UNKNOWN10 = 35,
+		XANIM_STREAM_BLEND_SHAPE_NAMES = 37,
+		XANIM_STREAM_BLEND_SHAPE_WEIGHTS = 38,
 	};
 
 	struct XAnimStreamHeader
@@ -1541,7 +1582,12 @@ namespace zonetool::t10
 		unsigned short boneCounts[10];
 		unsigned char streamNotifyCount;
 		unsigned char assetType;
-		char unknown44[0xC];
+		unsigned char ikType;
+		char unknown45;
+		unsigned char fingerPoseType;
+		char unknown47;
+		unsigned short blendShapeWeightCount;
+		char unknown4A[0x6];
 		scr_string_t* names;
 		unsigned short nameCount;
 		unsigned char streamCount;
