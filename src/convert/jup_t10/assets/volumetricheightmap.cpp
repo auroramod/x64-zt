@@ -1,11 +1,24 @@
 #include <std_include.hpp>
 
 #include "../include.hpp"
+#include "hwconfig.hpp"
 #include "volumetricheightmap.hpp"
 
 namespace zonetool::jup::converter::t10::volumetricheightmap
 {
 	namespace target = zonetool::t10;
+
+	namespace
+	{
+		void read_dvar(vec3_t& result, const std::uint64_t dvar)
+		{
+			const auto values = hwconfig::get_source_dvar(dvar);
+			for (auto i = 0; i < 3; i++)
+			{
+				result[i] = values.size() == 3 ? values[i] : values.at(0);
+			}
+		}
+	}
 
 	void dump(const VolumetricHeightmap* asset)
 	{
@@ -30,12 +43,10 @@ namespace zonetool::jup::converter::t10::volumetricheightmap
 		converted.unknown91 = asset->unknown38;
 
 		converted.noise = true;
-		for (auto i = 0; i < 3; i++)
-		{
-			converted.noiseSize[i] = 300.0f; // JUP dvar default
-			converted.noiseDirection[i] = 1.0f;
-		}
-		converted.noiseSpeed = 0.5f; // JUP dvar default
+		read_dvar(converted.noiseSize, 0x16A28DAE4D06CB5F);
+		read_dvar(converted.noiseDirection, 0x3B399A1604643DEC);
+		converted.noiseSpeed = hwconfig::get_source_dvar(0x81B9A5D52E0BE6AC).at(0);
+		converted.phaseG = hwconfig::get_source_dvar(0xA04DD064784D0939).at(0);
 
 		target::volumetric_heightmap::dump(&converted);
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_VOLUMETRICHEIGHTMAP),

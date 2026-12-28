@@ -3194,14 +3194,34 @@ namespace zonetool::jup
 		char unknown80[0x3978];
 	}; assert_sizeof(Keybinds, 0x39F8);
 
+	enum HwConfigKind : std::uint32_t
+	{
+		HW_CONFIG_KIND_BASE = 0,
+		HW_CONFIG_KIND_MAP = 4,
+		HW_CONFIG_KIND_TRIGGER = 5,
+	};
+
+	enum HwConfigDvarType : std::uint32_t
+	{
+		HW_CONFIG_DVAR_BOOL = 0,
+		HW_CONFIG_DVAR_INT = 1,
+		HW_CONFIG_DVAR_UNKNOWN2 = 2,
+		HW_CONFIG_DVAR_FLOAT = 3,
+		HW_CONFIG_DVAR_STRING = 4,
+		HW_CONFIG_DVAR_VEC2 = 5,
+		HW_CONFIG_DVAR_VEC3 = 6,
+		HW_CONFIG_DVAR_VEC4 = 7,
+	};
+
 	struct HwConfigValueString
 	{
-		char unknown0[0xC];
-		bool hasUnknown10;
+		std::uint64_t dvar;
+		HwConfigDvarType dvarType;
+		bool hasValue;
 		bool hasUnknown18;
 		bool hasUnknown20;
 		char unknownF;
-		const char* unknown10;
+		const char* value;
 		const char* unknown18;
 		const char* unknown20;
 		char unknown28[0x8];
@@ -3253,8 +3273,9 @@ namespace zonetool::jup
 
 	struct HwConfigNodeString
 	{
-		char unknown0[0x8];
-		const char* unknown8;
+		unsigned int property;
+		unsigned int comparison;
+		const char* value;
 		char unknown10[0x8];
 		const char* unknown18;
 		char unknown20[0x8];
@@ -3262,7 +3283,8 @@ namespace zonetool::jup
 
 	struct HwConfigNode
 	{
-		char unknown0[0x8];
+		unsigned int unknown0;
+		unsigned int unknown4;
 		unsigned int dataCount;
 		HwConfigVarData* data;
 		unsigned int stringCount;
@@ -3274,7 +3296,8 @@ namespace zonetool::jup
 	struct HwConfig
 	{
 		XHash name;
-		std::uint64_t unknown8;
+		HwConfigKind kind;
+		unsigned int gameModes;
 		unsigned int groupCount;
 		HwConfigGroup* groups;
 		unsigned int nodeCount;

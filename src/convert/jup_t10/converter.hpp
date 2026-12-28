@@ -8,6 +8,7 @@
 #include "assets/dynamicbones.hpp"
 #include "assets/gfximage.hpp"
 #include "assets/gfxworld.hpp"
+#include "assets/hwconfig.hpp"
 #include "assets/mapents.hpp"
 #include "assets/mapinfo.hpp"
 #include "assets/fxworld.hpp"

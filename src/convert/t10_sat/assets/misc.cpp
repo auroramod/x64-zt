@@ -108,8 +108,8 @@ namespace zonetool::t10::converter::sat::misc
 							throw std::runtime_error("hwconfig value is not a string");
 						}
 
-						copy_field(target_value.unknown0, value.string->unknown0);
-						target_value.unknown8 = value.string->hasUnknown8 ? value.string->unknown8 : "";
+						target_value.unknown0 = value.string->dvar;
+						target_value.unknown8 = value.string->hasValue ? value.string->value : "";
 						target_value.unknown10 = value.string->hasUnknown10 ? value.string->unknown10 : "";
 						target_value.unknown18 = value.string->hasUnknown18 ? value.string->unknown18 : "";
 						target_value.unknown20 = 1;
@@ -118,8 +118,8 @@ namespace zonetool::t10::converter::sat::misc
 				result.strings = convert_array<target::HwConfigNodeString>(node.strings, node.stringCount, allocator,
 					[&](const HwConfigNodeString& string, target::HwConfigNodeString& target_string)
 				{
-					copy_field(target_string.unknown0, string.unknown0);
-					target_string.unknown8 = string.unknown8;
+					target_string.unknown0 = string.property | static_cast<std::uint64_t>(string.comparison) << 32;
+					target_string.unknown8 = string.value;
 				});
 				result.children = convert_nodes(node.children, node.childCount, allocator);
 			});
@@ -261,7 +261,7 @@ namespace zonetool::t10::converter::sat::misc
 			result.name = target::xhash_named("hw_" + map_name());
 		}
 
-		result.unknown18 = asset->unknown18;
+		result.unknown18 = asset->kind | static_cast<std::uint64_t>(asset->gameModes) << 32;
 		result.nodeCount = asset->nodeCount;
 		result.nodes = convert_nodes(asset->nodes, asset->nodeCount, allocator);
 

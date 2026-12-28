@@ -3762,14 +3762,33 @@ namespace zonetool::t10
 		char unknown80[0x6270];
 	}; assert_sizeof(Keybinds, 0x62F0);
 
+	enum HwConfigKind : std::uint32_t
+	{
+		HW_CONFIG_KIND_BASE = 0,
+		HW_CONFIG_KIND_MAP = 4,
+		HW_CONFIG_KIND_TRIGGER = 5,
+	};
+
+	enum HwConfigDvarType : std::uint32_t
+	{
+		HW_CONFIG_DVAR_BOOL = 0,
+		HW_CONFIG_DVAR_INT = 1,
+		HW_CONFIG_DVAR_UNKNOWN2 = 2,
+		HW_CONFIG_DVAR_FLOAT = 3,
+		HW_CONFIG_DVAR_STRING = 4,
+		HW_CONFIG_DVAR_VEC2 = 5,
+		HW_CONFIG_DVAR_VEC3 = 6,
+		HW_CONFIG_DVAR_VEC4 = 7,
+	};
+
 	struct HwConfigValueString
 	{
-		char unknown0[0x8];
-		const char* unknown8;
+		std::uint64_t dvar;
+		const char* value;
 		const char* unknown10;
 		const char* unknown18;
-		char unknown20[4];
-		bool hasUnknown8;
+		HwConfigDvarType dvarType;
+		bool hasValue;
 		bool hasUnknown10;
 		bool hasUnknown18;
 		char unknown27;
@@ -3821,8 +3840,9 @@ namespace zonetool::t10
 
 	struct HwConfigNodeString
 	{
-		char unknown0[0x8];
-		const char* unknown8;
+		unsigned int property;
+		unsigned int comparison;
+		const char* value;
 		const char* unknown10;
 		char unknown18[0x8];
 	}; assert_sizeof(HwConfigNodeString, 0x20);
@@ -3832,11 +3852,12 @@ namespace zonetool::t10
 		HwConfigVarData* data;
 		HwConfigNodeString* strings;
 		HwConfigNode* children;
-		char unknown18[4];
+		unsigned int unknown18;
 		unsigned int dataCount;
 		unsigned int stringCount;
 		unsigned int childCount;
-		char unknown28[8];
+		unsigned int unknown28;
+		unsigned int unknown2C;
 	}; assert_sizeof(HwConfigNode, 0x30);
 
 	struct HwConfig
@@ -3844,7 +3865,8 @@ namespace zonetool::t10
 		XHash name;
 		HwConfigGroup* groups;
 		HwConfigNode* nodes;
-		std::uint64_t unknown18;
+		HwConfigKind kind;
+		unsigned int gameModes;
 		unsigned int groupCount;
 		unsigned int nodeCount;
 	}; assert_sizeof(HwConfig, 0x28);

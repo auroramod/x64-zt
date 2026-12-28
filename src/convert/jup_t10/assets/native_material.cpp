@@ -9,6 +9,7 @@
 #include <formats/shaders/dxil_rebind.hpp>
 #include <game.hpp>
 #include <io/game_files.hpp>
+#include <jup/xpak.hpp>
 #include <t10/xpak.hpp>
 #include <utils/flags.hpp>
 
@@ -304,12 +305,31 @@ namespace zonetool::jup::converter::t10::material
 			return slots;
 		}
 
+		bool is_resident(const MaterialPixelShader* shader)
+		{
+			return (shader->prog.loadDef.flags & SHADER_LOAD_DEF_RESIDENT) != 0;
+		}
+
 		const MaterialPixelShader* get_lit_shader(const MaterialTechniqueSet* techset, const std::size_t index)
 		{
 			const auto* technique = techset->maskedTechniques[index];
 			const auto slot = get_technique_type(techset, index).value();
 			const auto* shader = technique && slot >= TECHNIQUE_SLOT_LIT && slot <= TECHNIQUE_SLOT_LIT_LAST ? technique->pixelShader : nullptr;
-			return shader && (shader->prog.loadDef.flags & SHADER_LOAD_DEF_RESIDENT) && shader->prog.loadDef.program ? shader : nullptr;
+			return shader && (!is_resident(shader) || shader->prog.loadDef.program) ? shader : nullptr;
+		}
+
+		std::string read_source_container(const MaterialPixelShader* shader)
+		{
+			const auto& load_def = shader->prog.loadDef;
+			const auto data = is_resident(shader) ? std::string(load_def.program, load_def.programSize)
+				: zonetool::jup::xpak::read(load_def_stream_key(load_def)).value_or("");
+			const auto container = dxil::find_container(data);
+			if (!container)
+			{
+				throw std::runtime_error("the source shader has no program");
+			}
+
+			return std::string(*container);
 		}
 
 		const MaterialTechniqueSet* find_source_techset(const Material* asset)
@@ -333,8 +353,7 @@ namespace zonetool::jup::converter::t10::material
 					continue;
 				}
 
-				const auto container = dxil::find_container({shader->prog.loadDef.program, shader->prog.loadDef.programSize});
-				return container && is_additive_shader(*container, layout) ? techset->maskedTechniques[i] : nullptr;
+				return is_additive_shader(read_source_container(shader), layout) ? techset->maskedTechniques[i] : nullptr;
 			}
 
 			return nullptr;
@@ -375,14 +394,7 @@ namespace zonetool::jup::converter::t10::material
 
 				try
 				{
-					const auto& load_def = shader->prog.loadDef;
-					const auto container = dxil::find_container({load_def.program, load_def.programSize});
-					if (!container)
-					{
-						throw std::runtime_error("the source shader has no program");
-					}
-
-					materials.emplace_back(read_material_shader(*container, layout));
+					materials.emplace_back(read_material_shader(read_source_container(shader), layout));
 				}
 				catch (const std::exception& error)
 				{

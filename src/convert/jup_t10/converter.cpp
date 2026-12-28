@@ -381,6 +381,9 @@ namespace zonetool::convert::jup_t10
 			case source::ASSET_TYPE_IMPACTTYPETOIMPACTFXTABLE:
 				target::impactfx::dump(header_as<source::ImpactTypeToImpactFxTable>(header));
 				break;
+			case source::ASSET_TYPE_HWCONFIG:
+				target::hwconfig::dump(header_as<source::HwConfig>(header));
+				break;
 			case source::ASSET_TYPE_VOLUMETRICCLOUD:
 				target::volumetriccloud::dump(header_as<source::VolumetricCloud>(header));
 				break;
@@ -420,6 +423,7 @@ namespace zonetool::convert::jup_t10
 			zonetool::jup::converter::t10::material::dump_region_materials();
 			zonetool::jup::converter::t10::material::dump_missing_jup_materials();
 			zonetool::jup::converter::t10::mapinfo::dump(zone_name);
+			zonetool::jup::converter::t10::hwconfig::dump_missing_map_config(zone_name);
 			zonetool::jup::converter::t10::material::dump_missing_jup_images();
 			zonetool::jup::converter::t10::material::dump_minimap_alias(zone_name);
 			zonetool::jup::converter::t10::material::dump_donor_techsets(zone_name);
