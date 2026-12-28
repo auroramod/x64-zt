@@ -2,6 +2,7 @@
 
 #include "../include.hpp"
 #include "gfxworld.hpp"
+#include "st_terrain.hpp"
 #include "gfximage.hpp"
 #include "volumetriccloud.hpp"
 #include "gradinglut.hpp"
@@ -1760,6 +1761,36 @@ namespace zonetool::jup::converter::t10::gfxworld
 			result.unknown54E0 = reinterpret_cast<unsigned char*>(allocator.allocate<target::GfxWorldStaticModelWind>());
 		}
 
+		void convert_clutter_collections(const GfxWorld* world, target::GfxWorldStaticModels& result, utils::memory::allocator& allocator)
+		{
+			const auto& smodels = world->smodels;
+			if (!smodels.clutterCollectionCount || !smodels.clutterCollections)
+			{
+				return;
+			}
+
+			const auto* terrain = static_cast<const StTerrain*>(db_find_asset(ASSET_TYPE_ST_TERRAIN, xhash_name(world->name)));
+			if (!terrain || !st_terrain::is_supported(terrain)) // T10 reads the clutter layers of StTerrain (0x68FEFB0)
+			{
+				ZONETOOL_WARNING("gfxworld \"%016llX\": %u clutter collections are dropped, stterrain is not converted", world->name.value, smodels.clutterCollectionCount);
+				return;
+			}
+
+			const auto* source = reinterpret_cast<const GfxClutterCollection*>(smodels.clutterCollections);
+			auto* collections = allocator.allocate_array<target::GfxClutterCollection>(smodels.clutterCollectionCount);
+			for (auto i = 0u; i < smodels.clutterCollectionCount; i++)
+			{
+				collections[i].maxInstanceCount = source[i].maxInstanceCount;
+				collections[i].smodelCollectionIndex = source[i].smodelCollectionIndex;
+				collections[i].clutterLayerIndex = source[i].clutterLayerIndex;
+				collections[i].clutterEntryIndex = source[i].clutterEntryIndex;
+			}
+
+			result.clutterCollectionCount = smodels.clutterCollectionCount;
+			result.clutterCollections = reinterpret_cast<unsigned char*>(collections);
+			result.unknown108 = copy_bytes<unsigned char>(smodels.clutterCollectionGPUData, smodels.clutterCollectionCount * sizeof(GfxClutterCollectionGPUData), allocator);
+		}
+
 		void convert_static_models(const GfxWorld* world, target::GfxWorldStaticModels& result, utils::memory::allocator& allocator)
 		{
 			const auto& smodels = world->smodels;
@@ -1768,10 +1799,11 @@ namespace zonetool::jup::converter::t10::gfxworld
 			result.modelCount = smodels.modelCount;
 			result.collectionCount = smodels.collectionCount;
 			result.instanceCount = smodels.instanceCount;
-			result.clutterCollectionCount = smodels.clutterCollectionCount;
 			result.unknown18Count = smodels.lmapTransformsCount;
 			result.materialCount = smodels.materialCount;
 			result.unknown20Size = (smodels.materialCount + 3) & ~3u;
+
+			convert_clutter_collections(world, result, allocator);
 
 			result.surfaces = copy_bytes<unsigned int>(smodels.surfaces, smodels.surfaceCount * sizeof(unsigned int), allocator);
 
@@ -1790,7 +1822,6 @@ namespace zonetool::jup::converter::t10::gfxworld
 				}
 			}
 
-			result.clutterCollections = copy_bytes<unsigned char>(smodels.clutterCollections, smodels.clutterCollectionCount * sizeof(GfxClutterCollection), allocator);
 			result.collections = convert_static_model_collections(world, allocator);
 			result.instanceFlags = copy_bytes<unsigned char>(smodels.instanceFlags, smodels.instanceCount, allocator); // TODO: JUP values 11, 13, 15 and 17 are not in stock T10
 			result.collectionBounds = copy_bytes<unsigned char>(smodels.collectionBounds, smodels.collectionCount * sizeof(Bounds), allocator);
@@ -1808,7 +1839,6 @@ namespace zonetool::jup::converter::t10::gfxworld
 			result.smodelInstanceData = copy_bytes<unsigned char>(smodels.smodelInstanceData, smodels.instanceCount * sizeof(GfxSModelInstanceData), allocator);
 			result.unknownE8 = copy_bytes<unsigned char>(smodels.lmapTransforms, smodels.lmapTransformsCount * 0xA, allocator);
 			result.smodelSurfData = copy_bytes<unsigned char>(smodels.smodelSurfData, smodels.surfaceCount * sizeof(GfxBaseSModelSurfData), allocator);
-			result.unknown108 = copy_bytes<unsigned char>(smodels.clutterCollectionGPUData, smodels.clutterCollectionCount * sizeof(GfxClutterCollectionGPUData), allocator);
 			result.smodelExpansionData = convert_static_model_expansion(smodels, allocator);
 			result.smodelSurfMatIndirection = convert_static_model_surface_materials(smodels, allocator);
 			result.unknown148 = result.unknown20Size ? allocator.allocate_array<unsigned char>(result.unknown20Size) : nullptr;

@@ -702,7 +702,7 @@ namespace zonetool::t10
 	enum KeyValuePairKey : unsigned int
 	{
 		KVP_XPAK_READ = 0xADDD53F,
-		KVP_XPAK_SHARED_READ = 0xEFE024B9,
+		KVP_XPAK_SHARED_READ = 0xEFE0FFB9,
 	};
 
 	struct KeyValuePair
@@ -3145,7 +3145,10 @@ namespace zonetool::t10
 	struct DataBlobPage
 	{
 		unsigned int size;
-		char unknown4[7];
+		unsigned short width;
+		unsigned short height;
+		unsigned short depth;
+		unsigned char levelCount;
 		unsigned char format;
 		unsigned int offset;
 	}; assert_sizeof(DataBlobPage, 0x10);
@@ -4746,9 +4749,35 @@ namespace zonetool::t10
 		DataBlob* unknown8;
 	}; assert_sizeof(VtmDataBlobPair, 0x10);
 
+	struct TerrainTileHeader
+	{
+		vec3_t center;
+		vec2_t halfSize;
+		unsigned int unknown14;
+		unsigned int resolution[2];
+		unsigned int tileResolution;
+		float heightOffset;
+		float heightScale;
+	}; assert_sizeof(TerrainTileHeader, 0x2C);
+
+	struct TerrainTileInfo
+	{
+		unsigned int unknown0;
+		unsigned char unknown4;
+		unsigned char levelCount;
+		unsigned short unknown6;
+		vec2_t size;
+	}; assert_sizeof(TerrainTileInfo, 0x10);
+
+	struct VtmDataHeader
+	{
+		TerrainTileHeader tiles;
+		unsigned int unknown2C;
+	}; assert_sizeof(VtmDataHeader, 0x30);
+
 	struct VtmDataTile
 	{
-		char unknown0[0x10];
+		TerrainTileInfo info;
 		unsigned int pairCount;
 		char unknown14[4];
 		VtmDataBlobPair* pairs;
@@ -4757,17 +4786,20 @@ namespace zonetool::t10
 	struct VtmData
 	{
 		XHash name;
-		char unknown8[0x30];
+		VtmDataHeader header;
 		unsigned int unknown38;
 		unsigned int tileCount;
 		VtmDataTile* tiles;
-		char unknown48[0x10];
-		unsigned int unknown60Count;
+		unsigned int cutoutTileResolution;
+		unsigned int unknown4C;
+		unsigned int cutoutTilesPerSide;
+		unsigned int cutoutTileCount;
+		unsigned int cutoutTileIndexCount;
 		char unknown5C[4];
-		unsigned short* unknown60;
-		unsigned int unknown70Count;
+		unsigned short* cutoutTileIndices;
+		unsigned int cutoutBitsCount;
 		char unknown6C[4];
-		unsigned int* unknown70;
+		unsigned int* cutoutBits;
 	}; assert_sizeof(VtmData, 0x78);
 
 	enum StreamKeyFlags : std::uint8_t
@@ -5588,19 +5620,19 @@ namespace zonetool::t10
 
 	struct VHMTile
 	{
-		char unknown0[0x10];
+		TerrainTileInfo info;
 		unsigned int blobCount;
 		char unknown14[4];
 		DataBlob** blobs;
 		DataBlob* unknown20;
-		unsigned short* unknown28;
-		unsigned short* unknown30;
+		unsigned short* minHeights;
+		unsigned short* maxHeights;
 	}; assert_sizeof(VHMTile, 0x38);
 
 	struct VHMData
 	{
 		XHash name;
-		char unknown8[0x2C];
+		TerrainTileHeader header;
 		unsigned int tileCount;
 		VHMTile* tiles;
 	}; assert_sizeof(VHMData, 0x40);
@@ -7057,8 +7089,27 @@ namespace zonetool::t10
 
 	enum StTerrainLayerFlags : std::uint32_t
 	{
+		ST_TERRAIN_LAYER_UNKNOWN1 = 0x1,
+		ST_TERRAIN_LAYER_IMAGE2 = 0x2,
+		ST_TERRAIN_LAYER_IMAGE3 = 0x8,
+		ST_TERRAIN_LAYER_IMAGE4 = 0x10,
+		ST_TERRAIN_LAYER_UNKNOWN40 = 0x40,
+		ST_TERRAIN_LAYER_UNKNOWN100 = 0x100,
 		ST_TERRAIN_LAYER_UNKNOWN200 = 0x200,
 	};
+
+	struct StTerrainLayerTransform
+	{
+		float stFromXYZ[8];
+		float himipInvSqRadius;
+		unsigned int layerIndex;
+	}; assert_sizeof(StTerrainLayerTransform, 0x28);
+
+	struct StTerrainLayerTextureTransform
+	{
+		unsigned int unknown0;
+		float transform[8];
+	}; assert_sizeof(StTerrainLayerTextureTransform, 0x24);
 
 	struct StTerrainLayerMaterial
 	{
@@ -7068,13 +7119,13 @@ namespace zonetool::t10
 			unsigned char* unknown8;
 			unsigned short* imageIndices;
 		};
-		char unknown10[0x28];
+		StTerrainLayerTransform unknown10;
 		unsigned char unknown38;
 		unsigned char unknown39[3];
-		char unknown3C[0x24];
+		StTerrainLayerTextureTransform unknown3C;
 		StTerrainLayerFlags flags;
 		vec2_t uvScale;
-		char unknown6C[0x1C];
+		float unknown6C[7];
 		char unknown88[0x48];
 		float unknownD0[4];
 		char unknownE0[0x120];
@@ -7095,12 +7146,15 @@ namespace zonetool::t10
 
 	struct StTerrainClutterLayer9
 	{
-		char unknown0[0x74];
+		char unknown0[0x68];
+		char unknown68[8];
+		unsigned int unknown70;
 	}; assert_sizeof(StTerrainClutterLayer9, 0x74);
 
 	struct StTerrainSurfaceClutterLayer
 	{
-		char unknown0[0x1C];
+		float unknown0[4];
+		vec3_t center;
 		unsigned int entryCount;
 		StTerrainClutterLayer9* entries;
 		char unknown28[8];
@@ -7108,13 +7162,39 @@ namespace zonetool::t10
 		unsigned int unknown58;
 		unsigned int unknown60Count;
 		unsigned short* unknown60;
-		char unknown68[8];
+		unsigned int unknown68;
+		unsigned int unknown6C;
 	}; assert_sizeof(StTerrainSurfaceClutterLayer, 0x70);
 
-	struct StTerrainSurfaceUnknown18
+	struct StTerrainMeshNode
 	{
-		char unknown0[0x20];
-	}; assert_sizeof(StTerrainSurfaceUnknown18, 0x20);
+		unsigned int id;
+		unsigned int triangleCount : 12;
+		unsigned int firstIndex : 19;
+		unsigned int isGrid : 1;
+		unsigned int cutoutTriangleCount : 12;
+		unsigned int firstVertex : 18;
+		unsigned int hasNoVertices : 1;
+		unsigned int hasIndices : 1;
+		vec2_t center;
+		vec2_t halfSize;
+		unsigned short vertexCount;
+		unsigned short unknown1E;
+	}; assert_sizeof(StTerrainMeshNode, 0x20);
+
+	struct StTerrainSurfaceInfo
+	{
+		unsigned int unknown0;
+		unsigned int levelCount;
+		vec2_t center;
+		Bounds bounds[2];
+		unsigned int layerCount;
+		unsigned int unknown44;
+		vec2_t origin;
+		unsigned int resolution[4];
+		float texelSize[4];
+		float halfWidth;
+	}; assert_sizeof(StTerrainSurfaceInfo, 0x74);
 
 	struct StTerrainSurfaceUnknown180Entry
 	{
@@ -7141,7 +7221,7 @@ namespace zonetool::t10
 		DataBlob* blobs1;
 		unsigned int blob0Count;
 		unsigned int blob1Count;
-		StTerrainSurfaceUnknown18* unknown18;
+		StTerrainMeshNode* unknown18;
 		std::uint64_t* unknown20;
 		unsigned int unknown18Count;
 		unsigned int unknown20Count;
@@ -7149,25 +7229,29 @@ namespace zonetool::t10
 		unsigned int* unknown38;
 		unsigned int unknown30Count;
 		unsigned int unknown38Count;
-		char unknown48[0xC];
+		unsigned int nodesPerBlob;
+		unsigned int highLODVariantCount;
+		unsigned int unknown50;
 		unsigned int highLODIndexCount;
-		char unknown58[8];
+		unsigned int unknown58;
+		unsigned int gridVertexCount;
 		unsigned short* highLODIndices;
-		char unknown68[0x74];
+		StTerrainSurfaceInfo unknown68;
 		unsigned int layerMaterialCount;
 		StTerrainLayerMaterial* layerMaterials;
 		unsigned int clutterMaterialCount;
 		char unknownEC[4];
 		StTerrainClutterMaterial* clutterMaterials;
 		char unknownF8[8];
-		char unknown100[0x4C];
+		char unknown100[0x48];
+		unsigned int layerSetLevelCount;
 		unsigned int unknown150Count;
 		unsigned short* unknown150;
-		char unknown158[4];
+		unsigned int heightLevelCount;
 		unsigned int unknown160Count;
 		unsigned short* unknown160;
 		unsigned short* unknown168;
-		char unknown170[4];
+		unsigned int unknown170;
 		unsigned int unknown178BitCount;
 		unsigned int* unknown178;
 		StTerrainSurfaceUnknown180 unknown180;
@@ -7247,16 +7331,31 @@ namespace zonetool::t10
 		char unknown0[0x1C];
 	}; assert_sizeof(StTerrainUnknown1C, 0x1C);
 
+	struct StTerrainHeader
+	{
+		unsigned int unknown0[2];
+		unsigned int resolution[4];
+		float texelSize[8];
+		float heightOffset;
+		float heightScale;
+		vec2_t size;
+		vec2_t negativeCenter;
+		vec2_t unknown50;
+		unsigned int unknown58;
+	}; assert_sizeof(StTerrainHeader, 0x5C);
+
 	struct StTerrain
 	{
 		XHash name;
-		char unknown8[8];
+		bool hasSurface;
+		char unknown9[7];
 		StTerrainSurface surface;
 		StTerrainMaterials materials;
 		unsigned int imageGroupCount;
 		char unknown1E4[4];
 		StTerrainImageGroup* imageGroups;
-		char unknown1F0[8];
+		unsigned int unknown1F0;
+		unsigned int unknown1F4;
 		unsigned short* unknown1F8;
 		unsigned int unknown1F8Count;
 		unsigned int unknown208Count;
@@ -7269,7 +7368,7 @@ namespace zonetool::t10
 		unsigned int unknown270Count;
 		char unknown26C[4];
 		StTerrainUnknownB0* unknown270;
-		char unknown278[0x5C];
+		StTerrainHeader unknown278;
 		float minHeight;
 		float maxHeight;
 		unsigned int unknown2E0Count;
@@ -11023,8 +11122,9 @@ namespace zonetool::t10
 	{
 		unsigned int maxInstanceCount;
 		unsigned short smodelCollectionIndex;
-		unsigned short transientZone;
-		unsigned int zoneClutterIndex;
+		unsigned short clutterLayerIndex;
+		unsigned short clutterEntryIndex;
+		unsigned short pad;
 	}; assert_sizeof(GfxClutterCollection, 0xC);
 
 	struct GfxStaticModelCollection

@@ -31,7 +31,7 @@ namespace zonetool::jup::converter::t10
 			}
 			if (type == "lightdef" || type == "decalvolumematerial" || type == "physicsasset" ||
 				type == "soundbank" || type == "soundbanktransient" || type == "gradingclut" || type == "volumetriccloud" ||
-				type == "volumetricheightmap")
+				type == "volumetricheightmap" || type == "vhmdata" || type == "vtmdata")
 			{
 				return 1;
 			}
@@ -56,7 +56,7 @@ namespace zonetool::jup::converter::t10
 			{
 				return 6;
 			}
-			if (type == "glass_map" || type == "com_map" || type == "fx_map_trzone" || type == "gfx_map_trzone" ||
+			if (type == "glass_map" || type == "com_map" || type == "fx_map_trzone" || type == "gfx_map_trzone" || type == "stterrain" ||
 				type == "map_ents_trzone" || type == "dynentitylist" || type == "map_game_objects" ||
 				type == "map_fx_objects")
 			{
@@ -386,6 +386,9 @@ namespace zonetool::convert::jup_t10
 				break;
 			case source::ASSET_TYPE_VOLUMETRICHEIGHTMAP:
 				target::volumetricheightmap::dump(header_as<source::VolumetricHeightmap>(header));
+				break;
+			case source::ASSET_TYPE_ST_TERRAIN:
+				target::st_terrain::dump(header_as<source::StTerrain>(header));
 				break;
 			case source::ASSET_TYPE_SURFACE_FX:
 				target::impactfx::dump(header_as<source::SurfaceFxTable>(header));

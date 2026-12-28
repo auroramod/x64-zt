@@ -108,8 +108,8 @@ namespace zonetool::t10
 						walk_data_blob(walk, *blob);
 					}
 
-					walk.array(tile.unknown28, tile.blobCount, 1);
-					walk.array(tile.unknown30, tile.blobCount, 1);
+					walk.array(tile.minHeights, tile.blobCount, 1);
+					walk.array(tile.maxHeights, tile.blobCount, 1);
 				}
 			}
 		}

@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "../include.hpp"
+#include "gfximage.hpp"
 #include "mapinfo.hpp"
 
 #include <iw8/zone/loader.hpp>
@@ -133,6 +134,7 @@ namespace zonetool::iw8::converter::iw9::mapinfo
 				result.value = text.data();
 				target::localize::dump(&result);
 				add_csv_row("localize", target::get_asset_name(target::ASSET_TYPE_LOCALIZE_ENTRY, &result));
+				add_loading_asset("localize", target::get_asset_name(target::ASSET_TYPE_LOCALIZE_ENTRY, &result));
 			};
 
 			db_enum_assets(ASSET_TYPE_LOCALIZE_ENTRY, [&](void* header)
@@ -278,6 +280,13 @@ namespace zonetool::iw8::converter::iw9::mapinfo
 
 		target::map_info::dump(&result);
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_MAPINFO), target::get_asset_name(target::ASSET_TYPE_MAPINFO, &result));
+		add_loading_asset(target::type_to_string(target::ASSET_TYPE_MAPINFO), target::get_asset_name(target::ASSET_TYPE_MAPINFO, &result));
+
+		if (auto* loading_image = static_cast<GfxImage*>(db_find_asset(ASSET_TYPE_IMAGE, result.loadingImage)))
+		{
+			gfximage::dump(loading_image);
+			add_loading_asset("image", target::xhash_name(image.name));
+		}
 
 		dump_texts(bundle.texts());
 		for (const auto& name : bundle.texts())

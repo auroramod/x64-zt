@@ -523,7 +523,7 @@ namespace zonetool::jup
 	enum KeyValuePairKey : unsigned int
 	{
 		KVP_XPAK_READ = 0xADDD53F,
-		KVP_XPAK_SHARED_READ = 0xEFE024B9,
+		KVP_XPAK_SHARED_READ = 0xEFE0FFB9,
 	};
 
 	struct KeyValuePair
@@ -2789,6 +2789,14 @@ namespace zonetool::jup
 		unsigned int blockInfo;
 		char unknown24[4];
 	}; assert_sizeof(CompressedBuffer, 0x28);
+
+	struct CompressedBufferPage
+	{
+		unsigned int type;
+		unsigned int offset;
+		unsigned int stride;
+		unsigned int count;
+	}; assert_sizeof(CompressedBufferPage, 0x10);
 
 	struct GfxUmbraTome;
 	struct WaterSystem;
@@ -6370,9 +6378,21 @@ namespace zonetool::jup
 		GfxImage* images[3];
 	};
 
+	enum StTerrainCellFlags : std::uint16_t
+	{
+		ST_TERRAIN_CELL_GRID = 0x2,
+		ST_TERRAIN_CELL_POSITIONS = 0x4,
+	};
+
 	struct StTerrainCellEntry
 	{
-		char unknown0[0x24];
+		unsigned short vertexCount;
+		unsigned short triangleCount;
+		unsigned short cutoutTriangleCount;
+		StTerrainCellFlags flags;
+		Bounds bounds;
+		unsigned short unknown20;
+		unsigned short layerSetIndex;
 	}; assert_sizeof(StTerrainCellEntry, 0x24);
 
 	struct StTerrainCell
@@ -6389,18 +6409,47 @@ namespace zonetool::jup
 		StTerrainCell* cells;
 	}; assert_sizeof(StTerrainCellGrid, 0x10);
 
+	enum StTerrainLayerFlags : std::uint32_t
+	{
+		ST_TERRAIN_LAYER_IMAGE2 = 0x4,
+		ST_TERRAIN_LAYER_IMAGE4 = 0x80,
+	};
+
 	struct StTerrainLayerMaterial
 	{
 		Material* material;
 		Material* unknown8;
-		unsigned short* unknown10;
+		unsigned short* imageIndices;
 		unsigned short* unknown18;
-		char unknown20[0x148];
+		float stFromXYZ[8];
+		float himipInvSqRadius;
+		unsigned int layerIndex;
+		unsigned int unknown48;
+		float textureTransform[8];
+		StTerrainLayerFlags flags;
+		unsigned int unknown70;
+		vec2_t uvScale;
+		unsigned int unknown7C[2];
+		vec3_t unknown84;
+		float unknown90[7];
+		char unknownAC[0x44];
+		vec2_t unknownF0;
+		char unknownF8[0x1C];
+		vec2_t unknown114;
+		char unknown11C[0x44];
+		float unknown160;
+		char unknown164[4];
 	}; assert_sizeof(StTerrainLayerMaterial, 0x168);
+	assert_offsetof(StTerrainLayerMaterial, flags, 0x6C);
+	assert_offsetof(StTerrainLayerMaterial, unknownF0, 0xF0);
+	assert_offsetof(StTerrainLayerMaterial, unknown114, 0x114);
 
 	struct StTerrainClutterLayer9
 	{
-		char unknown0[0x78];
+		char unknown0[0x68];
+		unsigned int unknown68;
+		unsigned int unknown6C;
+		char unknown70[8];
 	}; assert_sizeof(StTerrainClutterLayer9, 0x78);
 
 	struct StTerrainSurfaceUnknownD0
@@ -6413,12 +6462,14 @@ namespace zonetool::jup
 
 	struct StTerrainSurfaceClutterLayer
 	{
-		char unknown0[0x1C];
+		float unknown0[4];
+		vec3_t center;
 		unsigned int entryCount;
 		StTerrainClutterLayer9* entries;
 		char unknown28[8];
 		StTerrainSurfaceUnknownD0 unknown30;
-		char unknown68[8];
+		unsigned int unknown68;
+		unsigned int unknown6C;
 	}; assert_sizeof(StTerrainSurfaceClutterLayer, 0x70);
 
 	struct StTerrainSurface
@@ -6431,7 +6482,18 @@ namespace zonetool::jup
 		StTerrainCellGrid cellGrid;
 		SndAssetData* streamedData;
 		unsigned int streamedDataCount;
-		char unknown3C[0x84];
+		char unknown3C[0x14];
+		vec3_t center;
+		Bounds bounds[2];
+		unsigned int layerCount;
+		unsigned int unknown90[3];
+		unsigned int unknown9C;
+		vec2_t origin;
+		float texelSize;
+		float heightOffset;
+		float heightScale;
+		float halfWidth;
+		char unknownB8[8];
 		unsigned int layerMaterialsCount;
 		unsigned int unknownC4;
 		StTerrainLayerMaterial* layerMaterials;
@@ -6443,8 +6505,16 @@ namespace zonetool::jup
 		unsigned short* layerMaskMapIdxs;
 		GfxImage* heightMap;
 		GfxImage* cutoutMap;
-		char unknown120[0x58];
+		unsigned short unknown120[2];
+		unsigned short heightImageIndex;
+		unsigned short layerImageIndex;
+		unsigned short colorImageIndex;
+		unsigned short cutoutImageIndex;
+		char unknown12C[0x4C];
 	}; assert_sizeof(StTerrainSurface, 0x178);
+	assert_offsetof(StTerrainSurface, bounds, 0x5C);
+	assert_offsetof(StTerrainSurface, heightOffset, 0xAC);
+	assert_offsetof(StTerrainSurface, heightImageIndex, 0x124);
 	assert_offsetof(StTerrainSurface, layerMaterials, 0xC8);
 	assert_offsetof(StTerrainSurface, clutterLayers, 0xF8);
 	assert_offsetof(StTerrainSurface, cutoutMap, 0x118);
@@ -6516,7 +6586,8 @@ namespace zonetool::jup
 		unsigned int unknown6C;
 		std::uint64_t* unknown70;
 		std::uint64_t* unknown78;
-		char unknown80[0x34];
+		float unknown80;
+		Bounds unknown84[2];
 		unsigned int flattenedImagesCount;
 		GfxImage** flattenedImages;
 		StTerrainSamplePoints clutterSamplePoints;
@@ -6528,7 +6599,9 @@ namespace zonetool::jup
 		StTerrainUnknownB0* unknownF0;
 		char unknownF8[0x40];
 		StTerrainSurface unknown138;
-		char unknown2B0[0x10];
+		vec2_t unknown2B0;
+		float minHeight;
+		float maxHeight;
 		unsigned int unknown2C8Count;
 		unsigned int unknown2C4;
 		unsigned int* unknown2C8;
@@ -11405,8 +11478,8 @@ namespace zonetool::jup
 	{
 		unsigned int maxInstanceCount;
 		unsigned short smodelCollectionIndex;
-		unsigned short terrainSurfaceIndex;
 		unsigned short clutterLayerIndex;
+		unsigned short clutterEntryIndex;
 		unsigned short pad;
 	}; assert_sizeof(GfxClutterCollection, 0xC);
 

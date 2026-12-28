@@ -41,8 +41,8 @@ namespace zonetool::t10::converter::sat::static_models
 			{
 				to.maxInstanceCount = from.maxInstanceCount;
 				to.smodelCollectionIndex = static_model_order::target_collection(order, from.smodelCollectionIndex);
-				to.transientZone = from.transientZone;
-				to.zoneClutterIndex = static_cast<unsigned short>(from.zoneClutterIndex);
+				to.transientZone = from.clutterLayerIndex;
+				to.zoneClutterIndex = from.clutterEntryIndex;
 			}));
 		}
 

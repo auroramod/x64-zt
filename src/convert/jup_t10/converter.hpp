@@ -14,6 +14,7 @@
 #include "assets/streaminginfo.hpp"
 #include "assets/volumetriccloud.hpp"
 #include "assets/volumetricheightmap.hpp"
+#include "assets/st_terrain.hpp"
 #include "assets/dynentitylist.hpp"
 #include "assets/impactfx.hpp"
 #include "assets/keyvaluepairs.hpp"
