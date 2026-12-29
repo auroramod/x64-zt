@@ -135,6 +135,16 @@ namespace zonetool::iw6::converter::h1::techset
 		}
 	}
 
+	zonetool::h1::GfxStateBits convert_statebits(const GfxStateBits& statebits, const std::string& material)
+	{
+		const auto raw_bits = zonetool::h1::techset::parse_statebits_raw_data(generate_statebits_raw_data(statebits), material);
+
+		zonetool::h1::GfxStateBits converted{};
+		std::ranges::copy(raw_bits.loadBits, converted.loadBits);
+		converted.rasterizerState = statebits.rasterizerState;
+		return converted;
+	}
+
 	void dump_statebits_map(const std::string& techset, const std::string& material, GfxStateBits* map, const unsigned char count, unsigned char lit_state)
 	{
 		constexpr std::array<std::pair<zonetool::h1::GfxDepthStencilMode, GfxDepthStencilMode>, 9> depth_stencil_modes

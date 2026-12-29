@@ -320,6 +320,10 @@ namespace zonetool::iw6
 						std::memset(new_elem->angularVelocity, 0, sizeof(new_elem->angularVelocity));
 					}
 					COPY_VALUE_CAST(elemDefs[elem_index].elemLitType);
+					if ((elem->elemType == FX_ELEM_TYPE_CLOUD || elem->elemType == FX_ELEM_TYPE_SPARK_CLOUD) && elem->litUnlitBlendFactor == 0.0f)
+					{
+						new_elem->elemLitType = zonetool::h1::FX_ELEM_LIT_TYPE_NONE;
+					}
 					//new_elem->elemLitType = generate_elem_lit_type(elem->elemType);
 					COPY_VALUE_CAST(elemDefs[elem_index].visualCount);
 					COPY_VALUE_CAST(elemDefs[elem_index].velIntervalCount);
