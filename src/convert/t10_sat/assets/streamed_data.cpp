@@ -20,7 +20,7 @@ namespace zonetool::t10::converter::sat::streamed_data
 		void write_entry(const std::uint64_t key, const std::string_view data)
 		{
 			const auto path = get_entry_path(key);
-			if (!std::filesystem::exists(path) && !utils::io::write_file(path, std::string(data)))
+			if (!std::filesystem::exists(path) && !utils::io::write_file_bytes(path, data.data(), data.size()))
 			{
 				ZONETOOL_WARNING("Cannot write \"%s\"", path.data());
 			}

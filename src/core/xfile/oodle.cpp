@@ -17,6 +17,8 @@ namespace zonetool::xfile::oodle
 			void* destination, int level, const void* options, const void* dictionary_base, const void* long_range_matcher,
 			void* scratch_memory, std::intptr_t scratch_size);
 
+		using scratch_bound_function = std::intptr_t(__stdcall*)(int compressor, int level, std::intptr_t raw_size, const void* options);
+
 		enum compressor
 		{
 			compressor_kraken = 8,
@@ -58,6 +60,7 @@ namespace zonetool::xfile::oodle
 
 		decompress_function decompress_ = nullptr;
 		compress_function compress_ = nullptr;
+		scratch_bound_function scratch_bound_ = nullptr;
 	}
 
 	void load(const std::filesystem::path& game_folder)
@@ -83,6 +86,7 @@ namespace zonetool::xfile::oodle
 
 			decompress_ = reinterpret_cast<decompress_function>(GetProcAddress(library, "OodleLZ_Decompress"));
 			compress_ = reinterpret_cast<compress_function>(GetProcAddress(library, "OodleLZ_Compress"));
+			scratch_bound_ = reinterpret_cast<scratch_bound_function>(GetProcAddress(library, "OodleLZ_GetCompressScratchMemBound"));
 			if (decompress_ && compress_)
 			{
 				return;
@@ -114,10 +118,27 @@ namespace zonetool::xfile::oodle
 			throw std::runtime_error("the Oodle library is not loaded");
 		}
 
-		const auto level = resolve_compression_level();
+		static const auto level = resolve_compression_level();
+		void* scratch_ptr = nullptr;
+		std::intptr_t scratch_size = 0;
+		if (scratch_bound_)
+		{
+			const auto needed = scratch_bound_(compressor_kraken, level, static_cast<std::intptr_t>(source.size()), nullptr);
+			if (needed > 0)
+			{
+				thread_local std::vector<std::uint8_t> scratch;
+				if (scratch.size() < static_cast<std::size_t>(needed))
+				{
+					scratch.resize(static_cast<std::size_t>(needed));
+				}
+				scratch_ptr = scratch.data();
+				scratch_size = static_cast<std::intptr_t>(scratch.size());
+			}
+		}
+
 		std::string destination(source.size() + 0x1000, '\0');
 		const auto size = compress_(compressor_kraken, source.data(), static_cast<std::intptr_t>(source.size()), destination.data(),
-			level, nullptr, nullptr, nullptr, nullptr, 0);
+			level, nullptr, nullptr, nullptr, scratch_ptr, scratch_size);
 		if (size <= 0)
 		{
 			throw std::runtime_error("oodle compression failed");

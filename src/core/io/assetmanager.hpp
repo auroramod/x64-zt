@@ -755,11 +755,32 @@ namespace zonetool
 						return nullptr;
 					}
 
-					std::string str;
-					read_string_internal(&str);
+					const char* src = nullptr;
+					std::size_t len = 0;
+					if (pos < buffer.size())
+					{
+						const auto* start = buffer.data() + pos;
+						const auto remaining = buffer.size() - pos;
+						const auto* nul = static_cast<const std::uint8_t*>(std::memchr(start, 0, remaining));
+						src = reinterpret_cast<const char*>(start);
+						if (nul)
+						{
+							len = static_cast<std::size_t>(nul - start);
+							pos += len + 1;
+						}
+						else
+						{
+							len = remaining;
+							pos = buffer.size();
+						}
+					}
 
-					char* ret_str = memory->allocate<char>(str.size() + 1);
-					strcpy(ret_str, str.c_str());
+					char* ret_str = memory->allocate<char>(len + 1);
+					if (len > 0)
+					{
+						std::memcpy(ret_str, src, len);
+					}
+					ret_str[len] = '\0';
 
 					dump_entry entry{ 0 };
 					entry.start = reinterpret_cast<std::uintptr_t>(ret_str);

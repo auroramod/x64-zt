@@ -731,8 +731,13 @@ namespace zonetool::xfile
 
 		std::string read_iw8_resident_data(const std::string_view data, const format& format, const bool is_signed)
 		{
+			if (!is_signed)
+			{
+				return decompress_iw8_iwc(data);
+			}
+
 			byte_reader reader(data);
-			return decompress_iw8_iwc(read_signed_data(reader, format, is_signed));
+			return decompress_iw8_iwc(strip_auth_blocks(reader.rest(), format));
 		}
 
 		// IW9 puts the IWC marker before the signed stream. A hash chunk comes before every 512th item
@@ -740,17 +745,20 @@ namespace zonetool::xfile
 		std::string read_iw9_resident_data(const std::string_view data, const format& format, const bool is_signed)
 		{
 			byte_reader reader(data);
-			std::string result(reader.read_view(4));
-			if (result.substr(1) != "IWC")
+			const auto magic = reader.read_view(4);
+			if (magic.substr(1) != "IWC")
 			{
 				throw std::runtime_error("compressor header has no IWC magic");
 			}
 
 			if (!is_signed)
 			{
-				result.append(reader.rest());
-				return decompress_iw8_iwc(result);
+				return decompress_iw8_iwc(data);
 			}
+
+			std::string result;
+			result.reserve(data.size());
+			result.append(magic);
 
 			reader.skip(format.auth_block_size);
 			std::size_t items = 0;

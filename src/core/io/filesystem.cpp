@@ -25,6 +25,7 @@ namespace zonetool
 
 			std::shared_mutex dir_cache_mutex;
 			std::unordered_map<std::wstring, std::unordered_set<std::wstring>> dir_cache;
+			std::atomic<bool> dir_cache_populated{false};
 
 			std::shared_mutex created_dirs_mutex;
 			std::unordered_set<std::wstring> created_dirs;
@@ -40,12 +41,18 @@ namespace zonetool
 
 			void clear_dir_cache()
 			{
+				dir_cache_populated.store(false, std::memory_order_release);
 				std::unique_lock lock(dir_cache_mutex);
 				dir_cache.clear();
 			}
 
 			void record_created_file(const std::filesystem::path& path)
 			{
+				if (!dir_cache_populated.load(std::memory_order_acquire))
+				{
+					return;
+				}
+
 				const auto long_full = long_path(path);
 				const auto parent = to_lower_wide(long_full.parent_path().wstring());
 				const auto fname = to_lower_wide(long_full.filename().wstring());
@@ -100,6 +107,7 @@ namespace zonetool
 				const auto found = entries.contains(filename_lower);
 				std::unique_lock lock(dir_cache_mutex);
 				dir_cache.emplace(key, std::move(entries));
+				dir_cache_populated.store(true, std::memory_order_release);
 				return found;
 			}
 

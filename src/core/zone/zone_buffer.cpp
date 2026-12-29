@@ -224,7 +224,7 @@ namespace zonetool
 	{
 		if (this->mode == game::iw8 || this->mode == game::s4 || this->mode == game::iw9 || this->mode == game::jup || this->mode == game::t10 || this->mode == game::sat)
 		{
-			return this->write_shared_str(str);
+			return this->write_shared_str(std::string_view(str));
 		}
 
 		return const_cast<char*>(this->write_s(0, str, 1, strlen(str) + 1));
@@ -244,7 +244,7 @@ namespace zonetool
 		return reinterpret_cast<char*>(this->data_following);
 	}
 
-	char* zone_buffer::write_shared_str(const std::string& str)
+	char* zone_buffer::write_shared_str(const std::string_view str)
 	{
 		if (const auto found = this->shared_strings_.find(str); found != this->shared_strings_.end())
 		{
@@ -253,7 +253,7 @@ namespace zonetool
 
 		if (this->stream_ != this->zone_stream_runtime && !(this->temp_stream_ && this->stream_ == *this->temp_stream_))
 		{
-			this->shared_strings_.emplace(str, this->get_zone_pointer<char>(this->stream_, this->current_position()));
+			this->shared_strings_.emplace(std::string(str), this->get_zone_pointer<char>(this->stream_, this->current_position()));
 		}
 
 		this->write_stream(str.data(), str.size() + 1);

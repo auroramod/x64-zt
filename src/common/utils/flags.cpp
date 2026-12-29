@@ -149,7 +149,13 @@ namespace utils::flags
 		{
 			const auto value = get_flag("threads");
 			const auto requested = value ? std::strtoul(value->data(), nullptr, 10) : 0ul;
-			return requested ? static_cast<unsigned int>(requested) : std::max(1u, std::thread::hardware_concurrency());
+			if (requested)
+			{
+				return static_cast<unsigned int>(requested);
+			}
+
+			const auto hw = std::thread::hardware_concurrency();
+			return hw > 1u ? hw - 1u : 1u;
 		}();
 		return count;
 	}

@@ -226,15 +226,19 @@ namespace zonetool::iw8
 
 	std::int32_t type_to_int(const std::string& type)
 	{
-		for (std::int32_t i = 0; i < ASSET_TYPE_COUNT; i++)
+		static const auto lookup = []
 		{
-			if (asset_type_names[i] == type)
+			std::unordered_map<std::string_view, std::int32_t> map;
+			map.reserve(ASSET_TYPE_COUNT);
+			for (std::int32_t i = 0; i < ASSET_TYPE_COUNT; i++)
 			{
-				return i;
+				map.emplace(asset_type_names[i], i);
 			}
-		}
+			return map;
+		}();
 
-		return -1;
+		const auto it = lookup.find(type);
+		return it != lookup.end() ? it->second : -1;
 	}
 
 	bool is_valid_asset_type(const std::string& type)

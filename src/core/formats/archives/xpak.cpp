@@ -3,11 +3,11 @@
 
 #include <io/filesystem.hpp>
 #include <log.hpp>
+#include <parallel.hpp>
 #include <progress.hpp>
 
 #include <utils/cryptography.hpp>
 
-#include <future>
 #include <xxhash.h>
 
 namespace zonetool::xpak
@@ -200,42 +200,23 @@ namespace zonetool::xpak
 			std::optional<std::string> data;
 		};
 
-		constexpr std::size_t batch_budget = 64ull * 1024 * 1024;
-		constexpr std::size_t batch_max_items = 256;
-
-		auto read_batch = [&](const std::size_t start) -> std::pair<std::vector<batch_item>, std::size_t>
-		{
-			std::vector<batch_item> batch;
-			std::size_t bytes = 0;
-			std::size_t pos = start;
-			while (pos < sorted_keys.size() && batch.size() < batch_max_items && (batch.empty() || bytes < batch_budget))
-			{
-				const auto key = sorted_keys[pos++];
-				auto data = read_entry(key);
-				if (data)
-				{
-					bytes += data->size();
-				}
-				batch.push_back({key, std::move(data)});
-			}
-			return {std::move(batch), pos};
-		};
+		constexpr std::size_t batch_max_items = 128;
 
 		progress_bar progress("Packing xpak " + name, sorted_keys.size(), "entries");
 
-		std::future<std::pair<std::vector<batch_item>, std::size_t>> next_future;
-		if (!sorted_keys.empty())
+		std::vector<batch_item> batch;
+		for (std::size_t pos = 0; pos < sorted_keys.size(); pos += batch_max_items)
 		{
-			next_future = std::async(std::launch::async, read_batch, std::size_t{0});
-		}
-
-		while (next_future.valid())
-		{
-			auto [batch, next_pos] = next_future.get();
-			if (next_pos < sorted_keys.size())
+			const auto count = std::min(batch_max_items, sorted_keys.size() - pos);
+			batch.resize(count);
+			zonetool::parallel::for_each(count, 1, [&](const std::size_t begin, const std::size_t end)
 			{
-				next_future = std::async(std::launch::async, read_batch, next_pos);
-			}
+				for (auto i = begin; i < end; i++)
+				{
+					const auto key = sorted_keys[pos + i];
+					batch[i] = {key, read_entry(key)};
+				}
+			});
 
 			for (const auto& item : batch)
 			{
@@ -268,6 +249,7 @@ namespace zonetool::xpak
 				index.emplace_back(xsub->add(item.key, *item.data));
 				progress.advance();
 			}
+			batch.clear();
 		}
 
 		progress.finish();

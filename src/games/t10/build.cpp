@@ -161,8 +161,10 @@ namespace zonetool::t10
 
 		void register_referenced_assets(const std::vector<csv::row*>& rows)
 		{
-			std::set<std::pair<std::uint32_t, std::string>> referenced;
-			std::set<std::pair<std::uint32_t, std::string>> included;
+			std::unordered_set<std::pair<std::uint32_t, std::string>, pair_hash<std::uint32_t, std::string>> referenced;
+			std::unordered_set<std::pair<std::uint32_t, std::string>, pair_hash<std::uint32_t, std::string>> included;
+			referenced.reserve(rows.size());
+			included.reserve(rows.size());
 
 			auto is_referencing = false;
 			for (const auto row : rows)
