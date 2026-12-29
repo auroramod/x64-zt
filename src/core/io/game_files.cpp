@@ -9,7 +9,7 @@ namespace zonetool::game_files
 	namespace
 	{
 		std::unique_ptr<source> current_source;
-		std::atomic<std::uint64_t> g_source_generation{1};
+		std::atomic<std::uint64_t> g_next_source_id{1};
 
 		std::mutex g_memory_capture_mutex;
 		std::atomic<bool> g_memory_capture_active{false};
@@ -82,9 +82,9 @@ namespace zonetool::game_files
 
 		handle_cache read_handles;
 
-		bool read_disk(const std::filesystem::path& path, const std::uint64_t offset, const std::size_t size, void* buffer)
+		bool read_disk(handle_cache& cache, const std::filesystem::path& path, const std::uint64_t offset, const std::size_t size, void* buffer)
 		{
-			const auto handle = read_handles.get(path);
+			const auto handle = cache.get(path);
 			if (handle == INVALID_HANDLE_VALUE)
 			{
 				return false;
@@ -175,11 +175,12 @@ namespace zonetool::game_files
 
 			bool read(const std::string& name, const std::uint64_t offset, const std::size_t size, void* buffer) const override
 			{
-				return read_disk(this->folder_ / name, offset, size, buffer);
+				return read_disk(this->handles_, this->folder_ / name, offset, size, buffer);
 			}
 
 		private:
 			std::filesystem::path folder_;
+			mutable handle_cache handles_;
 			mutable std::shared_mutex list_mutex_;
 			mutable std::unordered_map<std::string, std::vector<std::string>> list_cache_;
 		};
@@ -336,24 +337,25 @@ namespace zonetool::game_files
 		}
 	}
 
+	source::source()
+		: id_(g_next_source_id.fetch_add(1, std::memory_order_relaxed))
+	{
+	}
+
 	void set(std::unique_ptr<source> source)
 	{
 		read_handles.clear();
 		current_source = std::move(source);
-		g_source_generation.fetch_add(1, std::memory_order_acq_rel);
 	}
 
 	std::unique_ptr<source> exchange(std::unique_ptr<source> source)
 	{
-		read_handles.clear();
-		auto prev = std::exchange(current_source, std::move(source));
-		g_source_generation.fetch_add(1, std::memory_order_acq_rel);
-		return prev;
+		return std::exchange(current_source, std::move(source));
 	}
 
 	std::uint64_t source_generation() noexcept
 	{
-		return g_source_generation.load(std::memory_order_acquire);
+		return current_source ? current_source->id() : 0;
 	}
 
 	void begin_memory_capture(const std::size_t max_bytes)
@@ -499,6 +501,6 @@ namespace zonetool::game_files
 			return true;
 		}
 
-		return read_disk(path, offset, size, buffer);
+		return read_disk(read_handles, path, offset, size, buffer);
 	}
 }

@@ -18,14 +18,19 @@ namespace zonetool::jup::xpak
 	{
 		struct entry_location
 		{
-			std::string xsub;
+			std::uint64_t key;
 			std::uint64_t offset;
-			std::size_t stored_size;
-			std::size_t size;
+			std::uint32_t stored_size;
+			std::uint32_t size;
+			std::uint32_t xsub_index;
 			bool compressed;
 		};
 
-		using entry_index = std::unordered_multimap<std::uint64_t, entry_location>;
+		struct entry_index
+		{
+			std::vector<std::string> xsubs;
+			std::vector<entry_location> entries;
+		};
 
 		entry_index load_index()
 		{
@@ -51,6 +56,33 @@ namespace zonetool::jup::xpak
 
 				const auto base = pak.substr(0, pak.size() - std::strlen(".xpak"));
 				const auto offset_bits = 32 - header.xsubIndexBits;
+				index.entries.reserve(index.entries.size() + entries.size());
+
+				if (header.type == XPAK_FILE_CACHE)
+				{
+					const auto file_index = static_cast<std::uint32_t>(index.xsubs.size());
+					index.xsubs.emplace_back(base + ".xpakdata");
+					for (const auto& entry : entries)
+					{
+						if (!entry.location)
+						{
+							continue;
+						}
+
+						index.entries.push_back(entry_location{
+							entry.key,
+							static_cast<std::uint64_t>(entry.location) << 7,
+							entry.storedSize,
+							entry.size,
+							file_index,
+							entry.compressed != 0,
+						});
+					}
+					continue;
+				}
+
+				std::unordered_map<std::uint32_t, std::uint32_t> xsub_map;
+				const auto offset_mask = (1u << offset_bits) - 1;
 				for (const auto& entry : entries)
 				{
 					if (!entry.location)
@@ -58,44 +90,53 @@ namespace zonetool::jup::xpak
 						continue;
 					}
 
-					if (header.type == XPAK_FILE_CACHE)
+					const auto xsub = entry.location >> offset_bits;
+					auto [it, inserted] = xsub_map.try_emplace(xsub, 0u);
+					if (inserted)
 					{
-						index.emplace(entry.key, entry_location{base + ".xpakdata", static_cast<std::uint64_t>(entry.location) << 7, entry.storedSize, entry.size,
-							entry.compressed != 0});
-						continue;
+						it->second = static_cast<std::uint32_t>(index.xsubs.size());
+						index.xsubs.emplace_back(std::format("{}-{:05}.xsub", base, xsub));
 					}
 
-					const auto xsub = entry.location >> offset_bits;
-					const auto offset = static_cast<std::uint64_t>(entry.location & ((1u << offset_bits) - 1)) << 7;
-					index.emplace(entry.key, entry_location{std::format("{}-{:05}.xsub", base, xsub), offset, entry.storedSize, entry.size,
-						entry.compressed != 0});
+					const auto offset = static_cast<std::uint64_t>(entry.location & offset_mask) << 7;
+					index.entries.push_back(entry_location{
+						entry.key,
+						offset,
+						entry.storedSize,
+						entry.size,
+						it->second,
+						entry.compressed != 0,
+					});
 				}
 			}
 
-			ZONETOOL_INFO("Loaded %zu xpak entries", index.size());
+			std::stable_sort(index.entries.begin(), index.entries.end(),
+				[](const entry_location& a, const entry_location& b) { return a.key < b.key; });
+
+			ZONETOOL_INFO("Loaded %zu xpak entries", index.entries.size());
 			return index;
 		}
 
 		std::shared_ptr<const entry_index> get_index()
 		{
 			static std::shared_mutex mutex;
-			static std::uint64_t cached_gen = 0;
+			static std::uint64_t cached_id = 0;
 			static std::shared_ptr<const entry_index> cached;
 
-			const auto gen = game_files::source_generation();
+			const auto id = game_files::get().id();
 			{
 				std::shared_lock lock(mutex);
-				if (cached && cached_gen == gen)
+				if (cached && cached_id == id)
 				{
 					return cached;
 				}
 			}
 
 			std::unique_lock lock(mutex);
-			if (!cached || cached_gen != gen)
+			if (!cached || cached_id != id)
 			{
 				cached = std::make_shared<entry_index>(load_index());
-				cached_gen = gen;
+				cached_id = id;
 			}
 			return cached;
 		}
@@ -212,25 +253,27 @@ namespace zonetool::jup::xpak
 		}
 
 		const auto index = get_index();
-		const auto [begin, end] = index->equal_range(key);
-		for (auto location = begin; location != end; ++location)
+		const auto begin = std::lower_bound(index->entries.begin(), index->entries.end(), key,
+			[](const entry_location& e, const std::uint64_t k) { return e.key < k; });
+		for (auto location = begin; location != index->entries.end() && location->key == key; ++location)
 		{
-			const auto& entry = location->second;
+			const auto& entry = *location;
+			const auto& xsub = index->xsubs[entry.xsub_index];
 			std::string data(entry.stored_size, '\0');
-			if (!game_files::get().read(entry.xsub, entry.offset, data.size(), data.data()))
+			if (!game_files::get().read(xsub, entry.offset, data.size(), data.data()))
 			{
 				continue;
 			}
 
 			if (!entry.compressed)
 			{
-				data.resize(std::min(data.size(), entry.size));
+				data.resize(std::min<std::size_t>(data.size(), entry.size));
 				return data;
 			}
 
 			if (!has_valid_chunks(key, data))
 			{
-				ZONETOOL_WARNING("xpak entry %016llX is stale in \"%s\"", key, entry.xsub.data());
+				ZONETOOL_WARNING("xpak entry %016llX is stale in \"%s\"", key, xsub.data());
 				continue;
 			}
 

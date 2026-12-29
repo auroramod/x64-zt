@@ -5,7 +5,13 @@ namespace zonetool::game_files
 	class source
 	{
 	public:
+		source();
 		virtual ~source() = default;
+
+		std::uint64_t id() const noexcept
+		{
+			return this->id_;
+		}
 
 		virtual std::string description() const = 0;
 		virtual std::vector<std::string> list(std::string_view extension) const = 0;
@@ -13,6 +19,9 @@ namespace zonetool::game_files
 		virtual std::filesystem::path path(const std::string& name) const = 0;
 		virtual bool read(const std::string& name, std::string& data) const = 0;
 		virtual bool read(const std::string& name, std::uint64_t offset, std::size_t size, void* buffer) const = 0;
+
+	private:
+		std::uint64_t id_;
 	};
 
 	using opener = std::unique_ptr<source>(*)(const std::filesystem::path& game_path);

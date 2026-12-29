@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "game_files.hpp"
 
+#include <shared_mutex>
 #include <CascLib.h>
 
 namespace zonetool::game_files
@@ -56,15 +57,26 @@ namespace zonetool::game_files
 
 			std::vector<std::string> list(const std::string_view extension) const override
 			{
+				const std::string ext_key(extension);
+				{
+					std::shared_lock lock(this->list_mutex_);
+					if (const auto it = this->list_cache_.find(ext_key); it != this->list_cache_.end())
+					{
+						return it->second;
+					}
+				}
+
 				std::vector<std::string> names;
 				for (const auto& name : this->names_)
 				{
-					if (std::filesystem::path(name).extension() == extension)
+					if (name.size() >= extension.size() && std::string_view(name).ends_with(extension))
 					{
 						names.emplace_back(name);
 					}
 				}
 
+				std::unique_lock lock(this->list_mutex_);
+				this->list_cache_.emplace(ext_key, names);
 				return names;
 			}
 
@@ -167,6 +179,8 @@ namespace zonetool::game_files
 			std::filesystem::path game_path_;
 			HANDLE storage_{};
 			std::set<std::string> names_;
+			mutable std::shared_mutex list_mutex_;
+			mutable std::unordered_map<std::string, std::vector<std::string>> list_cache_;
 			mutable std::unordered_map<std::string, HANDLE> open_handles_;
 			mutable std::mutex mutex_;
 		};
