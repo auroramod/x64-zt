@@ -198,7 +198,7 @@ namespace zonetool::iw9::converter::jup::xsurface
 			result->sharedSelfVisibilityDataOffset = surface.sharedSecondUVDataOffset;
 			result->unknown64 = surface.sharedNormalTransformDataOffset;
 			result->sharedLmapCoordsDataOffset = surface.sharedLmapCoordsDataOffset;
-			result->unknown6C = surface.unknown64;
+			result->unknown6C = surface.sharedBlendVertDataOffset;
 			result->unknown70 = surface.unknown68;
 			result->unknown74 = surface.unknown6C;
 			std::memcpy(&result->partBits, &surface.partBits, sizeof(result->partBits));

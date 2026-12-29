@@ -909,7 +909,7 @@ namespace zonetool::iw8::converter::iw9::havok
 				const auto tag_table = this->build_tag_table(sections);
 
 				target::hknpMeshShape shape{};
-				shape.base.type = 8;
+				shape.base.type = target::HKNP_SHAPE_MESH;
 				shape.base.dispatchType = 3;
 				shape.base.flags = 4;
 				shape.base.numShapeKeyBits = static_cast<unsigned char>(9 + std::bit_width(sections.size() - 1));
@@ -1363,6 +1363,30 @@ namespace zonetool::iw8::converter::iw9::havok
 			if (type == types.end())
 			{
 				throw std::runtime_error(std::format("constraint type {} has no proven IW9 value", name));
+			}
+
+			return type->second;
+		}
+
+		target::hknpShapeType get_shape_type(const std::string_view name)
+		{
+			static const std::unordered_map<std::string_view, target::hknpShapeType> types =
+			{
+				{"hknpConvexShape", target::HKNP_SHAPE_CONVEX},
+				{"hknpSphereShape", target::HKNP_SHAPE_SPHERE},
+				{"hknpCapsuleShape", target::HKNP_SHAPE_CAPSULE},
+				{"hknpCylinderShape", target::HKNP_SHAPE_CYLINDER},
+				{"hknpTriangleShape", target::HKNP_SHAPE_TRIANGLE},
+				{"hknpBoxShape", target::HKNP_SHAPE_BOX},
+				{"hknpMeshShape", target::HKNP_SHAPE_MESH},
+				{"hknpCompressedMeshShape", target::HKNP_SHAPE_COMPRESSED_MESH},
+				{"hknpCompoundShape", target::HKNP_SHAPE_COMPOUND},
+			};
+
+			const auto type = types.find(name);
+			if (type == types.end())
+			{
+				throw std::runtime_error(std::format("shape type {} has no proven IW9 value", name));
 			}
 
 			return type->second;
@@ -1919,6 +1943,35 @@ namespace zonetool::iw8::converter::iw9::havok
 				}
 			}
 
+			std::vector<std::uint32_t> default_motion_properties(const std::uint32_t asset_type, const std::size_t asset_offset) const
+			{
+				const auto system = this->find_source_member(asset_type, asset_offset, "physicsSystemData");
+				const auto object = system ? this->read_pointer(system->type, system->offset) : std::nullopt;
+				const auto bodies = object ? this->find_source_member(object->type, object->offset, "bodyCinfos") : std::nullopt;
+				const auto range = bodies ? this->read_range(bodies->type, bodies->offset) : source_range{};
+
+				std::vector<std::uint32_t> values;
+				for (std::size_t i = 0; i < range.count; i++)
+				{
+					const auto body_offset = range.offset + i * size_of(this->source_types_, range.type);
+					const auto motion_type = this->find_source_member(range.type, body_offset, "motionType");
+					switch (motion_type ? this->read<std::uint8_t>(motion_type->offset) : 0)
+					{
+					case 0:
+						values.push_back(name_crc("PMP_Static"));
+						break;
+					case 1:
+						values.push_back(name_crc("PMP_Keyframed"));
+						break;
+					default:
+						values.push_back(name_crc("PMP_Dynamic"));
+						break;
+					}
+				}
+
+				return values;
+			}
+
 			bool fill_changed_member(const std::string_view owner, const std::uint32_t target_type, const tag::type_member& member, const std::uint32_t source_type,
 				const std::size_t source_offset, std::vector<std::byte>& out, const std::size_t base, std::vector<pointer_fixup>& fixups)
 			{
@@ -1986,12 +2039,7 @@ namespace zonetool::iw8::converter::iw9::havok
 
 				if (owner == "hknpShape" && member.name == "type")
 				{
-					if (const auto type = this->find_source_member(source_type, source_offset, "type"))
-					{
-						const auto value = this->read<std::uint8_t>(type->offset);
-						put(out, base, static_cast<std::uint8_t>(value > 0 ? value - 1 : 0)); // IW8 CONVEX_POLYTOPE(1) -> IW9 CONVEX(0)
-					}
-
+					put(out, base, get_shape_type(full_name(this->target_types_, target_type)));
 					return true;
 				}
 
@@ -2065,20 +2113,24 @@ namespace zonetool::iw8::converter::iw9::havok
 				{
 					const auto lookup = this->find_source_member(source_type, source_offset, member.name);
 					const auto range = lookup ? this->read_range(lookup->type, lookup->offset) : source_range{};
-					if (!range.count)
+					std::vector<std::uint32_t> values(range.count);
+					if (range.count)
 					{
-						return false;
+						std::memcpy(values.data(), this->source_.data().data() + range.offset, values.size() * sizeof(std::uint32_t));
+					}
+					else if (member.name == "motionPropertiesNameCRCLookup")
+					{
+						values = this->default_motion_properties(source_type, source_offset);
 					}
 
-					std::vector<std::uint32_t> values(range.count);
-					std::memcpy(values.data(), this->source_.data().data() + range.offset, values.size() * sizeof(std::uint32_t));
 					for (auto& value : values)
 					{
 						value = convert_library_name_crc(value, this->asset_name_);
 					}
 
+					const auto count = values.size();
 					const auto target_element = element_type(this->target_types_, member.type);
-					this->attach_array(member.type, out, base, fixups, range.count,
+					this->attach_array(member.type, out, base, fixups, count,
 						[this, values = std::move(values), target_element]
 						{
 							return this->writer_.add_array(target_element, values.data(), values.size());

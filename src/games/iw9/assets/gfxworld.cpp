@@ -109,7 +109,7 @@ namespace zonetool::iw9
 			walk_block_stream(walk, XFILE_BLOCK_UNKNOWN_12, smodels.unknownE8, 3, 4, smodels.unknown14);
 			walk_bytes(walk, smodels.unknownD8, 8 * smodels.unknown10, 3);
 			walk_bytes(walk, smodels.unknownF8, 0x48 * smodels.unknown4, 3);
-			walk_bytes(walk, smodels.unknown108, 4 * smodels.unknown0, 1);
+			walk.array(smodels.smodelSurfMatIndirection, smodels.unknown0, 1);
 			walk_bytes(walk, smodels.unknown120, 4 * smodels.unknown0, 3);
 			walk_block_stream(walk, XFILE_BLOCK_TEMP_PRELOAD, smodels.unknown1330, 3, 0x10, smodels.unknown20);
 			walk_block_stream(walk, XFILE_BLOCK_TEMP_PRELOAD, smodels.unknown1340, 3, 0x10, smodels.unknown24);

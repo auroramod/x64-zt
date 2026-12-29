@@ -21,7 +21,7 @@ namespace zonetool::xfile::oodle
 
 		enum compression_level
 		{
-			compression_level_normal = 4,
+			compression_level_optimal = 5,
 		};
 
 		decompress_function decompress_ = nullptr;
@@ -84,7 +84,7 @@ namespace zonetool::xfile::oodle
 
 		std::string destination(source.size() + 0x1000, '\0');
 		const auto size = compress_(compressor_kraken, source.data(), static_cast<std::intptr_t>(source.size()), destination.data(),
-			compression_level_normal, nullptr, nullptr, nullptr, nullptr, 0);
+			compression_level_optimal, nullptr, nullptr, nullptr, nullptr, 0);
 		if (size <= 0)
 		{
 			throw std::runtime_error("oodle compression failed");

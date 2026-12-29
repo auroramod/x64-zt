@@ -20,6 +20,7 @@
 
 #include <bit>
 #include <filesystem>
+#include <set>
 
 namespace zonetool::iw9
 {
@@ -53,12 +54,14 @@ namespace zonetool::iw8::converter::iw9::material
 
 		std::unordered_set<std::uint64_t> donor_techsets;
 		std::unordered_set<std::uint64_t> decal_donor_techsets;
+		std::unordered_set<std::uint64_t> shadow_only_donor_techsets;
+		std::unordered_set<std::uint64_t> glass_donor_techsets;
 		std::unordered_map<std::uint64_t, const char*> donor_techset_zones;
 		bool needs_smodel_effect_techset = false;
 		bool needs_h1_ocean_techset = false;
 		bool needs_h1_ocean_foam_techset = false;
 		bool needs_world_blend_vc_techset = false;
-		bool needs_world_vertex_alpha_techset = false;
+		std::set<std::string> world_vertex_alpha_techsets;
 		bool needs_world_vertex_add_techset = false;
 		bool needs_world_vertex_add_2s_techset = false;
 		std::unordered_set<std::uint64_t> common_techsets;
@@ -695,6 +698,11 @@ namespace zonetool::iw8::converter::iw9::material
 			return techset ^ hash_value(target::xhash("iw8_iw9_decal")); // reversible, iw9_jup finds the donor
 		}
 
+		std::uint64_t shadow_only_techset_hash(const std::uint64_t techset)
+		{
+			return techset ^ hash_value(target::xhash("iw8_iw9_shadow_only"));
+		}
+
 		bool has_decal_offset(const Material* asset)
 		{
 			if (!asset->techniqueSet || !asset->techniqueSet->name)
@@ -702,7 +710,8 @@ namespace zonetool::iw8::converter::iw9::material
 				return false;
 			}
 
-			const auto* techset = static_cast<const MaterialTechniqueSet*>(db_find_asset(ASSET_TYPE_TECHNIQUE_SET, asset->techniqueSet->name));
+			const auto* techset = asset->techniqueSet->maskedTechniques ? asset->techniqueSet
+				: static_cast<const MaterialTechniqueSet*>(db_find_asset(ASSET_TYPE_TECHNIQUE_SET, asset->techniqueSet->name));
 			for (auto i = 0u; techset && techset->maskedTechniques && i < get_technique_count(techset); i++)
 			{
 				const auto* technique = techset->maskedTechniques[i];
@@ -876,9 +885,19 @@ namespace zonetool::iw8::converter::iw9::material
 			return false;
 		}
 
+		bool is_native_glass_material(const Material* asset)
+		{
+			return has_techset_substring(asset, native_glass_suffix);
+		}
+
+		bool is_world_lit_vertex_tint_material(const Material* asset)
+		{
+			return is_world_lit_bad_techset(asset) && is_native_glass_material(asset);
+		}
+
 		bool is_opaque_world_lit_bad_material(const Material* asset)
 		{
-			if (!is_world_lit_bad_techset(asset) || !asset->name || has_non_default_mask_texture(asset))
+			if (!is_world_lit_bad_techset(asset) || !asset->name || has_non_default_mask_texture(asset) || is_world_lit_vertex_tint_material(asset))
 			{
 				return false;
 			}
@@ -933,7 +952,7 @@ namespace zonetool::iw8::converter::iw9::material
 				return stock.sort_key;
 			}
 
-			if (stock.camera_region == 1 && asset->sortKey < 24)
+			if (stock.camera_region == 1 && asset->sortKey < 24 && asset->cameraRegion != CAMERA_REGION_LIT_DECAL)
 			{
 				return stock.sort_key >= 24 ? stock.sort_key : static_cast<unsigned char>(26);
 			}
@@ -978,9 +997,20 @@ namespace zonetool::iw8::converter::iw9::material
 			return hash_value(target::xhash("iw8_iw9_world_blend_vc"));
 		}
 
-		std::uint64_t world_vertex_alpha_techset_hash()
+		std::string world_vertex_alpha_techset_name(const Material* asset)
 		{
-			return hash_value(target::xhash("iw8_iw9_world_vertex_alpha"));
+			if (is_world_lit_vertex_tint_material(asset))
+			{
+				const std::string_view name = asset->techniqueSet->name;
+				return std::format("iw8_iw9_world_vertex_tint{}{}", name.substr(name.find(native_glass_suffix)), has_decal_offset(asset) ? "_decal" : "");
+			}
+
+			return std::format("iw8_iw9_world_vertex_alpha{}", has_decal_offset(asset) ? "_decal" : "");
+		}
+
+		std::string glass_techset_name(const std::uint64_t donor)
+		{
+			return std::format("iw8_iw9_glass_{:016x}", donor);
 		}
 
 		std::uint64_t world_vertex_add_techset_hash(const bool two_sided)
@@ -1254,6 +1284,11 @@ namespace zonetool::iw8::converter::iw9::material
 		bool is_shadow_caster_material(const Material* asset)
 		{
 			return has_techset_substring(asset, "shadowcaster");
+		}
+
+		bool is_world_shadow_caster_material(const Material* asset)
+		{
+			return is_shadow_caster_material(asset) && std::string_view(asset->techniqueSet->name).starts_with("tw");
 		}
 
 		bool is_compass_material(const Material* asset)
@@ -1576,7 +1611,7 @@ namespace zonetool::iw8::converter::iw9::material
 
 			if (const auto gloss = find_constant<target::MaterialLayerGlossConstant>(material, target::MATERIAL_CONSTANT_LAYER_GLOSS + layer))
 			{
-				*gloss = {.unknownC = {0x3C00, 0x3C00}};
+				*gloss = {.uvScale = {0x3C00, 0x3C00}};
 			}
 		}
 
@@ -1673,6 +1708,20 @@ namespace zonetool::iw8::converter::iw9::material
 				const auto& color = *source;
 				emissive->color = pack_r11g11b10f(color[0] * color[3], color[1] * color[3], color[2] * color[3]);
 			}
+		}
+
+		void convert_layer_uv_anim(const Material* asset, const target::Material* material, const int layer)
+		{
+			const auto gloss = find_constant<target::MaterialLayerGlossConstant>(material, target::MATERIAL_CONSTANT_LAYER_GLOSS + layer);
+			const auto uv_anim = find_constant<vec4_t>(asset, MATERIAL_CONSTANT_UV_ANIM);
+			if (layer || !gloss || !uv_anim)
+			{
+				return;
+			}
+
+			gloss->uvScrollSpeed[0] = half_float::float_to_half((*uv_anim)[0]);
+			gloss->uvScrollSpeed[1] = half_float::float_to_half((*uv_anim)[1]);
+			gloss->uvRotationSpeed = half_float::float_to_half((*uv_anim)[2] / DirectX::XM_2PI);
 		}
 
 		void convert_layer_gloss(const target::Material* material, const std::map<int, const GfxImage*>& textures, const int layer, const bool has_normal)
@@ -1879,6 +1928,7 @@ namespace zonetool::iw8::converter::iw9::material
 					convert_layer_emissive(asset, material, layer);
 				}
 				convert_layer_gloss(material, textures, layer, has_normal);
+				convert_layer_uv_anim(asset, material, layer);
 				layer_count++;
 			}
 
@@ -2146,7 +2196,8 @@ namespace zonetool::iw8::converter::iw9::material
 			const auto result = allocator.allocate<target::Material>();
 			result->name = name(asset->name);
 			result->contents = convert_contents(asset);
-			result->surfaceFlags = (stock.no_cull || smodel_effect || world_vertex_add_2s) ? (asset->surfaceFlags | 0x10000u) : (asset->surfaceFlags & ~0x10000u);
+			const auto world_glass_2s = is_world_lit_vertex_tint_material(asset) && has_techset_substring(asset, "_2s");
+			result->surfaceFlags = (stock.no_cull || smodel_effect || world_vertex_add_2s || world_glass_2s) ? (asset->surfaceFlags | 0x10000u) : (asset->surfaceFlags & ~0x10000u);
 			if (is_shadow_caster_material(asset))
 			{
 				result->surfaceFlags |= shadow_caster_surface_flags;
@@ -2169,7 +2220,9 @@ namespace zonetool::iw8::converter::iw9::material
 				: h1_ocean ? h1_ocean_techset_hash(h1_ocean_foam)
 				: world_blend_vc ? world_blend_vc_techset_hash()
 				: world_vertex_add ? world_vertex_add_techset_hash(world_vertex_add_2s)
-				: world_vertex_alpha ? world_vertex_alpha_techset_hash()
+				: world_vertex_alpha ? hash_value(target::xhash(world_vertex_alpha_techset_name(asset)))
+				: is_world_shadow_caster_material(asset) ? shadow_only_techset_hash(stock.techset)
+				: is_native_glass_material(asset) ? hash_value(target::xhash(glass_techset_name(stock.techset)))
 				: stock.blend && has_decal_offset(asset) ? decal_techset_hash(stock.techset)
 				: stock.techset;
 			result->textureCount = static_cast<unsigned char>(stock.textures.size());
@@ -2303,7 +2356,7 @@ float4 ps_main(ps_input input) : SV_Target0
 	const float near_fade = feather_parms.x > 0.0 ? saturate(input.position.w * feather_parms.x) : 1.0;
 	const float alpha = falloff * near_fade;
 
-	const float3 albedo = bindless_textures[tex_index].Sample(material_samplers[1], input.texcoords.xy).rgb;
+	const float3 albedo = bindless_textures[NonUniformResourceIndex(tex_index)].Sample(material_samplers[1], input.texcoords.xy).rgb;
 	const float exposure = scene_data[15].x;
 	const float3 color = albedo * falloff_color * falloff_color * color_tint.rgb * exposure;
 	if (max(color.r, max(color.g, color.b)) * alpha <= 0.000061)
@@ -3024,7 +3077,7 @@ ps_output ps_main(ps_input input)
 			return result;
 		}
 
-		std::string add_vertex_color_input_ir(const std::string& ir, const bool additive_pure)
+		std::string add_vertex_color_input_ir(const std::string& ir, const bool tint_base_color)
 		{
 			auto lines = utils::string::split(ir, '\n');
 			std::unordered_map<std::string, std::size_t> metadata;
@@ -3111,7 +3164,7 @@ ps_output ps_main(ps_input input)
 			{
 				const auto bits = std::min<std::int64_t>(32, output_count - 32 * word);
 				const auto all_mask = static_cast<std::int32_t>(bits == 32 ? 0xFFFFFFFFu : (1u << bits) - 1);
-				color_row[word] = (additive_pure && word == 0) ? 0xFu : all_mask;
+				color_row[word] = all_mask;
 			}
 			if (words > 0)
 			{
@@ -3185,10 +3238,10 @@ ps_output ps_main(ps_input input)
 				const auto value_begin = line.find(", float ", col_end) + 8;
 				const auto value_end = line.find(')', value_begin);
 
-				if (additive_pure && target_it->second == 1)
+				if (tint_base_color)
 				{
 					stores++;
-					result += line.substr(0, value_begin) + "0.000000e+00" + line.substr(value_end) + "\n";
+					result += line + "\n";
 					continue;
 				}
 
@@ -3211,6 +3264,200 @@ ps_output ps_main(ps_input input)
 			}
 
 			return result;
+		}
+
+		std::string join_lines(const std::vector<std::string>& lines)
+		{
+			std::string result;
+			for (const auto& line : lines)
+			{
+				result += line + "\n";
+			}
+			return result;
+		}
+
+		std::string get_material_offset(const std::vector<std::string>& lines)
+		{
+			const auto line = std::ranges::find_if(lines, [](const std::string& text) { return text.find("@dx.op.loadInput.i32(i32 4, i32 5, i32 0, i8 0,") != std::string::npos; });
+			if (line == lines.end())
+			{
+				throw std::runtime_error("DXIL pixel shader has no material data offset");
+			}
+
+			const auto begin = line->find('%');
+			return line->substr(begin, line->find(' ', begin) - begin);
+		}
+
+		class layer_sample
+		{
+		public:
+			std::vector<std::string>::iterator line;
+			std::string result;
+
+			layer_sample(std::vector<std::string>& lines, const unsigned int texture_offset)
+				: line(lines.begin()), end(lines.end())
+			{
+				const auto offset = this->find_result("add i32 " + get_material_offset(lines) + ", " + std::to_string(texture_offset));
+				const auto load = this->find_result("i32 " + offset + ",");
+				const auto index = this->find_result(load + ", 0");
+				const auto heap_index = this->find_result("add i32 " + index + ",");
+				const auto handle = this->find_result("i32 " + heap_index + ",");
+				this->result = this->find_result("@dx.op.sample.f32(i32 60, %dx.types.Handle " + handle + ",");
+			}
+
+			std::string find_result(const std::string& use)
+			{
+				this->line = std::find_if(this->line, this->end, [&use](const std::string& text) { return text.find(use) != std::string::npos; });
+				if (this->line == this->end)
+				{
+					throw std::runtime_error("DXIL pixel shader has no layer texture sample");
+				}
+
+				const auto begin = this->line->find('%');
+				return this->line->substr(begin, this->line->find(' ', begin) - begin);
+			}
+
+		private:
+			std::vector<std::string>::iterator end;
+		};
+
+		std::string tint_base_color_ir(const std::string& ir)
+		{
+			auto lines = utils::string::split(ir, '\n');
+			layer_sample sample(lines, 120); // base color texture
+			constexpr std::string_view channels = "rgb";
+			for (std::size_t i = 0; i < channels.size(); i++)
+			{
+				const auto value = sample.find_result(sample.result + ", " + std::to_string(i));
+				const auto raw = std::string("%zt.base.") + channels[i];
+				sample.line->replace(sample.line->find(value), value.size(), raw);
+				*sample.line += "\n  " + value + " = fmul fast float " + raw + ", %zt.vc.a" + channels[i];
+			}
+
+			return join_lines(lines);
+		}
+
+		std::string native_glass_ir(const std::string& ir, const bool vertex_alpha)
+		{
+			auto lines = utils::string::split(ir, '\n');
+			const auto test = std::ranges::find_if(lines, [](const std::string& line) { return line.find("fcmp fast olt float ") != std::string::npos && line.find(", 1.270000e+02") != std::string::npos; });
+			if (test == lines.end())
+			{
+				return {};
+			}
+
+			const auto get_result = [](const std::string& line)
+			{
+				const auto begin = line.find('%');
+				return line.substr(begin, line.find(' ', begin) - begin);
+			};
+			const auto absorption = test->substr(test->find("olt float ") + 10, test->rfind(',') - test->find("olt float ") - 10);
+			const auto scale = std::find_if(test, lines.end(), [&](const std::string& line) { return line.find(" = fmul fast float " + absorption + ", 0xBFF7154760000000") != std::string::npos; });
+			const auto exponent = scale == lines.end() ? scale : std::find_if(scale, lines.end(), [use = " = fmul fast float " + get_result(*scale) + ", "](const std::string& line) { return line.find(use) != std::string::npos; });
+			const auto thickness = exponent == lines.end() ? exponent : std::ranges::find_if(lines, [define = "  " + exponent->substr(exponent->rfind('%')) + " = fdiv fast float "](const std::string& line) { return line.starts_with(define); });
+			if (thickness == lines.end())
+			{
+				throw std::runtime_error("DXIL glass shader has an unknown transmission");
+			}
+
+			const auto divide = thickness->find("fdiv fast float ");
+			*thickness = thickness->substr(0, divide) + "fmul fast float " + thickness->substr(divide + 16, thickness->rfind(',') - divide - 16) + ", 1.000000e+00";
+			const auto rough = std::ranges::find_if(lines, [](const std::string& line) { return line.find(", 0xC00A935000000000") != std::string::npos; });
+			if (rough != lines.end())
+			{
+				rough->replace(rough->find("0xC00A935000000000"), 18, "0.000000e+00"); // no rough transmission haze
+			}
+
+			auto selects = 0;
+			for (auto line = test; vertex_alpha && selects < 3 && line != lines.end(); ++line)
+			{
+				if (line->find(" = select i1 ") == std::string::npos || line->find(", float 0.000000e+00") == std::string::npos)
+				{
+					continue;
+				}
+
+				const auto begin = line->find('%');
+				const auto value = line->substr(begin, line->find(' ', begin) - begin);
+				const auto name = "%zt.glass." + std::to_string(selects++);
+				line->replace(begin, value.size(), name);
+				*line += "\n  " + name + ".cover = fsub fast float 1.000000e+00, " + name;
+				*line += "\n  " + name + ".alpha = fmul fast float " + name + ".cover, %zt.vc.a";
+				*line += "\n  " + value + " = fsub fast float 1.000000e+00, " + name + ".alpha";
+			}
+
+			return join_lines(lines);
+		}
+
+		std::string scroll_normals_ir(const std::string& ir, const std::array<vec4_t, 2>& scroll)
+		{
+			auto lines = utils::string::split(ir, '\n');
+			const auto find_value = [&](const std::string& use)
+			{
+				const auto line = std::ranges::find_if(lines, [&use](const std::string& text) { return text.find(use) != std::string::npos; });
+				if (line == lines.end())
+				{
+					throw std::runtime_error("DXIL water shader has no \"" + use + "\"");
+				}
+				const auto begin = line->find('%');
+				return line->substr(begin, line->find(' ', begin) - begin);
+			};
+
+			const auto literal = [](const float value)
+			{
+				return std::format("0x{:016X}", std::bit_cast<std::uint64_t>(static_cast<double>(value)));
+			};
+
+			const auto u = find_value("@dx.op.loadInput.f32(i32 4, i32 1, i32 0, i8 0,");
+			const auto v = find_value("@dx.op.loadInput.f32(i32 4, i32 1, i32 0, i8 1,");
+			const auto time = find_value("extractvalue %dx.types.CBufRet.f32 " + find_value(", i32 360)") + ", 3");
+
+			layer_sample sample(lines, 124); // normal texture
+			const auto call = *sample.line;
+			const auto coords = call.find(", float ", call.find(", %dx.types.Handle ", call.find("i32 60, ") + 8 + 18)) + 2;
+			const auto coords_end = call.find(", float undef", coords);
+			const auto call_begin = call.find(" = ");
+			const auto make_sample = [&](const std::string& name, const std::string& x, const std::string& y)
+			{
+				return "  " + name + call.substr(call_begin, coords - call_begin) + "float " + x + ", float " + y + call.substr(coords_end) + "\n";
+			};
+
+			auto code = make_sample(sample.result, u, v);
+			for (std::size_t i = 0; i < scroll.size(); i++)
+			{
+				const auto name = "%zt.wave." + std::to_string(i);
+				for (const auto axis : {0, 1})
+				{
+					const auto id = name + (axis ? ".v" : ".u");
+					code += "  " + id + ".time = fmul fast float " + time + ", " + literal(scroll[i][2 + axis]) + "\n";
+					code += "  " + id + ".offset = call float @dx.op.unary.f32(i32 22, float " + id + ".time)\n";
+					code += "  " + id + ".scaled = fmul fast float " + (axis ? v : u) + ", " + literal(scroll[i][1]) + "\n";
+					code += "  " + id + " = fadd fast float " + id + ".scaled, " + id + ".offset\n";
+				}
+
+				code += make_sample(name, name + ".u", name + ".v");
+				for (const auto channel : {1, 3})
+				{
+					const auto id = name + "." + std::to_string(channel);
+					code += "  " + id + ".raw = extractvalue %dx.types.ResRet.f32 " + name + ", " + std::to_string(channel) + "\n";
+					code += "  " + id + ".signed = fadd fast float " + id + ".raw, -5.000000e-01\n";
+					code += "  " + id + " = fmul fast float " + id + ".signed, " + literal(scroll[i][0]) + "\n";
+				}
+			}
+
+			for (const auto channel : {"1", "3"})
+			{
+				code += "  %zt.wave.sum."s + channel + " = fadd fast float %zt.wave.0." + channel + ", %zt.wave.1." + channel + "\n";
+			}
+
+			code.pop_back();
+			*sample.line = code;
+			for (const auto channel : {"1", "3"})
+			{
+				const auto value = sample.find_result("extractvalue %dx.types.ResRet.f32 " + sample.result + ", " + channel);
+				*sample.line = "  " + value + " = fadd fast float %zt.wave.sum." + channel + ", 5.000000e-01";
+			}
+
+			return join_lines(lines);
 		}
 
 		std::string remap_vs_camera_const_ir(const std::string& ir, const unsigned int target_reg)
@@ -3305,6 +3552,11 @@ ps_output ps_main(ps_input input)
 			}
 
 			const auto patched = patch_ir(std::string(text->GetStringPointer(), text->GetStringLength()));
+			if (patched.empty())
+			{
+				return {};
+			}
+
 			Microsoft::WRL::ComPtr<IDxcBlobEncoding> source;
 			Microsoft::WRL::ComPtr<IDxcBlob> bitcode;
 			Microsoft::WRL::ComPtr<IDxcBlobEncoding> optimizer_text;
@@ -3341,13 +3593,34 @@ ps_output ps_main(ps_input input)
 			return result;
 		}
 
-		std::vector<std::uint8_t> add_vertex_color_input(const target::MaterialPixelShader* shader, const bool additive_pure)
+		std::vector<std::uint8_t> add_vertex_color_input(const target::MaterialPixelShader* shader)
 		{
 			return patch_dxil_shader(shader->prog.loadDef.program, shader->prog.loadDef.programSize,
-				target::xhash_name(shader->name), [additive_pure](const std::string& ir)
+				target::xhash_name(shader->name), [](const std::string& ir) { return add_vertex_color_input_ir(ir, false); });
+		}
+
+		std::vector<std::uint8_t> make_world_glass_shader(const target::MaterialPixelShader* shader, const std::string& techset)
+		{
+			std::array<vec4_t, 2> scroll{};
+			const auto waves = techset.find(native_glass_waves);
+			const auto count = waves == std::string::npos ? 0 : std::sscanf(techset.data() + waves + native_glass_waves.size(), "%f_%f_%f_%f_%f_%f_%f_%f",
+				&scroll[0][0], &scroll[0][1], &scroll[0][2], &scroll[0][3], &scroll[1][0], &scroll[1][1], &scroll[1][2], &scroll[1][3]);
+			return patch_dxil_shader(shader->prog.loadDef.program, shader->prog.loadDef.programSize,
+				target::xhash_name(shader->name), [&](const std::string& ir)
 				{
-					return add_vertex_color_input_ir(ir, additive_pure);
+					const auto glass = native_glass_ir(tint_base_color_ir(count == 8 ? scroll_normals_ir(ir, scroll) : ir), true);
+					if (glass.empty())
+					{
+						throw std::runtime_error("DXIL pixel shader has no transmission");
+					}
+					return add_vertex_color_input_ir(glass, true);
 				});
+		}
+
+		std::vector<std::uint8_t> make_glass_shader(const target::MaterialPixelShader* shader)
+		{
+			return patch_dxil_shader(shader->prog.loadDef.program, shader->prog.loadDef.programSize,
+				target::xhash_name(shader->name), [](const std::string& ir) { return native_glass_ir(ir, false); });
 		}
 
 		std::vector<std::uint8_t> remap_vs_camera_const(const target::MaterialVertexShader* shader, const unsigned int target_reg)
@@ -3395,13 +3668,32 @@ ps_output ps_main(ps_input input)
 			return nullptr;
 		}
 
+		void add_technique_shaders(const target::MaterialTechnique* technique, std::unordered_set<std::string>& shaders)
+		{
+			const std::pair<target::XAssetType, const void*> stages[] =
+			{
+				{target::ASSET_TYPE_VERTEXSHADER, technique->vertexShader},
+				{target::ASSET_TYPE_HULLSHADER, technique->hullShader},
+				{target::ASSET_TYPE_DOMAINSHADER, technique->domainShader},
+				{target::ASSET_TYPE_PIXELSHADER, technique->pixelShader},
+			};
+
+			for (const auto& [type, shader] : stages)
+			{
+				if (shader)
+				{
+					shaders.emplace(target::get_asset_name(type, shader));
+				}
+			}
+		}
+
 		void dump_color_techset(const target::loaded_zone& zone, std::unordered_set<std::string>& shaders, const std::uint64_t donor_techset,
 			const std::uint64_t color_vs_hash, const std::string& name, const std::function<std::vector<std::uint8_t>(const target::MaterialPixelShader*)>& make_ps,
-			const bool two_sided = false)
+			const bool two_sided = false, const bool decal_offset = false)
 		{
 			const auto* donor_ts = find_stock_asset<target::MaterialTechniqueSet>(zone, target::ASSET_TYPE_TECHNIQUE_SET, donor_techset);
 			const auto* color_vs = find_stock_asset<target::MaterialVertexShader>(zone, target::ASSET_TYPE_VERTEXSHADER, color_vs_hash);
-			if (!donor_ts || !donor_ts->maskedTechniques || !color_vs)
+			if (!donor_ts || !donor_ts->maskedTechniques || (color_vs_hash && !color_vs))
 			{
 				ZONETOOL_WARNING("IW9 %s donor techset \"%s\" or VS \"%s\" is missing from \"%s\"", name.data(),
 					target::xhash_name({donor_techset}).data(), target::xhash_name({color_vs_hash}).data(), stock_techset_zone);
@@ -3410,7 +3702,7 @@ ps_output ps_main(ps_input input)
 
 			utils::memory::allocator allocator;
 			auto* bound_vs = const_cast<target::MaterialVertexShader*>(color_vs);
-			if (const auto cam_dest = find_camera_const_dest(donor_ts); cam_dest && *cam_dest != 5)
+			if (const auto cam_dest = find_camera_const_dest(donor_ts); color_vs && cam_dest && *cam_dest != 5)
 			{
 				const auto vs_dxil = remap_vs_camera_const(color_vs, *cam_dest);
 				const auto vs_hash = fnv1a_32(vs_dxil.data(), vs_dxil.size());
@@ -3429,7 +3721,7 @@ ps_output ps_main(ps_input input)
 				add_csv_row(target::type_to_string(target::ASSET_TYPE_VERTEXSHADER), target::xhash_name(custom_vs->name));
 				bound_vs = custom_vs;
 			}
-			else
+			else if (color_vs)
 			{
 				shaders.emplace(target::get_asset_name(target::ASSET_TYPE_VERTEXSHADER, color_vs));
 			}
@@ -3442,12 +3734,23 @@ ps_output ps_main(ps_input input)
 			for (std::size_t i = 0; i < count; i++)
 			{
 				const auto* src_tech = donor_ts->maskedTechniques[i];
-				if (!src_tech || !src_tech->pixelShader)
+				if (!src_tech || (color_vs && !src_tech->pixelShader))
 				{
 					continue;
 				}
 
-				const auto dxil = make_ps(src_tech->pixelShader);
+				const auto dxil = src_tech->pixelShader ? make_ps(src_tech->pixelShader) : std::vector<std::uint8_t>{};
+				if (!color_vs)
+				{
+					add_technique_shaders(src_tech, shaders);
+				}
+
+				if (dxil.empty())
+				{
+					custom_ts->maskedTechniques[i] = donor_ts->maskedTechniques[i];
+					continue;
+				}
+
 				const auto dxil_hash = fnv1a_32(dxil.data(), dxil.size());
 				auto* program = allocator.allocate_array<char>(dxil.size());
 				std::memcpy(program, dxil.data(), dxil.size());
@@ -3466,11 +3769,16 @@ ps_output ps_main(ps_input input)
 				auto* dst_tech = allocator.allocate<target::MaterialTechnique>();
 				*dst_tech = *src_tech;
 				dst_tech->name.value = hash_value(target::xhash(name + "_t" + std::to_string(i)));
-				dst_tech->vertexShader = bound_vs;
+				dst_tech->vertexShader = color_vs ? bound_vs : src_tech->vertexShader;
 				dst_tech->pixelShader = custom_ps;
 				if (two_sided)
 				{
 					dst_tech->stateBits.depthStencilRasterizerBits &= ~static_cast<std::uint64_t>(target::GFX_RASTERIZER_CULL_BACK);
+				}
+
+				if (decal_offset)
+				{
+					dst_tech->stateBits.depthStencilRasterizerBits |= target::GFX_RASTERIZER_OFFSET_DECAL;
 				}
 
 				const auto pso_count = static_cast<std::size_t>(dst_tech->pipelineStateInputLayoutCount) * dst_tech->renderTargetFormatCount;
@@ -3491,26 +3799,51 @@ ps_output ps_main(ps_input input)
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_TECHNIQUE_SET), target::xhash_name(custom_ts->name));
 		}
 
-		target::MaterialTechniqueSet* make_decal_techset(const target::MaterialTechniqueSet* donor, utils::memory::allocator& allocator)
+		bool set_decal_state(target::GfxStateBits& state)
 		{
+			if (!static_cast<unsigned int>(state.blendBits))
+			{
+				return false;
+			}
+
+			state.depthStencilRasterizerBits |= target::GFX_RASTERIZER_OFFSET_DECAL;
+			return true;
+		}
+
+		bool set_shadow_only_state(target::GfxStateBits& state)
+		{
+			if ((state.depthStencilRasterizerBits & target::GFX_RASTERIZER_OFFSET_MASK) == target::GFX_RASTERIZER_OFFSET_SHADOW)
+			{
+				return false;
+			}
+
+			state.depthStencilRasterizerBits &= ~static_cast<std::uint64_t>(target::GFX_DEPTH_WRITE);
+			state.blendBits |= target::GFX_BLEND_NO_COLOR_WRITE;
+			return true;
+		}
+
+		void dump_state_techset(const target::MaterialTechniqueSet* donor, const std::uint64_t name_hash, const char* suffix, bool (*set_state)(target::GfxStateBits&))
+		{
+			utils::memory::allocator allocator;
 			const auto count = static_cast<std::size_t>(target::get_technique_count(donor));
 			auto* techset = allocator.allocate<target::MaterialTechniqueSet>();
 			*techset = *donor;
-			techset->name.value = decal_techset_hash(hash_value(donor->name));
+			techset->name.value = name_hash;
 			techset->maskedTechniques = allocator.allocate_array<target::MaterialTechnique*>(count);
 			for (std::size_t i = 0; i < count; i++)
 			{
 				techset->maskedTechniques[i] = donor->maskedTechniques[i];
-				if (!donor->maskedTechniques[i] || !static_cast<unsigned int>(donor->maskedTechniques[i]->stateBits.blendBits))
+				auto state_bits = donor->maskedTechniques[i] ? donor->maskedTechniques[i]->stateBits : target::GfxStateBits{};
+				if (!donor->maskedTechniques[i] || !set_state(state_bits))
 				{
 					continue;
 				}
 
 				auto* technique = allocator.allocate<target::MaterialTechnique>();
 				*technique = *donor->maskedTechniques[i];
-				const auto name = std::format("iw8_iw9_decal_{:016x}_{}", hash_value(donor->name), i);
+				const auto name = std::format("iw8_iw9_{}_{:016x}_{}", suffix, hash_value(donor->name), i);
 				technique->name.value = hash_value(target::xhash(name));
-				technique->stateBits.depthStencilRasterizerBits |= target::GFX_RASTERIZER_OFFSET_DECAL;
+				technique->stateBits = state_bits;
 				const auto states = static_cast<std::size_t>(technique->pipelineStateInputLayoutCount) * technique->renderTargetFormatCount;
 				technique->pipelineStates = states ? allocator.allocate_array<target::Packed128>(states) : nullptr;
 				for (std::size_t state = 0; state < states; state++)
@@ -3521,7 +3854,8 @@ ps_output ps_main(ps_input input)
 				techset->maskedTechniques[i] = technique;
 			}
 
-			return techset;
+			target::technique_set::dump(techset);
+			add_csv_row(target::type_to_string(target::ASSET_TYPE_TECHNIQUE_SET), target::xhash_name(techset->name));
 		}
 
 		void dump_zone_donor_techsets(const target::loaded_zone& zone)
@@ -3545,14 +3879,14 @@ ps_output ps_main(ps_input input)
 			if (needs_world_blend_vc_techset)
 			{
 				dump_color_techset(zone, shaders, world_blend_vc_donor_techset, world_color_vs_hash, "iw8_iw9_world_blend_vc",
-					[](const target::MaterialPixelShader*) { return compile_world_blend_vc_ps_dxil(); });
+					[](const target::MaterialPixelShader*) { return compile_world_blend_vc_ps_dxil(); }, false, true);
 				needs_world_blend_vc_techset = false;
 			}
-			if (needs_world_vertex_alpha_techset)
+			for (const auto& name : std::exchange(world_vertex_alpha_techsets, {}))
 			{
-				dump_color_techset(zone, shaders, world_vertex_alpha_donor_techset, world_decal_color_vs_hash, "iw8_iw9_world_vertex_alpha",
-					[](const target::MaterialPixelShader* ps) { return add_vertex_color_input(ps, false); });
-				needs_world_vertex_alpha_techset = false;
+				const auto glass = name.find(native_glass_suffix) != std::string::npos;
+				dump_color_techset(zone, shaders, world_vertex_alpha_donor_techset, world_decal_color_vs_hash, name,
+					[&](const target::MaterialPixelShader* ps) { return glass ? make_world_glass_shader(ps, name) : add_vertex_color_input(ps); }, name.find("_2s") != std::string::npos, name.ends_with("_decal"));
 			}
 			if (needs_world_vertex_add_techset)
 			{
@@ -3577,7 +3911,13 @@ ps_output ps_main(ps_input input)
 
 				const auto is_donor = donor_techsets.erase(hash_value(techset->name)) != 0;
 				const auto is_decal_donor = decal_donor_techsets.erase(hash_value(techset->name)) != 0;
-				if (!is_donor && !is_decal_donor)
+				const auto is_shadow_only_donor = shadow_only_donor_techsets.erase(hash_value(techset->name)) != 0;
+				if (glass_donor_techsets.erase(hash_value(techset->name)) != 0)
+				{
+					dump_color_techset(zone, shaders, hash_value(techset->name), 0, glass_techset_name(hash_value(techset->name)), make_glass_shader);
+				}
+
+				if (!is_donor && !is_decal_donor && !is_shadow_only_donor)
 				{
 					continue;
 				}
@@ -3590,10 +3930,12 @@ ps_output ps_main(ps_input input)
 
 				if (is_decal_donor)
 				{
-					utils::memory::allocator allocator;
-					auto* decal_techset = make_decal_techset(techset, allocator);
-					target::technique_set::dump(decal_techset);
-					add_csv_row(target::type_to_string(target::ASSET_TYPE_TECHNIQUE_SET), target::xhash_name(decal_techset->name));
+					dump_state_techset(techset, decal_techset_hash(hash_value(techset->name)), "decal", set_decal_state);
+				}
+
+				if (is_shadow_only_donor)
+				{
+					dump_state_techset(techset, shadow_only_techset_hash(hash_value(techset->name)), "shadow_only", set_shadow_only_state);
 				}
 
 				for (std::size_t i = 0; techset->maskedTechniques && i < target::get_technique_count(techset); i++)
@@ -3604,21 +3946,7 @@ ps_output ps_main(ps_input input)
 						continue;
 					}
 
-					const std::pair<target::XAssetType, const void*> stages[] =
-					{
-						{target::ASSET_TYPE_VERTEXSHADER, technique->vertexShader},
-						{target::ASSET_TYPE_HULLSHADER, technique->hullShader},
-						{target::ASSET_TYPE_DOMAINSHADER, technique->domainShader},
-						{target::ASSET_TYPE_PIXELSHADER, technique->pixelShader},
-					};
-
-					for (const auto& [type, shader] : stages)
-					{
-						if (shader)
-						{
-							shaders.emplace(target::get_asset_name(type, shader));
-						}
-					}
+					add_technique_shaders(technique, shaders);
 				}
 			}
 
@@ -3702,6 +4030,12 @@ ps_output ps_main(ps_input input)
 			}
 
 			result->constantTable[native.constants.size()] = native.lighting_flags;
+			auto* color = find_constant<target::MaterialLayerColorConstant>(result, target::MATERIAL_CONSTANT_LAYER_COLOR);
+			if (const auto average = get_average_color(get_textures(asset), target::MATERIAL_TEXTURE_LAYER_COLOR); color && average)
+			{
+				std::transform(average->begin(), average->begin() + 3, color->averageColor, srgb_to_gamma2);
+			}
+
 			set_slot_masks(result);
 			result->packedDataSize = 24 + 16 * result->constantCount + 4 * result->textureCount;
 			return result;
@@ -3802,7 +4136,7 @@ ps_output ps_main(ps_input input)
 		const auto world_blend_vc = is_world_lit_blend_vc_material(asset) && stock->techset == world_blend_vc_donor_techset;
 		const auto world_vertex_alpha = uses_world_vertex_alpha_techset(asset, stock->techset)
 			|| uses_world_vertex_add_techset(asset, stock->techset);
-		return !world_blend_vc && !world_vertex_alpha && converted_sort_key(asset, *stock, world_blend_vc) == 2;
+		return !world_blend_vc && !world_vertex_alpha && !is_world_shadow_caster_material(asset) && converted_sort_key(asset, *stock, world_blend_vc) == 2;
 	}
 
 	target::Material* convert(const Material* asset, utils::memory::allocator& allocator)
@@ -3884,7 +4218,15 @@ ps_output ps_main(ps_input input)
 		}
 		else if (uses_world_vertex_alpha_techset(asset, stock->techset))
 		{
-			needs_world_vertex_alpha_techset = true;
+			world_vertex_alpha_techsets.emplace(world_vertex_alpha_techset_name(asset));
+		}
+		else if (is_world_shadow_caster_material(asset))
+		{
+			shadow_only_donor_techsets.emplace(stock->techset);
+		}
+		else if (is_native_glass_material(asset))
+		{
+			glass_donor_techsets.emplace(stock->techset);
 		}
 		else if (stock->blend && has_decal_offset(asset))
 		{
@@ -4005,8 +4347,8 @@ ps_output ps_main(ps_input input)
 	void dump_donor_techsets()
 	{
 		finish_native_materials(dump_shaders);
-		if (donor_techsets.empty() && decal_donor_techsets.empty() && !needs_smodel_effect_techset && !needs_h1_ocean_techset
-			&& !needs_h1_ocean_foam_techset && !needs_world_blend_vc_techset && !needs_world_vertex_alpha_techset
+		if (donor_techsets.empty() && decal_donor_techsets.empty() && shadow_only_donor_techsets.empty() && glass_donor_techsets.empty() && !needs_smodel_effect_techset && !needs_h1_ocean_techset
+			&& !needs_h1_ocean_foam_techset && !needs_world_blend_vc_techset && world_vertex_alpha_techsets.empty()
 			&& !needs_world_vertex_add_techset && !needs_world_vertex_add_2s_techset)
 		{
 			return;
@@ -4026,6 +4368,8 @@ ps_output ps_main(ps_input input)
 
 		auto missing_techsets = donor_techsets;
 		missing_techsets.insert(decal_donor_techsets.begin(), decal_donor_techsets.end());
+		missing_techsets.insert(shadow_only_donor_techsets.begin(), shadow_only_donor_techsets.end());
+		missing_techsets.insert(glass_donor_techsets.begin(), glass_donor_techsets.end());
 		if (!missing_techsets.empty())
 		{
 			std::vector<const char*> extra_zones;
@@ -4051,6 +4395,8 @@ ps_output ps_main(ps_input input)
 		}
 
 		donor_techsets.merge(decal_donor_techsets);
+		donor_techsets.merge(shadow_only_donor_techsets);
+		donor_techsets.merge(glass_donor_techsets);
 		for (const auto techset : donor_techsets)
 		{
 			ZONETOOL_WARNING("IW9 techset \"%s\" is not in \"%s\"", target::xhash_name({techset}).data(), stock_techset_zone);

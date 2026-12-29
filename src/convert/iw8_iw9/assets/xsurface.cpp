@@ -198,6 +198,19 @@ namespace zonetool::iw8::converter::iw9::xsurface
 			return result;
 		}
 
+		bool has_blend_verts(const XSurface& surface)
+		{
+			auto vert_count = 0u;
+			auto size = 0u;
+			for (auto i = 0u; i < std::size(surface.blendVertCounts); i++)
+			{
+				vert_count += surface.blendVertCounts[i];
+				size += surface.blendVertCounts[i] * 4 * (i + 1);
+			}
+
+			return surface.blendVerts && surface.blendVertSize && vert_count == surface.vertCount && size == surface.blendVertSize;
+		}
+
 		void warn_dropped_data(const XModelSurfs* asset)
 		{
 			auto skinned = false;
@@ -206,7 +219,7 @@ namespace zonetool::iw8::converter::iw9::xsurface
 			for (auto i = 0; i < asset->numsurfs; i++)
 			{
 				const auto& surface = asset->surfs[i];
-				skinned |= surface.blendVertSize || (surface.flags & SURF_FLAG_SKINNED);
+				skinned |= !has_blend_verts(surface) && (surface.blendVertSize || (surface.flags & SURF_FLAG_SKINNED));
 				subdiv |= surface.subdiv || surface.subdivLevelCount || (surface.flags & SURF_FLAG_SUBDIV);
 				dropped_flags |= surface.flags & (SURF_FLAG_REACTIVE_MOTION | SURF_FLAG_TENSION | SURF_FLAG_SELF_VISIBILITY |
 					SURF_FLAG_MAYHEM_CUSTOM_CHANNELS | SURF_FLAG_MAYHEM_SELFVIS);
@@ -355,6 +368,14 @@ namespace zonetool::iw8::converter::iw9::xsurface
 				result->sharedLmapCoordsDataOffset = append(data, surface.lmapCoords, surface.vertCount);
 			}
 
+			if (has_blend_verts(surface))
+			{
+				result->flags |= target::SURF_FLAG_SKINNED;
+				std::memcpy(result->blendVertCounts, surface.blendVertCounts, sizeof(result->blendVertCounts));
+				result->blendVertSize = surface.blendVertSize;
+				result->sharedBlendVertDataOffset = append(data, reinterpret_cast<const char*>(surface.blendVerts), surface.blendVertSize);
+			}
+
 			result->hash = utils::cryptography::crc32::compute(reinterpret_cast<const std::uint8_t*>(data.data() + start), data.size() - start);
 			align(data, 16);
 			return true;
@@ -378,7 +399,7 @@ namespace zonetool::iw8::converter::iw9::xsurface
 			result->sharedSecondUVDataOffset = 0xFFFFFFFF;
 			result->sharedNormalTransformDataOffset = 0xFFFFFFFF;
 			result->sharedLmapCoordsDataOffset = 0xFFFFFFFF;
-			result->unknown64 = 0xFFFFFFFF;
+			result->sharedBlendVertDataOffset = 0xFFFFFFFF;
 			result->unknown68 = 0xFFFFFFFF;
 			std::memcpy(&result->partBits, &surface.partBits, sizeof(result->partBits));
 			std::memcpy(&result->surfBounds, &surface.surfBounds, sizeof(result->surfBounds));
@@ -395,6 +416,24 @@ namespace zonetool::iw8::converter::iw9::xsurface
 
 		const auto result = allocator.allocate<target::XModelSurfs>();
 		result->name = material::name(asset->name);
+		return result;
+	}
+
+	std::vector<std::vector<std::array<float, 3>>> read_positions(const XModelSurfs* asset)
+	{
+		std::vector<std::vector<std::array<float, 3>>> result;
+		const auto source = read_shared_data(asset);
+		for (auto i = 0; source && asset->surfs && i < asset->numsurfs; i++)
+		{
+			const auto& surface = asset->surfs[i];
+			const auto* verts = data_at<GfxPackedVertex>(*source, surface.sharedVertDataOffset, surface.vertCount);
+			auto& positions = result.emplace_back();
+			for (auto v = 0; verts && v < surface.vertCount; v++)
+			{
+				positions.emplace_back(unpack_position(verts[v].xyz, surface.surfBounds));
+			}
+		}
+
 		return result;
 	}
 

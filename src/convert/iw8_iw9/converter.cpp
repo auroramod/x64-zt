@@ -160,6 +160,7 @@ namespace zonetool::convert::iw8_iw9
 		std::vector<std::string> transient_zones;
 		zonetool::iw8::StreamingInfo* streaming_info = nullptr;
 		bool dumped_world = false;
+		bool restored_materials = false;
 
 		template <typename S>
 		S* header_as(void* header)
@@ -267,6 +268,11 @@ namespace zonetool::convert::iw8_iw9
 			namespace source = zonetool::iw8;
 			namespace target = zonetool::iw8::converter::iw9;
 
+			if (!std::exchange(restored_materials, true))
+			{
+				target::iw7_material::restore_stock_layouts();
+			}
+
 			switch (type)
 			{
 			case source::ASSET_TYPE_RAWFILE:
@@ -285,7 +291,10 @@ namespace zonetool::convert::iw8_iw9
 				target::rumble::dump(header_as<source::RumbleGraph>(header));
 				break;
 			case source::ASSET_TYPE_IMAGE:
-				target::gfximage::dump(header_as<source::GfxImage>(header));
+				if (!target::iw7_material::is_replaced(header_as<source::GfxImage>(header)))
+				{
+					target::gfximage::dump(header_as<source::GfxImage>(header));
+				}
 				break;
 			case source::ASSET_TYPE_MATERIAL:
 				target::material::dump(header_as<source::Material>(header));
@@ -387,6 +396,7 @@ namespace zonetool::convert::iw8_iw9
 
 		void finish(const std::string& zone_name)
 		{
+			restored_materials = false;
 			dump_transient_zones();
 			dump_used_assets();
 			zonetool::iw8::converter::iw9::mapinfo::dump(zone_name);

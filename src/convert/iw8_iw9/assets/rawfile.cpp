@@ -345,7 +345,8 @@ namespace zonetool::iw8::converter::iw9::rawfile
 				return {};
 			}
 
-			const auto half_plane = std::max(vision_number(values, "fogDensity", 10000.0), 1.0);
+			const auto density = std::max(std::numbers::ln2 / std::max(vision_number(values, "fogDensity", 10000.0), 1.0) - 0.00001, 1e-9); // sub_1723430
+			const auto half_plane = std::numbers::ln2 / density;
 			const auto start = std::max(vision_number(values, "fogStartDist", 0.0), 0.0);
 			const auto color_intensity = std::max(vision_number(values, "fogColorIntensity", 1.0), 1e-4);
 			const auto inscattering_ev = 2.84 + std::log2(color_intensity * 4000.0);
@@ -377,7 +378,7 @@ namespace zonetool::iw8::converter::iw9::rawfile
 			std::string converted;
 			for (const auto& [field, value] : fields)
 			{
-				if (field == "fogAtmosphericScattering" || !values.contains(field))
+				if (field == "fogAtmosphericScattering" || field == "fogHalfPlaneDistance" || !values.contains(field))
 				{
 					converted += std::format("{} {}\n", vision_key(field), value);
 				}
@@ -424,7 +425,7 @@ namespace zonetool::iw8::converter::iw9::rawfile
 				else if (field != vision_field_names.end())
 				{
 					named[field->second] = line.substr(separator + 1);
-					if (field->second != "fogAtmosphericScattering" && field->second != "volumetricAbsorption" && field->second != "fogSunDir" && !is_legacy_fog_key(field->second))
+					if (field->second != "fogAtmosphericScattering" && field->second != "fogHalfPlaneDistance" && field->second != "volumetricAbsorption" && field->second != "fogSunDir" && !is_legacy_fog_key(field->second))
 					{
 						converted += std::format("{}{}\n", vision_key(field->second), line.substr(separator));
 					}
@@ -440,7 +441,7 @@ namespace zonetool::iw8::converter::iw9::rawfile
 			{
 				for (const auto& [field, value] : named)
 				{
-					if (field == "fogAtmosphericScattering" || is_legacy_fog_key(field))
+					if (field == "fogAtmosphericScattering" || field == "fogHalfPlaneDistance" || is_legacy_fog_key(field))
 					{
 						converted += std::format("{} {}\n", vision_key(field), value);
 					}

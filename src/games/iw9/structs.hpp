@@ -1500,7 +1500,7 @@ namespace zonetool::iw9
 		unsigned int sharedSecondUVDataOffset;
 		unsigned int sharedNormalTransformDataOffset;
 		unsigned int sharedLmapCoordsDataOffset;
-		unsigned int unknown64;
+		unsigned int sharedBlendVertDataOffset;
 		unsigned int unknown68;
 		unsigned int unknown6C;
 		XSurfaceShared* shared;
@@ -4358,7 +4358,7 @@ namespace zonetool::iw9
 	struct ComLightMeshVertex
 	{
 		unsigned short xyz[3]; // unorm16 in the mesh bounds
-		unsigned short unknown6;
+		unsigned short normal; // 8x8 octahedral, inward
 	}; assert_sizeof(ComLightMeshVertex, 0x8);
 
 	struct ComLightMeshes
@@ -5098,7 +5098,18 @@ namespace zonetool::iw9
 		GFX_RASTERIZER_CULL_FRONT = 0x2,
 		GFX_RASTERIZER_CULL_MASK = 0x3,
 		GFX_RASTERIZER_OFFSET_DECAL = 0x10,
+		GFX_RASTERIZER_OFFSET_SHADOW = 0x20,
 		GFX_RASTERIZER_OFFSET_MASK = 0x30,
+	};
+
+	enum GfxDepthBits : std::uint32_t
+	{
+		GFX_DEPTH_WRITE = 0x200,
+	};
+
+	enum GfxBlendBits : std::uint64_t
+	{
+		GFX_BLEND_NO_COLOR_WRITE = 0xFFFFFFFF00000000,
 	};
 
 	struct GfxStateBits
@@ -5391,8 +5402,10 @@ namespace zonetool::iw9
 	{
 		unsigned short unknown0;
 		unsigned short averageGloss;
-		unsigned int unknown4[2];
-		unsigned short unknownC[2];
+		unsigned short unknown4;
+		unsigned short uvRotationSpeed;
+		unsigned short uvScrollSpeed[2];
+		unsigned short uvScale[2];
 	}; assert_sizeof(MaterialLayerGlossConstant, 0x10);
 
 	enum MaterialLayerCountFlags : unsigned int
@@ -6673,6 +6686,11 @@ namespace zonetool::iw9
 		PARTICLE_SHADER_GRAPH_DEPTHSCAN = 0x1,
 		PARTICLE_SHADER_GRAPH_SPHERICALZ = 0x2,
 		PARTICLE_SHADER_GRAPH_OPTION_COUNT = 0x3,
+	};
+
+	enum ParticleMaterialFeature : std::uint32_t
+	{
+		PARTICLE_MATERIAL_FEATURE_FEATHER = 0x20,
 	};
 
 	struct Particle_MaterialData
@@ -11158,20 +11176,15 @@ namespace zonetool::iw9
 		SMODEL_SURF_CULL_OCCLUSION = 0x2,
 		SMODEL_SURF_CULL_FRUSTUM = 0x4,
 		SMODEL_SURF_CULL_SMALL_TRIANGLE = 0x8,
-		SMODEL_SURF_CULL_DECAL_DEPTH_BIAS = 0x10,
-		SMODEL_SURF_CULL_ENABLED = 0x20,
-		SMODEL_SURF_CULL_CLUSTER = 0x40,
-		SMODEL_SURF_CULL_DOUBLE_SIDED = 0x6E,
-		SMODEL_SURF_CULL_DECAL_DOUBLE_SIDED = 0x7E,
-		SMODEL_SURF_CULL_OPAQUE = 0xEF,
-		SMODEL_SURF_CULL_DECAL = 0xFF,
+		SMODEL_SURF_CULL_ENABLED = 0x10,
+		SMODEL_SURF_CULL_CLUSTER = 0x20,
 	};
 
 	enum GfxSModelSurfEmitType : std::uint8_t
 	{
 		SMODEL_SURF_EMIT_MAIN_VIEW = 0x1,
 		SMODEL_SURF_EMIT_SHADOW = 0x2,
-		SMODEL_SURF_EMIT_NONE = 0xC,
+		SMODEL_SURF_EMIT_NONE = 0x4,
 	};
 
 	struct GfxSModelSurfMatIndirection
@@ -11948,7 +11961,7 @@ namespace zonetool::iw9
 		char unknownF0[0x8];
 		unsigned char* unknownF8;
 		char unknown100[0x8];
-		unsigned char* unknown108;
+		GfxSModelSurfMatIndirection* smodelSurfMatIndirection;
 		char unknown110[0x10];
 		unsigned char* unknown120;
 		char unknown128[0x1208];
@@ -14746,6 +14759,19 @@ namespace zonetool::iw9
 		HKNP_CONSTRAINT_RAGDOLL = 4,
 		HKNP_CONSTRAINT_STIFF_SPRING = 6,
 		HKNP_CONSTRAINT_PRISMATIC = 7,
+	};
+
+	enum hknpShapeType : std::uint8_t
+	{
+		HKNP_SHAPE_CONVEX = 0,
+		HKNP_SHAPE_SPHERE = 1,
+		HKNP_SHAPE_CAPSULE = 2, // TODO: value from enum order
+		HKNP_SHAPE_CYLINDER = 3,
+		HKNP_SHAPE_TRIANGLE = 4,
+		HKNP_SHAPE_BOX = 5,
+		HKNP_SHAPE_MESH = 8,
+		HKNP_SHAPE_COMPRESSED_MESH = 9,
+		HKNP_SHAPE_COMPOUND = 12,
 	};
 
 	struct HavokPhysicsXModelLOD

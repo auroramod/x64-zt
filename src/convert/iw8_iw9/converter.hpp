@@ -13,6 +13,7 @@
 #include "assets/gradingclut.hpp"
 #include "assets/havok.hpp"
 #include "assets/impactfx.hpp"
+#include "assets/iw7_material.hpp"
 #include "assets/material.hpp"
 #include "assets/mapents.hpp"
 #include "assets/mapinfo.hpp"

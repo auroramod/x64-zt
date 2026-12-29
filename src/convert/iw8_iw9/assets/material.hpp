@@ -2,6 +2,9 @@
 
 namespace zonetool::iw8::converter::iw9::material
 {
+	constexpr std::string_view native_glass_suffix = "_native_glass";
+	constexpr std::string_view native_glass_waves = "_waves_";
+
 	struct stock_texture
 	{
 		unsigned char index;
