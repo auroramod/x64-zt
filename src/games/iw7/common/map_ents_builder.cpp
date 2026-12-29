@@ -688,15 +688,19 @@ namespace zonetool::iw7
 			for (auto& model : brush_models)
 			{
 				builder::ents_shape shape{};
-				shape.contents = model.contents;
 				shape.entity_contents = static_cast<unsigned int>(model.contents);
-				shape.material_crc = model.material_crc;
-				shape.user_data = ents_brush_basis | model.surface_flags;
 				shape.name = utils::string::va("%s:brushmodel %u", ents->name, model.index);
-
-				for (auto& hull : model.hulls)
+				if (!model.triangles.empty())
 				{
-					shape.convexes.emplace_back(to_polytope(hull));
+					ZONETOOL_INFO("mapents: brush model *%u has %zu collision triangles and %zu brushes, contents 0x%X", model.index,
+						model.triangles.size(), model.hulls.size(), static_cast<unsigned int>(model.contents));
+				}
+				shape.triangles = std::move(model.triangles);
+
+				for (auto& part : model.hulls)
+				{
+					shape.convexes.emplace_back(to_polytope(part.hull));
+					shape.convex_tags.push_back({static_cast<std::uint32_t>(part.contents), part.material_crc, ents_brush_basis | part.surface_flags});
 				}
 
 				if (model.index < cmodel_shape_index.size())

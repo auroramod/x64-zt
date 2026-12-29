@@ -1539,6 +1539,277 @@ namespace zonetool::iw7
 					return true;
 				}
 
+				shape_tag convex_tag(const ents_shape& shape, const std::size_t convex)
+				{
+					return shape.convex_tags.empty()
+						? shape_tag{static_cast<std::uint32_t>(shape.contents), shape.material_crc, shape.user_data}
+						: shape.convex_tags.at(convex);
+				}
+
+				mesh_input make_mesh_input(const ents_shape& shape, const float scale)
+				{
+					mesh_input input{};
+					input.triangles = shape.triangles;
+					for (auto& tri : input.triangles)
+					{
+						for (auto& vert : tri.verts)
+						{
+							for (auto& value : vert)
+							{
+								value *= scale;
+							}
+						}
+					}
+
+					for (auto i = 0u; i < shape.convexes.size(); i++)
+					{
+						const auto tag = convex_tag(shape, i);
+						convex convex{};
+						convex.verts = shape.convexes[i].verts;
+						for (auto& vert : convex.verts)
+						{
+							for (auto& value : vert)
+							{
+								value *= scale;
+							}
+						}
+						convex.contents = static_cast<int>(tag.collision_filter);
+						convex.material_crc = tag.material_crc;
+						convex.user_data = tag.user_data;
+						input.convexes.emplace_back(std::move(convex));
+					}
+					return input;
+				}
+
+				bool write_mesh_shape(byte_buffer& buf, const prepared_mesh& prepared,
+					const std::vector<std::vector<std::uint16_t>>& section_tags, const int class_shape,
+					std::vector<std::pair<std::size_t, std::size_t>>& local_fixups,
+					std::vector<std::pair<std::size_t, std::size_t>>& global_fixups,
+					std::vector<std::pair<std::size_t, int>>& virtual_fixups)
+				{
+					const auto& sections = prepared.sections;
+					const auto section_count = static_cast<int>(sections.size());
+					const auto align16 = [&] { buf.align(16, 0); };
+
+					byte_buffer data_runs;
+					std::vector<int> section_first_run(sections.size());
+					std::vector<int> section_run_count(sections.size());
+					for (auto i = 0u; i < sections.size(); i++)
+					{
+						section_first_run[i] = static_cast<int>(data_runs.size() / SIZEOF_DATA_RUN);
+						emit_data_runs(data_runs, section_tags[i], section_run_count[i]);
+					}
+
+					const auto shape_offset = buf.size();
+					virtual_fixups.emplace_back(shape_offset, class_shape);
+
+					buf.reserve(16);
+					buf.write<std::uint16_t>(4);
+					buf.write<std::uint8_t>(static_cast<std::uint8_t>(prepared.bits_per_key));
+					buf.write<std::uint8_t>(2);
+					buf.write<float>(prepared.convex_radius);
+					buf.write<std::uint64_t>(0);
+					buf.reserve(8);
+					buf.reserve(8);
+					buf.write<std::uint32_t>(0xFFFFFFFF);
+					buf.write<std::uint32_t>(0);
+					write_hk_array_header(buf, 0);
+					write_hk_array_header(buf, 0);
+					buf.write<std::uint32_t>(0xFFFFFFFF);
+					buf.reserve(4);
+					const auto shape_data_slot = buf.reserve(8);
+
+					const auto quad_field = buf.size();
+					write_hk_array_header(buf, prepared.quad_words);
+					buf.write<std::int32_t>(prepared.quad_bits);
+					buf.reserve(4);
+					const auto interior_field = buf.size();
+					write_hk_array_header(buf, prepared.interior_words);
+					buf.write<std::int32_t>(prepared.interior_bits);
+					buf.reserve(4);
+					buf.write<std::int32_t>(0);
+					buf.write<std::int32_t>(0);
+
+					if (buf.size() - shape_offset != SIZEOF_COMPRESSED_MESH_SHAPE)
+					{
+						ZONETOOL_ERROR("havok: hknpCompressedMeshShape is %zu bytes, expected %d",
+							buf.size() - shape_offset, SIZEOF_COMPRESSED_MESH_SHAPE);
+						return false;
+					}
+					align16();
+
+					local_fixups.push_back({quad_field, buf.size()});
+					for (const auto word : prepared.quad_bitfield)
+					{
+						buf.write<std::uint32_t>(word);
+					}
+					align16();
+					local_fixups.push_back({interior_field, buf.size()});
+					buf.fill(static_cast<std::size_t>(prepared.interior_words) * 4, 0);
+					align16();
+
+					const auto data_offset = buf.size();
+					virtual_fixups.emplace_back(data_offset, class_shape + 1);
+					global_fixups.push_back({shape_data_slot, data_offset});
+
+					buf.reserve(16);
+					const auto tree_offset = buf.size();
+
+					const auto tree_nodes_field = buf.size();
+					write_hk_array_header(buf, static_cast<int>(prepared.top_nodes.size() / SIZEOF_NODE_TOP));
+					for (auto i = 0; i < 3; i++) buf.write<float>(prepared.world_min[i]);
+					buf.write<float>(0.0f);
+					for (auto i = 0; i < 3; i++) buf.write<float>(prepared.world_max[i]);
+					buf.write<float>(0.0f);
+					buf.write<std::int32_t>(prepared.num_primitive_keys);
+					buf.write<std::int32_t>(prepared.bits_per_key);
+					buf.write<std::uint32_t>(static_cast<std::uint32_t>(prepared.max_key));
+					buf.reserve(4);
+					const auto tree_sections_field = buf.size();
+					write_hk_array_header(buf, section_count);
+					const auto tree_primitives_field = buf.size();
+					write_hk_array_header(buf, static_cast<int>(prepared.total_prims));
+					const auto tree_svi_field = buf.size();
+					write_hk_array_header(buf, static_cast<int>(prepared.shared_vertex_index.size() / 2));
+					const auto tree_packed_field = buf.size();
+					write_hk_array_header(buf, static_cast<int>(prepared.packed_vertices.size() / 4));
+					const auto tree_shared_field = buf.size();
+					write_hk_array_header(buf, static_cast<int>(prepared.shared_vertices.size() / 8));
+					const auto tree_runs_field = buf.size();
+					write_hk_array_header(buf, static_cast<int>(data_runs.size() / SIZEOF_DATA_RUN));
+
+					if (buf.size() - tree_offset != SIZEOF_MESH_TREE)
+					{
+						ZONETOOL_ERROR("havok: mesh tree is %zu bytes, expected %d",
+							buf.size() - tree_offset, SIZEOF_MESH_TREE);
+						return false;
+					}
+
+					buf.reserve(8);
+					const auto simd_field = buf.size();
+					write_hk_array_header(buf, static_cast<int>(prepared.simd_nodes.size()));
+					write_hk_array_header(buf, 0);
+					write_hk_array_header(buf, 0);
+					write_hk_array_header(buf, 0);
+					buf.reserve(8);
+
+					if (buf.size() - data_offset != SIZEOF_COMPRESSED_MESH_SHAPE_DATA)
+					{
+						ZONETOOL_ERROR("havok: hknpCompressedMeshShapeData is %zu bytes, expected %d",
+							buf.size() - data_offset, SIZEOF_COMPRESSED_MESH_SHAPE_DATA);
+						return false;
+					}
+					align16();
+
+					local_fixups.push_back({simd_field, buf.size()});
+					for (const auto& node : prepared.simd_nodes)
+					{
+						for (auto c = 0; c < 3; c++)
+						{
+							buf.write(node.lo[c], sizeof(node.lo[c]));
+							buf.write(node.hi[c], sizeof(node.hi[c]));
+						}
+						buf.write(node.data, sizeof(node.data));
+					}
+					align16();
+
+					local_fixups.push_back({tree_nodes_field, buf.size()});
+					buf.write(prepared.top_nodes.data.data(), prepared.top_nodes.size());
+					align16();
+
+					local_fixups.push_back({tree_sections_field, buf.size()});
+					std::vector<std::size_t> section_node_field(sections.size());
+					for (auto i = 0u; i < sections.size(); i++)
+					{
+						const auto& section = sections[i];
+						const auto base = buf.size();
+
+						section_node_field[i] = buf.size();
+						write_hk_array_header(buf,
+							static_cast<int>(prepared.section_nodes[i].size() / SIZEOF_NODE_SECTION));
+						for (auto c = 0; c < 3; c++) buf.write<float>(section.mins[c]);
+						buf.write<float>(0.0f);
+						for (auto c = 0; c < 3; c++) buf.write<float>(section.maxs[c]);
+						buf.write<float>(0.0f);
+						if (prepared.vertex_format == vertex_storage::packed)
+						{
+							for (auto c = 0; c < 6; c++)
+							{
+								buf.write<float>(section.codec_parms[c]);
+							}
+						}
+						else
+						{
+							for (auto c = 0; c < 3; c++) buf.write<float>(FLT_MAX);
+							for (auto c = 0; c < 3; c++) buf.write<float>(-INFINITY);
+						}
+						buf.write<std::uint32_t>(
+							static_cast<std::uint32_t>(prepared.section_first_packed[i]));
+						buf.write<std::uint32_t>(static_cast<std::uint32_t>(
+							(prepared.section_first_vert[i] << 8) |
+							(prepared.vertex_format == vertex_storage::packed ? section.verts.size() : 0)));
+						buf.write<std::uint32_t>(static_cast<std::uint32_t>(
+							(prepared.section_first_prim[i] << 8) | section.primitives.size()));
+						buf.write<std::uint32_t>(static_cast<std::uint32_t>(
+							(section_first_run[i] << 8) | section_run_count[i]));
+						buf.write<std::uint8_t>(prepared.vertex_format == vertex_storage::packed
+							? static_cast<std::uint8_t>(section.verts.size()) : 0);
+						buf.write<std::uint8_t>(prepared.vertex_format == vertex_storage::shared
+							? static_cast<std::uint8_t>(section.verts.size()) : 0);
+						buf.write<std::uint16_t>(static_cast<std::uint16_t>(prepared.leaf_nodes[i]));
+						buf.write<std::uint8_t>(static_cast<std::uint8_t>(prepared.section_page[i]));
+						buf.write<std::uint8_t>(0);
+						buf.write<std::uint8_t>(0);
+						buf.write<std::uint8_t>(0);
+
+						if (buf.size() - base != SIZEOF_SECTION)
+						{
+							ZONETOOL_ERROR("havok: section is %zu bytes, expected %d",
+								buf.size() - base, SIZEOF_SECTION);
+							return false;
+						}
+					}
+					align16();
+
+					for (auto i = 0u; i < sections.size(); i++)
+					{
+						local_fixups.push_back({section_node_field[i], buf.size()});
+						buf.write(prepared.section_nodes[i].data.data(), prepared.section_nodes[i].size());
+						align16();
+					}
+
+					local_fixups.push_back({tree_primitives_field, buf.size()});
+					buf.write(prepared.primitives.data.data(), prepared.primitives.size());
+					align16();
+
+					if (!prepared.shared_vertex_index.data.empty())
+					{
+						local_fixups.push_back({tree_svi_field, buf.size()});
+						buf.write(prepared.shared_vertex_index.data.data(), prepared.shared_vertex_index.size());
+						align16();
+					}
+
+					if (!prepared.packed_vertices.data.empty())
+					{
+						local_fixups.push_back({tree_packed_field, buf.size()});
+						buf.write(prepared.packed_vertices.data.data(), prepared.packed_vertices.size());
+						align16();
+					}
+
+					if (!prepared.shared_vertices.data.empty())
+					{
+						local_fixups.push_back({tree_shared_field, buf.size()});
+						buf.write(prepared.shared_vertices.data.data(), prepared.shared_vertices.size());
+						align16();
+					}
+
+					local_fixups.push_back({tree_runs_field, buf.size()});
+					buf.write(data_runs.data.data(), data_runs.size());
+					align16();
+
+					return true;
+				}
+
 				std::vector<std::uint8_t> emit_mesh_blob(const prepared_mesh& prepared,
 					const physics_asset_input* physics_asset, const std::string* xmodel_lod_bone,
 					const std::uint32_t contents_or, std::vector<shape_tag>* out_tags)
@@ -1580,34 +1851,18 @@ namespace zonetool::iw7
 							std::get<1>(entry), std::get<2>(entry)});
 					}
 
-					byte_buffer data_runs;
-					std::vector<int> section_first_run(sections.size());
-					std::vector<int> section_run_count(sections.size());
-					for (auto i = 0u; i < sections.size(); i++)
+					if (physics_asset)
 					{
-						section_first_run[i] = static_cast<int>(data_runs.size() / SIZEOF_DATA_RUN);
-						auto runs = 0;
-						if (physics_asset)
+						for (auto& tags : section_tags)
 						{
-							const std::vector<std::uint16_t> untagged(section_tags[i].size(), 0xFFFF);
-							emit_data_runs(data_runs, untagged, runs);
+							std::fill(tags.begin(), tags.end(), static_cast<std::uint16_t>(0xFFFF));
 						}
-						else
-						{
-							emit_data_runs(data_runs, section_tags[i], runs);
-						}
-						section_run_count[i] = runs;
 					}
 
 					byte_buffer buf;
 
-					struct pending_fixup
-					{
-						std::size_t src;
-						std::size_t dst;
-					};
-					std::vector<pending_fixup> local_fixups;
-					std::vector<std::array<int, 3>> global_fixups;
+					std::vector<std::pair<std::size_t, std::size_t>> local_fixups;
+					std::vector<std::pair<std::size_t, std::size_t>> global_fixups;
 					std::vector<std::pair<std::size_t, int>> virtual_fixups;
 
 					const auto align16 = [&] { buf.align(16, 0); };
@@ -1616,7 +1871,6 @@ namespace zonetool::iw7
 					std::size_t shape_list_offset = 0;
 
 					const int class_shape = physics_asset ? 2 : 1;
-					const int class_shape_data = physics_asset ? 3 : 2;
 
 					const auto tag_count = static_cast<int>(palette.size());
 					auto world_contents = WORLD_SHAPE_CONTENTS;
@@ -1788,8 +2042,7 @@ namespace zonetool::iw7
 						}
 
 						const auto system_data_offset = buf.size();
-						global_fixups.push_back({static_cast<int>(system_data_slot), 2,
-							static_cast<int>(system_data_offset)});
+						global_fixups.push_back({system_data_slot, system_data_offset});
 						virtual_fixups.emplace_back(system_data_offset, 1);
 
 						buf.reserve(16);
@@ -1866,218 +2119,15 @@ namespace zonetool::iw7
 					{
 						virtual_fixups.emplace_back(shape_list_offset, 0);
 					}
-					virtual_fixups.emplace_back(shape_offset, class_shape);
-
 					for (const auto slot : shape_ptr_slots)
 					{
-						global_fixups.push_back({static_cast<int>(slot), 2,
-							static_cast<int>(shape_offset)});
+						global_fixups.push_back({slot, shape_offset});
 					}
 
-					buf.reserve(16);
-					buf.write<std::uint16_t>(4);
-					buf.write<std::uint8_t>(static_cast<std::uint8_t>(prepared.bits_per_key));
-					buf.write<std::uint8_t>(2);
-					buf.write<float>(prepared.convex_radius);
-					buf.write<std::uint64_t>(0);
-					buf.reserve(8);
-					buf.reserve(8);
-					buf.write<std::uint32_t>(0xFFFFFFFF);
-					buf.write<std::uint32_t>(0);
-					write_hk_array_header(buf, 0);
-					write_hk_array_header(buf, 0);
-					buf.write<std::uint32_t>(0xFFFFFFFF);
-					buf.reserve(4);
-					const auto shape_data_slot = buf.reserve(8);
-
-					const auto quad_field = buf.size();
-					write_hk_array_header(buf, prepared.quad_words);
-					buf.write<std::int32_t>(prepared.quad_bits);
-					buf.reserve(4);
-					const auto interior_field = buf.size();
-					write_hk_array_header(buf, prepared.interior_words);
-					buf.write<std::int32_t>(prepared.interior_bits);
-					buf.reserve(4);
-					buf.write<std::int32_t>(0);
-					buf.write<std::int32_t>(0);
-
-					if (buf.size() - shape_offset != SIZEOF_COMPRESSED_MESH_SHAPE)
+					if (!write_mesh_shape(buf, prepared, section_tags, class_shape, local_fixups, global_fixups, virtual_fixups))
 					{
-						ZONETOOL_ERROR("havok: hknpCompressedMeshShape is %zu bytes, expected %d",
-							buf.size() - shape_offset, SIZEOF_COMPRESSED_MESH_SHAPE);
 						return {};
 					}
-					align16();
-
-					local_fixups.push_back({quad_field, buf.size()});
-					for (const auto word : prepared.quad_bitfield)
-					{
-						buf.write<std::uint32_t>(word);
-					}
-					align16();
-					local_fixups.push_back({interior_field, buf.size()});
-					buf.fill(static_cast<std::size_t>(prepared.interior_words) * 4, 0);
-					align16();
-
-					const auto data_offset = buf.size();
-					virtual_fixups.emplace_back(data_offset, class_shape_data);
-					global_fixups.push_back({static_cast<int>(shape_data_slot), 2,
-						static_cast<int>(data_offset)});
-
-					buf.reserve(16);
-					const auto tree_offset = buf.size();
-
-					const auto tree_nodes_field = buf.size();
-					write_hk_array_header(buf, static_cast<int>(prepared.top_nodes.size() / SIZEOF_NODE_TOP));
-					for (auto i = 0; i < 3; i++) buf.write<float>(prepared.world_min[i]);
-					buf.write<float>(0.0f);
-					for (auto i = 0; i < 3; i++) buf.write<float>(prepared.world_max[i]);
-					buf.write<float>(0.0f);
-					buf.write<std::int32_t>(prepared.num_primitive_keys);
-					buf.write<std::int32_t>(prepared.bits_per_key);
-					buf.write<std::uint32_t>(static_cast<std::uint32_t>(prepared.max_key));
-					buf.reserve(4);
-					const auto tree_sections_field = buf.size();
-					write_hk_array_header(buf, section_count);
-					const auto tree_primitives_field = buf.size();
-					write_hk_array_header(buf, static_cast<int>(prepared.total_prims));
-					const auto tree_svi_field = buf.size();
-					write_hk_array_header(buf, static_cast<int>(prepared.shared_vertex_index.size() / 2));
-					const auto tree_packed_field = buf.size();
-					write_hk_array_header(buf, static_cast<int>(prepared.packed_vertices.size() / 4));
-					const auto tree_shared_field = buf.size();
-					write_hk_array_header(buf, static_cast<int>(prepared.shared_vertices.size() / 8));
-					const auto tree_runs_field = buf.size();
-					write_hk_array_header(buf, static_cast<int>(data_runs.size() / SIZEOF_DATA_RUN));
-
-					if (buf.size() - tree_offset != SIZEOF_MESH_TREE)
-					{
-						ZONETOOL_ERROR("havok: mesh tree is %zu bytes, expected %d",
-							buf.size() - tree_offset, SIZEOF_MESH_TREE);
-						return {};
-					}
-
-					buf.reserve(8);
-					const auto simd_field = buf.size();
-					write_hk_array_header(buf, static_cast<int>(prepared.simd_nodes.size()));
-					write_hk_array_header(buf, 0);
-					write_hk_array_header(buf, 0);
-					write_hk_array_header(buf, 0);
-					buf.reserve(8);
-
-					if (buf.size() - data_offset != SIZEOF_COMPRESSED_MESH_SHAPE_DATA)
-					{
-						ZONETOOL_ERROR("havok: hknpCompressedMeshShapeData is %zu bytes, expected %d",
-							buf.size() - data_offset, SIZEOF_COMPRESSED_MESH_SHAPE_DATA);
-						return {};
-					}
-					align16();
-
-					local_fixups.push_back({simd_field, buf.size()});
-					for (const auto& node : prepared.simd_nodes)
-					{
-						for (auto c = 0; c < 3; c++)
-						{
-							buf.write(node.lo[c], sizeof(node.lo[c]));
-							buf.write(node.hi[c], sizeof(node.hi[c]));
-						}
-						buf.write(node.data, sizeof(node.data));
-					}
-					align16();
-
-					local_fixups.push_back({tree_nodes_field, buf.size()});
-					buf.write(prepared.top_nodes.data.data(), prepared.top_nodes.size());
-					align16();
-
-					local_fixups.push_back({tree_sections_field, buf.size()});
-					std::vector<std::size_t> section_node_field(sections.size());
-					for (auto i = 0u; i < sections.size(); i++)
-					{
-						const auto& section = sections[i];
-						const auto base = buf.size();
-
-						section_node_field[i] = buf.size();
-						write_hk_array_header(buf,
-							static_cast<int>(prepared.section_nodes[i].size() / SIZEOF_NODE_SECTION));
-						for (auto c = 0; c < 3; c++) buf.write<float>(section.mins[c]);
-						buf.write<float>(0.0f);
-						for (auto c = 0; c < 3; c++) buf.write<float>(section.maxs[c]);
-						buf.write<float>(0.0f);
-						if (prepared.vertex_format == vertex_storage::packed)
-						{
-							for (auto c = 0; c < 6; c++)
-							{
-								buf.write<float>(section.codec_parms[c]);
-							}
-						}
-						else
-						{
-							for (auto c = 0; c < 3; c++) buf.write<float>(FLT_MAX);
-							for (auto c = 0; c < 3; c++) buf.write<float>(-INFINITY);
-						}
-						buf.write<std::uint32_t>(
-							static_cast<std::uint32_t>(prepared.section_first_packed[i]));
-						buf.write<std::uint32_t>(static_cast<std::uint32_t>(
-							(prepared.section_first_vert[i] << 8) |
-							(prepared.vertex_format == vertex_storage::packed ? section.verts.size() : 0)));
-						buf.write<std::uint32_t>(static_cast<std::uint32_t>(
-							(prepared.section_first_prim[i] << 8) | section.primitives.size()));
-						buf.write<std::uint32_t>(static_cast<std::uint32_t>(
-							(section_first_run[i] << 8) | section_run_count[i]));
-						buf.write<std::uint8_t>(prepared.vertex_format == vertex_storage::packed
-							? static_cast<std::uint8_t>(section.verts.size()) : 0);
-						buf.write<std::uint8_t>(prepared.vertex_format == vertex_storage::shared
-							? static_cast<std::uint8_t>(section.verts.size()) : 0);
-						buf.write<std::uint16_t>(static_cast<std::uint16_t>(prepared.leaf_nodes[i]));
-						buf.write<std::uint8_t>(static_cast<std::uint8_t>(prepared.section_page[i]));
-						buf.write<std::uint8_t>(0);
-						buf.write<std::uint8_t>(0);
-						buf.write<std::uint8_t>(0);
-
-						if (buf.size() - base != SIZEOF_SECTION)
-						{
-							ZONETOOL_ERROR("havok: section is %zu bytes, expected %d",
-								buf.size() - base, SIZEOF_SECTION);
-							return {};
-						}
-					}
-					align16();
-
-					for (auto i = 0u; i < sections.size(); i++)
-					{
-						local_fixups.push_back({section_node_field[i], buf.size()});
-						buf.write(prepared.section_nodes[i].data.data(), prepared.section_nodes[i].size());
-						align16();
-					}
-
-					local_fixups.push_back({tree_primitives_field, buf.size()});
-					buf.write(prepared.primitives.data.data(), prepared.primitives.size());
-					align16();
-
-					if (!prepared.shared_vertex_index.data.empty())
-					{
-						local_fixups.push_back({tree_svi_field, buf.size()});
-						buf.write(prepared.shared_vertex_index.data.data(), prepared.shared_vertex_index.size());
-						align16();
-					}
-
-					if (!prepared.packed_vertices.data.empty())
-					{
-						local_fixups.push_back({tree_packed_field, buf.size()});
-						buf.write(prepared.packed_vertices.data.data(), prepared.packed_vertices.size());
-						align16();
-					}
-
-					if (!prepared.shared_vertices.data.empty())
-					{
-						local_fixups.push_back({tree_shared_field, buf.size()});
-						buf.write(prepared.shared_vertices.data.data(), prepared.shared_vertices.size());
-						align16();
-					}
-
-					local_fixups.push_back({tree_runs_field, buf.size()});
-					buf.write(data_runs.data.data(), data_runs.size());
-					align16();
 
 					const auto data_size = buf.size();
 
@@ -2126,30 +2176,30 @@ namespace zonetool::iw7
 					names.align(16, 0xFF);
 
 					std::sort(local_fixups.begin(), local_fixups.end(),
-						[](const pending_fixup& a, const pending_fixup& b)
+						[](const auto& a, const auto& b)
 						{
-							return a.dst < b.dst;
+							return a.second < b.second;
 						});
 
 					byte_buffer fixups;
 					for (const auto& fixup : local_fixups)
 					{
-						fixups.write<std::int32_t>(static_cast<std::int32_t>(fixup.src));
-						fixups.write<std::int32_t>(static_cast<std::int32_t>(fixup.dst));
+						fixups.write<std::int32_t>(static_cast<std::int32_t>(fixup.first));
+						fixups.write<std::int32_t>(static_cast<std::int32_t>(fixup.second));
 					}
 					fixups.align(16, 0xFF);
 					const auto local_size = fixups.size();
 
 					std::sort(global_fixups.begin(), global_fixups.end(),
-						[](const std::array<int, 3>& a, const std::array<int, 3>& b)
+						[](const auto& a, const auto& b)
 						{
-							return a[0] < b[0];
+							return a.first < b.first;
 						});
 					for (const auto& fixup : global_fixups)
 					{
-						fixups.write<std::int32_t>(fixup[0]);
-						fixups.write<std::int32_t>(fixup[1]);
-						fixups.write<std::int32_t>(fixup[2]);
+						fixups.write<std::int32_t>(static_cast<std::int32_t>(fixup.first));
+						fixups.write<std::int32_t>(2);
+						fixups.write<std::int32_t>(static_cast<std::int32_t>(fixup.second));
 					}
 					fixups.align(16, 0xFF);
 					const auto global_size = fixups.size() - local_size;
@@ -2279,7 +2329,7 @@ namespace zonetool::iw7
 
 			void build_model_physics_pair(const mesh_input& input,
 				const physics_asset_input& physics_asset,
-				const std::string& lod_bone_name,
+				const std::string* lod_bone_name,
 				const std::uint32_t lod_contents_or,
 				std::vector<std::uint8_t>& out_asset_blob,
 				std::vector<std::uint8_t>& out_lod_blob)
@@ -2292,9 +2342,9 @@ namespace zonetool::iw7
 					return;
 				}
 				out_asset_blob = emit_mesh_blob(prepared, &physics_asset, nullptr, 0, nullptr);
-				if (!out_asset_blob.empty() && !lod_bone_name.empty())
+				if (!out_asset_blob.empty() && lod_bone_name)
 				{
-					out_lod_blob = emit_mesh_blob(prepared, nullptr, &lod_bone_name, lod_contents_or, nullptr);
+					out_lod_blob = emit_mesh_blob(prepared, nullptr, lod_bone_name, lod_contents_or, nullptr);
 				}
 			}
 
@@ -2334,7 +2384,7 @@ namespace zonetool::iw7
 				std::vector<const ents_shape*> shapes;
 				for (const auto& shape : input.shapes)
 				{
-					if (shape.convexes.empty())
+					if (shape.convexes.empty() && shape.triangles.empty())
 					{
 						ZONETOOL_ERROR("havok: ents shape %zu (\"%s\") has no convexes -- "
 							"writing it would shift every later shape index",
@@ -2342,6 +2392,15 @@ namespace zonetool::iw7
 						return {};
 					}
 					shapes.emplace_back(&shape);
+				}
+
+				std::vector<prepared_mesh> meshes(shapes.size());
+				for (auto i = 0u; i < shapes.size(); i++)
+				{
+					if (!shapes[i]->triangles.empty() && !prepare_mesh(make_mesh_input(*shapes[i], input.scale), false, meshes[i]))
+					{
+						return {};
+					}
 				}
 
 				const auto shape_count = static_cast<int>(shapes.size());
@@ -2355,14 +2414,12 @@ namespace zonetool::iw7
 				// than a counter because tag_for runs twice over the same shapes -- once to
 				// size the table, once while writing the instances.
 				std::vector<bool> prefix_used(prefix_size, false);
-				const auto tag_for = [&](const ents_shape& shape)
+				const auto tag_index = [&](shape_tag key)
 				{
 					// Compare on the RECORD, not on the source fields: contents is masked on
 					// the way in on both paths, so two shapes whose raw contents differ only
 					// in a compile-only bit are the same 24 bytes and must share one entry.
-					const shape_tag key{
-						filter_contents(static_cast<std::uint32_t>(shape.contents)),
-						shape.material_crc, shape.user_data};
+					key.collision_filter = filter_contents(key.collision_filter);
 					for (auto i = 0u; i < palette.size(); i++)
 					{
 						if (palette[i] == key)
@@ -2379,10 +2436,31 @@ namespace zonetool::iw7
 					palette.emplace_back(key);
 					return static_cast<std::uint16_t>(palette.size() - 1);
 				};
-
-				for (const auto* shape : shapes)
+				const auto tag_for = [&](const ents_shape& shape, const std::size_t convex)
 				{
-					tag_for(*shape);
+					return tag_index(convex_tag(shape, convex));
+				};
+
+				std::vector<std::vector<std::vector<std::uint16_t>>> mesh_tags(shapes.size());
+				for (auto s = 0u; s < shapes.size(); s++)
+				{
+					if (!shapes[s]->triangles.empty())
+					{
+						for (const auto& section : meshes[s].sections)
+						{
+							auto& tags = mesh_tags[s].emplace_back();
+							for (auto i = 0u; i < section.tags.size(); i++)
+							{
+								tags.push_back(tag_index({static_cast<std::uint32_t>(section.contents[i]), section.material_crcs[i], section.user_data[i]}));
+							}
+						}
+						continue;
+					}
+
+					for (auto i = 0u; i < shapes[s]->convexes.size(); i++)
+					{
+						tag_for(*shapes[s], i);
+					}
 				}
 
 				// Keep at least one tag: the material table the runtime registers should not
@@ -2476,10 +2554,16 @@ namespace zonetool::iw7
 				align16();
 
 				record_array(3, buf.size());
-				for (const auto* shape : shapes)
+				for (auto s = 0; s < shape_count; s++)
 				{
+					if (!shapes[s]->triangles.empty())
+					{
+						buf.write<std::int32_t>(static_cast<std::int32_t>(meshes[s].total_verts));
+						continue;
+					}
+
 					auto verts = 0;
-					for (const auto& convex : shape->convexes)
+					for (const auto& convex : shapes[s]->convexes)
 					{
 						verts += static_cast<int>(padded_vertex_count(convex.verts.size()));
 					}
@@ -2490,7 +2574,7 @@ namespace zonetool::iw7
 				record_array(4, buf.size());
 				for (auto i = 0; i < shape_count; i++)
 				{
-					buf.write<std::int32_t>(0); // triCounts -- 0 for convex shapes
+					buf.write<std::int32_t>(static_cast<std::int32_t>(meshes[i].mesh_triangles)); // triCounts -- 0 for convex shapes
 				}
 				align16();
 
@@ -2532,6 +2616,16 @@ namespace zonetool::iw7
 				for (auto s = 0; s < shape_count; s++)
 				{
 					const auto& shape = *shapes[s];
+					if (!shape.triangles.empty())
+					{
+						global_fixups.emplace_back(shape_ptr_slots[s], buf.size());
+						if (!write_mesh_shape(buf, meshes[s], mesh_tags[s], 5, local_fixups, global_fixups, virtual_fixups))
+						{
+							return {};
+						}
+						continue;
+					}
+
 					const auto instance_count = static_cast<int>(shape.convexes.size());
 
 					const auto compound_offset = buf.size();
@@ -2617,7 +2711,7 @@ namespace zonetool::iw7
 							buf.write<float>(1.0f); // scale
 						}
 						instance_shape_slots.emplace_back(buf.reserve(8));
-						buf.write<std::uint16_t>(tag_for(shape));
+						buf.write<std::uint16_t>(tag_for(shape, i));
 						buf.write<std::uint16_t>(0xFFFF); // destructionTag
 						// padding[30] ends at +122; the object is 128, so it is padded out
 						// again. Getting this wrong shifts every instance after the first.
@@ -3073,7 +3167,7 @@ namespace zonetool::iw7
 				write_name(SIG_HK_CLASS_ENUM, "hkClassEnum");
 				write_name(SIG_HK_CLASS_ENUM_ITEM, "hkClassEnumItem");
 
-				std::array<std::size_t, 5> name_offsets{};
+				std::array<std::size_t, 7> name_offsets{};
 				name_offsets[0] = write_name(SIG_SHAPE_LIST, "HavokPhysicsShapeList");
 				if (shape_count > 0)
 				{
@@ -3085,6 +3179,11 @@ namespace zonetool::iw7
 						"hknpConvexPolytopeShapeConnectivity");
 					name_offsets[4] = write_name(SIG_DYNAMIC_COMPOUND_SHAPE_DATA,
 						"hknpDynamicCompoundShapeData");
+				}
+				if (std::ranges::any_of(shapes, [](const ents_shape* shape) { return !shape->triangles.empty(); }))
+				{
+					name_offsets[5] = write_name(SIG_COMPRESSED_MESH_SHAPE, "hknpCompressedMeshShape");
+					name_offsets[6] = write_name(SIG_COMPRESSED_MESH_SHAPE_DATA, "hknpCompressedMeshShapeData");
 				}
 				names.align(16, 0xFF);
 

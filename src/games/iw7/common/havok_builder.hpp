@@ -94,10 +94,12 @@ namespace zonetool::iw7
 				std::vector<polytope_face> faces; // exactly one per plane
 			};
 
-			// One entry of the shape list: an hknpDynamicCompoundShape wrapping one polytope per brush.
+			// One entry of the shape list: an hknpDynamicCompoundShape wrapping one polytope per brush, or an
+			// hknpCompressedMeshShape when the shape has triangles.
 			struct ents_shape
 			{
 				std::vector<polytope> convexes;
+				std::vector<triangle> triangles; // CoD units
 				// The per-surface mask its shapeTagData entry carries, and what the runtime
 				// collides the shape as.
 				int contents = 1;
@@ -108,6 +110,7 @@ namespace zonetool::iw7
 				std::uint32_t material_crc = 0x1AB7BC33u;
 				// ShapeTagData::userData -- surface flags plus the brush basis at bit 48.
 				std::uint64_t user_data = 0;
+				std::vector<shape_tag> convex_tags; // one for each convex
 				std::string name; // shapeNames; "<map>:entity N" in stock data
 			};
 
@@ -184,7 +187,7 @@ namespace zonetool::iw7
 
 			void build_model_physics_pair(const mesh_input& input,
 				const physics_asset_input& physics_asset,
-				const std::string& lod_bone_name,
+				const std::string* lod_bone_name,
 				std::uint32_t lod_contents_or,
 				std::vector<std::uint8_t>& out_asset_blob,
 				std::vector<std::uint8_t>& out_lod_blob);

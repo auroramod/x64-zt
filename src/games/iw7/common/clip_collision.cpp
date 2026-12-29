@@ -329,6 +329,11 @@ namespace zonetool::iw7
 						continue;
 					}
 
+					if (node->leaf_brush_count < 0)
+					{
+						stack.emplace_back(index + 1);
+					}
+
 					for (auto c = 0; c < 2; c++)
 					{
 						stack.emplace_back(index + node->child_offset[c]);
@@ -503,6 +508,55 @@ namespace zonetool::iw7
 				}
 			}
 
+			float plane_depth(const plane& p, const std::array<float, 3>& vert)
+			{
+				return p.dist - (p.normal[0] * vert[0] + p.normal[1] * vert[1] + p.normal[2] * vert[2]);
+			}
+
+			bool is_ladder(const std::vector<source_material>& materials, const unsigned short tag)
+			{
+				return tag < materials.size() && (materials[tag].surface_flags & SURFACE_FLAG_LADDER);
+			}
+
+			std::vector<std::pair<std::vector<plane>, unsigned short>> split_ladder_faces(std::vector<plane>& planes,
+				const std::vector<unsigned short>& tags, const std::vector<source_material>& materials)
+			{
+				std::vector<std::pair<std::vector<plane>, unsigned short>> slabs;
+				const auto ladder_count = std::ranges::count_if(tags, [&](const auto tag) { return is_ladder(materials, tag); });
+				convex_hull hull{};
+				if (!ladder_count || ladder_count == std::ssize(tags) || !build_convex_hull(planes, hull))
+				{
+					return slabs;
+				}
+
+				for (auto i = 0u; i < planes.size(); i++)
+				{
+					auto& front = planes[i];
+					const auto has_face = std::ranges::any_of(hull.faces, [&](const convex_face& face)
+					{
+						return std::equal(front.normal, front.normal + 3, face.plane) && front.dist == face.plane[3];
+					});
+					if (!has_face || !is_ladder(materials, tags[i]))
+					{
+						continue;
+					}
+
+					auto brush_depth = 0.0f;
+					for (const auto& vert : hull.verts)
+					{
+						brush_depth = std::max(brush_depth, plane_depth(front, vert));
+					}
+
+					const auto depth = std::min(1.0f, brush_depth * 0.5f);
+					auto slab = planes;
+					slab.push_back({{-front.normal[0], -front.normal[1], -front.normal[2]}, depth - front.dist});
+					slabs.emplace_back(std::move(slab), tags[i]);
+					front.dist -= depth;
+				}
+
+				return slabs;
+			}
+
 			constexpr auto WELD_EPSILON = 0.05f;
 
 			unsigned int weld_vertex(std::vector<std::array<float, 3>>& verts,
@@ -602,17 +656,23 @@ namespace zonetool::iw7
 				return out.faces.size() >= 4 && out.verts.size() >= 4;
 			}
 
-			unsigned short dominant_tag(const std::vector<unsigned short>& counts)
+			unsigned short dominant_tag(const std::vector<unsigned short>& tags, const std::size_t material_count)
 			{
-				auto best = 0u;
-				for (auto i = 1u; i < counts.size(); i++)
+				std::vector<unsigned short> votes(material_count, 0);
+				for (const auto tag : tags)
 				{
-					if (counts[i] > counts[best])
+					if (tag < votes.size() && votes[tag] < 0xFFFF)
 					{
-						best = i;
+						votes[tag]++;
 					}
 				}
-				return static_cast<unsigned short>(best);
+
+				const auto best = std::ranges::max_element(votes);
+				if (best != votes.end() && *best)
+				{
+					return static_cast<unsigned short>(best - votes.begin());
+				}
+				return tags.empty() ? static_cast<unsigned short>(0) : tags[0];
 			}
 
 			bool brush_convex_enabled()
@@ -1004,6 +1064,91 @@ namespace zonetool::iw7
 			return env && env[0] == '1';
 		}
 
+		static std::vector<unsigned short> partition_materials(const source& clip)
+		{
+			std::vector<unsigned short> materials(clip.partitions.size(), 0);
+			for (const auto& tree : clip.aabb_trees)
+			{
+				if (tree.child_count == 0 && tree.first_child_or_partition >= 0
+					&& static_cast<std::size_t>(tree.first_child_or_partition) < materials.size())
+				{
+					materials[tree.first_child_or_partition] = tree.material;
+				}
+			}
+			return materials;
+		}
+
+		static bool make_triangle(const source& clip, const source_partition& partition, const unsigned short material,
+			const int tri_index, havok_triangle& out)
+		{
+			if (tri_index < 0 || static_cast<std::size_t>(tri_index) >= clip.tri_indices.size() / 3)
+			{
+				return false;
+			}
+
+			const auto known = material < clip.materials.size();
+			const auto material_contents = known && clip.materials[material].contents ? clip.materials[material].contents : CONTENTS_SOLID;
+			out.surface_tag = material;
+			out.material_crc = known ? material_crc(clip.materials[material].surface_flags) : 0x1AB7BC33u;
+			out.user_data = known ? clip.materials[material].surface_flags : 0;
+			out.contents = trisoup_material_contents_enabled() ? material_contents : CONTENTS_SOLID;
+			if ((out.contents & CONTENTS_SOLID) && solid_as_clip_enabled())
+			{
+				out.contents = (out.contents & ~CONTENTS_SOLID) | static_cast<int>(solid_as_clip_contents());
+			}
+
+			const auto vert_base = 1024u * static_cast<unsigned int>(partition.first_vert_segment);
+			const auto* indices = &clip.tri_indices[tri_index * 3];
+			const unsigned int order[3] = {indices[0], indices[2], indices[1]};
+			for (auto c = 0; c < 3; c++)
+			{
+				const auto index = vert_base + order[c];
+				if (index >= clip.verts.size())
+				{
+					return false;
+				}
+				std::memcpy(out.verts[c], clip.verts[index].data(), sizeof(float[3]));
+			}
+			return true;
+		}
+
+		static std::vector<havok_triangle> brush_model_triangles(const source& clip, const source_cmodel& cmodel,
+			const std::vector<unsigned short>& materials)
+		{
+			std::vector<bool> partitions(clip.partitions.size(), false);
+			for (auto i = 0u; i < cmodel.coll_aabb_count; i++)
+			{
+				collect_tree_partitions(clip, static_cast<int>(cmodel.first_coll_aabb + i), partitions);
+			}
+
+			std::vector<havok_triangle> triangles;
+			for (auto p = 0u; p < partitions.size(); p++)
+			{
+				if (!partitions[p])
+				{
+					continue;
+				}
+
+				const auto contents = materials[p] < clip.materials.size() ? clip.materials[materials[p]].contents & ~CONTENTS_COMPILE_ONLY : CONTENTS_SOLID;
+				if (!contents || (contents & CONTENTS_NONCOLLIDING))
+				{
+					continue;
+				}
+
+				const auto& partition = clip.partitions[p];
+				for (auto i = 0; i < partition.tri_count; i++)
+				{
+					havok_triangle tri{};
+					if (make_triangle(clip, partition, materials[p], partition.first_tri + i, tri))
+					{
+						tri.contents = contents;
+						triangles.emplace_back(tri);
+					}
+				}
+			}
+			return triangles;
+		}
+
 		static world_collision extract_collision(const source& clip,
 			const float scale_override, const bool brush_convexes)
 		{
@@ -1021,25 +1166,9 @@ namespace zonetool::iw7
 				vert_count, tri_count, partition_count,
 				brush_count, clip.static_model_count, clip.cmodels.size());
 
-			std::vector<unsigned short> partition_material(partition_count, 0);
+			const auto partition_material = partition_materials(clip);
 
 			std::vector<bool> model_partitions(partition_count, false);
-
-			for (const auto& tree : clip.aabb_trees)
-			{
-				if (tree.child_count != 0)
-				{
-					continue;
-				}
-
-				const auto partition_index = tree.first_child_or_partition;
-				if (partition_index < 0 || partition_index >= partition_count)
-				{
-					continue;
-				}
-
-				partition_material[partition_index] = tree.material;
-			}
 
 			for (auto m = 1u; m < clip.cmodels.size(); m++)
 			{
@@ -1117,52 +1246,10 @@ namespace zonetool::iw7
 
 					trisoup_partitions++;
 
-					const auto vert_base =
-						1024u * static_cast<unsigned int>(partition->first_vert_segment);
-
-					const auto material = partition_material[p];
-					const auto crc = crc_for(material);
-					const auto flags = surface_flags_for(material);
-
-					auto contents = trisoup_material_contents_enabled()
-						? contents_for(material)
-						: CONTENTS_SOLID;
-					if ((contents & CONTENTS_SOLID) && solid_as_clip_enabled())
-					{
-						contents = (contents & ~CONTENTS_SOLID)
-							| static_cast<int>(solid_as_clip_contents());
-					}
-
 					for (auto o = 0; o < partition->tri_count; o++)
 					{
-						const auto tri_index = partition->first_tri + o;
-						if (tri_index < 0 || tri_index >= tri_count)
-						{
-							trisoup_skipped_oob++;
-							continue;
-						}
-
 						havok_triangle tri{};
-						tri.surface_tag = material;
-						tri.material_crc = crc;
-						tri.user_data = flags;
-						tri.contents = contents;
-
-						auto degenerate = false;
-						for (auto c = 0; c < 3; c++)
-						{
-							const auto index = vert_base
-								+ clip.tri_indices[tri_index * 3 + c];
-							if (index >= vert_count)
-							{
-								degenerate = true;
-								break;
-							}
-							std::memcpy(tri.verts[c], clip.verts[index].data(),
-								sizeof(float[3]));
-						}
-
-						if (degenerate)
+						if (!make_triangle(clip, *partition, partition_material[p], partition->first_tri + o, tri))
 						{
 							trisoup_skipped_oob++;
 							continue;
@@ -1231,6 +1318,7 @@ namespace zonetool::iw7
 			auto skipped_model = 0;
 			auto skipped_degenerate = 0;
 			auto kept_clip = 0;
+			auto ladder_faces = 0;
 
 			std::vector<std::pair<int, int>> contents_hist;
 
@@ -1323,10 +1411,10 @@ namespace zonetool::iw7
 
 				std::uint64_t glass_piece = 0;
 
-				if (brush_convexes)
+				const auto add_convex = [&](const std::vector<plane>& hull_planes, const std::vector<unsigned short>& hull_tags)
 				{
 					convex_hull hull{};
-					if (!build_convex_hull(planes, hull))
+					if (!build_convex_hull(hull_planes, hull))
 					{
 						fallback_hull_failed++;
 					}
@@ -1347,25 +1435,7 @@ namespace zonetool::iw7
 						}
 						else
 						{
-							std::vector<unsigned short> tag_votes(material_count, 0);
-							for (const auto t : tags)
-							{
-								if (t < tag_votes.size() && tag_votes[t] < 0xFFFF)
-								{
-									tag_votes[t]++;
-								}
-							}
-
-							auto tag = tags.empty() ? static_cast<unsigned short>(0) : tags[0];
-							if (!tag_votes.empty())
-							{
-								const auto dominant = dominant_tag(tag_votes);
-								if (tag_votes[dominant] > 0)
-								{
-									tag = dominant;
-								}
-							}
-
+							const auto tag = dominant_tag(hull_tags, material_count);
 							const auto flags = surface_flags_for(tag);
 							auto user_data = USERDATA_BRUSH_BASIS | flags;
 							if (has_explicit_glass_indices)
@@ -1395,9 +1465,32 @@ namespace zonetool::iw7
 							cvx.faces = std::move(hull.faces);
 
 							result.convexes.emplace_back(std::move(cvx));
-							brushes_as_convex++;
-							continue;
+							return true;
 						}
+					}
+
+					return false;
+				};
+
+				if (brush_convexes)
+				{
+					auto brush_tags = tags;
+					const auto slabs = split_ladder_faces(planes, tags, clip.materials);
+					if (!slabs.empty())
+					{
+						std::erase_if(brush_tags, [&](const auto tag) { return is_ladder(clip.materials, tag); });
+						ladder_faces += static_cast<int>(slabs.size());
+					}
+
+					for (const auto& [slab, tag] : slabs)
+					{
+						add_convex(slab, {tag});
+					}
+
+					if (add_convex(planes, brush_tags))
+					{
+						brushes_as_convex++;
+						continue;
 					}
 				}
 
@@ -1476,6 +1569,11 @@ namespace zonetool::iw7
 			CLIPMAP_COLLISION_INFO("clipmap collision: skipped %d brush-model, %d trigger, "
 				"%d non-colliding, %d degenerate brushes", skipped_model, skipped_trigger,
 				skipped_nonsolid, skipped_degenerate);
+
+			if (ladder_faces)
+			{
+				ZONETOOL_INFO("clipmap collision: %d ladder face(s) split from their brush", ladder_faces);
+			}
 
 			if (kept_clip)
 			{
@@ -1586,21 +1684,21 @@ namespace zonetool::iw7
 				}
 			}
 
+			const auto materials = partition_materials(clip);
 			for (auto i = 1u; i < clip.cmodels.size(); i++)
 			{
 				const auto brushes = leafbrushes_of(clip, clip.cmodels[i].leaf_brush_node);
-				if (brushes.empty())
+
+				brush_model model{};
+				model.index = i;
+				model.triangles = brush_model_triangles(clip, clip.cmodels[i], materials);
+				if (brushes.empty() && model.triangles.empty())
 				{
 					continue;
 				}
 
-				brush_model model{};
-				model.index = i;
-
 				float union_min[3] = {FLT_MAX, FLT_MAX, FLT_MAX};
 				float union_max[3] = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
-
-				std::vector<unsigned short> tag_votes(clip.materials.size(), 0);
 
 				for (const auto b : brushes)
 				{
@@ -1627,14 +1725,14 @@ namespace zonetool::iw7
 					std::vector<unsigned short> tags;
 					collect_brush_planes(brush, planes, tags);
 
-					convex_hull hull{};
-					if (!build_convex_hull(planes, hull))
+					brush_model_hull part{};
+					if (!build_convex_hull(planes, part.hull))
 					{
 						skipped_brushes++;
 						continue;
 					}
 
-					for (const auto& v : hull.verts)
+					for (const auto& v : part.hull.verts)
 					{
 						for (auto c = 0; c < 3; c++)
 						{
@@ -1643,30 +1741,33 @@ namespace zonetool::iw7
 						}
 					}
 
-					for (const auto t : tags)
+					const auto tag = dominant_tag(tags, clip.materials.size());
+					if (tag < clip.materials.size())
 					{
-						if (t < tag_votes.size() && tag_votes[t] < 0xFFFF)
-						{
-							tag_votes[t]++;
-						}
+						part.surface_flags = clip.materials[tag].surface_flags;
+						part.material_crc = material_crc(clip.materials[tag].surface_flags);
 					}
 
+					part.contents = brush_contents;
 					model.contents |= brush_contents;
-					model.hulls.emplace_back(std::move(hull));
+					model.hulls.emplace_back(std::move(part));
 				}
 
-				if (model.hulls.empty())
+				if (model.hulls.empty() && model.triangles.empty())
 				{
 					continue;
 				}
 
-				if (!tag_votes.empty())
+				for (const auto& tri : model.triangles)
 				{
-					const auto tag = dominant_tag(tag_votes);
-					if (tag_votes[tag] > 0)
+					model.contents |= tri.contents;
+					for (const auto& v : tri.verts)
 					{
-						model.surface_flags = clip.materials[tag].surface_flags;
-						model.material_crc = material_crc(clip.materials[tag].surface_flags);
+						for (auto c = 0; c < 3; c++)
+						{
+							union_min[c] = std::min(union_min[c], v[c]);
+							union_max[c] = std::max(union_max[c], v[c]);
+						}
 					}
 				}
 
@@ -1684,9 +1785,20 @@ namespace zonetool::iw7
 
 				if (shifted)
 				{
-					for (auto& hull : model.hulls)
+					for (auto& tri : model.triangles)
 					{
-						for (auto& v : hull.verts)
+						for (auto& v : tri.verts)
+						{
+							for (auto c = 0; c < 3; c++)
+							{
+								v[c] -= offset[c];
+							}
+						}
+					}
+
+					for (auto& part : model.hulls)
+					{
+						for (auto& v : part.hull.verts)
 						{
 							for (auto c = 0; c < 3; c++)
 							{
@@ -1694,7 +1806,7 @@ namespace zonetool::iw7
 							}
 						}
 
-						for (auto& face : hull.faces)
+						for (auto& face : part.hull.faces)
 						{
 							face.plane[3] -= face.plane[0] * offset[0]
 								+ face.plane[1] * offset[1] + face.plane[2] * offset[2];
