@@ -6,6 +6,7 @@ namespace zonetool::iw6
 	{
 		namespace sound
 		{
+			bool is_3d_channel(SoundChannel channel);
 			std::optional<zonetool::h1::SoundDspBus> get_dsp_bus(const char* channel);
 			std::size_t get_dsp_bus_channel_count(zonetool::h1::SoundDspBus bus);
 			std::optional<zonetool::h1::SoundVolMod> get_vol_mod(const char* vol_mod);

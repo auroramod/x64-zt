@@ -985,6 +985,29 @@ namespace zonetool::iw6
 		SOUND_DUMP_SUBASSET(dopplerPreset);
 	}
 
+	std::optional<std::string> sound::read_stream_file(const StreamFileName& file)
+	{
+		if (!file.fileIndex)
+		{
+			return {};
+		}
+
+		auto name = file.fileIndex == custom_soundfile_index ? filesystem::get_fastfile() + "_soundfile.pak" : std::format("soundfile{}.pak", file.fileIndex);
+		if (file.isLocalized)
+		{
+			name = std::format("{}/{}_{}", filesystem::get_language_name(), filesystem::get_language_code(), name);
+		}
+
+		std::string data(file.info.packed.length, '\0');
+		if (!game_files::read(game_files::get().path(name), file.info.packed.offset, data.size(), data.data()))
+		{
+			ZONETOOL_ERROR("could not read %s", name.data());
+			return {};
+		}
+
+		return data;
+	}
+
 	void sound::json_dump(snd_alias_list_t* asset)
 	{
 		const auto path = "sounds\\"s + asset->name + ".json"s;

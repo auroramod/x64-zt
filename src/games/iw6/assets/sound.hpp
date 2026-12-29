@@ -3,6 +3,7 @@
 
 namespace zonetool::iw6
 {
+	const char* get_vol_mod_name(int index);
 	int get_vol_mod_index_from_name(const char* name);
 	int get_channel_index_from_name(const char* name);
 
@@ -38,6 +39,7 @@ namespace zonetool::iw6
 		void write(zone_base* zone, zone_buffer* buffer) override;
 
 
+		static std::optional<std::string> read_stream_file(const StreamFileName& file);
 		static void dump(snd_alias_list_t* asset);
 		static void pack_streamed_sounds(const std::vector<sound*>& sounds);
 	};
