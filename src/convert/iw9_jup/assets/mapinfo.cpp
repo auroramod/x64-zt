@@ -220,5 +220,18 @@ namespace zonetool::iw9::converter::jup::mapinfo
 
 		target::map_info::dump(result);
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_MAPINFO), target::get_asset_name(target::ASSET_TYPE_MAPINFO, result));
+		add_loading_asset(target::type_to_string(target::ASSET_TYPE_MAPINFO), target::get_asset_name(target::ASSET_TYPE_MAPINFO, result));
+		if (asset->image)
+		{
+			add_loading_asset(target::type_to_string(target::ASSET_TYPE_IMAGE), target::asset_name_string(result->image->name));
+		}
+
+		for (const auto& value : std::span(result->data.values, count))
+		{
+			if (value.type == target::SCRIPT_BUNDLE_VALUE_UNKNOWN4)
+			{
+				add_loading_asset(target::type_to_string(target::ASSET_TYPE_LOCALIZE_ENTRY), target::asset_name_string(target::xhash(value.data.string->value)));
+			}
+		}
 	}
 }

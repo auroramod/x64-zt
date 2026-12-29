@@ -41,8 +41,8 @@ namespace zonetool::t10::converter::sat::static_models
 			{
 				to.maxInstanceCount = from.maxInstanceCount;
 				to.smodelCollectionIndex = static_model_order::target_collection(order, from.smodelCollectionIndex);
-				to.transientZone = from.transientZone;
-				to.zoneClutterIndex = static_cast<unsigned short>(from.zoneClutterIndex);
+				to.transientZone = from.clutterLayerIndex;
+				to.zoneClutterIndex = from.clutterEntryIndex;
 			}));
 		}
 
@@ -313,8 +313,9 @@ namespace zonetool::t10::converter::sat::static_models
 		result.unknown2CSize = (source.materialCount + 3) & ~3u;
 		result.unknown44 = 1;
 		result.unknown54 = source.unknown40;
-		std::ranges::copy(std::array{source.unknown48, source.unknown4C, source.unknown50, source.unknown54, source.unknown58,
-			source.unknown5C, source.unknown60, source.unknown64, source.unknown68}, result.unknown64);
+		const auto& ranges = source.materialRanges;
+		std::ranges::copy(std::array{ranges[0].count, ranges[1].first, ranges[1].count, ranges[2].first, ranges[2].count,
+			ranges[3].first, ranges[3].count, ranges[4].first, ranges[4].count}, result.unknown64);
 
 		result.surfaces = source.surfaces;
 		result.models = same_layout<target::GfxWorldStaticModel>(source.models);

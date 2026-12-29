@@ -98,25 +98,70 @@ namespace zonetool::jup::converter::t10::gfximage
 			switch (format)
 			{
 			case GFX_PF_R8G8B8A8: return DXGI_FORMAT_R8G8B8A8_UNORM;
+			case GFX_PF_R8G8B8A8_SRGB: return DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 			case GFX_PF_BC1: return DXGI_FORMAT_BC1_UNORM;
 			case GFX_PF_BC1_SRGB: return DXGI_FORMAT_BC1_UNORM_SRGB;
 			case GFX_PF_BC3: return DXGI_FORMAT_BC3_UNORM;
 			case GFX_PF_BC3_SRGB: return DXGI_FORMAT_BC3_UNORM_SRGB;
+			case GFX_PF_BC4: return DXGI_FORMAT_BC4_UNORM;
+			case GFX_PF_BC5: return DXGI_FORMAT_BC5_UNORM;
 			case GFX_PF_BC7: return DXGI_FORMAT_BC7_UNORM;
 			case GFX_PF_BC7_SRGB: return DXGI_FORMAT_BC7_UNORM_SRGB;
 			default: return DXGI_FORMAT_UNKNOWN;
 			}
 		}
 
-		std::optional<DirectX::ScratchImage> decode_mask(const GfxImage* asset, const std::size_t max_size)
+		std::optional<DirectX::ScratchImage> decode_mask_level(std::string& data, const std::size_t width, const std::size_t height, const DXGI_FORMAT format)
 		{
-			const auto format = get_mask_format(asset->format);
-			if (format == DXGI_FORMAT_UNKNOWN || !(asset->flags & IMG_FLAG_STREAMED) || !asset->streams)
+			DirectX::Image image{};
+			image.width = width;
+			image.height = height;
+			image.format = format;
+			if (FAILED(DirectX::ComputePitch(format, width, height, image.rowPitch, image.slicePitch)) || data.size() < image.slicePitch)
 			{
 				return {};
 			}
 
-			for (auto i = asset->streamedPartCount & 0xF; i > 0; i--)
+			image.pixels = reinterpret_cast<std::uint8_t*>(data.data());
+			const auto is_srgb = DirectX::IsSRGB(format);
+			DirectX::ScratchImage result;
+			if (FAILED(DirectX::IsCompressed(format)
+				? DirectX::Decompress(image, is_srgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM, result)
+				: result.InitializeFromImage(image)))
+			{
+				return {};
+			}
+
+			if (!is_srgb)
+			{
+				return result;
+			}
+
+			DirectX::ScratchImage linear;
+			if (FAILED(DirectX::Convert(*result.GetImages(), DXGI_FORMAT_R8G8B8A8_UNORM, DirectX::TEX_FILTER_FORCE_NON_WIC,
+				DirectX::TEX_THRESHOLD_DEFAULT, linear)))
+			{
+				return {};
+			}
+
+			return linear;
+		}
+
+		std::optional<DirectX::ScratchImage> decode_mask(const GfxImage* asset, const std::size_t max_size)
+		{
+			const auto format = get_mask_format(asset->format);
+			if (format == DXGI_FORMAT_UNKNOWN)
+			{
+				return {};
+			}
+
+			if (!(asset->flags & IMG_FLAG_STREAMED))
+			{
+				auto data = asset->pixels.residentData ? std::string(asset->pixels.residentData, asset->totalSize) : std::string{};
+				return decode_mask_level(data, asset->width, asset->height, format);
+			}
+
+			for (auto i = asset->streams ? asset->streamedPartCount & 0xF : 0; i > 0; i--)
 			{
 				const auto& stream = asset->streams[i - 1];
 				if (stream.width > max_size || stream.height > max_size)
@@ -124,40 +169,13 @@ namespace zonetool::jup::converter::t10::gfximage
 					continue;
 				}
 
-				auto data = zonetool::jup::xpak::read(stream.key);
-				DirectX::Image image{};
-				image.width = stream.width;
-				image.height = stream.height;
-				image.format = format;
-				if (!data || FAILED(DirectX::ComputePitch(format, image.width, image.height, image.rowPitch, image.slicePitch))
-					|| data->size() < image.slicePitch)
+				if (auto data = zonetool::jup::xpak::read(stream.key))
 				{
-					continue;
+					if (auto level = decode_mask_level(*data, stream.width, stream.height, format))
+					{
+						return level;
+					}
 				}
-
-				image.pixels = reinterpret_cast<std::uint8_t*>(data->data());
-				const auto is_srgb = DirectX::IsSRGB(format);
-				DirectX::ScratchImage result;
-				if (FAILED(DirectX::IsCompressed(format)
-					? DirectX::Decompress(image, is_srgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM, result)
-					: result.InitializeFromImage(image)))
-				{
-					return {};
-				}
-
-				if (!is_srgb)
-				{
-					return result;
-				}
-
-				DirectX::ScratchImage linear;
-				if (FAILED(DirectX::Convert(*result.GetImages(), DXGI_FORMAT_R8G8B8A8_UNORM, DirectX::TEX_FILTER_FORCE_NON_WIC,
-					DirectX::TEX_THRESHOLD_DEFAULT, linear)))
-				{
-					return {};
-				}
-
-				return linear;
 			}
 
 			return {};
@@ -205,21 +223,23 @@ namespace zonetool::jup::converter::t10::gfximage
 
 		const auto& rgba = *source->GetImages();
 		DirectX::ScratchImage mask;
-		if (FAILED(mask.Initialize2D(DXGI_FORMAT_R8_UNORM, rgba.width, rgba.height, 1, 1)))
+		const auto width = std::max<std::size_t>(4, rgba.width);
+		const auto height = std::max<std::size_t>(4, rgba.height);
+		if (FAILED(mask.Initialize2D(DXGI_FORMAT_R8_UNORM, width, height, 1, 1)))
 		{
 			return false;
 		}
 
 		const auto& red = *mask.GetImages();
-		for (std::size_t y = 0; y < rgba.height; y++)
+		for (std::size_t y = 0; y < height; y++)
 		{
-			for (std::size_t x = 0; x < rgba.width; x++)
+			for (std::size_t x = 0; x < width; x++)
 			{
-				red.pixels[y * red.rowPitch + x] = rgba.pixels[y * rgba.rowPitch + x * 4 + channel];
+				red.pixels[y * red.rowPitch + x] = rgba.pixels[(y % rgba.height) * rgba.rowPitch + (x % rgba.width) * 4 + channel];
 			}
 		}
 
-		const auto level_count = std::max(1, std::bit_width(std::min(rgba.width, rgba.height)) - 2);
+		const auto level_count = std::max(1, std::bit_width(std::min(width, height)) - 2);
 		DirectX::ScratchImage levels;
 		if (level_count > 1 && FAILED(DirectX::GenerateMipMaps(red, DirectX::TEX_FILTER_BOX | DirectX::TEX_FILTER_FORCE_NON_WIC, level_count, levels)))
 		{

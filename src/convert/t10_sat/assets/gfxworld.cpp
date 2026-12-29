@@ -155,17 +155,17 @@ namespace zonetool::t10::converter::sat::gfxworld
 			result->unknown18Count = source.unknown18Count;
 			result->unknown20Count = source.unknown20Count;
 			convert_images(world->images, result->images, allocator);
-			result->outdoorLookupMatrixCount = world->outdoorLookupMatrixCount;
-			result->outdoorLookupMatrices = world->outdoorLookupMatrices;
+			result->outdoorLookupMatrixCount = world->fallbackProbeCount;
+			result->outdoorLookupMatrices = reinterpret_cast<unsigned char*>(world->fallbackProbes);
 			copy_field(result->unknown218, std::array{1u, 1u});
 
 			result->blobCount = 1;
 			result->blobs = allocator.allocate<target::GfxWorldLightsetBlob>();
 			result->blobs->lightmapEvBias = world->lightmapEvBias;
 			copy_field(result->blobs->unknown70, std::array{1u, 0u});
-			if (world->outdoorLookupMatrices && world->outdoorLookupMatrixCount)
+			if (world->fallbackProbes && world->fallbackProbeCount)
 			{
-				copy_field(result->blobs->lookupMatrix, *records<float[4][4]>(world->outdoorLookupMatrices));
+				copy_field(result->blobs->lookupMatrix, *records<float[4][4]>(world->fallbackProbes));
 			}
 
 			if (source.lightmapData.unknown0 || source.lightmapData.unknown10)

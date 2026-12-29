@@ -3,6 +3,7 @@
 #include "../include.hpp"
 #include "streaminginfo.hpp"
 #include "gfximage.hpp"
+#include "xanim.hpp"
 
 namespace zonetool::jup::converter::t10::streaminginfo
 {
@@ -35,6 +36,22 @@ namespace zonetool::jup::converter::t10::streaminginfo
 					flags[bare_hash(set.images[i]->name.value)] |= source[i];
 				}
 			}
+		}
+
+		target::AlwaysloadedTypedAssets convert_animations(const AlwaysloadedTypedAssets& source, utils::memory::allocator& allocator)
+		{
+			target::AlwaysloadedTypedAssets result{};
+			result.type = target::ASSET_TYPE_XANIMPARTS;
+			result.assets = allocator.allocate_array<void*>(source.count);
+			for (auto i = 0u; i < source.count; i++)
+			{
+				const auto* animation = static_cast<const XAnimParts*>(source.assets[i]);
+				if (animation && xanim::is_supported(animation))
+				{
+					result.assets[result.count++] = name_reference<target::XAnimParts>(animation->name.value, allocator);
+				}
+			}
+			return result;
 		}
 
 		void convert_flag_set(const AlwaysloadedFlagSet& set, target::AlwaysloadedFlagSet& converted,
@@ -106,6 +123,12 @@ namespace zonetool::jup::converter::t10::streaminginfo
 
 			for (auto i = 0u; set.typedAssets && i < set.typedAssetCount; i++)
 			{
+				if (set.typedAssets[i].type == ASSET_TYPE_XANIMPARTS)
+				{
+					typed.emplace_back(convert_animations(set.typedAssets[i], allocator));
+					continue;
+				}
+
 				ZONETOOL_WARNING("streaminginfo \"%s\": %u alwaysloaded %s assets are not converted", name.data(), set.typedAssets[i].count,
 					zonetool::jup::type_to_string(set.typedAssets[i].type));
 			}

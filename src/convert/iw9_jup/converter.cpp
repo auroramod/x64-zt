@@ -8,6 +8,7 @@ namespace zonetool::iw9::converter::jup
 	namespace
 	{
 		std::vector<std::string> csv_rows;
+		std::vector<std::string> loading_rows;
 		std::filesystem::path target_folder;
 	}
 
@@ -28,6 +29,34 @@ namespace zonetool::iw9::converter::jup
 		{
 			csv_rows.emplace_back(std::move(row));
 		}
+	}
+
+	void add_loading_asset(const std::string_view type, const std::string_view name)
+	{
+		loading_rows.emplace_back(std::format("{},{}", type, name));
+	}
+
+	void write_loading_csv(const std::string& zone_name)
+	{
+		if (loading_rows.empty())
+		{
+			return;
+		}
+
+		auto text = std::format("{},{}\n", zonetool::jup::type_to_string(zonetool::jup::ASSET_TYPE_KEY_VALUE_PAIRS), keyvaluepairs::dump_zone("load_" + zone_name));
+		for (const auto& row : loading_rows)
+		{
+			if (std::ranges::find(csv_rows, row) != csv_rows.end())
+			{
+				text += row + "\n";
+			}
+		}
+
+		filesystem::file csv("load_" + zone_name + ".csv");
+		csv.open("wb");
+		csv.write(text);
+		csv.close();
+		loading_rows.clear();
 	}
 
 	void write_csv(const std::string& zone_name)
@@ -222,6 +251,7 @@ namespace zonetool::convert::iw9_jup
 
 			skipped_types.clear();
 			zonetool::iw9::converter::jup::material::dump_control_techsets();
+			zonetool::iw9::converter::jup::write_loading_csv(zone_name);
 			zonetool::iw9::converter::jup::write_csv(zone_name);
 		}
 

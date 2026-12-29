@@ -31,7 +31,7 @@ namespace zonetool::jup::converter::t10
 			}
 			if (type == "lightdef" || type == "decalvolumematerial" || type == "physicsasset" ||
 				type == "soundbank" || type == "soundbanktransient" || type == "gradingclut" || type == "volumetriccloud" ||
-				type == "volumetricheightmap")
+				type == "volumetricheightmap" || type == "vhmdata" || type == "vtmdata")
 			{
 				return 1;
 			}
@@ -56,7 +56,7 @@ namespace zonetool::jup::converter::t10
 			{
 				return 6;
 			}
-			if (type == "glass_map" || type == "com_map" || type == "fx_map_trzone" || type == "gfx_map_trzone" ||
+			if (type == "glass_map" || type == "com_map" || type == "fx_map_trzone" || type == "gfx_map_trzone" || type == "stterrain" ||
 				type == "map_ents_trzone" || type == "dynentitylist" || type == "map_game_objects" ||
 				type == "map_fx_objects")
 			{
@@ -381,11 +381,17 @@ namespace zonetool::convert::jup_t10
 			case source::ASSET_TYPE_IMPACTTYPETOIMPACTFXTABLE:
 				target::impactfx::dump(header_as<source::ImpactTypeToImpactFxTable>(header));
 				break;
+			case source::ASSET_TYPE_HWCONFIG:
+				target::hwconfig::dump(header_as<source::HwConfig>(header));
+				break;
 			case source::ASSET_TYPE_VOLUMETRICCLOUD:
 				target::volumetriccloud::dump(header_as<source::VolumetricCloud>(header));
 				break;
 			case source::ASSET_TYPE_VOLUMETRICHEIGHTMAP:
 				target::volumetricheightmap::dump(header_as<source::VolumetricHeightmap>(header));
+				break;
+			case source::ASSET_TYPE_ST_TERRAIN:
+				target::st_terrain::dump(header_as<source::StTerrain>(header));
 				break;
 			case source::ASSET_TYPE_SURFACE_FX:
 				target::impactfx::dump(header_as<source::SurfaceFxTable>(header));
@@ -415,8 +421,10 @@ namespace zonetool::convert::jup_t10
 			zonetool::jup::converter::t10::fxworld::dump_missing_jup_effects();
 			zonetool::jup::converter::t10::mapents::dump_sound_banks();
 			zonetool::jup::converter::t10::material::dump_region_materials();
+			zonetool::jup::converter::t10::xmodel::dump_requested_models();
 			zonetool::jup::converter::t10::material::dump_missing_jup_materials();
 			zonetool::jup::converter::t10::mapinfo::dump(zone_name);
+			zonetool::jup::converter::t10::hwconfig::dump_missing_map_config(zone_name);
 			zonetool::jup::converter::t10::material::dump_missing_jup_images();
 			zonetool::jup::converter::t10::material::dump_minimap_alias(zone_name);
 			zonetool::jup::converter::t10::material::dump_donor_techsets(zone_name);

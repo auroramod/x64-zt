@@ -16,6 +16,7 @@ namespace zonetool::iw8::converter::iw9
 	namespace
 	{
 		std::vector<std::string> csv_rows;
+		std::vector<std::string> loading_rows;
 		std::filesystem::path target_folder;
 	}
 
@@ -95,6 +96,34 @@ namespace zonetool::iw8::converter::iw9
 		}
 
 		return std::string(name);
+	}
+
+	void add_loading_asset(const std::string_view type, const std::string_view name)
+	{
+		loading_rows.emplace_back(std::format("{},{}", type, name));
+	}
+
+	void write_loading_csv(const std::string& zone_name)
+	{
+		if (loading_rows.empty())
+		{
+			return;
+		}
+
+		std::string text;
+		for (const auto& row : loading_rows)
+		{
+			if (std::ranges::find(csv_rows, row) != csv_rows.end())
+			{
+				text += row + "\n";
+			}
+		}
+
+		filesystem::file csv("load_" + zone_name + ".csv");
+		csv.open("wb");
+		csv.write(text);
+		csv.close();
+		loading_rows.clear();
 	}
 
 	void write_csv(const std::string& zone_name)
@@ -379,6 +408,7 @@ namespace zonetool::convert::iw8_iw9
 				streaming_info = nullptr;
 			}
 
+			zonetool::iw8::converter::iw9::write_loading_csv(zone_name);
 			zonetool::iw8::converter::iw9::write_csv(zone_name);
 		}
 

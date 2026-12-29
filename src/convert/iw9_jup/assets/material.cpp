@@ -33,7 +33,7 @@ namespace zonetool::iw9::converter::jup::material
 			{"global_shared_mp", "global_shared_mp"},
 		};
 
-		const char* const common_zones[] = {"global", "ingame_mp", "global_shared_mp", "global_stream_mp"};
+		const char* const common_zones[] = {"global", "ingame_mp", "global_shared_mp", "global_stream_mp", "code_post_gfx"};
 
 		template <typename T>
 		struct slot_value

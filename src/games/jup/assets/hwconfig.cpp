@@ -12,9 +12,9 @@ namespace zonetool::jup
 			{
 				if (const auto string = walk.array(value.string, 1, 7))
 				{
-					if (string->hasUnknown10)
+					if (string->hasValue)
 					{
-						walk.string(string->unknown10);
+						walk.string(string->value);
 					}
 					if (string->hasUnknown18)
 					{
@@ -78,7 +78,7 @@ namespace zonetool::jup
 				{
 					for (auto j = 0u; j < node.stringCount; j++)
 					{
-						walk.string(strings[j].unknown8);
+						walk.string(strings[j].value);
 						walk.string(strings[j].unknown18);
 					}
 				}

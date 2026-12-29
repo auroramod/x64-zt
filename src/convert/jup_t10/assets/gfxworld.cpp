@@ -2,9 +2,11 @@
 
 #include "../include.hpp"
 #include "gfxworld.hpp"
+#include "st_terrain.hpp"
 #include "gfximage.hpp"
 #include "volumetriccloud.hpp"
 #include "gradinglut.hpp"
+#include "lightgrid.hpp"
 #include "material.hpp"
 #include "xsurface.hpp"
 #include "xmodel.hpp"
@@ -614,38 +616,91 @@ namespace zonetool::jup::converter::t10::gfxworld
 			std::memcpy(result.blobs[0].skySH2, source.skySH, sizeof(result.blobs[0].skySH2));
 		}
 
-		void convert_light_grid_zones(const GfxWorld* world, target::GfxWorldData& data, utils::memory::allocator& allocator)
+		const GfxWorldTransientZone* find_light_grid_zone(const GfxWorld* world)
 		{
 			if (!world->transientZoneCount || !world->transientZones[0])
 			{
-				return;
+				return nullptr;
 			}
 
-			const auto* tz = static_cast<const GfxWorldTransientZone*>(db_find_asset(
+			return static_cast<const GfxWorldTransientZone*>(db_find_asset(
 				ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE, xhash_name(world->transientZones[0]->name)));
-			if (!tz || !tz->lightGrid.chunks || !tz->lightGrid.chunks->chunkCount
-				|| !tz->lightGrid.chunks->chunks || !tz->lightGrid.chunks->chunks[0])
+		}
+
+		bool is_fallback_probe(const target::GfxWorldFallbackProbe& probe)
+		{
+			return probe.unknown36[0] == 0x3C00 && probe.unknown36[1] == 0x3C00 && !probe.unknown3A[0];
+		}
+
+		void convert_fallback_probes(const GfxWorld* world, target::GfxWorldData& data, utils::memory::allocator& allocator)
+		{
+			auto count = static_cast<int>(world->outdoorLookupMatrixCount);
+			auto* probes = copy_bytes<target::GfxWorldFallbackProbe>(world->outdoorLookupMatrices, count * sizeof(target::GfxWorldFallbackProbe), allocator);
+			if (!count || !probes || !is_fallback_probe(probes[0]))
+			{
+				const auto* zone = find_light_grid_zone(world);
+				const auto probe = zone ? lightgrid::volume_fallback_probe(zone->lightGrid.volume) : std::nullopt;
+				if (!probe)
+				{
+					ZONETOOL_WARNING("gfxworld \"%s\": no fallback probe, distant fog has no sky light", world->baseName);
+				}
+
+				count = probe ? 1 : 0;
+				probes = probe ? allocator.allocate<target::GfxWorldFallbackProbe>() : nullptr;
+				if (probe)
+				{
+					*probes = *probe;
+				}
+			}
+
+			data.fallbackProbeCount = count;
+			data.fallbackProbes = probes;
+			data.fallbackProbeCount2 = count;
+			data.fallbackProbes2 = copy_bytes<target::GfxWorldFallbackProbe>(probes, count * sizeof(target::GfxWorldFallbackProbe), allocator);
+		}
+
+		void convert_light_grid_zones(const GfxWorld* world, target::GfxWorldData& data, utils::memory::allocator& allocator)
+		{
+			const auto* tz = find_light_grid_zone(world);
+			if (!tz)
 			{
 				return;
 			}
 
-			const auto& ch = *tz->lightGrid.chunks->chunks[0];
+			std::optional<lightgrid::chunk_bounds> bounds;
+			if (const auto* chunks = tz->lightGrid.chunks; chunks && chunks->chunkCount && chunks->chunks && chunks->chunks[0])
+			{
+				const auto& chunk = *chunks->chunks[0];
+				bounds.emplace();
+				std::memcpy(bounds->min, chunk.min, sizeof(bounds->min));
+				std::memcpy(bounds->max, chunk.max, sizeof(bounds->max));
+				std::memcpy(bounds->dim, chunk.dim, sizeof(bounds->dim));
+				bounds->cell_size = chunk.dim[0] ? (chunk.max[0] - chunk.min[0]) / static_cast<float>(chunk.dim[0]) : 2048.0f;
+			}
+			else
+			{
+				bounds = lightgrid::volume_bounds(tz->lightGrid.volume);
+			}
+
+			if (!bounds)
+			{
+				return;
+			}
+
 			data.lightGridType = target::GFX_LIGHT_GRID_TYPE_GPU;
 			data.neuralLightGridAvailable = 1;
 			data.lightingZoneCount = 1;
 			data.lightingZoneBounds = allocator.allocate<target::Bounds>();
 			for (auto axis = 0u; axis < 3; axis++)
 			{
-				data.lightingZoneBounds->midPoint[axis] = (ch.min[axis] + ch.max[axis]) * 0.5f;
-				data.lightingZoneBounds->halfSize[axis] = (ch.max[axis] - ch.min[axis]) * 0.5f;
-				data.lightGridZones[0].min[axis] = ch.min[axis];
-				data.lightGridZones[0].max[axis] = ch.max[axis];
-				data.lightGridZones[0].dim[axis] = ch.dim[axis];
+				data.lightingZoneBounds->midPoint[axis] = (bounds->min[axis] + bounds->max[axis]) * 0.5f;
+				data.lightingZoneBounds->halfSize[axis] = (bounds->max[axis] - bounds->min[axis]) * 0.5f;
+				data.lightGridZones[0].min[axis] = bounds->min[axis];
+				data.lightGridZones[0].max[axis] = bounds->max[axis];
+				data.lightGridZones[0].dim[axis] = bounds->dim[axis];
 			}
 
-			data.lightGridZones[0].cellSize = ch.dim[0]
-				? (ch.max[0] - ch.min[0]) / static_cast<float>(ch.dim[0])
-				: 2048.0f;
+			data.lightGridZones[0].cellSize = bounds->cell_size;
 		}
 
 		const GfxWorldSurface* world_surfaces(const GfxWorld* world)
@@ -1482,6 +1537,30 @@ namespace zonetool::jup::converter::t10::gfxworld
 			return result;
 		}
 
+		std::vector<unsigned int> get_deform_types(const GfxWorldStaticModels& smodels)
+		{
+			constexpr std::pair<std::uint64_t, unsigned int> deform_types[]
+			{
+				{target::TECHSET_FLAG_UNKNOWN_0, target::SMODEL_SURF_EMIT_UNKNOWN_1000},
+				{target::TECHSET_FLAG_WIND, target::SMODEL_SURF_EMIT_WIND},
+				{target::TECHSET_FLAG_UNKNOWN_13, target::SMODEL_SURF_EMIT_UNKNOWN_4000},
+				{target::TECHSET_FLAG_UNKNOWN_38, target::SMODEL_SURF_EMIT_UNKNOWN_2000},
+				{target::TECHSET_FLAG_UNKNOWN_46, target::SMODEL_SURF_EMIT_UNKNOWN_8000},
+			};
+
+			std::vector<unsigned int> result(smodels.materialCount);
+			for (auto i = 0u; smodels.materials && i < smodels.materialCount; i++)
+			{
+				const auto flags = smodels.materials[i] ? material::target_techset_flags(smodels.materials[i]) : 0;
+				for (const auto& [techset_flag, emit_flag] : deform_types)
+				{
+					result[i] |= flags & techset_flag ? emit_flag : 0;
+				}
+			}
+
+			return result;
+		}
+
 		target::GfxWorldStaticModelSurfMaterial* convert_static_model_surface_materials(const GfxWorldStaticModels& smodels, utils::memory::allocator& allocator)
 		{
 			const auto source = reinterpret_cast<const GfxSModelSurfMatIndirection*>(smodels.smodelSurfMatIndirection);
@@ -1490,13 +1569,18 @@ namespace zonetool::jup::converter::t10::gfxworld
 				return nullptr;
 			}
 
+			const auto deform_types = get_deform_types(smodels);
 			const auto result = allocator.allocate_array<target::GfxWorldStaticModelSurfMaterial>(smodels.surfaceCount);
 			for (auto i = 0u; i < smodels.surfaceCount; i++)
 			{
 				result[i].smodelMaterialIndex = source[i].smodelMaterialIndex;
 				result[i].cullType = source[i].cullType | 0x80; // TODO: set in all stock T10 surfaces
 				result[i].unknown3 = (source[i].cullType & target::SMODEL_SURF_CULL_SMALL_TRIANGLE) ? 1 : 0; // TODO: stock T10 rule
-				result[i].emitType = source[i].emitType; // TODO: stock T10 has extra bits 0x200, 0x800, 0x2000, 0x4000
+				result[i].emitType = source[i].emitType & target::SMODEL_SURF_EMIT_VIEWS;
+				if (source[i].smodelMaterialIndex < deform_types.size())
+				{
+					result[i].emitType |= deform_types[source[i].smodelMaterialIndex];
+				}
 			}
 
 			return result;
@@ -1677,6 +1761,36 @@ namespace zonetool::jup::converter::t10::gfxworld
 			result.unknown54E0 = reinterpret_cast<unsigned char*>(allocator.allocate<target::GfxWorldStaticModelWind>());
 		}
 
+		void convert_clutter_collections(const GfxWorld* world, target::GfxWorldStaticModels& result, utils::memory::allocator& allocator)
+		{
+			const auto& smodels = world->smodels;
+			if (!smodels.clutterCollectionCount || !smodels.clutterCollections)
+			{
+				return;
+			}
+
+			const auto* terrain = static_cast<const StTerrain*>(db_find_asset(ASSET_TYPE_ST_TERRAIN, xhash_name(world->name)));
+			if (!terrain || !st_terrain::is_supported(terrain)) // T10 reads the clutter layers of StTerrain (0x68FEFB0)
+			{
+				ZONETOOL_WARNING("gfxworld \"%016llX\": %u clutter collections are dropped, stterrain is not converted", world->name.value, smodels.clutterCollectionCount);
+				return;
+			}
+
+			const auto* source = reinterpret_cast<const GfxClutterCollection*>(smodels.clutterCollections);
+			auto* collections = allocator.allocate_array<target::GfxClutterCollection>(smodels.clutterCollectionCount);
+			for (auto i = 0u; i < smodels.clutterCollectionCount; i++)
+			{
+				collections[i].maxInstanceCount = source[i].maxInstanceCount;
+				collections[i].smodelCollectionIndex = source[i].smodelCollectionIndex;
+				collections[i].clutterLayerIndex = source[i].clutterLayerIndex;
+				collections[i].clutterEntryIndex = source[i].clutterEntryIndex;
+			}
+
+			result.clutterCollectionCount = smodels.clutterCollectionCount;
+			result.clutterCollections = reinterpret_cast<unsigned char*>(collections);
+			result.unknown108 = copy_bytes<unsigned char>(smodels.clutterCollectionGPUData, smodels.clutterCollectionCount * sizeof(GfxClutterCollectionGPUData), allocator);
+		}
+
 		void convert_static_models(const GfxWorld* world, target::GfxWorldStaticModels& result, utils::memory::allocator& allocator)
 		{
 			const auto& smodels = world->smodels;
@@ -1685,10 +1799,11 @@ namespace zonetool::jup::converter::t10::gfxworld
 			result.modelCount = smodels.modelCount;
 			result.collectionCount = smodels.collectionCount;
 			result.instanceCount = smodels.instanceCount;
-			result.clutterCollectionCount = smodels.clutterCollectionCount;
 			result.unknown18Count = smodels.lmapTransformsCount;
 			result.materialCount = smodels.materialCount;
 			result.unknown20Size = (smodels.materialCount + 3) & ~3u;
+
+			convert_clutter_collections(world, result, allocator);
 
 			result.surfaces = copy_bytes<unsigned int>(smodels.surfaces, smodels.surfaceCount * sizeof(unsigned int), allocator);
 
@@ -1707,7 +1822,6 @@ namespace zonetool::jup::converter::t10::gfxworld
 				}
 			}
 
-			result.clutterCollections = copy_bytes<unsigned char>(smodels.clutterCollections, smodels.clutterCollectionCount * sizeof(GfxClutterCollection), allocator);
 			result.collections = convert_static_model_collections(world, allocator);
 			result.instanceFlags = copy_bytes<unsigned char>(smodels.instanceFlags, smodels.instanceCount, allocator); // TODO: JUP values 11, 13, 15 and 17 are not in stock T10
 			result.collectionBounds = copy_bytes<unsigned char>(smodels.collectionBounds, smodels.collectionCount * sizeof(Bounds), allocator);
@@ -1725,7 +1839,6 @@ namespace zonetool::jup::converter::t10::gfxworld
 			result.smodelInstanceData = copy_bytes<unsigned char>(smodels.smodelInstanceData, smodels.instanceCount * sizeof(GfxSModelInstanceData), allocator);
 			result.unknownE8 = copy_bytes<unsigned char>(smodels.lmapTransforms, smodels.lmapTransformsCount * 0xA, allocator);
 			result.smodelSurfData = copy_bytes<unsigned char>(smodels.smodelSurfData, smodels.surfaceCount * sizeof(GfxBaseSModelSurfData), allocator);
-			result.unknown108 = copy_bytes<unsigned char>(smodels.clutterCollectionGPUData, smodels.clutterCollectionCount * sizeof(GfxClutterCollectionGPUData), allocator);
 			result.smodelExpansionData = convert_static_model_expansion(smodels, allocator);
 			result.smodelSurfMatIndirection = convert_static_model_surface_materials(smodels, allocator);
 			result.unknown148 = result.unknown20Size ? allocator.allocate_array<unsigned char>(result.unknown20Size) : nullptr;
@@ -1735,11 +1848,12 @@ namespace zonetool::jup::converter::t10::gfxworld
 
 			const auto surface_materials = reinterpret_cast<const GfxSModelSurfMatIndirection*>(smodels.smodelSurfMatIndirection);
 			const auto opaque_count = surface_materials ? leading_opaque_material_count(surface_materials, smodels.surfaceCount, smodels.materialCount) : 0u;
-			result.unknown48 = opaque_count; // TODO: material group counts, no reader found
-			result.unknown4C = opaque_count;
-			result.unknown54 = smodels.materialCount;
-			result.unknown5C = smodels.materialCount;
-			result.unknown64 = smodels.materialCount;
+			auto& ranges = result.materialRanges; // TODO: no reader found, only the opaque range is filled
+			ranges[target::GFX_STATIC_MODEL_MATERIAL_RANGE_OPAQUE] = {0, opaque_count};
+			ranges[target::GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_1] = {opaque_count, 0};
+			ranges[target::GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_2] = {smodels.materialCount, 0};
+			ranges[target::GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_3] = {opaque_count, 0};
+			ranges[target::GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_4] = {smodels.materialCount, 0};
 		}
 
 		void convert_decal_volumes(const GfxWorldUnknown2580& source, target::GfxWorldDecalVolumes& result, utils::memory::allocator& allocator)
@@ -1837,10 +1951,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 
 			convert_sky_illumination(asset->unknown640, data->images, allocator);
 
-			data->outdoorLookupMatrixCount = static_cast<int>(asset->outdoorLookupMatrixCount);
-			data->outdoorLookupMatrices = copy_bytes<unsigned char>(asset->outdoorLookupMatrices, asset->outdoorLookupMatrixCount * 0x40, allocator);
-			data->outdoorLookupMatrixCount2 = static_cast<int>(asset->outdoorLookupMatrixCount);
-			data->outdoorLookupMatrices2 = copy_bytes<unsigned char>(asset->outdoorLookupMatrices, asset->outdoorLookupMatrixCount * 0x40, allocator);
+			convert_fallback_probes(asset, *data, allocator);
 
 			convert_light_grid_zones(asset, *data, allocator);
 
@@ -2154,7 +2265,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 			if (source.chunks && source.chunks->chunkCount && source.chunks->chunks)
 			{
 				const auto list = allocator.allocate<target::GfxLightGridChunkList>();
-				std::memcpy(list->unknown0, source.chunks->unknown0, sizeof(list->unknown0));
+				std::memcpy(list, source.chunks->unknown0, sizeof(source.chunks->unknown0));
 				list->chunks = allocator.allocate_array<target::GfxLightGridChunk*>(source.chunks->chunkCount);
 				for (auto i = 0u; i < source.chunks->chunkCount; i++)
 				{
@@ -2171,6 +2282,10 @@ namespace zonetool::jup::converter::t10::gfxworld
 				}
 
 				result.chunks = list->chunkCount ? list : nullptr;
+			}
+			else
+			{
+				result.chunks = lightgrid::convert_volume(source.volume, zone_name, allocator);
 			}
 
 			if (source.unknown18 && source.unknown18Count)

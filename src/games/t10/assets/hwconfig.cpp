@@ -12,9 +12,9 @@ namespace zonetool::t10
 			{
 				if (const auto string = walk.array(value.string, 1, 7))
 				{
-					if (string->hasUnknown8) // sub_287CF60
+					if (string->hasValue) // sub_287CF60
 					{
-						walk.keyed_string(string->unknown8);
+						walk.keyed_string(string->value);
 					}
 					if (string->hasUnknown10)
 					{
@@ -78,7 +78,7 @@ namespace zonetool::t10
 				{
 					for (auto j = 0u; j < node.stringCount; j++)
 					{
-						walk.keyed_string(strings[j].unknown8);
+						walk.keyed_string(strings[j].value);
 						walk.keyed_string(strings[j].unknown10);
 					}
 				}
