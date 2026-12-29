@@ -4054,7 +4054,7 @@ ps_output ps_main(ps_input input)
 		bool set_decal_state(target::GfxStateBits& state)
 		{
 			if ((state.depthStencilRasterizerBits & target::GFX_RASTERIZER_OFFSET_MASK) == target::GFX_RASTERIZER_OFFSET_SHADOW
-				|| (state.blendBits & target::GFX_BLEND_NO_COLOR_WRITE) != 0)
+				|| (state.blendBits & target::GFX_BLEND_NO_COLOR_WRITE) == target::GFX_BLEND_NO_COLOR_WRITE)
 			{
 				return false;
 			}

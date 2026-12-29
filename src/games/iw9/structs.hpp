@@ -1397,6 +1397,7 @@ namespace zonetool::iw9
 		SURF_FLAG_REACTIVE_MOTION = 0x4,
 		SURF_FLAG_LIGHTMAP_COORDS = 0x8,
 		SURF_FLAG_SUBDIV = 0x10,
+		SURF_FLAG_SELF_VISIBILITY = 0x20,
 		SURF_FLAG_TENSION = 0x20,
 		SURF_FLAG_SECONDUV = 0x40,
 		SURF_FLAG_UNKNOWN_80 = 0x80,
@@ -1495,7 +1496,7 @@ namespace zonetool::iw9
 		unsigned int sharedTangentFrameDataOffset;
 		unsigned int sharedIndexDataOffset;
 		unsigned int sharedTriClusterDataOffset;
-		unsigned int unknown50;
+		unsigned int sharedSelfVisibilityDataOffset;
 		unsigned int sharedColorDataOffset;
 		unsigned int sharedSecondUVDataOffset;
 		unsigned int sharedNormalTransformDataOffset;
@@ -1512,6 +1513,7 @@ namespace zonetool::iw9
 		XSurfaceUnknownC8* unknownC8;
 	}; assert_sizeof(XSurface, 0xD0);
 	assert_offsetof(XSurface, xyzScale, 0x38);
+	assert_offsetof(XSurface, sharedSelfVisibilityDataOffset, 0x50);
 	assert_offsetof(XSurface, sharedLmapCoordsDataOffset, 0x60);
 	assert_offsetof(XSurface, shared, 0x70);
 	assert_offsetof(XSurface, surfBounds, 0xA8);

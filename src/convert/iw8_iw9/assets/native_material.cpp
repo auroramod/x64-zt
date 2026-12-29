@@ -181,7 +181,7 @@ namespace zonetool::iw8::converter::iw9::material
 				const auto spliced = program != programs.end();
 				const auto apply_decal = decal
 					&& (source->stateBits.depthStencilRasterizerBits & target::GFX_RASTERIZER_OFFSET_MASK) != target::GFX_RASTERIZER_OFFSET_SHADOW
-					&& (source->stateBits.blendBits & target::GFX_BLEND_NO_COLOR_WRITE) == 0;
+					&& (source->stateBits.blendBits & target::GFX_BLEND_NO_COLOR_WRITE) != target::GFX_BLEND_NO_COLOR_WRITE;
 				const std::pair<target::XAssetType, const void*> stages[] =
 				{
 					{target::ASSET_TYPE_VERTEXSHADER, source->vertexShader},

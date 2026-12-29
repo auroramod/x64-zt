@@ -679,7 +679,7 @@ ps_output ps_main(ps_input input)
 			auto*& technique = techset->maskedTechniques[i];
 			if (!technique
 				|| (technique->stateBits.depthStencilRasterizerBits & target::GFX_RASTERIZER_OFFSET_MASK) == target::GFX_RASTERIZER_OFFSET_SHADOW
-				|| (technique->stateBits.blendBits & target::GFX_BLEND_NO_COLOR_WRITE) != 0)
+				|| (technique->stateBits.blendBits & target::GFX_BLEND_NO_COLOR_WRITE) == target::GFX_BLEND_NO_COLOR_WRITE)
 			{
 				continue;
 			}

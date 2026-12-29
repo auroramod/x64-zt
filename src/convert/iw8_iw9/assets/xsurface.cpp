@@ -221,7 +221,7 @@ namespace zonetool::iw8::converter::iw9::xsurface
 				const auto& surface = asset->surfs[i];
 				skinned |= !has_blend_verts(surface) && (surface.blendVertSize || (surface.flags & SURF_FLAG_SKINNED));
 				subdiv |= surface.subdiv || surface.subdivLevelCount || (surface.flags & SURF_FLAG_SUBDIV);
-				dropped_flags |= surface.flags & (SURF_FLAG_REACTIVE_MOTION | SURF_FLAG_TENSION | SURF_FLAG_SELF_VISIBILITY |
+				dropped_flags |= surface.flags & (SURF_FLAG_REACTIVE_MOTION | SURF_FLAG_TENSION |
 					SURF_FLAG_MAYHEM_CUSTOM_CHANNELS | SURF_FLAG_MAYHEM_SELFVIS);
 			}
 
@@ -288,16 +288,33 @@ namespace zonetool::iw8::converter::iw9::xsurface
 			std::vector<std::uint64_t> positions(surface.vertCount);
 			std::vector<std::uint32_t> tex_coords(surface.vertCount);
 			std::vector<std::uint32_t> tangent_frames(surface.vertCount);
+			std::vector<std::uint32_t> self_visibility;
+			const auto has_self_visibility = (surface.flags & SURF_FLAG_SELF_VISIBILITY) != 0;
+			if (has_self_visibility)
+			{
+				self_visibility.resize(surface.vertCount);
+			}
+
 			for (auto i = 0; i < surface.vertCount; i++)
 			{
 				positions[i] = verts[i].xyz;
 				tex_coords[i] = verts[i].texCoord;
 				tangent_frames[i] = verts[i].tangentFrame;
+				if (has_self_visibility)
+				{
+					self_visibility[i] = verts[i].selfVisibility;
+				}
 			}
 
 			result->sharedXyzDataOffset = append(data, positions.data(), positions.size());
 			result->sharedTexCoordDataOffset = append(data, tex_coords.data(), tex_coords.size());
 			result->sharedTangentFrameDataOffset = append(data, tangent_frames.data(), tangent_frames.size());
+
+			if (has_self_visibility && std::ranges::any_of(self_visibility, [](const std::uint32_t value) { return value != 0; }))
+			{
+				result->flags |= target::SURF_FLAG_SELF_VISIBILITY;
+				result->sharedSelfVisibilityDataOffset = append(data, self_visibility.data(), self_visibility.size());
+			}
 
 			std::vector<target::XSurfaceTriCluster> clusters;
 			std::vector<std::size_t> cluster_offsets;
@@ -394,7 +411,7 @@ namespace zonetool::iw8::converter::iw9::xsurface
 			result->sharedTangentFrameDataOffset = 0xFFFFFFFF;
 			result->sharedIndexDataOffset = 0xFFFFFFFF;
 			result->sharedTriClusterDataOffset = 0xFFFFFFFF;
-			result->unknown50 = 0xFFFFFFFF;
+			result->sharedSelfVisibilityDataOffset = 0xFFFFFFFF;
 			result->sharedColorDataOffset = 0xFFFFFFFF;
 			result->sharedSecondUVDataOffset = 0xFFFFFFFF;
 			result->sharedNormalTransformDataOffset = 0xFFFFFFFF;
