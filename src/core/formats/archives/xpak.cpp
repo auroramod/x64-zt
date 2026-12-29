@@ -74,6 +74,11 @@ namespace zonetool::xpak
 				return this->stream_.is_open();
 			}
 
+			void throw_on_failure()
+			{
+				this->stream_.exceptions(std::ios::failbit | std::ios::badbit);
+			}
+
 			bool has_room(const std::size_t size)
 			{
 				return this->index_.empty() || align(this->position(), 0x80) + size <= 0x40000000;
@@ -166,6 +171,7 @@ namespace zonetool::xpak
 					return false;
 				}
 
+				xsub->throw_on_failure();
 				records.emplace_back(xsub_record{id, settings.xsub_flags, number});
 			}
 
@@ -186,6 +192,8 @@ namespace zonetool::xpak
 			return false;
 		}
 
+		stream.exceptions(std::ios::failbit | std::ios::badbit);
+
 		auto header = make_header(XPAK_FILE_LOCAL, settings.version, records.front().id);
 		header.xsubIndexBits = 9;
 		header.xsubCount = static_cast<std::uint32_t>(records.size());
@@ -199,6 +207,7 @@ namespace zonetool::xpak
 		fill_to(stream, 0x8000);
 		write_index(stream, header, index);
 		finish_file(stream, header);
+		stream.close();
 
 		ZONETOOL_INFO("xpak \"%s\" written with %zu entries in %zu xsub files", name.data(), index.size(), records.size());
 		return true;

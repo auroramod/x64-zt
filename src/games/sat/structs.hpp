@@ -1771,6 +1771,25 @@ namespace zonetool::sat
 		unsigned __int64 padding : 10;
 	}; assert_sizeof(XPakEntryInfo, 0x20);
 
+	enum XPakFileType : unsigned int
+	{
+		XPAK_FILE_CACHE = 0x1,
+		XPAK_FILE_LOCAL = 0x2,
+		XPAK_FILE_CDN = 0x4,
+	};
+
+#pragma pack(push, 4)
+	struct XPakIndexEntry
+	{
+		unsigned __int64 key;
+		unsigned int compressed : 1;
+		unsigned int storedSize : 30;
+		unsigned int unknown8 : 1;
+		unsigned int location;
+		unsigned int size;
+	}; assert_sizeof(XPakIndexEntry, 0x14);
+#pragma pack(pop)
+
 	enum XSubBlockType : unsigned char
 	{
 		XSUB_BLOCK_OODLE = 0x6,
@@ -6598,10 +6617,20 @@ namespace zonetool::sat
 		std::uint64_t unknown8;
 		void* shader;
 		GfxShaderLoadDef loadDef;
-		unsigned int unknown28;
+		unsigned int programHash;
 		unsigned int bytecodeSize;
-		char unknown30[0x40];
+		std::uint64_t passMask[5];
+		std::uint64_t constantBufferMask;
+		std::uint64_t resourceMask;
+		std::uint64_t unorderedAccessMask;
 	}; assert_sizeof(MaterialShader, 0x70);
+	assert_offsetof(MaterialShader, passMask, 0x30);
+
+	enum MaterialShaderStage
+	{
+		MATERIAL_SHADER_VERTEX,
+		MATERIAL_SHADER_PIXEL,
+	};
 
 	struct MaterialTechnique
 	{
@@ -6628,6 +6657,15 @@ namespace zonetool::sat
 	{
 		TECHSET_FLAG_WIND = 0x2,
 		TECHSET_FLAG_ALPHA_TEST = 0x20,
+		TECHSET_FLAG_UNKNOWN43 = 0x80000000000, // SAT only
+		TECHSET_FLAG_UNKNOWN47 = 0x800000000000, // SAT only
+	};
+
+	enum MaterialTechniqueSlot : std::uint32_t
+	{
+		TECHNIQUE_SLOT_LIT = 18,
+		TECHNIQUE_SLOT_LIT_1 = 119,
+		TECHNIQUE_SLOT_LIT_2 = 220,
 	};
 
 	struct MaterialTechniqueSet
@@ -6637,7 +6675,7 @@ namespace zonetool::sat
 		std::uint64_t unknown10;
 		TechniqueMask techniqueMask;
 		MaterialTechnique** maskedTechniques;
-		std::uint64_t unknown48;
+		std::uint64_t vertexType;
 	}; assert_sizeof(MaterialTechniqueSet, 0x50);
 
 	struct MaterialTextureDef

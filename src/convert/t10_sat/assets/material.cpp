@@ -1,57 +1,63 @@
 #include <std_include.hpp>
 #include "material.hpp"
+#include "native_material.hpp"
 #include "techset_catalog.hpp"
 #include "techset_features.hpp"
 
 namespace zonetool::t10::converter::sat::material
 {
+	std::optional<unsigned char> convert_texture_slot(const unsigned int slot)
+	{
+		if (slot >= 0x52)
+		{
+			return static_cast<unsigned char>(0x47 + (slot - 0x52) / 0x0E * 0x10 + (slot - 0x52) % 0x0E);
+		}
+
+		if (slot >= 0x3F && slot <= 0x4E)
+		{
+			return static_cast<unsigned char>(slot - 0x0B);
+		}
+
+		if (slot > 0x33)
+		{
+			return {};
+		}
+
+		return static_cast<unsigned char>(slot >= 0x17 ? slot + 1 : slot);
+	}
+
+	std::optional<unsigned char> convert_constant_slot(const unsigned int slot)
+	{
+		if (slot >= 0x67)
+		{
+			return static_cast<unsigned char>(0x5A + (slot - 0x67) / 0x0A * 0x0B + (slot - 0x67) % 0x0A);
+		}
+
+		if (slot >= 0x5A && slot <= 0x63)
+		{
+			return static_cast<unsigned char>(slot - 0x14);
+		}
+
+		if (slot >= 0x3E && slot <= 0x42)
+		{
+			return static_cast<unsigned char>(slot + 3);
+		}
+
+		if (slot >= 0x2D && slot <= 0x3D)
+		{
+			return static_cast<unsigned char>(slot + 1);
+		}
+
+		return slot <= 0x25 ? std::optional(static_cast<unsigned char>(slot)) : std::nullopt;
+	}
+
+	bool is_same_constant(const unsigned int slot)
+	{
+		return slot != 0x08 && slot != 0x41 && (slot < 0x67 || (slot - 0x67) % 0x0A);
+	}
+
 	namespace
 	{
-		std::optional<unsigned char> convert_texture_slot(const unsigned int slot)
-		{
-			if (slot >= 0x52)
-			{
-				return static_cast<unsigned char>(0x47 + (slot - 0x52) / 0x0E * 0x10 + (slot - 0x52) % 0x0E);
-			}
-
-			if (slot >= 0x3F && slot <= 0x4E)
-			{
-				return static_cast<unsigned char>(slot - 0x0B);
-			}
-
-			if (slot > 0x33)
-			{
-				return {};
-			}
-
-			return static_cast<unsigned char>(slot >= 0x17 ? slot + 1 : slot);
-		}
-
-		std::optional<unsigned char> convert_constant_slot(const unsigned int slot)
-		{
-			if (slot >= 0x67)
-			{
-				return static_cast<unsigned char>(0x5A + (slot - 0x67) / 0x0A * 0x0B + (slot - 0x67) % 0x0A);
-			}
-
-			if (slot >= 0x5A && slot <= 0x63)
-			{
-				return static_cast<unsigned char>(slot - 0x14);
-			}
-
-			if (slot >= 0x3E && slot <= 0x42)
-			{
-				return static_cast<unsigned char>(slot + 3);
-			}
-
-			if (slot >= 0x2D && slot <= 0x3D)
-			{
-				return static_cast<unsigned char>(slot + 1);
-			}
-
-			return slot <= 0x25 ? std::optional(static_cast<unsigned char>(slot)) : std::nullopt;
-		}
-
 		material_constant convert_global_flags(const material_constant& source)
 		{
 			const auto bits = source[1] | static_cast<std::uint64_t>(source[2]) << 32;
@@ -72,6 +78,19 @@ namespace zonetool::t10::converter::sat::material
 			return {static_cast<unsigned int>(result), static_cast<unsigned int>(result >> 32), source[2], source[3]};
 		}
 
+		unsigned int convert_layer_type(const unsigned int type)
+		{
+			switch (type)
+			{
+			case 37:
+				return 8;
+			case 41:
+				return 10;
+			default:
+				return type;
+			}
+		}
+
 		material_constant convert_constant(const unsigned int slot, const material_constant& source, const bool world_blend)
 		{
 			if (slot == 0x08)
@@ -82,6 +101,11 @@ namespace zonetool::t10::converter::sat::material
 			if (slot == 0x41)
 			{
 				return {source[0], source[1], std::bit_cast<unsigned int>(1.0f), std::bit_cast<unsigned int>(1.0f)};
+			}
+
+			if (slot >= 0x67 && (slot - 0x67) % 0x0A == 7)
+			{
+				return {source[0], source[1], source[2], convert_layer_type(source[3])};
 			}
 
 			return slot >= 0x67 && !((slot - 0x67) % 0x0A) ? convert_layer_flags(source, (slot - 0x67) / 0x0A, world_blend) : source;
@@ -267,6 +291,24 @@ namespace zonetool::t10::converter::sat::material
 			match(values.constants, &layout[0], &layout[6], 0x5A, 0x0B, get_neutral_constant);
 		}
 
+		void add_routed_values(material_slots& values, const material_slots& source, const native_shaders::native_techset& techset)
+		{
+			const auto add = [](auto& slots, const auto& source_slots, const native_shaders::slot_map& route, const auto& convert_slot)
+			{
+				for (const auto& [from, to] : route)
+				{
+					const auto value = source_slots.find(from);
+					if (convert_slot(from) != to && value != source_slots.end())
+					{
+						slots[to] = value->second;
+					}
+				}
+			};
+
+			add(values.textures, source.textures, techset.route.textures, convert_texture_slot);
+			add(values.constants, source.constants, techset.route.constants, convert_constant_slot);
+		}
+
 		template <typename Key, typename Value>
 		unsigned char add_unique(std::vector<Key>& keys, std::vector<Value>& table, const Key& key, const Value& value)
 		{
@@ -364,7 +406,7 @@ namespace zonetool::t10::converter::sat::material
 		}
 	}
 
-	target::Material convert(Material* asset, const techset_catalog::techset* techset, utils::memory::allocator& allocator)
+	target::Material convert(Material* asset, const techset_catalog::techset* techset, utils::memory::allocator& allocator, const native_shaders::native_techset* native)
 	{
 		target::Material result{};
 		copy_field(result.name, asset->name);
@@ -394,6 +436,11 @@ namespace zonetool::t10::converter::sat::material
 				match_layout(values, techset->layout, asset->bufferLayout.layerCount, allocator);
 			}
 
+			if (native)
+			{
+				add_routed_values(values, source_values, *native);
+			}
+
 			write_textures(values, result, allocator);
 			write_constants(values, result, allocator);
 			write_buffer_layout(values, result, allocator);
@@ -410,6 +457,17 @@ namespace zonetool::t10::converter::sat::material
 		auto result = convert(asset, nullptr, allocator);
 		if (asset->techniqueSet && result.bufferLayout)
 		{
+			const auto* native = techset_catalog::has_twin(*asset, result) ? nullptr : native_shaders::find_native_techset(*asset, result);
+			if (native)
+			{
+				auto techset = techset_catalog::get_techset(native->donor);
+				techset.layout = native->layout;
+				result = convert(asset, &techset, allocator, native);
+				result.techniqueSet = name_reference<target::MaterialTechniqueSet>(target::xhash(native->name).value, allocator);
+				dump_target<target::material>(target::ASSET_TYPE_MATERIAL, &result);
+				return;
+			}
+
 			log_removed_slots(*asset);
 			if (const auto techset = techset_catalog::find_techset(*asset, result))
 			{

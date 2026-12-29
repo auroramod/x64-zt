@@ -20,6 +20,7 @@ namespace zonetool::t10::converter::sat
 	const std::string& map_name();
 
 	void add_csv_row(target::XAssetType type, std::string_view name);
+	void add_csv_dependency(target::XAssetType type, std::string_view name, std::string_view required_name);
 
 	template <typename T, typename S>
 	T* same_layout(S* source)

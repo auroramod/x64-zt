@@ -12,6 +12,7 @@
 #include "xmodel.hpp"
 
 #include <cmath>
+#include <numeric>
 #include <zlib.h>
 
 #include <formats/archives/xpak.hpp>
@@ -616,15 +617,102 @@ namespace zonetool::jup::converter::t10::gfxworld
 			std::memcpy(result.blobs[0].skySH2, source.skySH, sizeof(result.blobs[0].skySH2));
 		}
 
-		const GfxWorldTransientZone* find_light_grid_zone(const GfxWorld* world)
+		std::vector<const GfxWorldTransientZone*> find_transient_zones(const GfxWorld* world)
 		{
-			if (!world->transientZoneCount || !world->transientZones[0])
+			std::vector<const GfxWorldTransientZone*> result;
+			for (auto i = 0u; i < world->transientZoneCount && i < std::size(world->transientZones); i++)
 			{
-				return nullptr;
+				if (!world->transientZones[i])
+				{
+					continue;
+				}
+
+				if (const auto* zone = static_cast<const GfxWorldTransientZone*>(db_find_asset(
+					ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE, xhash_name(world->transientZones[i]->name))))
+				{
+					result.push_back(zone);
+				}
+			}
+			return result;
+		}
+
+		std::optional<target::GfxWorldFallbackProbe> find_volume_fallback_probe(const GfxWorld* world)
+		{
+			for (const auto* zone : find_transient_zones(world))
+			{
+				if (const auto probe = lightgrid::volume_fallback_probe(zone->lightGrid.volume))
+				{
+					return probe;
+				}
+			}
+			return {};
+		}
+
+		std::vector<lightgrid::chunk_bounds> find_light_grid_bounds(const GfxWorld* world)
+		{
+			std::vector<lightgrid::chunk_bounds> result;
+			for (const auto* zone : find_transient_zones(world))
+			{
+				const auto* chunks = zone->lightGrid.chunks;
+				if (!chunks || !chunks->chunkCount || !chunks->chunks)
+				{
+					if (const auto bounds = lightgrid::volume_bounds(zone->lightGrid.volume))
+					{
+						result.push_back(*bounds);
+					}
+					continue;
+				}
+
+				for (auto i = 0u; i < chunks->chunkCount; i++)
+				{
+					if (!chunks->chunks[i])
+					{
+						continue;
+					}
+
+					const auto& chunk = *chunks->chunks[i];
+					auto& bounds = result.emplace_back();
+					std::memcpy(bounds.min, chunk.min, sizeof(bounds.min));
+					std::memcpy(bounds.max, chunk.max, sizeof(bounds.max));
+					std::memcpy(bounds.dim, chunk.dim, sizeof(bounds.dim));
+					bounds.cell_size = chunk.dim[0] ? (chunk.max[0] - chunk.min[0]) / static_cast<float>(chunk.dim[0]) : 2048.0f;
+				}
+			}
+			return result;
+		}
+
+		std::optional<lightgrid::chunk_bounds> merge_light_grid_bounds(const std::vector<lightgrid::chunk_bounds>& zones)
+		{
+			if (zones.empty())
+			{
+				return {};
 			}
 
-			return static_cast<const GfxWorldTransientZone*>(db_find_asset(
-				ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE, xhash_name(world->transientZones[0]->name)));
+			auto result = zones.front();
+			if (zones.size() == 1)
+			{
+				return result;
+			}
+
+			for (const auto& zone : zones)
+			{
+				if (zone.cell_size != result.cell_size)
+				{
+					ZONETOOL_WARNING("gfxworld: light grid cell sizes %g and %g differ", zone.cell_size, result.cell_size);
+				}
+
+				for (auto axis = 0u; axis < 3; axis++)
+				{
+					result.min[axis] = std::min(result.min[axis], zone.min[axis]);
+					result.max[axis] = std::max(result.max[axis], zone.max[axis]);
+				}
+			}
+
+			for (auto axis = 0u; axis < 3; axis++)
+			{
+				result.dim[axis] = static_cast<unsigned int>(std::lround((result.max[axis] - result.min[axis]) / result.cell_size));
+			}
+			return result;
 		}
 
 		bool is_fallback_probe(const target::GfxWorldFallbackProbe& probe)
@@ -638,8 +726,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 			auto* probes = copy_bytes<target::GfxWorldFallbackProbe>(world->outdoorLookupMatrices, count * sizeof(target::GfxWorldFallbackProbe), allocator);
 			if (!count || !probes || !is_fallback_probe(probes[0]))
 			{
-				const auto* zone = find_light_grid_zone(world);
-				const auto probe = zone ? lightgrid::volume_fallback_probe(zone->lightGrid.volume) : std::nullopt;
+				const auto probe = find_volume_fallback_probe(world);
 				if (!probe)
 				{
 					ZONETOOL_WARNING("gfxworld \"%s\": no fallback probe, distant fog has no sky light", world->baseName);
@@ -661,33 +748,14 @@ namespace zonetool::jup::converter::t10::gfxworld
 
 		void convert_light_grid_zones(const GfxWorld* world, target::GfxWorldData& data, utils::memory::allocator& allocator)
 		{
-			const auto* tz = find_light_grid_zone(world);
-			if (!tz)
-			{
-				return;
-			}
-
-			std::optional<lightgrid::chunk_bounds> bounds;
-			if (const auto* chunks = tz->lightGrid.chunks; chunks && chunks->chunkCount && chunks->chunks && chunks->chunks[0])
-			{
-				const auto& chunk = *chunks->chunks[0];
-				bounds.emplace();
-				std::memcpy(bounds->min, chunk.min, sizeof(bounds->min));
-				std::memcpy(bounds->max, chunk.max, sizeof(bounds->max));
-				std::memcpy(bounds->dim, chunk.dim, sizeof(bounds->dim));
-				bounds->cell_size = chunk.dim[0] ? (chunk.max[0] - chunk.min[0]) / static_cast<float>(chunk.dim[0]) : 2048.0f;
-			}
-			else
-			{
-				bounds = lightgrid::volume_bounds(tz->lightGrid.volume);
-			}
-
+			const auto bounds = merge_light_grid_bounds(find_light_grid_bounds(world));
 			if (!bounds)
 			{
 				return;
 			}
 
-			data.lightGridType = target::GFX_LIGHT_GRID_TYPE_GPU;
+			const auto multiple_chunks = world->unknown1618[0] == target::GFX_LIGHT_GRID_TYPE_GPU_CHUNKS;
+			data.lightGridType = multiple_chunks ? target::GFX_LIGHT_GRID_TYPE_GPU_CHUNKS : target::GFX_LIGHT_GRID_TYPE_GPU;
 			data.neuralLightGridAvailable = 1;
 			data.lightingZoneCount = 1;
 			data.lightingZoneBounds = allocator.allocate<target::Bounds>();
@@ -738,6 +806,11 @@ namespace zonetool::jup::converter::t10::gfxworld
 		std::optional<packed_draw_verts> pack_draw_verts(const GfxWorld* world, const unsigned int zone_index, const GfxWorldTransientZone* zone)
 		{
 			const auto& verts = zone->drawVerts;
+			if (!verts.unknown20Count)
+			{
+				return packed_draw_verts{};
+			}
+
 			const auto infos = world_surfaces(world);
 			const auto zones = world_surface_zones(world);
 			const auto clusters = reinterpret_cast<const XSurfaceTriCluster*>(verts.unknown20);
@@ -872,7 +945,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 				{
 					converted.packedIndexOffset = packed_info->offset;
 				}
-				else if (info.clusterCount)
+				else if (info.clusterCount && world->transientZones[info.transientZone])
 				{
 					ZONETOOL_WARNING("gfxworld: surface %u has no repacked indices", i);
 				}
@@ -1127,17 +1200,25 @@ namespace zonetool::jup::converter::t10::gfxworld
 
 		unsigned int convert_probe_image_indirection(const unsigned int value)
 		{
-			if ((value >> 20) != 0xFFF)
-			{
-				ZONETOOL_WARNING("gfxworld: reflection probe image indirection 0x%X has an unknown form", value);
-				return value;
-			}
-
-			return (0xFFFu << 16) | (value & 0xFFFFF);
+			return ((value >> 20) << 16) | (value & 0xFFFFF);
 		}
 
 		void convert_probe_volumes(const GfxWorldReflectionProbes& source, target::GfxWorldReflectionProbes& result, utils::memory::allocator& allocator)
 		{
+			if (source.unknown70 && source.unknown68)
+			{
+				result.volumeCount = source.unknown68;
+				result.volumes = allocator.allocate_array<target::GfxWorldProbeVolume>(source.unknown68);
+				for (auto i = 0u; i < source.unknown68; i++)
+				{
+					const auto& volume = source.unknown70[i];
+					result.volumes[i].count = volume.unknown0;
+					result.volumes[i].probes = copy_bytes<target::GfxWorldProbeVolumeProbe>(volume.unknown8,
+						volume.unknown0 * sizeof(target::GfxWorldProbeVolumeProbe), allocator);
+				}
+				return;
+			}
+
 			if (!source.unknown60 || !source.unknown58)
 			{
 				return;
@@ -1211,16 +1292,220 @@ namespace zonetool::jup::converter::t10::gfxworld
 			result.unknown5C = 4000.0f; // TODO: stock T10 value (4 of 4 maps)
 			result.unknown60 = 6000.0f;
 			result.unknown64 = 31500.0f;
-			result.unknown68 = 0x100;
+			result.transientImages = source.transientImages;
+			result.unknown69 = true;
+		}
 
-			if (source.unknown68)
+		std::uint64_t stream_key(const unsigned int size, const unsigned int flags)
+		{
+			return static_cast<std::uint64_t>(size) | (static_cast<std::uint64_t>(flags) << 32);
+		}
+
+		bool dump_stream(const std::uint64_t key, const std::string& owner)
+		{
+			const auto blob = zonetool::jup::xpak::read(key);
+			if (!blob)
 			{
-				ZONETOOL_WARNING("gfxworld: %u probe volumes are not converted", source.unknown68);
+				ZONETOOL_WARNING("%s: stream %016llX is not on disk", owner.data(), key);
+				return false;
 			}
+
+			const auto path = filesystem::get_dump_path() + zonetool::xpak::get_entry_name(key);
+			if (!utils::io::write_file(path, *blob))
+			{
+				ZONETOOL_WARNING("%s: cannot write stream \"%s\"", owner.data(), path.data());
+				return false;
+			}
+			return true;
+		}
+
+		target::GfxTransientReflectionProbes* convert_transient_reflection_probes(const GfxTransientReflectionProbes& source, const std::string& zone_name, utils::memory::allocator& allocator)
+		{
+			const auto result = allocator.allocate<target::GfxTransientReflectionProbes>();
+			result->probeCount = source.probeCount;
+			result->unknown2 = source.unknown2;
+			result->instances = copy_array(source.instances, source.probeCount, allocator);
+			if (source.probes && source.probeCount)
+			{
+				const auto* records = reinterpret_cast<const target::GfxReflectionProbeRecord*>(source.probes);
+				result->probes = allocator.allocate_array<target::GfxTransientReflectionProbe>(source.probeCount);
+				for (auto i = 0u; i < source.probeCount; i++)
+				{
+					std::memcpy(result->probes[i].unknown0, &records[i], sizeof(result->probes[i].unknown0));
+					result->probes[i].unknownF8 = 300.0f; // TODO: stock T10 value (144 of 144 probes)
+				}
+			}
+
+			if (!source.buckets || !source.bucketCount)
+			{
+				return result;
+			}
+
+			result->bucketCount = source.bucketCount;
+			result->buckets = allocator.allocate_array<target::GfxReflectionProbeBucket>(source.bucketCount);
+			for (auto i = 0u; i < source.bucketCount; i++)
+			{
+				const auto& bucket = source.buckets[i];
+				auto& converted = result->buckets[i];
+				static_assert(sizeof(converted) == sizeof(bucket));
+				std::memcpy(&converted, &bucket, sizeof(converted));
+				converted.pixels = nullptr;
+				converted.format = 0x31; // stock value
+				if (bucket.flags & 0x80000000u)
+				{
+					converted.pixels = copy_array(bucket.pixels, bucket.size, allocator);
+				}
+				else
+				{
+					dump_stream(stream_key(bucket.size, bucket.flags), "gfxworldtransientzone \"" + zone_name + "\"");
+				}
+			}
+			return result;
+		}
+
+		target::Bounds make_bounds(const float (&mins)[3], const float (&maxs)[3])
+		{
+			target::Bounds result{};
+			for (auto axis = 0u; axis < 3; axis++)
+			{
+				result.midPoint[axis] = (mins[axis] + maxs[axis]) * 0.5f;
+				result.halfSize[axis] = (maxs[axis] - mins[axis]) * 0.5f;
+			}
+			return result;
+		}
+
+		target::Bounds* make_umbra_tile_bounds(const target::GfxWorldUmbraData& data, utils::memory::allocator& allocator)
+		{
+			constexpr auto outer_tiles = 8u;
+			constexpr auto tiles_per_side = 16u;
+			const auto tile_size = static_cast<float>(data.tileSize);
+			const auto grid_half_size = tile_size * tiles_per_side * 0.5f;
+
+			float world_mins[3] = {-grid_half_size, -grid_half_size, 0.0f};
+			float world_maxs[3] = {grid_half_size, grid_half_size, 0.0f};
+			for (auto i = 0u; i < data.boundsCount; i++)
+			{
+				for (auto axis = 0u; axis < 3; axis++)
+				{
+					world_mins[axis] = std::min(world_mins[axis], data.bounds[i].midPoint[axis] - data.bounds[i].halfSize[axis]);
+					world_maxs[axis] = std::max(world_maxs[axis], data.bounds[i].midPoint[axis] + data.bounds[i].halfSize[axis]);
+				}
+			}
+
+			const float edges_x[4] = {world_mins[0], -grid_half_size, grid_half_size, world_maxs[0]};
+			const float edges_y[4] = {world_mins[1], -grid_half_size, grid_half_size, world_maxs[1]};
+			const auto result = allocator.allocate_array<target::Bounds>(static_cast<std::size_t>(data.tileCount));
+			for (auto i = 0u; i < outer_tiles; i++)
+			{
+				const auto cell = i < 4 ? i : i + 1; // the grid is the middle cell
+				const auto x = cell % 3;
+				const auto y = cell / 3;
+				result[i] = make_bounds({edges_x[x], edges_y[y], world_mins[2]}, {edges_x[x + 1], edges_y[y + 1], world_maxs[2]});
+			}
+
+			for (auto i = 0u; i < tiles_per_side * tiles_per_side; i++)
+			{
+				const auto x = static_cast<float>(i % tiles_per_side) * tile_size - grid_half_size;
+				const auto y = static_cast<float>(i / tiles_per_side) * tile_size - grid_half_size;
+				result[outer_tiles + i] = make_bounds({x, y, world_mins[2]}, {x + tile_size, y + tile_size, world_maxs[2]});
+			}
+			return result;
+		}
+
+		target::GfxWorldUmbraData* convert_umbra_data(const GfxWorldUnknown2398& source, const unsigned int tome_count, utils::memory::allocator& allocator)
+		{
+			const auto* objects = reinterpret_cast<const unsigned int*>(source.unknown8);
+			const auto* object_bounds = reinterpret_cast<const unsigned short*>(source.unknown10);
+			const auto object_count = source.unknown0;
+			if (!objects || !object_bounds || !object_count || tome_count != std::size(source.unknown28))
+			{
+				ZONETOOL_WARNING("gfxworld: umbra tiles with %u tomes and %u objects are not converted", tome_count, object_count);
+				return nullptr;
+			}
+
+			std::vector<unsigned short> order(object_count);
+			std::iota(order.begin(), order.end(), static_cast<unsigned short>(0));
+			std::ranges::stable_sort(order, {}, [&](const unsigned short index)
+			{
+				return objects[index];
+			});
+
+			const auto result = allocator.allocate<target::GfxWorldUmbraData>();
+			result->objectCount = object_count;
+			result->objects = allocator.allocate_array<unsigned int>(object_count);
+			result->objectBounds = allocator.allocate_array<unsigned short>(object_count);
+			std::vector<unsigned short> remap(object_count);
+			unsigned short type_counts[std::size(result->typeEnds)]{};
+			for (unsigned short i = 0; i < object_count; i++)
+			{
+				const auto object = objects[order[i]];
+				result->objects[i] = object;
+				result->objectBounds[i] = object_bounds[order[i]];
+				remap[order[i]] = i;
+				if (const auto type = object >> 28; type < std::size(type_counts))
+				{
+					type_counts[type]++;
+				}
+			}
+
+			unsigned short type_end{};
+			for (auto i = 0u; i < std::size(type_counts); i++)
+			{
+				type_end = static_cast<unsigned short>(type_end + type_counts[i]);
+				result->typeEnds[i] = type_end;
+			}
+
+			result->boundsCount = source.unknown18;
+			result->bounds = copy_bytes<target::Bounds>(source.unknown20, source.unknown18 * sizeof(target::Bounds), allocator);
+			result->objectBitCount = object_count;
+			result->objectBitsCount = (object_count + 31u) / 32u;
+			result->objectBits = allocator.allocate_array<unsigned int>(result->objectBitsCount);
+			std::memcpy(&result->tileSize, source.unknown10A8, sizeof(result->tileSize));
+			result->tileCount = tome_count;
+			result->tileBounds = make_umbra_tile_bounds(*result, allocator);
+
+			for (auto i = 0u; i < std::size(source.unknown28); i++)
+			{
+				const auto& list = source.unknown28[i];
+				auto& converted = result->tileObjects[i];
+				converted.count = list.unknown0;
+				converted.indices = copy_bytes<unsigned short>(list.unknown8, list.unknown0 * sizeof(unsigned short), allocator);
+				for (auto j = 0u; converted.indices && j < converted.count; j++)
+				{
+					converted.indices[j] = remap.at(converted.indices[j]);
+				}
+				std::sort(converted.indices, converted.indices + (converted.indices ? converted.count : 0));
+			}
+
+			const auto gates = allocator.allocate<target::GfxWorldUmbraGates>();
+			result->gates = gates;
+			gates->unknown30Count = type_counts[0]; // sub_69A1750
+			gates->unknown34Count = type_counts[1];
+			gates->unknown38Count = type_counts[4];
+			gates->unknown3CCount = type_counts[5];
+			gates->unknown40Count = type_counts[3];
+			gates->unknown44Count = type_counts[6];
+			gates->unknown0 = allocator.allocate_array<unsigned int>(gates->unknown30Count);
+			gates->unknown8 = allocator.allocate_array<unsigned short>(gates->unknown34Count);
+			gates->unknown10 = allocator.allocate_array<unsigned short>(gates->unknown38Count);
+			gates->unknown18 = allocator.allocate_array<unsigned int>(gates->unknown3CCount);
+			gates->unknown20 = allocator.allocate_array<unsigned int>(gates->unknown40Count);
+			gates->unknown28 = allocator.allocate_array<unsigned int>(gates->unknown44Count);
+			return result;
 		}
 
 		void convert_umbra(const GfxWorldUmbra& umbra, target::GfxWorldUmbra& result, utils::memory::allocator& allocator)
 		{
+			if (umbra.gateCount)
+			{
+				ZONETOOL_WARNING("gfxworld: %u umbra gates are not converted", umbra.gateCount);
+			}
+
+			if (umbra.unknown20)
+			{
+				result.data = convert_umbra_data(*umbra.unknown20, umbra.tomeCount, allocator);
+			}
+
 			if (!umbra.tomes || !umbra.tomeCount)
 			{
 				return;
@@ -1244,23 +1529,9 @@ namespace zonetool::jup::converter::t10::gfxworld
 				return;
 			}
 
-			const auto key = static_cast<std::uint64_t>(source.size) | (static_cast<std::uint64_t>(source.flags) << 32);
-			if (!key)
+			const auto key = stream_key(source.size, source.flags);
+			if (!key || !dump_stream(key, "gfxworld \"" + world_name + "\""))
 			{
-				return;
-			}
-
-			const auto blob = zonetool::jup::xpak::read(key);
-			if (!blob)
-			{
-				ZONETOOL_WARNING("gfxworld \"%s\": stream tree blob %016llX is not on disk", world_name.data(), key);
-				return;
-			}
-
-			const auto path = filesystem::get_dump_path() + zonetool::xpak::get_entry_name(key);
-			if (!utils::io::write_file(path, *blob))
-			{
-				ZONETOOL_WARNING("gfxworld \"%s\": cannot write stream tree blob \"%s\"", world_name.data(), path.data());
 				return;
 			}
 
@@ -1327,7 +1598,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 				return;
 			}
 
-			const auto source_key = static_cast<std::uint64_t>(source.size) | (static_cast<std::uint64_t>(source.flags) << 32);
+			const auto source_key = stream_key(source.size, source.flags);
 			if (!source_key)
 			{
 				return;
@@ -1492,7 +1763,10 @@ namespace zonetool::jup::converter::t10::gfxworld
 			const auto result = allocator.allocate_array<target::GfxWorldStaticModelIndirection>(smodels.instanceCount);
 			for (auto i = 0u; i < smodels.instanceCount; i++)
 			{
-				std::memcpy(&result[i].indirection, &source[i], sizeof(result[i].indirection));
+				auto& indirection = result[i].indirection;
+				indirection.lightingInstance = std::min(source[i].lightingInstanceIndirection, 0x1FFFFFu);
+				indirection.splineInstance = source[i].splinedModelInstanceIndex;
+				indirection.transientZone = source[i].worldTransient;
 				result[i].unknown8 = 0xFFFF0000; // TODO: stock T10 value (99.9% of instances)
 			}
 
@@ -1622,6 +1896,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 				to.surfaceIndex = rescale(from.surfaceIndex, 0xFFFF, 0xFFFFF);
 				to.lodDistance = from.lodDistance;
 				to.unknown4 = from.unknown4;
+				to.segmentCount = from.unknown4_14 & ~1u; // TODO: count for each cluster
 				to.unknown4_23 = from.unknown4_22;
 				to.unknown4_26 = from.unknown4_22 >> 3;
 				to.transformIndex = from.transformIndex;
@@ -1739,11 +2014,6 @@ namespace zonetool::jup::converter::t10::gfxworld
 			if (!smodels.palettes || !smodels.paletteCount)
 			{
 				return;
-			}
-
-			if (smodels.runtimeQueue1Count > 1)
-			{
-				ZONETOOL_WARNING("gfxworld \"%s\": %u spline clusters have no segment count", xhash_name(world->name).data(), smodels.runtimeQueue1Count); // TODO: segment count
 			}
 
 			result.paletteCount = smodels.paletteCount;
@@ -1903,6 +2173,37 @@ namespace zonetool::jup::converter::t10::gfxworld
 			}
 		}
 
+		void convert_compressed_sun_shadow(const GfxWorldUnknown5690& source, target::GfxWorldUnknownAD90& result, utils::memory::allocator& allocator)
+		{
+			if (!source.unknown0 || !source.unknown10)
+			{
+				return;
+			}
+
+			result.unknown10Size = source.unknown0;
+			result.unknown4Count = source.unknown4;
+			result.unknown8Count = source.unknown8;
+			result.unknownCCount = source.unknownC;
+			result.unknown10 = copy_bytes<unsigned char>(source.unknown10, source.unknown0, allocator);
+			result.unknown68 = copy_bytes<unsigned int>(source.unknown58, source.unknown4 * sizeof(unsigned int), allocator);
+			result.unknown70 = copy_bytes<unsigned int>(source.unknown60, source.unknown8 * sizeof(unsigned int), allocator);
+			result.unknown78 = copy_bytes<unsigned char>(source.unknown68, source.unknownC * 0xCull, allocator);
+
+			const auto& from = source.info;
+			auto& to = result.unknown18;
+			std::memcpy(&to.bounds, &from.bounds, sizeof(to.bounds));
+			to.unknown1C = from.texelSize;
+			to.flags = (from.flags & (target::COMPRESSED_SUN_SHADOW_ENABLED | target::COMPRESSED_SUN_SHADOW_STREAMED))
+				| target::COMPRESSED_SUN_SHADOW_UNKNOWN_8;
+			std::memcpy(to.sunDirection, from.sunDirection, sizeof(to.sunDirection));
+			to.resolution = from.resolution;
+			to.tileCountPerSide = from.tileCountPerSide;
+			to.texelSize = from.texelSize;
+			std::memcpy(to.origin, from.origin, sizeof(to.origin));
+			to.streamPoolSizeMb = from.streamPoolSizeMb;
+			to.streamPoolOffsetMb = from.streamPoolOffsetMb;
+		}
+
 		void convert_static_shadow_casters(const GfxWorldUnknown13A0& source, target::GfxWorldUnknown6480& result, utils::memory::allocator& allocator)
 		{
 			result.unknown20Count = source.unknown0;
@@ -1964,6 +2265,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 			convert_dpvs_counts(asset->dpvs, *data);
 			convert_umbra(asset->umbra, data->umbra, allocator);
 			convert_static_shadow_casters(asset->unknown13A0, data->unknown6480, allocator);
+			convert_compressed_sun_shadow(asset->unknown4710, data->unknownAD90, allocator);
 
 			const auto world_name = xhash_name(asset->name);
 			convert_shaders(asset->unknown1400, data->shaders, world_name, allocator);
@@ -2127,12 +2429,25 @@ namespace zonetool::jup::converter::t10::gfxworld
 			return result;
 		}
 
-		target::GfxLightGridChunk* convert_light_grid_chunk(const GfxLightGridChunk* source, const std::string& zone_name, utils::memory::allocator& allocator)
+		std::string read_buffer(const CompressedBuffer& buffer)
 		{
-			if (!source || !source->buffer.blocks || !source->buffer.data || !source->probeData)
+			if (buffer.data)
+			{
+				return {buffer.data, buffer.size};
+			}
+
+			const auto key = stream_key(buffer.size, buffer.flags);
+			return key ? zonetool::jup::xpak::read(key).value_or(std::string{}) : std::string{};
+		}
+
+		target::GfxLightGridChunk* convert_light_grid_chunk(const GfxLightGridChunk* source, const unsigned int zone_index, const std::string& zone_name, utils::memory::allocator& allocator)
+		{
+			if (!source || !source->buffer.blocks || !source->probeData)
 			{
 				return nullptr;
 			}
+
+			const auto source_data = read_buffer(source->buffer);
 
 			const auto source_page_count = source->buffer.blockInfo >> 7;
 			if (source_page_count < 9)
@@ -2150,6 +2465,15 @@ namespace zonetool::jup::converter::t10::gfxworld
 				return nullptr;
 			}
 
+			for (auto i = 0u; i < 9; i++)
+			{
+				if (static_cast<std::size_t>(src_pages[i].offset) + static_cast<std::size_t>(src_pages[i].stride) * src_pages[i].count > source_data.size())
+				{
+					ZONETOOL_WARNING("gfxworldtransientzone \"%s\": light grid page %u is outside of the data (%zu bytes)", zone_name.data(), i, source_data.size());
+					return nullptr;
+				}
+			}
+
 			const auto result = allocator.allocate<target::GfxLightGridChunk>();
 			std::memcpy(result->min, source->min, sizeof(result->min));
 			std::memcpy(result->max, source->max, sizeof(result->max));
@@ -2162,6 +2486,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 			result->leafCount = source->leafCount;
 			result->probeCount = source->probeCount;
 			result->brickCount = source->brickCount;
+			result->unknown70[0] = zone_index;
 
 			constexpr std::array<unsigned int, 8> page_types = {
 				0x1000800u, 0x1000800u, 0x1000800u, 0x1000800u,
@@ -2193,8 +2518,8 @@ namespace zonetool::jup::converter::t10::gfxworld
 			const auto total_size = (offset + 31u) & ~31u;
 			const auto blob_data = allocator.allocate_array<unsigned char>(total_size);
 
-			const auto* source_nodes = reinterpret_cast<const target::GfxLightGridTopLevelNode*>(source->buffer.data + src_pages[0].offset);
-			const auto* source_roots = reinterpret_cast<const unsigned int*>(source->buffer.data + src_pages[1].offset);
+			const auto* source_nodes = reinterpret_cast<const target::GfxLightGridTopLevelNode*>(source_data.data() + src_pages[0].offset);
+			const auto* source_roots = reinterpret_cast<const unsigned int*>(source_data.data() + src_pages[1].offset);
 			auto* nodes = reinterpret_cast<target::GfxLightGridTopLevelNode*>(blob_data + pages[0].offset);
 			auto* roots = reinterpret_cast<unsigned int*>(blob_data + pages[1].offset);
 			auto root_count = 0u;
@@ -2223,7 +2548,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 				const auto byte_count = static_cast<std::size_t>(strides[dst_idx]) * counts[dst_idx];
 				if (byte_count)
 				{
-					std::memcpy(blob_data + pages[dst_idx].offset, source->buffer.data + src_pages[src_idx].offset, byte_count);
+					std::memcpy(blob_data + pages[dst_idx].offset, source_data.data() + src_pages[src_idx].offset, byte_count);
 				}
 			}
 
@@ -2244,7 +2569,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 
 			const auto sub_size = (source->probeCount * 32u + 31u) & ~31u;
 			const auto sub_data = allocator.allocate_array<unsigned char>(sub_size);
-			const auto* src_bricks = reinterpret_cast<const std::uint32_t*>(source->buffer.data + src_pages[7].offset);
+			const auto* src_bricks = reinterpret_cast<const std::uint32_t*>(source_data.data() + src_pages[7].offset);
 			for (auto k = 0u; k < source->probeCount; k++)
 			{
 				std::memcpy(sub_data + k * 32, source->probeData + k * 32, 28);
@@ -2260,7 +2585,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 			return result;
 		}
 
-		void convert_light_grid(const GfxTransientLightGrid& source, target::GfxTransientLightGrid& result, const std::string& zone_name, utils::memory::allocator& allocator)
+		void convert_light_grid(const GfxTransientLightGrid& source, target::GfxTransientLightGrid& result, const unsigned int zone_index, const std::string& zone_name, utils::memory::allocator& allocator)
 		{
 			if (source.chunks && source.chunks->chunkCount && source.chunks->chunks)
 			{
@@ -2269,7 +2594,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 				list->chunks = allocator.allocate_array<target::GfxLightGridChunk*>(source.chunks->chunkCount);
 				for (auto i = 0u; i < source.chunks->chunkCount; i++)
 				{
-					if (auto* chunk = convert_light_grid_chunk(source.chunks->chunks[i], zone_name, allocator))
+					if (auto* chunk = convert_light_grid_chunk(source.chunks->chunks[i], zone_index, zone_name, allocator))
 					{
 						list->chunks[list->chunkCount++] = chunk;
 					}
@@ -2390,6 +2715,39 @@ namespace zonetool::jup::converter::t10::gfxworld
 			return result;
 		}
 
+		void convert_transient_unknown_e8(const GfxTransientUnknownE8& source, target::GfxWorldTransientZone& result, utils::memory::allocator& allocator)
+		{
+			std::memcpy(result.unknown118, source.unknown0, sizeof(result.unknown118));
+			result.unknown130Count = source.unknown18Count;
+			result.unknown130 = copy_array(source.unknown18, source.unknown18Count * 0x34ull, allocator);
+			result.unknown138Count = source.unknown20Count;
+			result.unknown138 = copy_bytes<std::uint64_t>(source.unknown20, source.unknown20Count * sizeof(std::uint64_t), allocator);
+			std::memcpy(result.unknown140Count, source.unknown28Count, sizeof(result.unknown140Count));
+			result.unknown140 = copy_array(source.unknown28, (static_cast<std::size_t>(source.unknown28Count[0]) + source.unknown28Count[1]) * 0x18, allocator);
+			std::memcpy(result.unknown158, source.unknown40, sizeof(result.unknown158));
+		}
+
+		void convert_transient_unknown_138(const GfxTransientUnknown138& source, target::GfxTransientUnknown168& result, utils::memory::allocator& allocator)
+		{
+			result.unknown0Count = source.unknown0Count;
+			result.unknown0 = copy_array(source.unknown0, source.unknown0Count, allocator);
+			result.unknown8Count = source.unknown8Count;
+			result.unknown8 = copy_array(source.unknown8, source.unknown8Count, allocator);
+			result.unknown10Count = source.unknown10Count;
+			result.unknown18 = copy_array(source.unknown18, source.unknown10Count, allocator);
+			std::memcpy(result.unknown2C, source.unknown2C, sizeof(result.unknown2C));
+			if (source.unknown10 && source.unknown10Count)
+			{
+				const auto points = reinterpret_cast<const vec3_t*>(source.unknown10);
+				const auto bounds = allocator.allocate_array<target::Bounds>(source.unknown10Count);
+				for (auto i = 0u; i < source.unknown10Count; i++)
+				{
+					std::memcpy(bounds[i].midPoint, points[i], sizeof(bounds[i].midPoint));
+				}
+				result.unknown10 = reinterpret_cast<char*>(bounds);
+			}
+		}
+
 		target::GfxWorldTransientZone* convert(const GfxWorldTransientZone* asset, utils::memory::allocator& allocator)
 		{
 			const auto result = allocator.allocate<target::GfxWorldTransientZone>();
@@ -2406,9 +2764,11 @@ namespace zonetool::jup::converter::t10::gfxworld
 			}
 
 			std::memcpy(&result->worldKey, world->unknown10 + 8, sizeof(result->worldKey));
+			result->zoneOffset = *zone_index;
 
 			const auto& source = asset->drawVerts;
 			auto& verts = result->drawVerts;
+			verts.unknownC = *zone_index;
 			verts.posDataSize = source.posDataSize;
 			verts.posData = copy_array(source.posData, (source.posDataSize + 3) & ~3u, allocator);
 			verts.indexCount = source.indexCount;
@@ -2420,7 +2780,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 
 			const auto zone_name = xhash_name(asset->name);
 			result->tempLightmapData = convert_lightmaps(asset->tempLightmapData, zone_name, allocator);
-			convert_light_grid(asset->lightGrid, result->lightGrid, zone_name, allocator);
+			convert_light_grid(asset->lightGrid, result->lightGrid, *zone_index, zone_name, allocator);
 			result->decalVolumes = convert_transient_decal_volumes(asset->decalVolumes, allocator);
 			result->unknownC8 = convert_transient_unknown_c8(asset->unknown98, allocator);
 			result->unknownD0 = convert_transient_unknown_d0(asset->unknownA0, allocator);
@@ -2435,13 +2795,21 @@ namespace zonetool::jup::converter::t10::gfxworld
 				}
 			}
 
+			std::memcpy(result->unknownDC, asset->unknownC0, sizeof(result->unknownDC));
+			convert_transient_unknown_e8(asset->unknownF8, *result, allocator);
+			convert_transient_unknown_138(asset->unknown148, result->unknown168, allocator);
+
 			const GfxImage* images[] = {asset->image, asset->unknownF0};
 			for (auto i = 0u; i < std::size(images); i++)
 			{
 				result->images[i] = images[i] ? name_reference<target::GfxImage>(images[i]->name.value, allocator) : nullptr;
 			}
 
-			if (*zone_index == 0)
+			if (asset->reflectionProbes)
+			{
+				result->reflectionProbes = convert_transient_reflection_probes(*asset->reflectionProbes, zone_name, allocator);
+			}
+			else if (*zone_index == 0)
 			{
 				result->reflectionProbes = convert_transient_reflection_probes(world->reflectionProbes, allocator);
 			}
@@ -2471,5 +2839,23 @@ namespace zonetool::jup::converter::t10::gfxworld
 		target::gfx_world_transient_zone::dump(converted);
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE),
 			target::get_asset_name(target::ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE, converted));
+	}
+
+	void dump(GfxUmbraTome* asset)
+	{
+		target::GfxUmbraTome converted{};
+		converted.name.value = asset->name.value;
+		converted.data.data = asset->data.data;
+		converted.data.size = asset->data.size;
+		converted.data.flags = asset->data.flags;
+
+		const auto name = target::get_asset_name(target::ASSET_TYPE_GFXUMBRATOME, &converted);
+		if (const auto key = stream_key(asset->data.size, asset->data.flags); key && !(asset->data.flags & 0x80000000u))
+		{
+			dump_stream(key, std::format("gfxumbratome \"{}\"", name));
+		}
+
+		target::gfx_umbra_tome::dump(&converted);
+		add_csv_row(target::type_to_string(target::ASSET_TYPE_GFXUMBRATOME), name);
 	}
 }

@@ -384,7 +384,7 @@ namespace zonetool::iw6::converter::iw7::h1_stage
 		void add_source_assets() // the stage runs in the scope of the H1 assets
 		{
 			source_assets = db_create();
-			for (const auto type : {ASSET_TYPE_MATERIAL, ASSET_TYPE_TECHNIQUE_SET, ASSET_TYPE_VERTEXSHADER, ASSET_TYPE_PIXELSHADER, ASSET_TYPE_VERTEXDECL, ASSET_TYPE_IMAGE, ASSET_TYPE_GFXWORLD, ASSET_TYPE_SOUND, ASSET_TYPE_RAWFILE})
+			for (const auto type : {ASSET_TYPE_MATERIAL, ASSET_TYPE_TECHNIQUE_SET, ASSET_TYPE_VERTEXSHADER, ASSET_TYPE_DOMAINSHADER, ASSET_TYPE_PIXELSHADER, ASSET_TYPE_VERTEXDECL, ASSET_TYPE_IMAGE, ASSET_TYPE_GFXWORLD, ASSET_TYPE_SOUND, ASSET_TYPE_RAWFILE})
 			{
 				db_enum_assets(type, [&](void* header)
 				{

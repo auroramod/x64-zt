@@ -148,7 +148,7 @@ namespace zonetool::jup::converter::t10::xmodel
 			}
 			else if (physics->physicsAsset)
 			{
-				result->physicsAsset = name_reference<target::PhysicsAsset>(physics->physicsAsset->name.value, allocator);
+				result->physicsAsset = physics::reference(physics->physicsAsset, allocator);
 			}
 
 			if (physics->physicsFXShape)
@@ -158,7 +158,7 @@ namespace zonetool::jup::converter::t10::xmodel
 
 			if (physics->detailCollision)
 			{
-				result->detailCollision = name_reference<target::XModelDetailCollision>(physics->detailCollision->name.value, allocator);
+				result->detailCollision = physics::reference(physics->detailCollision, allocator);
 			}
 
 			if (physics->physicsBoneGraph || physics->numClothAssets || physics->unknown30)

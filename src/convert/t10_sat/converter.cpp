@@ -1,12 +1,14 @@
 #include <std_include.hpp>
 #include "converter.hpp"
 
+#include <io/game_files.hpp>
+#include <utils/string.hpp>
+
 namespace zonetool::t10::converter::sat
 {
 	namespace
 	{
-		std::vector<std::pair<target::XAssetType, std::string>> csv_rows;
-		std::unordered_set<std::string> csv_row_names;
+		csv_table csv_rows;
 		std::filesystem::path target_folder;
 		std::string current_map;
 
@@ -26,7 +28,7 @@ namespace zonetool::t10::converter::sat
 			target::ASSET_TYPE_VHMDATA, target::ASSET_TYPE_VTMDATA, target::ASSET_TYPE_DECAL_VOLUME_MATERIAL,
 			target::ASSET_TYPE_DECAL_VOLUME_MASK, target::ASSET_TYPE_VOLUMETRICHEIGHTMAP, target::ASSET_TYPE_EDGE_LIST,
 			target::ASSET_TYPE_CURVE, target::ASSET_TYPE_VOLUMETRICCLOUD, target::ASSET_TYPE_CALLOUTMARKERPING,
-			target::ASSET_TYPE_SNDMODIFIER, target::ASSET_TYPE_HWCONFIG, target::ASSET_TYPE_MOVIE, target::ASSET_TYPE_MATERIAL,
+			target::ASSET_TYPE_SNDMODIFIER, target::ASSET_TYPE_HWCONFIG, target::ASSET_TYPE_MOVIE, target::ASSET_TYPE_TECHNIQUE_SET, target::ASSET_TYPE_MATERIAL,
 			target::ASSET_TYPE_FXWORLD_TRANSIENT_ZONE, target::ASSET_TYPE_ST_TERRAIN, target::ASSET_TYPE_AI_EVENTLIST,
 			target::ASSET_TYPE_SOUNDEVENT, target::ASSET_TYPE_SNDASSET, target::ASSET_TYPE_GFXUMBRATOME,
 			target::ASSET_TYPE_MATERIALANIMATIONPARAMS, target::ASSET_TYPE_MATERIALSFXTABLE, target::ASSET_TYPE_PHYSICS_FX_SHAPE,
@@ -66,15 +68,62 @@ namespace zonetool::t10::converter::sat
 			return position != stock_type_order.end() ? position : std::ranges::find(stock_type_order, target::ASSET_TYPE_XMODEL);
 		}
 
+		std::string make_csv_row(const target::XAssetType type, const std::string_view name)
+		{
+			return std::format("{},{}", target::type_to_string(type), name);
+		}
+
+		void sort_dependencies(csv_table& table)
+		{
+			std::unordered_map<std::string, std::size_t> positions;
+			for (std::size_t i = 0; i < table.rows.size(); i++)
+			{
+				positions.emplace(table.rows[i].second, i);
+			}
+
+			std::vector<std::pair<target::XAssetType, std::string>> sorted;
+			std::vector<bool> visited(table.rows.size());
+			const std::function<void(std::size_t)> visit = [&](const std::size_t index)
+			{
+				if (visited[index])
+				{
+					return;
+				}
+
+				visited[index] = true;
+				const auto& row = table.rows[index];
+				if (const auto required = table.dependencies.find(row.second); required != table.dependencies.end())
+				{
+					for (const auto& required_row : required->second)
+					{
+						if (const auto position = positions.find(required_row); position != positions.end())
+						{
+							visit(position->second);
+						}
+					}
+				}
+
+				sorted.push_back(row);
+			};
+
+			for (std::size_t i = 0; i < table.rows.size(); i++)
+			{
+				visit(i);
+			}
+
+			table.rows = std::move(sorted);
+		}
+
 		void write_csv(const std::string& zone_name)
 		{
-			std::ranges::stable_sort(csv_rows, {}, [](const auto& row)
+			std::ranges::stable_sort(csv_rows.rows, {}, [](const auto& row)
 			{
 				return type_position(row.first);
 			});
+			sort_dependencies(csv_rows);
 
 			std::string text;
-			for (const auto& [type, row] : csv_rows)
+			for (const auto& [type, row] : csv_rows.rows)
 			{
 				text += row + "\n";
 			}
@@ -83,8 +132,7 @@ namespace zonetool::t10::converter::sat
 			file.open("wb");
 			file.write(text);
 			file.close();
-			csv_rows.clear();
-			csv_row_names.clear();
+			csv_rows = {};
 		}
 	}
 
@@ -100,10 +148,15 @@ namespace zonetool::t10::converter::sat
 
 	void add_csv_row(const target::XAssetType type, const std::string_view name)
 	{
-		if (auto row = std::format("{},{}", target::type_to_string(type), name); csv_row_names.emplace(row).second)
+		if (auto row = make_csv_row(type, name); csv_rows.names.emplace(row).second)
 		{
-			csv_rows.emplace_back(type, std::move(row));
+			csv_rows.rows.emplace_back(type, std::move(row));
 		}
+	}
+
+	void add_csv_dependency(const target::XAssetType type, const std::string_view name, const std::string_view required_name)
+	{
+		csv_rows.dependencies[make_csv_row(type, name)].emplace_back(make_csv_row(type, required_name));
 	}
 }
 
@@ -173,18 +226,116 @@ namespace zonetool::convert::t10_sat
 			dump_empty<target::vtm_data, target::VtmData>(source::ASSET_TYPE_VTMDATA, target::ASSET_TYPE_VTMDATA, zone_name);
 			dump_empty<target::vhm_data, target::VHMData>(source::ASSET_TYPE_VHMDATA, target::ASSET_TYPE_VHMDATA, zone_name);
 			dump_empty<target::world_event_data, target::WorldEventData>(source::ASSET_TYPE_WORLD_EVENT_DATA, target::ASSET_TYPE_WORLD_EVENT_DATA, zone_name);
-			converters::navmesh::dump_missing(zone_name);
+		}
+
+		bool dump_zone(const std::string& zone_name, const std::int32_t required_type)
+		{
+			const auto path = game_files::find_zone(zone_name);
+			if (!path)
+			{
+				return false;
+			}
+
+			const auto db = db_create();
+			db_scope _(*db);
+			const auto zone = zonetool::t10::load_zone(*path);
+			auto has_required_type = false;
+			for (const auto& asset : zone->assets)
+			{
+				if (!asset.referenced && asset.header && asset.type != zonetool::t10::ASSET_TYPE_KEY_VALUE_PAIRS)
+				{
+					has_required_type |= asset.type == required_type;
+					dump_asset(asset.type, asset.header);
+				}
+			}
+
+			converters::shared_assets::dump_missing(zone_name, dump_asset);
+			return has_required_type;
+		}
+
+		void dump_server_zone(const std::string& map)
+		{
+			const auto zone_name = "srv_" + map;
+			converters::misc::dump_zone_packs(zone_name, {});
+			if (!dump_zone(zone_name, zonetool::t10::ASSET_TYPE_NAVMESH))
+			{
+				converters::navmesh::dump_missing(map);
+			}
+
+			converters::level_script::dump(map);
+			converters::write_csv(zone_name);
+		}
+
+		void dump_language_zones(const std::string& map)
+		{
+			for (const std::string prefix : {"eng_", "ens_"})
+			{
+				converters::misc::dump_zone_packs(prefix + map, prefix);
+				converters::write_csv(prefix + map);
+			}
+		}
+
+		converters::csv_table dump_loading_zone(const std::string& map)
+		{
+			converters::mapinfo::dump_map(map, dump_asset);
+			auto result = converters::csv_rows;
+			converters::misc::dump_zone_packs("load_" + map, {});
+			converters::write_csv("load_" + map);
+			return result;
+		}
+
+		void write_region_zones(const std::string& map, const converters::csv_table& assets, const std::string& techset_rows)
+		{
+			for (const std::string prefix : {"ww_", "jp_"})
+			{
+				converters::csv_rows = assets;
+				for (const auto& row : utils::string::split(techset_rows, '\n'))
+				{
+					if (!row.empty())
+					{
+						converters::csv_rows.rows.emplace_back(zonetool::sat::ASSET_TYPE_TECHNIQUE_SET, row);
+					}
+				}
+
+				converters::misc::dump_zone_packs(prefix + map, prefix);
+				converters::write_csv(prefix + map);
+			}
+		}
+
+		void finish_map(const std::string& map)
+		{
+			auto map_assets = std::exchange(converters::csv_rows, {});
+			dump_server_zone(map);
+			dump_language_zones(map);
+			converters::csv_rows = dump_loading_zone(map);
+			dump_zone("ww_" + map, zonetool::t10::ASSET_TYPE_MATERIAL);
+			const auto region_assets = std::exchange(converters::csv_rows, {});
+
+			converters::misc::dump_zone_packs("techsets_" + map, {});
+			const auto packs_row = std::exchange(converters::csv_rows, {}).rows.front().second + "\n";
+			write_region_zones(map, region_assets, converters::techset_catalog::dump_techsets(map, packs_row));
+			converters::csv_rows = std::move(map_assets);
 		}
 
 		void finish(const std::string& zone_name)
 		{
+			const auto is_map = converted_types.contains(zonetool::t10::ASSET_TYPE_GFXWORLD);
 			dump_required_assets(zone_name);
-			if (!converted_types.contains(zonetool::t10::ASSET_TYPE_MAPINFO))
+			if (zone_name.starts_with("ww_") && !converted_types.contains(zonetool::t10::ASSET_TYPE_MAPINFO))
 			{
-				converters::mapinfo::dump_missing(zone_name, dump_asset);
+				converters::mapinfo::dump_map(zone_name.substr(3), dump_asset);
 			}
 
 			converters::shared_assets::dump_missing(zone_name, dump_asset);
+			if (is_map)
+			{
+				finish_map(zone_name);
+			}
+			else
+			{
+				converters::techset_catalog::dump_techsets(zone_name);
+			}
+
 			for (const auto& [type, count] : skipped_types)
 			{
 				ZONETOOL_WARNING("%zu %s assets are not converted to SAT", count, zonetool::t10::type_to_string(static_cast<zonetool::t10::XAssetType>(type)));
@@ -192,7 +343,6 @@ namespace zonetool::convert::t10_sat
 
 			skipped_types.clear();
 			converted_types.clear();
-			converters::techset_catalog::dump_techsets(zone_name);
 			converters::write_csv(zone_name);
 		}
 

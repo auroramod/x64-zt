@@ -1442,7 +1442,8 @@ namespace zonetool::iw8::converter::iw9::gfximage
 		});
 	}
 
-	GfxImage* derive_color_specular(const GfxImage* color, const GfxImage* specular, const std::array<float, 3>& tint, const bool premultiply)
+	GfxImage* derive_color_specular(const GfxImage* color, const GfxImage* specular, const std::array<float, 3>& tint, const bool premultiply, const bool packed,
+		const GfxImage* coverage)
 	{
 		auto* loaded = find_loaded(color);
 		if (!loaded)
@@ -1452,7 +1453,7 @@ namespace zonetool::iw8::converter::iw9::gfximage
 
 		const auto* loaded_specular = find_loaded(specular);
 		const auto tinted = tint != std::array{1.0f, 1.0f, 1.0f};
-		if (!loaded_specular && !tinted && is_srgb(loaded))
+		if (!loaded_specular && !tinted && !premultiply && packed && is_srgb(loaded))
 		{
 			loaded->semantic = TS_METALNESS_MAP;
 			loaded->semanticSpecific.albedoMapScaleBias = 0xFF;
@@ -1463,25 +1464,43 @@ namespace zonetool::iw8::converter::iw9::gfximage
 		name += tinted ? std::format("_tint_{:x}_{:x}_{:x}", std::lround(tint[0] * 255.0f), std::lround(tint[1] * 255.0f), std::lround(tint[2] * 255.0f)) : "";
 		if (!loaded_specular)
 		{
-			return derive(name + "_cs", {color}, true, TS_METALNESS_MAP, 0xFF, [linear = make_linear_table(loaded), tint](const source_texels& source, std::uint8_t* target)
+			const auto* loaded_coverage = premultiply && packed ? find_loaded(coverage) : nullptr;
+			if (loaded_coverage)
 			{
+				return derive(std::format("{}_{}_cs_premultiplied", name, loaded_coverage->name), {color, coverage}, true, TS_METALNESS_MAP, 0xFF,
+					[linear = make_linear_table(loaded), tint](const source_texels& source, std::uint8_t* target)
+				{
+					const auto alpha = source[1][0] / 255.0f;
+					for (auto channel = 0u; channel < 3; channel++)
+					{
+						target[channel] = linear_to_srgb(linear[source[0][channel]] * tint[channel] * alpha);
+					}
+
+					target[3] = source[0][3];
+				});
+			}
+
+			return derive(std::format("{}_cs{}{}", name, packed ? "" : "_d", premultiply ? "_premultiplied" : ""), {color}, true, TS_METALNESS_MAP, 0xFF,
+				[linear = make_linear_table(loaded), tint, premultiply, packed](const source_texels& source, std::uint8_t* target)
+			{
+				const auto alpha = premultiply && !packed ? source[0][3] / 255.0f : 1.0f;
 				for (auto channel = 0u; channel < 3; channel++)
 				{
-					target[channel] = linear_to_srgb(linear[source[0][channel]] * tint[channel]);
+					target[channel] = linear_to_srgb(linear[source[0][channel]] * tint[channel] * alpha);
 				}
 
-				target[3] = source[0][3];
+				target[3] = packed ? source[0][3] : static_cast<std::uint8_t>(10);
 			});
 		}
 
 		return derive(std::format("{}_{}_cs{}", name, loaded_specular->name, premultiply ? "_premultiplied" : ""), {color, specular}, true, TS_METALNESS_MAP, 0xFF,
 			[linear = make_linear_table(loaded), linear_specular = make_linear_table(loaded_specular), tint, premultiply](const source_texels& source, std::uint8_t* target)
 		{
-			const auto coverage = premultiply ? source[0][3] / 255.0f : 1.0f;
+			const auto coverage_scale = premultiply ? source[0][3] / 255.0f : 1.0f;
 			std::array<float, 3> diffuse{}, reflectance{}, albedo{};
 			for (auto channel = 0u; channel < 3; channel++)
 			{
-				diffuse[channel] = linear[source[0][channel]] * tint[channel] * coverage;
+				diffuse[channel] = linear[source[0][channel]] * tint[channel] * coverage_scale;
 				reflectance[channel] = linear_specular[source[1][channel]];
 				albedo[channel] = std::max(diffuse[channel] + reflectance[channel] - 0.1f, 0.0f);
 			}
@@ -1495,6 +1514,29 @@ namespace zonetool::iw8::converter::iw9::gfximage
 			}
 
 			target[3] = to_byte(metalness > 0.0f ? 0.1f + 0.9f * metalness : reflectance_luminance);
+		});
+	}
+
+	GfxImage* derive_foliage_transmission(const GfxImage* asset, const std::array<float, 3>& scale)
+	{
+		const auto* loaded = find_loaded(asset);
+		if (!loaded)
+		{
+			return const_cast<GfxImage*>(asset);
+		}
+
+		const auto name = std::format("{}_trans_{:x}_{:x}_{:x}", loaded->name,
+			std::lround(std::clamp(scale[0], 0.0f, 4.0f) * 64.0f),
+			std::lround(std::clamp(scale[1], 0.0f, 4.0f) * 64.0f),
+			std::lround(std::clamp(scale[2], 0.0f, 4.0f) * 64.0f));
+		return derive(name, {asset}, true, TS_COLOR_MAP, 0, [linear = make_linear_table(loaded), scale](const source_texels& source, std::uint8_t* target)
+		{
+			for (auto channel = 0u; channel < 3; channel++)
+			{
+				target[channel] = linear_to_srgb(std::min(linear[source[0][channel]] * scale[channel], 1.0f));
+			}
+
+			target[3] = 255;
 		});
 	}
 

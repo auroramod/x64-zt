@@ -646,8 +646,8 @@ namespace zonetool::iw9::converter::jup::gfxworld
 			result.unknown8 = data.unknown8;
 			result.unknownC = data.unknownC;
 			result.unknown10 = data.unknown10;
-			std::memcpy(result.unknown18, data.unknown18, 0x3C);
-			std::memcpy(result.unknown18 + 0x3C, data.unknown18 + 0x44, 4); // TODO: survey of one map
+			std::memcpy(&result.info, data.unknown18, offsetof(target::GfxCompressedSunShadowInfo, flags));
+			std::memcpy(&result.info.flags, data.unknown18 + 0x44, 4); // TODO: survey of one map
 			result.unknown58 = data.unknown60;
 			result.unknown60 = data.unknown68;
 			result.unknown68 = data.unknown70;

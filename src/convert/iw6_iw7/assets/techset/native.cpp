@@ -2,6 +2,7 @@
 
 #include "../../include.hpp"
 #include "native.hpp"
+#include "displacement.hpp"
 #include "effect.hpp"
 
 #include <iw7/assets/techset.hpp>
@@ -41,6 +42,18 @@ namespace zonetool::iw6::converter::iw7::techset::native
 					const auto buffer = i < pass.perPrimArgCount ? PER_PRIM_BUFFER : i < pass.perPrimArgCount + pass.perObjArgCount ? PER_OBJECT_BUFFER : STABLE_BUFFER;
 					stage->source_args.emplace_back(buffer, pass.args[i]);
 				}
+			}
+
+			return stage;
+		}
+
+		std::shared_ptr<shader_stage> make_vertex_stage(const MaterialPass& pass)
+		{
+			auto stage = make_stage(pass, find_loaded(ASSET_TYPE_VERTEXSHADER, pass.vertexShader), target::MTL_SHADER_STAGE_VS);
+			if (pass.domainShader)
+			{
+				const auto domain = make_stage(pass, find_loaded(ASSET_TYPE_DOMAINSHADER, pass.domainShader), static_cast<target::MaterialShaderStageFlags>(MTL_ARG_STAGE_DOMAIN));
+				flatten_displacement(*stage, *domain);
 			}
 
 			return stage;
@@ -598,18 +611,13 @@ namespace zonetool::iw6::converter::iw7::techset::native
 				return {};
 			}
 
-			if (!technique->passArray[0].hullShader)
-			{
-				return technique_source{type, technique};
-			}
-
 			const auto flat = type + TECHNIQUE_NO_DISPLACEMENT_DEPTH_PREPASS;
-			if (!techset->techniques[flat] || techset->techniques[flat]->passArray[0].hullShader)
+			if (technique->passArray[0].hullShader && techset->techniques[flat])
 			{
-				throw std::runtime_error("displaced technique has no flat copy");
+				return technique_source{flat, techset->techniques[flat]};
 			}
 
-			return technique_source{flat, techset->techniques[flat]};
+			return technique_source{type, technique};
 		}
 
 		std::optional<technique_source> find_shaded_technique(const MaterialTechniqueSet* techset)
@@ -726,6 +734,12 @@ namespace zonetool::iw6::converter::iw7::techset::native
 			});
 		}
 
+		bool has_fog_pass(const MaterialTechnique* technique, const blend_kind blend)
+		{
+			return technique->hdr.passCount == 2 && blend == blend_kind::multiply && reads_code_constant(technique->passArray[1], CONST_SRC_CODE_FOG)
+				&& reads_code_constant(technique->passArray[1], CONST_SRC_CODE_FOG_COLOR_LINEAR);
+		}
+
 		pass_role get_shaded_role(const MaterialPass& pass, const bool is_sky)
 		{
 			if (is_sky || reads_code_constant(pass, CONST_SRC_CODE_FOG_HEIGHT))
@@ -775,20 +789,21 @@ namespace zonetool::iw6::converter::iw7::techset::native
 		native_pass convert_pass(const technique_source& source, const pass_role role, const surface_geometry geometry, const surface_variant& variant, const bool instanced, utils::memory::allocator& allocator)
 		{
 			const auto& technique = source.technique->passArray[0];
-			if (source.technique->hdr.passCount != 1)
+			const auto fog_pass = has_fog_pass(source.technique, variant.blend);
+			if (source.technique->hdr.passCount != 1 && !fog_pass)
 			{
 				throw std::runtime_error("technique has more than one pass");
 			}
 
 			native_pass pass{role, instanced, source.type, source.technique};
-			pass.vertex = make_stage(technique, find_loaded(ASSET_TYPE_VERTEXSHADER, technique.vertexShader), target::MTL_SHADER_STAGE_VS);
+			pass.vertex = make_vertex_stage(technique);
 			if (geometry != surface_geometry::effect_quad)
 			{
 				pass.vertex_decl = convert_vertex_decl(find_loaded(ASSET_TYPE_VERTEXDECL, technique.vertexDecl), allocator);
 			}
 
 			const auto shaded = is_shaded(role);
-			const auto fogged = role != pass_role::unlit || variant.opaque || variant.post_fog || reads_code_constant(technique, CONST_SRC_CODE_FOG);
+			const auto fogged = role != pass_role::unlit || variant.opaque || variant.post_fog || fog_pass || reads_code_constant(technique, CONST_SRC_CODE_FOG);
 			const auto is_model = geometry == surface_geometry::model || geometry == surface_geometry::vertex_lit_model;
 			const auto has_position = role >= pass_role::unlit && (fogged || !is_effect(geometry));
 			const auto scene_light = variant.scene_lit ? std::optional(add_scene_light(*pass.vertex)) : std::nullopt;
@@ -827,7 +842,7 @@ namespace zonetool::iw6::converter::iw7::techset::native
 			const auto& technique = source.technique->passArray[0];
 			native_pass pass{pass_role::prepass, instanced, source.type, source.technique};
 			pass.from_shaded = true;
-			pass.vertex = make_stage(technique, find_loaded(ASSET_TYPE_VERTEXSHADER, technique.vertexShader), target::MTL_SHADER_STAGE_VS);
+			pass.vertex = make_vertex_stage(technique);
 			pass.pixel = make_stage(technique, find_loaded(ASSET_TYPE_PIXELSHADER, technique.pixelShader), target::MTL_SHADER_STAGE_PS);
 			keep_alpha_test(*pass.pixel);
 			if (has_discard(*pass.pixel))

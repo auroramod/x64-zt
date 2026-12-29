@@ -55,11 +55,6 @@ namespace zonetool::iw7
 			{
 				ZONETOOL_FATAL("vertexshader \"%s\" not found.", name.data());
 			}
-
-			if (this->asset_ && !this->asset_->prog.loadDef.program && name != "null.hlsl")
-			{
-				ZONETOOL_WARNING("vertexshader \"%s\" has no program, dump the stock zone that owns it to zonetool_paths", name.data());
-			}
 		}
 	}
 
@@ -97,7 +92,8 @@ namespace zonetool::iw7
 
 		buf->push_stream(XFILE_BLOCK_VIRTUAL);
 
-		dest->name = buf->write_str(this->name());
+		const auto is_owned = data->prog.loadDef.program || this->referenced() || this->name() == "null.hlsl";
+		dest->name = buf->write_str(is_owned ? this->name() : "," + this->name());
 
 		if (data->debugName)
 		{

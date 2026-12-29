@@ -736,6 +736,79 @@ namespace zonetool::jup::converter::t10::mapents
 			}
 		}
 
+		const entity_item* find_item(const entity& entity, const std::uint64_t key)
+		{
+			const auto item = std::ranges::find(entity, key, &entity_item::key);
+			return item == entity.end() ? nullptr : &*item;
+		}
+
+		bool has_string(const entity& entity, const std::uint64_t key, const std::string_view value)
+		{
+			const auto* item = find_item(entity, key);
+			return item && item->type == ENTITY_ITEM_STRING && item->string == value;
+		}
+
+		void convert_minimap_corners(std::vector<entity>& entities, std::vector<std::array<float, 3>>& vectors)
+		{
+			const auto world = std::ranges::find_if(entities, [](const entity& entity)
+			{
+				return has_string(entity, scr_hash("classname"), "worldspawn");
+			});
+
+			const auto* north_item = world == entities.end() ? nullptr : find_item(*world, scr_hash("northyaw"));
+			const auto north_yaw = north_item ? std::strtof(north_item->string.data(), nullptr) : 0.0f;
+			if (north_yaw == 0.0f)
+			{
+				return;
+			}
+
+			std::vector<entity> corners;
+			for (const auto& entity : entities)
+			{
+				const auto* origin = find_item(entity, scr_hash("origin"));
+				if (has_string(entity, scr_hash("targetname"), "minimap_corner") && origin && origin->type == ENTITY_ITEM_VECTOR && origin->index < vectors.size())
+				{
+					corners.emplace_back(entity);
+				}
+			}
+
+			const auto* guid = corners.empty() ? nullptr : find_item(corners[0], t10_guid_key);
+			if (corners.size() != 2 || !guid)
+			{
+				ZONETOOL_WARNING("the minimap has %zu corners, its north yaw %g is not converted", corners.size(), north_yaw);
+				return;
+			}
+
+			const auto first = vectors[find_item(corners[0], scr_hash("origin"))->index];
+			const auto second = vectors[find_item(corners[1], scr_hash("origin"))->index];
+			const auto yaw = north_yaw * std::numbers::pi_v<float> / 180.0f;
+			const auto x = second[0] - first[0];
+			const auto y = second[1] - first[1];
+			const auto half_north = std::abs(x * std::cos(yaw) + y * std::sin(yaw)) * 0.5f;
+			const auto half_west = std::abs(y * std::cos(yaw) - x * std::sin(yaw)) * 0.5f;
+			const auto half_size = std::format("{:g} {:g} {:g}", half_north, half_west, std::abs(second[2] - first[2]) * 0.5f + 160.0f);
+
+			const auto vector_index = static_cast<std::uint32_t>(vectors.size());
+			vectors.push_back({(first[0] + second[0]) * 0.5f, (first[1] + second[1]) * 0.5f, (first[2] + second[2]) * 0.5f});
+			vectors.push_back({0.0f, north_yaw, 0.0f});
+
+			entity volume
+			{
+				*guid,
+				{target::MAPENTS_ENTITY_KEY_CLASSNAME, ENTITY_ITEM_STRING, "noent_volume_minimap", 0},
+				{scr_hash("origin"), ENTITY_ITEM_VECTOR, {}, vector_index},
+				{scr_hash("angles"), ENTITY_ITEM_VECTOR, {}, vector_index + 1},
+				{target::MAPENTS_ENTITY_KEY_VOLUME_MINS, ENTITY_ITEM_STRING, half_size, 0},
+				{target::MAPENTS_ENTITY_KEY_VOLUME_MAXS, ENTITY_ITEM_STRING, half_size, 0},
+			};
+
+			std::erase_if(entities, [](const entity& entity)
+			{
+				return has_string(entity, scr_hash("targetname"), "minimap_corner");
+			});
+			entities.emplace_back(std::move(volume));
+		}
+
 		void dump_game_objects(const MapEnts* asset, const std::string& map_name, utils::memory::allocator& allocator)
 		{
 			unsigned int dropped{};
@@ -759,7 +832,13 @@ namespace zonetool::jup::converter::t10::mapents
 
 			const auto* shape_list = shapes ? &*shapes : nullptr;
 			const auto brush_entities = extract_brush_entities(entities, asset->numSubModels);
-			write_entities(entities, asset->entityTable, result->entities->entityTable, allocator);
+
+			auto entity_table = asset->entityTable;
+			std::vector<std::array<float, 3>> vectors(entity_table.vectorCount);
+			std::memcpy(vectors.data(), entity_table.vectors, vectors.size() * sizeof(vec3_t));
+			convert_minimap_corners(entities, vectors);
+			entity_table.vectors = reinterpret_cast<vec3_t*>(vectors.data());
+			write_entities(entities, entity_table, result->entities->entityTable, allocator);
 			result->entities->scriptBrushModels = convert_brush_models(asset, map_name, brush_entities, shape_list, result->entities->scriptBrushModelCount, allocator);
 			convert_triggers(asset->triggers, map_name, shape_list, result->triggers, allocator);
 

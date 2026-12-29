@@ -199,8 +199,8 @@ namespace zonetool::t10::converter::sat::gfxworld
 			result.unknown74 = source.unknown5C;
 			result.unknown78 = source.unknown60;
 			result.unknown7C = source.unknown64;
-			result.unknown80 = source.unknown68 & 0xFF;
-			result.unknown81 = source.unknown68 >> 8 & 0xFF;
+			result.unknown80 = source.transientImages;
+			result.unknown81 = source.unknown69;
 			result.unknown82 = 2;
 			std::ranges::fill(result.unknown84, 0.1f);
 		}

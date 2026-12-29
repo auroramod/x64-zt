@@ -372,6 +372,9 @@ namespace zonetool::convert::jup_t10
 			case source::ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE:
 				target::gfxworld::dump(header_as<source::GfxWorldTransientZone>(header));
 				break;
+			case source::ASSET_TYPE_GFXUMBRATOME:
+				target::gfxworld::dump(header_as<source::GfxUmbraTome>(header));
+				break;
 			case source::ASSET_TYPE_XMODEL_DETAIL_COLLISION:
 				target::physics::dump(header_as<source::XModelDetailCollision>(header));
 				break;
@@ -422,6 +425,7 @@ namespace zonetool::convert::jup_t10
 			zonetool::jup::converter::t10::mapents::dump_sound_banks();
 			zonetool::jup::converter::t10::material::dump_region_materials();
 			zonetool::jup::converter::t10::xmodel::dump_requested_models();
+			zonetool::jup::converter::t10::physics::dump_missing_jup_collision();
 			zonetool::jup::converter::t10::material::dump_missing_jup_materials();
 			zonetool::jup::converter::t10::mapinfo::dump(zone_name);
 			zonetool::jup::converter::t10::hwconfig::dump_missing_map_config(zone_name);

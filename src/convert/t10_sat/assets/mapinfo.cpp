@@ -244,15 +244,17 @@ namespace zonetool::t10::converter::sat::mapinfo
 		dump_target<target::map_info>(target::ASSET_TYPE_MAPINFO, &result);
 	}
 
-	void dump_missing(const std::string& zone_name, const shared_assets::dump_function& dump_asset)
+	void dump_map(const std::string& map, const shared_assets::dump_function& dump_asset)
 	{
-		const auto path = game_files::find_zone("global");
-		if (!zone_name.starts_with("ww_") || !path)
+		const auto load_zone_name = "load_" + map;
+		const auto load_path = game_files::find_zone(load_zone_name);
+		const auto path = load_path ? load_path : game_files::find_zone("global");
+		if (!path)
 		{
 			return;
 		}
 
-		const auto name = bare_hash(xhash_named(zone_name.substr(3)).value);
+		const auto name = bare_hash(xhash_named(map).value);
 		std::set<std::uint64_t> texts;
 		std::set<std::uint64_t> movies;
 		{
@@ -288,10 +290,12 @@ namespace zonetool::t10::converter::sat::mapinfo
 			}
 		}
 
+		dump_zone_assets(load_zone_name, ASSET_TYPE_MOVIE, movies, dump_asset);
+		dump_zone_assets(load_zone_name, ASSET_TYPE_LOCALIZE_ENTRY, texts, dump_asset);
 		dump_zone_assets("global_shared_mp", ASSET_TYPE_MOVIE, movies, dump_asset);
 		for (const auto* language : {"eng_", "ens_"})
 		{
-			for (const auto* zone : {"global", "code_post_gfx"})
+			for (const auto* zone : {load_zone_name.data(), "global", "code_post_gfx"})
 			{
 				dump_zone_assets(std::string(language) + zone, ASSET_TYPE_LOCALIZE_ENTRY, texts, dump_asset);
 			}

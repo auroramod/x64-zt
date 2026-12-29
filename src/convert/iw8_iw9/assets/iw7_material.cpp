@@ -232,7 +232,11 @@ namespace zonetool::iw8::converter::iw9::iw7_material
 
 		constant_map get_constants(const Material* asset, const techset_traits& traits)
 		{
-			const auto hashes = get_constant_hashes(traits);
+			auto hashes = get_constant_hashes(traits);
+			if (hashes.size() + 1 == asset->constantCount && traits.layers.empty() && has_any(traits.tokens, {"ua"}))
+			{
+				hashes.emplace(1128936273u);
+			}
 			if (hashes.size() != asset->constantCount)
 			{
 				ZONETOOL_WARNING("material \"%s\": %u constants do not match the %zu constants of \"%s\"", asset->name, asset->constantCount, hashes.size(),
@@ -267,6 +271,7 @@ namespace zonetool::iw8::converter::iw9::iw7_material
 				.emissive = find("emissiveMap"),
 				.mask = nullptr,
 				.reveal = find("revealMap"),
+				.absorption = find("absorptionMap"),
 			};
 		}
 
@@ -426,9 +431,15 @@ namespace zonetool::iw8::converter::iw9::iw7_material
 			const auto vertex_color = traits.prefix == "tw" && traits.tokens[0].size() > 1 && traits.tokens[0][1] == 'c';
 			const auto multiply = has_any(traits.tokens, {"multiply"});
 			const auto add = has_any(traits.tokens, {"add"});
+			const auto opaque = has_any(traits.tokens, {"replace"});
+			if (opaque)
+			{
+				asset->cameraRegion = CAMERA_REGION_LIT_OPAQUE;
+				asset->sortKey = 2;
+			}
 			material_builder builder;
-			builder.add_texture(MATERIAL_TEXTURE_LAYER_COLOR, image_or(images.color, "$black"));
-			if (!multiply && !add)
+			builder.add_texture(MATERIAL_TEXTURE_LAYER_COLOR, image_or(gfximage::derive_color(images.color), "$black"));
+			if (!multiply && !add && !opaque)
 			{
 				builder.add_texture(MATERIAL_TEXTURE_LAYER_MASK, image_or(gfximage::derive_opacity(images.color), "$white"));
 			}
@@ -439,14 +450,17 @@ namespace zonetool::iw8::converter::iw9::iw7_material
 				builder.add_constant(MATERIAL_CONSTANT_UV_ANIM, uv_anim, {});
 			}
 
-			apply(asset, traits, std::format("{}/iw7_unlit_{}{}{}_evc", traits.prefix, multiply ? "multiply" : add ? "add" : "blend_bad",
+			apply(asset, traits, std::format("{}/iw7_unlit_{}{}{}_evc", traits.prefix,
+				multiply ? "multiply" : add ? "add" : opaque ? "opaque" : "blend_bad",
 				vertex_color ? "_vc" : "", traits.two_sided ? "_2s" : ""), builder);
 		}
 
-		GfxImage* get_color(const layer_images& images, const float* tint, const bool premultiply)
+		GfxImage* get_color(const layer_images& images, const std::vector<std::string>& tokens, const float* tint, const bool premultiply)
 		{
 			const std::array<float, 3> scale = tint ? std::array{tint[0], tint[1], tint[2]} : std::array{1.0f, 1.0f, 1.0f};
-			return image_or(gfximage::derive_color_specular(images.color, images.specular, scale, premultiply), "$black");
+			const auto packed = has_any(tokens, {"p", "pa"});
+			const auto* coverage = premultiply && has_any(tokens, {"pa"}) ? images.occlusion : nullptr;
+			return image_or(gfximage::derive_color_specular(images.color, images.specular, scale, premultiply, packed, coverage), "$black");
 		}
 
 		GfxImage* get_normal(const layer_images& images, const std::vector<std::string>& tokens)
@@ -489,7 +503,7 @@ namespace zonetool::iw8::converter::iw9::iw7_material
 				const auto& tokens = traits.layers[layer];
 				const auto layer_textures = get_layer_images(images, layer);
 				const auto* reveal = layer ? find_constant(constants, "revealParams", layer) : nullptr;
-				builder.add_texture(MATERIAL_TEXTURE_LAYER_COLOR + layer, get_color(layer_textures, find_constant(constants, "colorTint", layer), false));
+				builder.add_texture(MATERIAL_TEXTURE_LAYER_COLOR + layer, get_color(layer_textures, tokens, find_constant(constants, "colorTint", layer), false));
 				builder.add_texture(MATERIAL_TEXTURE_LAYER_NORMAL + layer, get_normal(layer_textures, tokens));
 				builder.add_texture(MATERIAL_TEXTURE_LAYER_TINT_MASK + layer, reference("$black"));
 
@@ -613,7 +627,7 @@ namespace zonetool::iw8::converter::iw9::iw7_material
 			}
 
 			material_builder builder;
-			auto* color = get_color(textures, find_constant(constants, "colorTint"), glass);
+			auto* color = get_color(textures, tokens, find_constant(constants, "colorTint"), glass);
 			builder.add_texture(MATERIAL_TEXTURE_LAYER_COLOR, color);
 			builder.add_texture(MATERIAL_TEXTURE_LAYER_NORMAL, get_normal(textures, tokens));
 			if (emissive)
@@ -638,8 +652,13 @@ namespace zonetool::iw8::converter::iw9::iw7_material
 			}
 			else if (foliage)
 			{
-				builder.add_texture(MATERIAL_TEXTURE_LAYER_ALPHA, color);
-				builder.add_constant(MATERIAL_CONSTANT_TRANSMISSION_TINT, std::array{0.5f, 0.5f, 0.5f, 1.0f});
+				const auto* absorption = find_constant(constants, "absorptionScale");
+				const std::array<float, 3> scale = absorption ? std::array{absorption[0], absorption[1], absorption[2]} : std::array{0.5f, 0.5f, 0.5f};
+				const auto has_scatter = scale[0] > 0.0f || scale[1] > 0.0f || scale[2] > 0.0f;
+				const auto* trans_source = textures.absorption ? textures.absorption : color;
+				builder.add_texture(MATERIAL_TEXTURE_LAYER_ALPHA,
+					has_scatter ? image_or(gfximage::derive_foliage_transmission(trans_source, scale), "$black") : color);
+				builder.add_constant(MATERIAL_CONSTANT_TRANSMISSION_TINT, std::array{scale[0], scale[1], scale[2], 1.0f});
 			}
 
 			add_layer_constants(builder, 0, (opacity ? 0xFu : 0x7u) | (reveal ? MATERIAL_LAYER_BLEND_HEIGHT : 0u), get_layer_tint(reveal));
@@ -735,7 +754,7 @@ namespace zonetool::iw8::converter::iw9::iw7_material
 			{
 				restore_lit(asset, traits, images, constants);
 			}
-			else if (!has_any(traits.tokens, {"multiply"}) && (traits.prefix.starts_with("elc") || traits.prefix == "mo"))
+			else if (!has_any(traits.tokens, {"multiply", "replace"}) && (traits.prefix.starts_with("elc") || traits.prefix == "mo"))
 			{
 				if (traits.prefix == "elc")
 				{

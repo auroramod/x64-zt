@@ -62,6 +62,19 @@ namespace dxil
 			return arguments;
 		}
 
+		std::vector<std::string> read_metadata(const std::string_view text, const std::string_view name)
+		{
+			const auto title = std::format("\n{} = !{{", name);
+			const auto begin = text.find(title);
+			const auto end = text.find("}\n", begin);
+			if (begin == std::string_view::npos || end == std::string_view::npos)
+			{
+				throw std::runtime_error(std::format("dxil: the module has no metadata {}", name));
+			}
+
+			return split_arguments(text.substr(begin + title.size(), end - begin - title.size()));
+		}
+
 		void read_phi(instruction& entry)
 		{
 			const std::string_view body = entry.body;
@@ -217,43 +230,28 @@ namespace dxil
 
 	std::vector<signature_element> function_text::read_signature(const std::string_view name) const
 	{
+		const auto entry = read_metadata(this->footer, read_metadata(this->footer, "!dx.entryPoints").front());
+		const auto signatures = entry.size() > 2 ? read_metadata(this->footer, entry[2]) : std::vector<std::string>{};
+		const auto kind = name == "Input" ? 0u : 1u;
 		std::vector<signature_element> elements;
-		const auto title = std::format("; {} signature:\n", name);
-		const auto begin = this->header.find(title);
-		if (begin == std::string::npos)
+		if (signatures.size() <= kind || signatures[kind] == "null")
 		{
 			return elements;
 		}
 
-		auto rows = 0;
-		std::istringstream stream(this->header.substr(begin + title.size()));
-		for (std::string line; std::getline(stream, line);)
+		for (const auto& node : read_metadata(this->footer, signatures[kind]))
 		{
-			std::istringstream words(line.starts_with(';') ? line.substr(1) : line);
-			std::string semantic;
-			std::string index;
-			words >> semantic >> index;
-			if (semantic.empty())
+			const auto fields = read_metadata(this->footer, node);
+			if (fields.size() < 10)
 			{
-				if (rows > 2)
-				{
-					break;
-				}
-
-				continue;
+				throw std::runtime_error("dxil: a signature element has no layout");
 			}
 
-			if (rows++ < 2)
-			{
-				continue;
-			}
-
-			std::string mask;
-			for (std::string word; words >> word && word.find_first_not_of("xyzw") == std::string::npos;)
-			{
-				mask += word;
-			}
-
+			const auto semantic = fields[1].substr(2, fields[1].size() - 3);
+			const auto index = read_metadata(this->footer, fields[4]).front();
+			const auto columns = std::stoul(fields[7]);
+			const auto first = std::stoi(fields[9]);
+			const auto mask = first < 0 ? std::string{} : std::string("xyzw").substr(first, columns);
 			elements.push_back({semantic + index, mask});
 		}
 

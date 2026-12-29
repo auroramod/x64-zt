@@ -212,6 +212,11 @@ namespace zonetool::iw6::converter::iw7::material
 			return is_disc;
 		}
 
+		bool uses_2d_techset(const std::string_view techset)
+		{
+			return techset == "2d" || techset.starts_with("tools_b0c0");
+		}
+
 		void dump_2d_states(const Material* asset)
 		{
 			const auto is_tested = is_sun_disc(asset);
@@ -393,7 +398,7 @@ namespace zonetool::iw6::converter::iw7::material
 			dump_material(asset, *techset, asset->name);
 			entry->second = true;
 		}
-		else if (asset && asset->techniqueSet && skip_reference(asset->techniqueSet->name) == "2d")
+		else if (asset && asset->techniqueSet && uses_2d_techset(skip_reference(asset->techniqueSet->name)))
 		{
 			dump_2d_states(asset);
 		}

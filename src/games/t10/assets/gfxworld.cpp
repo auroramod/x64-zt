@@ -267,12 +267,12 @@ namespace zonetool::t10
 
 			if (const auto data = walk.array(umbra.data, 1, 7)) // sub_28772D0
 			{
-				walk.array(data->unknown0, data->unknown10D8Count, 3);
-				walk.array(data->unknown8, data->unknown10D8Count, 1);
-				walk.array(data->unknown10, data->unknown10DACount * 0x18, 3);
-				walk.array(data->unknown20, data->unknown28Count, 3);
-				walk.array(data->unknown38, data->unknown30Count * 0x18, 3);
-				for (auto& list : data->indexLists)
+				walk.array(data->objects, data->objectCount, 3);
+				walk.array(data->objectBounds, data->objectCount, 1);
+				walk.array(data->bounds, data->boundsCount, 3);
+				walk.array(data->objectBits, data->objectBitsCount, 3);
+				walk.array(data->tileBounds, data->tileCount, 3);
+				for (auto& list : data->tileObjects)
 				{
 					walk.array(list.indices, list.count, 1);
 				}

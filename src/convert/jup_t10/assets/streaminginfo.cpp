@@ -3,6 +3,7 @@
 #include "../include.hpp"
 #include "streaminginfo.hpp"
 #include "gfximage.hpp"
+#include "mapents.hpp"
 #include "xanim.hpp"
 
 namespace zonetool::jup::converter::t10::streaminginfo
@@ -141,6 +142,80 @@ namespace zonetool::jup::converter::t10::streaminginfo
 			}
 		}
 
+		target::TransientWorldGridTileMap* convert_tile_maps(const TransientInfo& info, utils::memory::allocator& allocator)
+		{
+			const auto result = allocator.allocate_array<target::TransientWorldGridTileMap>(info.transientWorldGridTileMapCount);
+			for (auto i = 0u; i < info.transientWorldGridTileMapCount; i++)
+			{
+				const auto& source = info.transientWorldGridTileMaps[i];
+				auto& map = result[i];
+				map.entryCount = source.entryCount;
+				if (source.entries && source.entryCount)
+				{
+					map.entries = allocator.allocate_array<target::TransientWorldGridTileMapEntry>(source.entryCount);
+					std::memcpy(map.entries, source.entries, source.entryCount * sizeof(target::TransientWorldGridTileMapEntry));
+				}
+				std::memcpy(&map.bounds, &source.bounds, sizeof(map.bounds));
+				for (auto axis = 0; axis < 2; axis++)
+				{
+					map.extent.mins[axis] = source.mins[axis];
+					map.extent.maxs[axis] = source.maxs[axis];
+				}
+				map.extent.mins[2] = source.bounds.midPoint[2] - source.bounds.halfSize[2];
+				map.extent.maxs[2] = source.bounds.midPoint[2] + source.bounds.halfSize[2];
+				map.parentRegion = 0xFFFF;
+				map.files[0] = source.files[0];
+				map.files[1] = source.files[1];
+				map.files[2] = source.files[3] ? source.files[3] : source.files[2];
+				map.lodCount = map.files[2] ? 3 : 2;
+				map.unknown40 = 0xFF;
+				map.unknown46[0] = 1;
+				map.unknown46[1] = 2;
+			}
+			return result;
+		}
+
+		target::SpatialPartition_Tree* convert_tile_tree(const SpatialPartition_Tree* source, utils::memory::allocator& allocator)
+		{
+			const auto result = mapents::convert_spatial_tree(source, allocator);
+			if (!result)
+			{
+				return nullptr;
+			}
+
+			for (auto i = 0u; i < result->alwaysListLength; i++)
+			{
+				result->alwaysList[i]--; // zero based in sub_2269240
+			}
+
+			const auto words = reinterpret_cast<unsigned int*>(result->tree);
+			std::vector<unsigned int> nodes;
+			if (result->treeSize)
+			{
+				nodes.push_back(0);
+			}
+
+			while (!nodes.empty())
+			{
+				const auto node = nodes.back();
+				nodes.pop_back();
+				const auto is_leaf = (words[node] & 0x80000000) != 0;
+				const auto count = words[node] & 0x7FFFFFFF;
+				for (auto i = 1u; i <= count; i++)
+				{
+					if (is_leaf)
+					{
+						words[node + i]--;
+					}
+					else
+					{
+						nodes.push_back(node + words[node + i]);
+					}
+				}
+			}
+			return result;
+		}
+
 		target::TransientInfo* convert_transient_info(const TransientInfo* info, const std::string& name, utils::memory::allocator& allocator)
 		{
 			const auto result = allocator.allocate<target::TransientInfo>();
@@ -157,14 +232,26 @@ namespace zonetool::jup::converter::t10::streaminginfo
 				for (auto i = 0u; i < info->transientFileCount; i++)
 				{
 					result->transientFiles[i].name = info->transientFiles[i].name ? allocator.duplicate_string(info->transientFiles[i].name) : nullptr;
-					std::memcpy(result->transientFiles[i].unknown8, &info->transientFiles[i].nameHash, sizeof(XHash));
+					target::TransientFileKey key{};
+					key.nameHash = info->transientFiles[i].nameHash.value;
+					std::memcpy(result->transientFiles[i].unknown8, &key, sizeof(key));
 				}
 			}
 
-			if (info->transientSets.count || info->forcedStubAssetCount || info->transientAssetCount || info->transientWorldGridTileMapCount
-				|| info->transientCosts.transientCostCount)
+			if (info->transientWorldGridTileMaps && info->transientWorldGridTileMapCount)
 			{
-				ZONETOOL_WARNING("streaminginfo \"%s\": transient sets, costs, stub assets and world grid tiles are not converted", name.data());
+				const float distances[]{-1.0f, -1.0f, 6000.0f, -1.0f, -1.0f, 4000.0f};
+				static_assert(sizeof(distances) == sizeof(result->unknown68));
+				std::memcpy(result->unknown68, distances, sizeof(distances));
+				result->transientWorldGridTileMapCount = info->transientWorldGridTileMapCount;
+				result->transientWorldGridTileMaps = convert_tile_maps(*info, allocator);
+				result->transientWorldGridSpatial = convert_tile_tree(info->transientWorldGridSpatial, allocator);
+				result->unknownDC |= target::TRANSIENT_INFO_SINGLE_FASTFILE;
+			}
+
+			if (info->transientSets.count || info->forcedStubAssetCount || info->transientAssetCount || info->transientCosts.transientCostCount)
+			{
+				ZONETOOL_WARNING("streaminginfo \"%s\": transient sets, costs and stub assets are not converted", name.data());
 			}
 
 			return result;

@@ -96,16 +96,8 @@ namespace zonetool::iw7
 				| 0x10000000 /* STRUCTURAL */ | 0x20000000 /* TRANSPARENT */;
 
 			constexpr auto USERDATA_GLASS_PIECE_SHIFT = 32;
-			constexpr auto USERDATA_GLASS_PIECE_MAX = 0xFFFFu;
 
 			constexpr auto SURF_TYPE_MASK = 0x01F80000u;
-
-			bool is_glass_surface(const std::uint64_t iw7_surface_flags)
-			{
-				const auto type = static_cast<unsigned int>(iw7_surface_flags) & SURF_TYPE_MASK;
-				return type == 0x00480000u  /* SURFACE_FLAG_GLASS_PANE */
-					|| type == 0x01380000u; /* SURFACE_FLAG_GLASS_SOLID */
-			}
 
 			constexpr auto CONTENTS_TRIGGER = 0x40000000;
 
@@ -1304,15 +1296,6 @@ namespace zonetool::iw7
 			auto faces_emitted = 0;
 			auto faces_clipped_away = 0;
 			auto glass_pieces = 0u;
-			bool has_explicit_glass_indices = false;
-			for (const auto& b : clip.brushes)
-			{
-				if (b.glass_piece_index != 0)
-				{
-					has_explicit_glass_indices = true;
-					break;
-				}
-			}
 			auto skipped_nonsolid = 0;
 			auto skipped_trigger = 0;
 			auto skipped_model = 0;
@@ -1409,7 +1392,8 @@ namespace zonetool::iw7
 				std::vector<unsigned short> tags;
 				collect_brush_planes(*brush, planes, tags);
 
-				std::uint64_t glass_piece = 0;
+				const auto glass_piece = static_cast<std::uint64_t>(brush->glass_piece_index) << USERDATA_GLASS_PIECE_SHIFT;
+				glass_pieces += brush->glass_piece_index != 0;
 
 				const auto add_convex = [&](const std::vector<plane>& hull_planes, const std::vector<unsigned short>& hull_tags)
 				{
@@ -1437,25 +1421,7 @@ namespace zonetool::iw7
 						{
 							const auto tag = dominant_tag(hull_tags, material_count);
 							const auto flags = surface_flags_for(tag);
-							auto user_data = USERDATA_BRUSH_BASIS | flags;
-							if (has_explicit_glass_indices)
-							{
-								if (brush->glass_piece_index != 0)
-								{
-									user_data |= static_cast<std::uint64_t>(brush->glass_piece_index)
-										<< USERDATA_GLASS_PIECE_SHIFT;
-									glass_pieces++;
-								}
-							}
-							else if (is_glass_surface(flags))
-							{
-								if (!glass_piece && glass_pieces < USERDATA_GLASS_PIECE_MAX)
-								{
-									glass_piece = static_cast<std::uint64_t>(++glass_pieces)
-										<< USERDATA_GLASS_PIECE_SHIFT;
-								}
-								user_data |= glass_piece;
-							}
+							const auto user_data = USERDATA_BRUSH_BASIS | flags | glass_piece;
 
 							cvx.surface_tag = tag;
 							cvx.contents = contents;
@@ -1516,30 +1482,7 @@ namespace zonetool::iw7
 					}
 
 					const auto face_flags = surface_flags_for(tags[i]);
-					auto face_user_data = USERDATA_BRUSH_BASIS | face_flags;
-
-					if (has_explicit_glass_indices)
-					{
-						if (brush->glass_piece_index != 0)
-						{
-							if (!glass_piece)
-							{
-								glass_piece = static_cast<std::uint64_t>(brush->glass_piece_index)
-									<< USERDATA_GLASS_PIECE_SHIFT;
-								glass_pieces++;
-							}
-							face_user_data |= glass_piece;
-						}
-					}
-					else if (is_glass_surface(face_flags))
-					{
-						if (!glass_piece && glass_pieces < USERDATA_GLASS_PIECE_MAX)
-						{
-							glass_piece = static_cast<std::uint64_t>(++glass_pieces)
-								<< USERDATA_GLASS_PIECE_SHIFT;
-						}
-						face_user_data |= glass_piece;
-					}
+					const auto face_user_data = USERDATA_BRUSH_BASIS | face_flags | glass_piece;
 
 					face_to_triangles(w, planes[i], tags[i], contents, crc_for(tags[i]),
 						face_user_data, triangles);
@@ -1559,11 +1502,7 @@ namespace zonetool::iw7
 
 			if (glass_pieces)
 			{
-				CLIPMAP_COLLISION_INFO("clipmap collision: %u glass piece(s) indexed in userData "
-					"bits 32..39%s", glass_pieces,
-					glass_pieces >= USERDATA_GLASS_PIECE_MAX
-						? " -- CAPPED at the byte's range; further panes are left "
-						  "unindexed (0), as stock leaves non-glass" : "");
+				CLIPMAP_COLLISION_INFO("clipmap collision: %u glass brush(es)", glass_pieces);
 			}
 
 			CLIPMAP_COLLISION_INFO("clipmap collision: skipped %d brush-model, %d trigger, "

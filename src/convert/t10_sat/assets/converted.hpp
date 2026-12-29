@@ -14,6 +14,7 @@
 #include "gfxworld.hpp"
 #include "gfxworldtransientzone.hpp"
 #include "glassworld.hpp"
+#include "level_script.hpp"
 #include "lightstate.hpp"
 #include "map_objects.hpp"
 #include "mapents.hpp"

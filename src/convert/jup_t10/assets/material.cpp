@@ -1337,7 +1337,7 @@ namespace zonetool::jup::converter::t10::material
 
 	unsigned int convert_contents(const unsigned int contents)
 	{
-		return contents == 0x2C73B6C0 ? 0x2E73B6C0 : contents;
+		return (contents & 0x2C73B6C0) == 0x2C73B6C0 ? contents | target::PHYSICS_CONTENTS_PLAYER : contents;
 	}
 
 	void dump(Material* asset)

@@ -6,7 +6,6 @@
 	x(ASSET_TYPE_LOCALIZE_ENTRY, localize, LocalizeEntry) \
 	x(ASSET_TYPE_XANIMCURVE, anim_curve, XAnimCurve) \
 	x(ASSET_TYPE_FOG_SPLINE, fog_spline, GfxFogSpline) \
-	x(ASSET_TYPE_GFXUMBRATOME, gfx_umbra_tome, GfxUmbraTome) \
 	x(ASSET_TYPE_LIGHT_DEF, light_def, GfxLightDef) \
 	x(ASSET_TYPE_PHYSICS_SFX_EVENT_ASSET, physics_sfx_event, PhysicsSFXEventAsset) \
 	x(ASSET_TYPE_DECAL_VOLUME_MASK, decal_volume_mask, GfxDecalVolumeMask) \

@@ -14,6 +14,9 @@ namespace zonetool::jup::converter::t10::physics
 	{
 		namespace target = zonetool::t10;
 
+		std::unordered_set<std::uint64_t> requested_assets;
+		std::unordered_set<std::uint64_t> requested_detail_collisions;
+
 		template <typename T>
 		T* name_reference(const std::uint64_t name, utils::memory::allocator& allocator)
 		{
@@ -89,6 +92,31 @@ namespace zonetool::jup::converter::t10::physics
 			strings.try_emplace(xmodel::bone_hash_32("tag_origin"), "tag_origin");
 			return strings;
 		}
+
+		template <typename T>
+		void dump_missing(const XAssetType type, const target::XAssetType target_type, std::unordered_set<std::uint64_t>& requested)
+		{
+			std::erase_if(requested, [&](const std::uint64_t hash)
+			{
+				return has_csv_row(target::type_to_string(target_type), xhash_name(XHash{hash}));
+			});
+
+			visit_common_assets(type, [&] { return requested.empty(); }, [&](void* header)
+			{
+				const auto asset = static_cast<T*>(header);
+				if (requested.erase(bare_hash(asset->name.value)))
+				{
+					dump(asset);
+				}
+			});
+
+			for (const auto hash : requested)
+			{
+				ZONETOOL_WARNING("%s \"%s\" was not found in the JUP common zones", target::type_to_string(target_type), xhash_name(XHash{hash}).data());
+			}
+
+			requested.clear();
+		}
 	}
 
 	namespace
@@ -150,6 +178,24 @@ namespace zonetool::jup::converter::t10::physics
 			converted.unknown81 = asset->unknown7C;
 			return converted;
 		}
+	}
+
+	target::PhysicsAsset* reference(const PhysicsAsset* asset, utils::memory::allocator& allocator)
+	{
+		requested_assets.insert(bare_hash(asset->name.value));
+		return name_reference<target::PhysicsAsset>(asset->name.value, allocator);
+	}
+
+	target::XModelDetailCollision* reference(const XModelDetailCollision* asset, utils::memory::allocator& allocator)
+	{
+		requested_detail_collisions.insert(bare_hash(asset->name.value));
+		return name_reference<target::XModelDetailCollision>(asset->name.value, allocator);
+	}
+
+	void dump_missing_jup_collision()
+	{
+		dump_missing<PhysicsAsset>(ASSET_TYPE_PHYSICSASSET, target::ASSET_TYPE_PHYSICSASSET, requested_assets);
+		dump_missing<XModelDetailCollision>(ASSET_TYPE_XMODEL_DETAIL_COLLISION, target::ASSET_TYPE_XMODEL_DETAIL_COLLISION, requested_detail_collisions);
 	}
 
 	void dump(PhysicsAsset* asset)

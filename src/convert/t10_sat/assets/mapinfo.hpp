@@ -24,5 +24,5 @@ namespace zonetool::t10::converter::sat::mapinfo
 	};
 
 	void dump(MapInfo* asset);
-	void dump_missing(const std::string& zone_name, const shared_assets::dump_function& dump_asset);
+	void dump_map(const std::string& map, const shared_assets::dump_function& dump_asset);
 }

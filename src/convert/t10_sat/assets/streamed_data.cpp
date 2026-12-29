@@ -45,11 +45,11 @@ namespace zonetool::t10::converter::sat::streamed_data
 			const auto _ = gsl::finally([&] { target_files = game_files::exchange(std::move(source_files)); });
 			return function();
 		}
+	}
 
-		std::optional<std::string> read_target(const std::uint64_t key)
-		{
-			return with_target_files([key] { return target::xpak::read(key); });
-		}
+	std::optional<std::string> read_target(const std::uint64_t key)
+	{
+		return with_target_files([key] { return target::xpak::read(key); });
 	}
 
 	std::optional<std::string> read(const std::uint64_t key)

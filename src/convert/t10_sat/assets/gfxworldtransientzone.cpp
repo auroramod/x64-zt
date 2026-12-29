@@ -157,7 +157,7 @@ namespace zonetool::t10::converter::sat::gfxworldtransientzone
 				ZONETOOL_WARNING("gfxworld transient zone \"%s\": the light grid volume tables are not converted", name.data());
 			}
 
-			if (!asset->tempLightmapData && !asset->lightGrid.atlas)
+			if (!asset->tempLightmapData && !asset->lightGrid.atlas && !asset->lightGrid.chunks)
 			{
 				return nullptr;
 			}

@@ -10708,9 +10708,12 @@ namespace zonetool::jup
 
 	struct TransientWorldGridTileMap
 	{
-		char unknown0[0x18];
+		Bounds bounds;
 		TransientWorldGridTileMapEntry* entries;
-		char unknown20[0x19];
+		vec2_t mins;
+		vec2_t maxs;
+		unsigned short files[4];
+		unsigned char lodCount;
 		unsigned char entryCount;
 		char unknown3A[0x6];
 	}; assert_sizeof(TransientWorldGridTileMap, 0x40);
@@ -12617,7 +12620,8 @@ namespace zonetool::jup
 
 	struct GfxWorldReflectionProbes
 	{
-		char unknown0[0x4];
+		bool transientImages;
+		char unknown1[0x3];
 		unsigned int unknown4;
 		unsigned int unknown8;
 		char unknownC[0x4];
@@ -12885,6 +12889,21 @@ namespace zonetool::jup
 		GfxWorldLightTree unknown78;
 	}; assert_sizeof(GfxWorldUnknown55D0, 0xC0);
 
+	struct GfxCompressedSunShadowInfo
+	{
+		unsigned int buffer;
+		Bounds bounds;
+		vec3_t sunDirection;
+		unsigned int resolution;
+		unsigned int tileCountPerSide;
+		float texelSize;
+		vec2_t origin;
+		unsigned char flags;
+		char unknown3D;
+		unsigned char streamPoolSizeMb;
+		unsigned char streamPoolOffsetMb;
+	}; assert_sizeof(GfxCompressedSunShadowInfo, 0x40);
+
 	struct GfxWorldUnknown5690
 	{
 		unsigned int unknown0;
@@ -12892,7 +12911,7 @@ namespace zonetool::jup
 		unsigned int unknown8;
 		unsigned int unknownC;
 		unsigned char* unknown10;
-		char unknown18[0x40];
+		GfxCompressedSunShadowInfo info;
 		unsigned char* unknown58;
 		unsigned char* unknown60;
 		unsigned char* unknown68;

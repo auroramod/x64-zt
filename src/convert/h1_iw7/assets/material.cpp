@@ -493,7 +493,7 @@ namespace zonetool::h1
 				// TODO: replace with proven techset/material mapping
 				std::string fallback_techset(const std::string& techset, const bool force_unlit_effect = false)
 				{
-					if (techset == "2d" || techset.starts_with("2d_") || techset.starts_with("tools_b0c0_"))
+					if (techset == "2d" || techset.starts_with("2d_") || techset.starts_with("tools_b0c0"))
 					{
 						return "2d";
 					}

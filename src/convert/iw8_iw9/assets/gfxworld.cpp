@@ -483,18 +483,55 @@ namespace zonetool::iw8::converter::iw9
 				maxs[i] = std::numeric_limits<float>::lowest();
 			}
 
-			auto shadow_surface_count = 0u;
-			for (auto i = 0u; i < asset->surfaces.count; i++)
+			const auto* clipmap = static_cast<const clipMap_t*>(db_find_asset(ASSET_TYPE_CLIPMAP, asset->name));
+			const auto has_clipmap = clipmap && clipmap->broadphaseMin[0] < clipmap->broadphaseMax[0]
+				&& clipmap->broadphaseMin[1] < clipmap->broadphaseMax[1];
+			constexpr float shadow_margin = 2048.0f;
+			const auto within_clipmap = [&](const Bounds& bounds)
 			{
-				const auto& surface = asset->surfaces.surfaces[i];
-				const auto material = surface.material;
-				const auto& surf_bounds = asset->surfaces.surfaceBounds[i].bounds;
-				if ((surface.flags & GFX_SURFACE_CASTS_SUN_SHADOW) != 0
-					&& (!material || (material->surfaceFlags & SURFACE_FLAG_SKY) == 0)
-					&& surf_bounds.halfSize[0] <= 32768.0f && surf_bounds.halfSize[1] <= 32768.0f)
+				if (!has_clipmap)
 				{
-					add_bounds(surf_bounds, mins, maxs);
-					shadow_surface_count++;
+					return true;
+				}
+
+				for (auto j = 0; j < 2; j++)
+				{
+					if (bounds.midPoint[j] + bounds.halfSize[j] < clipmap->broadphaseMin[j] - shadow_margin
+						|| bounds.midPoint[j] - bounds.halfSize[j] > clipmap->broadphaseMax[j] + shadow_margin)
+					{
+						return false;
+					}
+				}
+
+				return true;
+			};
+
+			auto shadow_surface_count = 0u;
+			for (const auto clamp_clipmap : {true, false})
+			{
+				if (clamp_clipmap && !has_clipmap)
+				{
+					continue;
+				}
+
+				for (auto i = 0u; i < asset->surfaces.count; i++)
+				{
+					const auto& surface = asset->surfaces.surfaces[i];
+					const auto material = surface.material;
+					const auto& surf_bounds = asset->surfaces.surfaceBounds[i].bounds;
+					if ((surface.flags & GFX_SURFACE_CASTS_SUN_SHADOW) != 0
+						&& (!material || (material->surfaceFlags & SURFACE_FLAG_SKY) == 0)
+						&& surf_bounds.halfSize[0] <= 32768.0f && surf_bounds.halfSize[1] <= 32768.0f
+						&& (!clamp_clipmap || within_clipmap(surf_bounds)))
+					{
+						add_bounds(surf_bounds, mins, maxs);
+						shadow_surface_count++;
+					}
+				}
+
+				if (shadow_surface_count)
+				{
+					break;
 				}
 			}
 
@@ -1092,7 +1129,7 @@ namespace zonetool::iw8::converter::iw9
 				if (local_diffuse || out.radianceScale <= 0.0f)
 				{
 					out.flags |= target::REFLECTION_PROBE_INSTANCE_NO_PARALLAX;
-					out.radianceScale = std::numeric_limits<float>::max(); // diffuse clamp only
+					out.radianceScale = 65504.0f; // diffuse clamp only
 				}
 			}
 

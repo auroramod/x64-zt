@@ -29,12 +29,26 @@ namespace zonetool::t10::converter::sat::techset_catalog
 		std::map<std::uint64_t, std::string> map_techset_zones;
 	};
 
+	struct techset_layout
+	{
+		std::array<unsigned int, 8> masks;
+		unsigned int layer_count;
+	};
+
 	struct donor_map
 	{
 		std::string name;
 		std::string source;
 	};
 
+	std::map<std::uint64_t, std::string> get_map_techsets();
+	std::optional<techset_layout> find_layout(std::uint64_t techset);
+	techset get_techset(std::uint64_t techset);
+	int get_layout_distance(const techset_layout& a, const techset_layout& b);
+	std::filesystem::path get_target_path(const std::string& name);
+	bool dump_unmounted_shaders(const target::MaterialTechniqueSet& techset);
+	bool has_same_layout(const Material& source, const target::Material& converted);
+	bool has_twin(const Material& source, const target::Material& converted);
 	std::optional<techset> find_techset(const Material& source, const target::Material& converted);
-	void dump_techsets(const std::string& zone_name);
+	std::string dump_techsets(const std::string& zone_name, std::string csv = {});
 }

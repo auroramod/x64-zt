@@ -58,6 +58,54 @@ namespace zonetool::t10::converter::sat::havok
 			return result;
 		}
 
+		bounds read_instance_box(const node& instance, const tree_reader& source)
+		{
+			const auto& child = instance["shape"].target;
+			bounds result;
+			if (child && child->has("hull"))
+			{
+				const auto radius = static_cast<float>((*child)["convexRadius"].real);
+				for (const auto& point : read_hull_points(instance, source))
+				{
+					result.add(vec3{point[0] - radius, point[1] - radius, point[2] - radius});
+					result.add(vec3{point[0] + radius, point[1] + radius, point[2] + radius});
+				}
+
+				return result;
+			}
+
+			if (!child || !child->has("instances"))
+			{
+				throw std::runtime_error("havok: compound shape child without a hull");
+			}
+
+			for (const auto& nested : (*child)["instances"]["elements"].elements)
+			{
+				const auto box = read_instance_box(nested, source);
+				for (auto corner = 0u; corner < 8; corner++)
+				{
+					result.add(transform_point(instance, vec3{
+						corner & 1 ? box.max[0] : box.min[0],
+						corner & 2 ? box.max[1] : box.min[1],
+						corner & 4 ? box.max[2] : box.min[2],
+					}));
+				}
+			}
+
+			return result;
+		}
+
+		std::vector<bounds> read_instance_boxes(const node& instances, const tree_reader& source)
+		{
+			std::vector<bounds> boxes;
+			for (const auto& instance : instances.elements)
+			{
+				boxes.push_back(read_instance_box(instance, source));
+			}
+
+			return boxes;
+		}
+
 		std::optional<double> find_bounding_radius(const node& instances, const bounds& box, const tree_reader& source)
 		{
 			auto result = 0.0;
@@ -225,9 +273,9 @@ namespace zonetool::t10::converter::sat::havok
 			constraint.type = "hknpRelConstraintCinfo";
 			constraint.take("constraintGroupId");
 			constraint.take("desiredConstraintIndex");
-			if (constraint.take("flags").integer)
+			if (const auto flags = constraint.take("flags").integer)
 			{
-				throw std::runtime_error("havok: BO7 has no constraint flags");
+				ZONETOOL_WARNING("havok constraint flags 0x%llX are not converted", flags);
 			}
 		}
 
@@ -439,15 +487,15 @@ namespace zonetool::t10::converter::sat::havok
 		shape.take("convexRadius");
 
 		auto volume = shape.take("boundingVolumeData");
-		if (!volume["aabbTree"]["nodes"].elements.empty() || !volume["aabbTree"]["nodes"].bytes.empty())
+		auto& instances = shape["instances"]["elements"];
+		const auto is_dynamic = this->source_.count(volume["aabbTree"]["nodes"]) != 0;
+		auto tree = is_dynamic ? make_simd_tree(make_box_tree(read_instance_boxes(instances, this->source_))) : volume.take("simdTree");
+		if (!is_dynamic)
 		{
-			throw std::runtime_error("havok: compound shape with a dynamic tree");
+			this->convert_simd_tree(tree);
 		}
 
-		auto tree = volume.take("simdTree");
-		this->convert_simd_tree(tree);
-		const auto use_leaf_ids = volume["enableSAH3"].integer != 0;
-		auto& instances = shape["instances"]["elements"];
+		const auto use_leaf_ids = is_dynamic || volume["enableSAH3"].integer != 0;
 		convert_instances(instances, tree, use_leaf_ids);
 
 		const auto aabb = shape.take("aabb");
@@ -463,7 +511,7 @@ namespace zonetool::t10::converter::sat::havok
 
 	void shape_converter::convert_compressed_mesh(node& shape) const
 	{
-		if (!shape["numConvexShapes"].integer)
+		if (!shape["numConvexShapes"].integer && this->source_.count((*shape["data"].target)["meshTree"]["packedVertices"]))
 		{
 			shape = make_mesh_shape(read_compressed_mesh(shape, this->source_), shape.take("properties"));
 			return;
@@ -481,19 +529,11 @@ namespace zonetool::t10::converter::sat::havok
 		}
 
 		bounds box;
-		std::vector<bounds> instance_boxes;
-		for (const auto& instance : instances.elements)
+		const auto instance_boxes = read_instance_boxes(instances, this->source_);
+		for (std::size_t i = 0; i < instance_boxes.size(); i++)
 		{
-			const auto& child = instance["shape"].target;
-			const auto radius = static_cast<float>((*child)["convexRadius"].real);
-			(*child)["userData"] = shape["userData"];
-			auto& instance_box = instance_boxes.emplace_back();
-			for (const auto& point : read_hull_points(instance, this->source_))
-			{
-				instance_box.add(vec3{point[0] - radius, point[1] - radius, point[2] - radius});
-				instance_box.add(vec3{point[0] + radius, point[1] + radius, point[2] + radius});
-			}
-			box.add(instance_box);
+			(*instances.elements[i]["shape"].target)["userData"] = shape["userData"];
+			box.add(instance_boxes[i]);
 		}
 
 		auto tree = make_simd_tree(make_box_tree(instance_boxes));

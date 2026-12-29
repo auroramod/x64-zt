@@ -14,7 +14,9 @@ namespace zonetool::iw8::converter::iw9::gfximage
 		utils::memory::allocator& allocator);
 	std::optional<std::array<unsigned char, 4>> get_average_color(const GfxImage* asset);
 	GfxImage* derive_color(const GfxImage* asset);
-	GfxImage* derive_color_specular(const GfxImage* color, const GfxImage* specular, const std::array<float, 3>& tint, bool premultiply);
+	GfxImage* derive_color_specular(const GfxImage* color, const GfxImage* specular, const std::array<float, 3>& tint, bool premultiply, bool packed,
+		const GfxImage* coverage = nullptr);
+	GfxImage* derive_foliage_transmission(const GfxImage* asset, const std::array<float, 3>& scale);
 	GfxImage* derive_premultiplied(const GfxImage* asset);
 	GfxImage* derive_masked_emissive(const GfxImage* color, const GfxImage* mask);
 	GfxImage* derive_color_alpha(const GfxImage* color, const GfxImage* alpha);

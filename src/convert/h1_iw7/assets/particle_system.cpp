@@ -418,6 +418,11 @@ namespace zonetool::h1
 					}
 				}
 
+				target::ParticleFloatRange base_and_slope(const FxFloatRange& range)
+				{
+					return { range.base, range.amplitude }; // sub_140D07090
+				}
+
 				void add_init_flare_module(emitter_build& build)
 				{
 					const auto elem = build.elem;
@@ -435,16 +440,11 @@ namespace zonetool::h1
 					data.m_direction.v[3] = 0.0f;
 					data.m_angularRotCount = flare->angularRotCount;
 					data.m_flareFlags = static_cast<unsigned int>(flare->flags);
-					data.m_depthScaleRange.min = flare->depthScaleRange.base;
-					data.m_depthScaleRange.max = flare->depthScaleRange.base + flare->depthScaleRange.amplitude;
-					data.m_depthScaleValue.min = flare->depthScaleValue.base;
-					data.m_depthScaleValue.max = flare->depthScaleValue.base + flare->depthScaleValue.amplitude;
-					data.m_radialRot.min = flare->radialRot.base;
-					data.m_radialRot.max = flare->radialRot.base + flare->radialRot.amplitude;
-					data.m_radialScaleX.min = flare->radialScaleX.base;
-					data.m_radialScaleX.max = flare->radialScaleX.base + flare->radialScaleX.amplitude;
-					data.m_radialScaleY.min = flare->radialScaleY.base;
-					data.m_radialScaleY.max = flare->radialScaleY.base + flare->radialScaleY.amplitude;
+					data.m_depthScaleRange = base_and_slope(flare->depthScaleRange);
+					data.m_depthScaleValue = base_and_slope(flare->depthScaleValue);
+					data.m_radialRot = base_and_slope(flare->radialRot);
+					data.m_radialScaleX = base_and_slope(flare->radialScaleX);
+					data.m_radialScaleY = base_and_slope((flare->flags & FX_FLARE_SEPARATE_RADIAL_SCALE_Y) != 0 ? flare->radialScaleY : flare->radialScaleX);
 
 					const std::array<std::pair<int, const float*>, 4> sources
 					{{
@@ -1565,7 +1565,8 @@ namespace zonetool::h1
 					emitter->particleSpawnRate.min = spawn_rate;
 					emitter->particleSpawnRate.max = spawn_rate;
 
-					auto alive_count = static_cast<int>(std::ceil(spawn_rate * emitter->particleLife.max)) + 1;
+					const auto longest_life = elem->spawnDelayMsec.base + elem->spawnDelayMsec.amplitude + elem->lifeSpanMsec.base + elem->lifeSpanMsec.amplitude;
+					auto alive_count = (longest_life + interval - 1) / interval;
 					if (!infinite)
 					{
 						alive_count = std::min(alive_count, particle_count);

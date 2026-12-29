@@ -1201,6 +1201,8 @@ namespace zonetool::t10
 	enum MapEntsEntityKey : std::uint64_t
 	{
 		MAPENTS_ENTITY_KEY_CLASSNAME = 0x85D9EDA284F364CD,
+		MAPENTS_ENTITY_KEY_VOLUME_MINS = 0x442EDCBE425AA54C,
+		MAPENTS_ENTITY_KEY_VOLUME_MAXS = 0x440BEABE42347C5E,
 	};
 
 	struct MapEntsEntityTable
@@ -2871,6 +2873,7 @@ namespace zonetool::t10
 	{
 		GFX_LIGHT_GRID_TYPE_NONE = 0x0,
 		GFX_LIGHT_GRID_TYPE_GPU = 0x1,
+		GFX_LIGHT_GRID_TYPE_GPU_CHUNKS = 0x2,
 	};
 
 	enum GfxLightmapType : std::uint32_t
@@ -3408,7 +3411,7 @@ namespace zonetool::t10
 		unsigned int leafCount;
 		unsigned int probeCount;
 		unsigned int brickCount;
-		char unknown70[0x8];
+		unsigned int unknown70[2];
 		GfxTransientProbeData* probeData;
 	}; assert_sizeof(GfxLightGridChunk, 0x80);
 	assert_offsetof(GfxLightGridChunk, probeData, 0x78);
@@ -10392,6 +10395,7 @@ namespace zonetool::t10
 
 	enum TransientInfoFlags : std::uint32_t
 	{
+		TRANSIENT_INFO_SINGLE_FASTFILE = 0x8, // sub_226EE30
 		TRANSIENT_INFO_DEV_ERROR_12904 = 0x40,
 	};
 
@@ -12415,8 +12419,9 @@ namespace zonetool::t10
 		float unknown5C;
 		float unknown60;
 		float unknown64;
-		unsigned int unknown68;
-		char unknown6C[0x4];
+		bool transientImages; // sub_68470A0
+		bool unknown69; // sub_69CA270
+		char unknown6A[0x6];
 	}; assert_sizeof(GfxWorldReflectionProbes, 0x70);
 
 	struct GfxWorldHeightfield
@@ -12469,21 +12474,25 @@ namespace zonetool::t10
 
 	struct GfxWorldUmbraData
 	{
-		unsigned int* unknown0;
-		unsigned short* unknown8;
-		unsigned char* unknown10;
+		unsigned int* objects; // type << 28 | index, sorted (sub_699D2B0)
+		unsigned short* objectBounds;
+		Bounds* bounds;
 		GfxWorldUmbraGates* gates;
-		unsigned int* unknown20;
-		unsigned int unknown28Count;
-		char unknown2C[0x4];
-		std::uint64_t unknown30Count;
-		unsigned char* unknown38;
-		GfxWorldUmbraIndexList indexLists[264];
-		char unknown10C0[0x18];
-		unsigned short unknown10D8Count;
-		unsigned short unknown10DACount;
+		unsigned int* objectBits;
+		unsigned int objectBitsCount;
+		unsigned int objectBitCount; // sub_29DD010
+		std::uint64_t tileCount;
+		Bounds* tileBounds;
+		GfxWorldUmbraIndexList tileObjects[264];
+		unsigned short typeEnds[9];
+		char unknown10D2[0x2];
+		unsigned int tileSize;
+		unsigned short objectCount;
+		unsigned short boundsCount;
 		char unknown10DC[0x4];
 	}; assert_sizeof(GfxWorldUmbraData, 0x10E0);
+	assert_offsetof(GfxWorldUmbraData, typeEnds, 0x10C0);
+	assert_offsetof(GfxWorldUmbraData, objectCount, 0x10D8);
 
 	struct GfxWorldUmbra
 	{
@@ -12721,6 +12730,30 @@ namespace zonetool::t10
 		char unknown218[0x8];
 	}; assert_sizeof(GfxWorldWeather, 0x220);
 
+	enum GfxCompressedSunShadowFlags : std::uint8_t
+	{
+		COMPRESSED_SUN_SHADOW_ENABLED = 0x1,
+		COMPRESSED_SUN_SHADOW_STREAMED = 0x2,
+		COMPRESSED_SUN_SHADOW_UNKNOWN_8 = 0x8,
+	};
+
+	struct GfxCompressedSunShadowInfo
+	{
+		unsigned int buffer;
+		Bounds bounds;
+		float unknown1C;
+		unsigned char flags;
+		char unknown21[0x3];
+		vec3_t sunDirection;
+		unsigned int resolution;
+		unsigned int tileCountPerSide;
+		float texelSize;
+		vec2_t origin;
+		unsigned char streamPoolSizeMb;
+		unsigned char streamPoolOffsetMb;
+		char unknown46[0xA];
+	}; assert_sizeof(GfxCompressedSunShadowInfo, 0x50);
+
 	struct GfxWorldUnknownAD90
 	{
 		unsigned int unknown10Size;
@@ -12728,7 +12761,7 @@ namespace zonetool::t10
 		unsigned int unknown8Count;
 		unsigned int unknownCCount;
 		unsigned char* unknown10;
-		char unknown18[0x50];
+		GfxCompressedSunShadowInfo unknown18;
 		unsigned int* unknown68;
 		unsigned int* unknown70;
 		unsigned char* unknown78;

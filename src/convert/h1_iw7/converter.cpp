@@ -702,8 +702,9 @@ namespace zonetool::convert::h1_iw7
 			return true;
 		}
 
-		void dump_net_const_string_list(const std::string& tag, const zonetool::iw7::NetConstStringType type, const std::set<std::string>& names)
+		void dump_net_const_string_list(const std::string& tag, const zonetool::iw7::NetConstStringType type, std::set<std::string> names)
 		{
+			names.erase("");
 			if (names.empty())
 			{
 				return;
@@ -746,7 +747,6 @@ namespace zonetool::convert::h1_iw7
 				}
 			}
 
-			g_translation = script_translator::translate(map);
 			wanted_sounds.insert(g_translation.sounds.begin(), g_translation.sounds.end());
 			wanted_sounds.insert(target::scriptable::sound_aliases().begin(), target::scriptable::sound_aliases().end());
 			wanted_sounds.insert(target::particle_system::sound_aliases().begin(), target::particle_system::sound_aliases().end());
@@ -1692,6 +1692,16 @@ zt_delete_entity( name )
 							target::particle_system::require_model(name.c_str());
 						}
 					}
+				}
+
+				g_translation = script_translator::translate(map);
+				for (const auto& model : g_translation.models)
+				{
+					target::particle_system::require_model(model.c_str());
+				}
+				for (const auto& material : g_translation.materials)
+				{
+					target::particle_system::require_material(material.c_str());
 				}
 			}
 

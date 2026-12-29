@@ -39,7 +39,7 @@ namespace utils::io
 		{
 			stream.write(data.data(), data.size());
 			stream.close();
-			return true;
+			return !stream.fail();
 		}
 
 		return false;

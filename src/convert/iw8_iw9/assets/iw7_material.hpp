@@ -11,6 +11,7 @@ namespace zonetool::iw8::converter::iw9::iw7_material
 		const GfxImage* emissive;
 		const GfxImage* mask;
 		const GfxImage* reveal;
+		const GfxImage* absorption;
 	};
 
 	struct techset_traits
