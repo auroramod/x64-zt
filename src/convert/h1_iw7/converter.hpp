@@ -11,6 +11,8 @@
 #include "assets/glassworld.hpp"
 #include "assets/material.hpp"
 #include "assets/particle_system.hpp"
+#include "assets/scriptable.hpp"
+#include "assets/sound.hpp"
 #include "assets/xmodel.hpp"
 #include "assets/xsurface.hpp"
 #include "assets/techset.hpp"
