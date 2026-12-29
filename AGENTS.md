@@ -230,7 +230,7 @@ src/common/            utils: io, string, compression, crypto, flags
 src/core/xfile/        container: header, stream file table, signed blocks, zlib, LZ4, Oodle
 src/core/zone/         zone_reader, zone_buffer, asset database, script strings, csv generator, script assets
 src/core/formats/      csv, ddl, havok tagfile, and one folder for each topic:
-                       archives, audio, cast, images, lighting, maps, shaders
+                       archives, audio, cast, images, lighting, maps, scripts, shaders
 src/core/assets/       asset templates that more than one game uses
 src/core/io/           filesystem, game files (folder or CASC), assetmanager (binary dump format), output cache
 src/games/<game>/      game.cpp, structs.hpp, <game>.hpp, assets/, zone/, dump.cpp, build.cpp

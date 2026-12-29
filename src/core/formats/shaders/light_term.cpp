@@ -1,9 +1,11 @@
 #include <std_include.hpp>
 
-#include "../../include.hpp"
 #include "light_term.hpp"
+#include "../../shared.hpp"
 
-namespace zonetool::iw7::converter::h1::techset::native
+#include <utils/string.hpp>
+
+namespace dxbc
 {
 	namespace
 	{
@@ -54,9 +56,17 @@ namespace zonetool::iw7::converter::h1::techset::native
 		{
 			const auto& operands = instruction.operands;
 			const auto saturated = (instruction.opcode.controls & 4) != 0;
-			if (saturated || !keeps_components(instruction) || std::ranges::any_of(operands, has_absolute_modifier))
+			if (saturated || !keeps_components(instruction))
 			{
 				return false;
+			}
+
+			for (auto i = 0u; i < operands.size(); i++)
+			{
+				if (marked[i] && has_absolute_modifier(operands[i]))
+				{
+					return false;
+				}
 			}
 
 			const auto whole = std::ranges::all_of(marked, [&](const std::uint8_t mask)
@@ -228,7 +238,7 @@ namespace zonetool::iw7::converter::h1::techset::native
 
 	instruction_list light_term::visit(const instruction_t& instruction)
 	{
-		if (dxbc::is_declaration(instruction))
+		if (is_declaration(instruction))
 		{
 			return {instruction};
 		}
@@ -261,7 +271,7 @@ namespace zonetool::iw7::converter::h1::techset::native
 		operand_marks result(std::max<std::size_t>(operands.size(), 4));
 		for (auto i = 0u; i < operands.size(); i++)
 		{
-			if (operands[i].type != D3D10_SB_OPERAND_TYPE_TEMP || dxbc::is_destination(operands[i]))
+			if (operands[i].type != D3D10_SB_OPERAND_TYPE_TEMP || is_destination(operands[i]))
 			{
 				continue;
 			}
@@ -269,7 +279,7 @@ namespace zonetool::iw7::converter::h1::techset::native
 			for (auto component = 0; component < 4; component++)
 			{
 				const auto mask = static_cast<std::uint8_t>(written & (1u << component));
-				if (mask && (dxbc::read_components(operands[i], mask, instruction.opcode.type) & this->marks.at(operands[i].indices[0].value.uint32)))
+				if (mask && (read_components(operands[i], mask, instruction.opcode.type) & this->marks.at(operands[i].indices[0].value.uint32)))
 				{
 					result[i] |= mask;
 				}
@@ -283,7 +293,7 @@ namespace zonetool::iw7::converter::h1::techset::native
 	{
 		for (const auto& operand : instruction.operands)
 		{
-			const auto entry = dxbc::is_destination(operand) ? find_entry(operand, this->marks) : std::nullopt;
+			const auto entry = is_destination(operand) ? find_entry(operand, this->marks) : std::nullopt;
 			if (entry)
 			{
 				this->marks.at(*entry) = static_cast<std::uint8_t>((this->marks.at(*entry) & ~operand.components.mask) | marked);
@@ -297,7 +307,7 @@ namespace zonetool::iw7::converter::h1::techset::native
 		return std::ranges::any_of(marked, [](const std::uint8_t mask) { return mask != 0; })
 			|| std::ranges::any_of(instruction.operands, [&](const operand_t& operand)
 			{
-				const auto entry = dxbc::is_destination(operand) ? find_entry(operand, this->marks) : std::nullopt;
+				const auto entry = is_destination(operand) ? find_entry(operand, this->marks) : std::nullopt;
 				return entry && (this->marks.at(*entry) & operand.components.mask);
 			});
 	}

@@ -81,9 +81,12 @@ namespace dxbc
 	void replace_constant(instruction_list& instructions, const constant_row& constant, const constant_row& value);
 	void redirect_constant(instruction_list& instructions, const constant_row& constant, std::uint32_t temp);
 	void remove_unused_declarations(instruction_list& instructions);
+	bool reads_by_component(const instruction_t& instruction);
+	std::uint8_t get_read_mask(const instruction_t& instruction, const operand_t& operand);
 	bool reads_resource(const instruction_t& instruction, std::uint32_t slot);
 	bool reads_temp(const instruction_t& instruction, std::uint32_t temp, std::uint8_t mask);
 	bool writes_temp(const instruction_t& instruction, std::uint32_t temp, std::uint8_t mask);
+	bool is_constant(const operand_t& operand, const constant_row& constant);
 	bool reads_constant(const instruction_t& instruction, const constant_row& constant);
 	bool is_structured_load(const instruction_t& instruction, std::uint32_t slot);
 	std::uint32_t literal_offset(const operand_t& operand);

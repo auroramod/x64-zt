@@ -62,12 +62,26 @@ namespace dxbc
 			}
 		}
 
-		bool reads_by_component(const instruction_t& instruction)
+		std::uint8_t get_coordinate_mask(const instruction_t& instruction)
 		{
-			return std::ranges::none_of(instruction.operands, [](const operand_t& operand)
+			for (const auto& extension : instruction.opcode.extensions)
 			{
-				return operand.type == D3D10_SB_OPERAND_TYPE_RESOURCE || operand.type == D3D11_SB_OPERAND_TYPE_UNORDERED_ACCESS_VIEW;
-			});
+				if (extension.type == D3D11_SB_EXTENDED_OPCODE_RESOURCE_DIM)
+				{
+					switch (extension.values[0])
+					{
+					case D3D10_SB_RESOURCE_DIMENSION_TEXTURE2D:
+						return 0x3;
+					case D3D10_SB_RESOURCE_DIMENSION_TEXTURE3D:
+					case D3D10_SB_RESOURCE_DIMENSION_TEXTURECUBE:
+						return 0x7;
+					default:
+						return 0xF;
+					}
+				}
+			}
+
+			return 0xF;
 		}
 
 		void add_reads(const operand_t& operand, const std::uint8_t written, const std::uint32_t opcode, live_set& live)
@@ -1262,6 +1276,29 @@ namespace dxbc
 		return result;
 	}
 
+	bool reads_by_component(const instruction_t& instruction)
+	{
+		return std::ranges::none_of(instruction.operands, [](const operand_t& operand)
+		{
+			return operand.type == D3D10_SB_OPERAND_TYPE_RESOURCE || operand.type == D3D11_SB_OPERAND_TYPE_UNORDERED_ACCESS_VIEW;
+		});
+	}
+
+	std::uint8_t get_read_mask(const instruction_t& instruction, const operand_t& operand)
+	{
+		if (!is_destination(instruction.operands[0]) || instruction.opcode.type == D3D10_SB_OPCODE_SINCOS)
+		{
+			return 0xF;
+		}
+
+		if (reads_by_component(instruction))
+		{
+			return instruction.operands[0].components.mask;
+		}
+
+		return &operand == &instruction.operands[1] ? get_coordinate_mask(instruction) : 0xF;
+	}
+
 	std::size_t first_code(const instruction_list& instructions)
 	{
 		const auto first = std::ranges::find_if(instructions, [](const instruction_t& instruction)
@@ -1426,12 +1463,17 @@ namespace dxbc
 		});
 	}
 
+	bool is_constant(const operand_t& operand, const constant_row& constant)
+	{
+		return operand.type == D3D10_SB_OPERAND_TYPE_CONSTANT_BUFFER && operand.indices[0].value.uint32 == constant.buffer
+			&& operand.indices[1].representation == D3D10_SB_OPERAND_INDEX_IMMEDIATE32 && operand.indices[1].value.uint32 == constant.row;
+	}
+
 	bool reads_constant(const instruction_t& instruction, const constant_row& constant)
 	{
 		return !is_declaration(instruction) && std::ranges::any_of(instruction.operands, [&](const operand_t& operand)
 		{
-			return operand.type == D3D10_SB_OPERAND_TYPE_CONSTANT_BUFFER && operand.indices[0].value.uint32 == constant.buffer
-				&& operand.indices[1].representation == D3D10_SB_OPERAND_INDEX_IMMEDIATE32 && operand.indices[1].value.uint32 == constant.row;
+			return is_constant(operand, constant);
 		});
 	}
 

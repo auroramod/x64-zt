@@ -1,8 +1,8 @@
 #pragma once
 
-#include "shader_stage.hpp"
+#include "dxbc_analysis.hpp"
 
-namespace zonetool::iw7::converter::h1::techset::native
+namespace dxbc
 {
 	using operand_marks = std::vector<std::uint8_t>; // component mask of each operand
 
