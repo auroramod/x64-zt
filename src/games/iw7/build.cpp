@@ -34,6 +34,7 @@ namespace zonetool::iw7
 			zone_interface* zone;
 			std::vector<std::unique_ptr<loaded_zone>> required_zones;
 			bool is_referencing{};
+			std::string streaming_info;
 		};
 
 		struct asset_folder
@@ -204,6 +205,12 @@ namespace zonetool::iw7
 				return;
 			}
 
+			if (type == "streaminginfo" && !name.empty() && !context.is_referencing && !filesystem::file("streaming_info/" + name).exists())
+			{
+				context.streaming_info = name;
+				return;
+			}
+
 			if (name.empty() && !reference_name.empty())
 			{
 				context.zone->add_asset_of_type(type, "," + std::string(reference_name));
@@ -342,6 +349,10 @@ namespace zonetool::iw7
 		filesystem::get_search_paths() = search_paths;
 
 		zone->add_asset_of_type("rawfile", name);
+		if (!context.streaming_info.empty())
+		{
+			zone->add_streaming_info(context.streaming_info);
+		}
 
 		const auto buffer_size = utils::flags::has_flag("more_memory") ? max_zone_size * 2 : max_zone_size;
 		zone_buffer buffer(buffer_size);
