@@ -64,7 +64,7 @@ generate.bat --games=h1,iw7
 |---|---|
 | `--games=<list>` | Games to build: `all` (default), or a list such as `h1,s2,iw7` |
 | `--no-convert` | Skips the converter projects |
-| `--copy-to=<folder>` | Copies `zonetool.exe` to this folder after each build |
+| `--copy-to=<folder>` | Copies `zonetool.exe` and `umbra-tomegen.exe` to this folder after each build |
 
 Then open `build/x64-zt.sln`, or build Release x64 with MSBuild. The result is `build/bin/x64/Release/zonetool.exe`. A converter builds only when its source and target games are both selected.
 

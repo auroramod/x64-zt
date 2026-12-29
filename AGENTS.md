@@ -153,7 +153,7 @@ $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere
 - After you add or remove a source file, run `generate.bat` again with the same `--games` set.
 - premake writes `build/generated/enabled_games.hpp` with `ZONETOOL_GAMES(x)` and `ZONETOOL_CONVERTERS(x)`. It shows the current `--games` set. Do not edit it.
 - `--no-convert` skips the converter projects if you are not doing any conversions. A converter project `convert-<a>-<b>` builds only when both games are selected. `s1_h2` and `s1_s2` also need `h1`. Each game is a separate static library, so a change in one game does not rebuild the other.
-- `--copy-to=<folder>` copies `zonetool.exe` to that folder after each build.
+- `--copy-to=<folder>` copies `zonetool.exe` and `umbra-tomegen.exe` to that folder after each build.
 - The CI builds Release with warnings as errors. A warning that Debug accepts can fail the pull request. Build Release before you push.
 - If a build fails with `C1083 ... Permission denied`, `LNK1104 cannot open zonetool.exe` or `MSB6003 ... file in use`, a different process holds the file. Do not stop that process. Link into a scratch folder instead:
 
