@@ -13,6 +13,9 @@ namespace zonetool::h1
 				std::string alpha;
 			};
 
+			using stream_reader_t = std::optional<std::string>(*)(const GfxImage* image, unsigned int stream);
+
+			void set_stream_reader(stream_reader_t reader);
 			zonetool::iw7::TextureSemantic convert_semantic(unsigned char semantic);
 			zonetool::iw7::GfxImage* convert(GfxImage* asset, utils::memory::allocator& allocator);
 			void dump(GfxImage* asset);

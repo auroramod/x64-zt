@@ -67,6 +67,7 @@ games = {
 	converter_requires = {
 		s1_h2 = {"h1"},
 		s1_s2 = {"h1"},
+		iw6_iw7 = {"h1"},
 	},
 	converter_stages = {
 		iw3_h1 = {"iw3_iw4", "iw4_iw5", "iw5_h1"},
@@ -87,6 +88,10 @@ games = {
 			dependencies.includes(shader_tool)
 		end,
 		iw6_h1 = function()
+			dependencies.includes(shader_tool)
+		end,
+		iw6_iw7 = function()
+			games.dependencies.h1()
 			dependencies.includes(shader_tool)
 		end,
 		iw7_iw8 = function()
