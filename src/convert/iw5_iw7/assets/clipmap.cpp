@@ -40,27 +40,6 @@ namespace zonetool::iw5::converter::iw7
 				return reference;
 			}
 
-			void unit_quaternion_to_angles(const float* quat, float angles[3])
-			{
-				const auto x = quat[0];
-				const auto y = quat[1];
-				const auto z = quat[2];
-				const auto w = quat[3];
-
-				float axis[3][3];
-				axis[0][0] = 1.0f - 2.0f * (y * y + z * z);
-				axis[0][1] = 2.0f * (x * y + z * w);
-				axis[0][2] = 2.0f * (x * z - y * w);
-				axis[1][0] = 2.0f * (x * y - z * w);
-				axis[1][1] = 1.0f - 2.0f * (x * x + z * z);
-				axis[1][2] = 2.0f * (y * z + x * w);
-				axis[2][0] = 2.0f * (x * z + y * w);
-				axis[2][1] = 2.0f * (y * z - x * w);
-				axis[2][2] = 1.0f - 2.0f * (x * x + y * y);
-
-				AxisToAngles(axis, angles);
-			}
-
 			void convert_map_triggers(const MapTriggers& source, zonetool::iw7::MapTriggers& destination,
 				utils::memory::allocator& allocator)
 			{
@@ -99,7 +78,7 @@ namespace zonetool::iw5::converter::iw7
 
 				const auto new_def = allocator.allocate<zonetool::iw7::ScriptableDef>();
 				new_def->name = allocator.duplicate_string(name);
-				new_def->flags = zonetool::iw7::SCRIPTABLE_DEFFLAG_HAS_HEALTH | 0x80;
+				new_def->flags = zonetool::iw7::SCRIPTABLE_DEFFLAG_DYNAMIC | zonetool::iw7::SCRIPTABLE_DEFFLAG_HAS_HEALTH;
 				new_def->type = 0;
 				new_def->nextScriptableDef = nullptr;
 				new_def->numParts = 1;
@@ -147,7 +126,7 @@ namespace zonetool::iw5::converter::iw7
 				healthy_state->type = zonetool::iw7::Scriptable_StateType_Health;
 				healthy_state->data.health.base = &healthy_state->base;
 				healthy_state->data.health.health = std::max(dynent->health, 1);
-				healthy_state->data.health.minimumDamage = 0;
+				healthy_state->data.health.validAttackers = zonetool::iw7::Scriptable_Attackers_All;
 				healthy_state->data.health.damagePropagationFromParent = 1.0f;
 				healthy_state->data.health.damagePropagationFromChild = 1.0f;
 				healthy_state->data.health.script_id = nullptr;
@@ -352,7 +331,7 @@ namespace zonetool::iw5::converter::iw7
 							scriptable_defs.push_back({scriptable_def, dynent_def->pose});
 
 							new_dynent_def->instanceIndex = static_cast<short>(500 + scriptable_defs.size() - 1);
-							new_dynent_def->type = zonetool::iw7::DYNENT_TYPE_HINGE;
+							new_dynent_def->type = zonetool::iw7::DYNENT_TYPE_SCRIPTABLEINST;
 							std::memcpy(&new_dynent_def->pose, &dynent_def->pose, sizeof(GfxPlacement));
 							new_dynent_def->linkTo = nullptr;
 							new_dynent_def->unk5 = 1;
@@ -373,8 +352,10 @@ namespace zonetool::iw5::converter::iw7
 									xmodel::request_dynamic_box(dynent_def->xModel->name.get(), preset && preset->mass > 0.0f ? preset->mass : 0.0f);
 								}
 								break;
-							case DYNENT_TYPE_HINGE:
-								new_dynent_def->type = zonetool::iw7::DYNENT_TYPE_HINGE;
+							case DYNENT_TYPE_HINGE: // IW7 has no hinge dynents
+								new_dynent_def->type = zonetool::iw7::DYNENT_TYPE_CLUTTER;
+								new_dynent_def->noPhysics = true;
+								std::memcpy(&new_dynent_def->initialPose, &dynent_def->pose, sizeof(GfxPlacement));
 								break;
 							default:
 								new_dynent_def->type = zonetool::iw7::DYNENT_TYPE_INVALID;
@@ -411,7 +392,7 @@ namespace zonetool::iw5::converter::iw7
 				for (unsigned short i = 0; i < reserved_dynents; i++)
 				{
 					const auto dynent = &new_asset->dynEntDefList[0][reserved_base + i];
-					dynent->type = zonetool::iw7::DYNENT_TYPE_SCRIPTABLEINST;
+					dynent->type = zonetool::iw7::DYNENT_TYPE_SCRIPTABLEPHYSICS;
 					dynent->instanceIndex = static_cast<short>(500 + scriptable_defs.size());
 					dynent->unk4 = static_cast<short>(i);
 					dynent->spawnActive = true;
@@ -454,7 +435,7 @@ namespace zonetool::iw5::converter::iw7
 				const auto write_placement = [](zonetool::iw7::ScriptableInstanceContext& context, const GfxPlacement& pose)
 				{
 					std::memcpy(context.origin, pose.origin, sizeof(pose.origin));
-					unit_quaternion_to_angles(pose.quat, context.angles);
+					map_ents_builder::unit_quaternion_to_angles(pose.quat, context.angles);
 					std::memcpy(context.initialOrigin, pose.origin, sizeof(pose.origin));
 					std::memcpy(context.initialAngles, context.angles, sizeof(context.angles));
 				};

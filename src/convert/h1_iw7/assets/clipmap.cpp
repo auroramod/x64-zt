@@ -4,6 +4,7 @@
 #include "../include.hpp"
 #include "clipmap.hpp"
 #include "particle_system.hpp"
+#include "scriptable.hpp"
 #include "xmodel.hpp"
 
 #include <iw7/assets/clipmap.hpp>
@@ -27,8 +28,6 @@ namespace zonetool::h1
 				namespace shared = zonetool::iw7::clip_collision;
 				namespace builder = zonetool::iw7::havok::builder;
 				namespace map_ents_builder = zonetool::iw7::map_ents_builder;
-
-				constexpr unsigned short reserved_dynents = 64;
 
 				target::XModel* model_reference(const char* name, utils::memory::allocator& allocator)
 				{
@@ -477,7 +476,7 @@ namespace zonetool::h1
 					{
 						const auto& inst = sm.instances[i];
 						const auto* model = scriptable_model(inst);
-						if (!model)
+						if (!model || scriptable::is_supported(inst))
 						{
 							continue;
 						}
@@ -654,10 +653,74 @@ namespace zonetool::h1
 					}
 				}
 
-				void convert_dynents(clipMap_t* clipmap, target::MapEnts* new_asset, utils::memory::allocator& allocator)
+				std::vector<unsigned short> model_dynents(const clipMap_t* clipmap)
 				{
-					new_asset->dynEntCount[0] = clipmap->dynEntCount[0] + reserved_dynents;
-					new_asset->dynEntCount[1] = clipmap->dynEntCount[1];
+					std::vector<unsigned short> dynents;
+					for (unsigned short i = 0; i < clipmap->dynEntCount[0]; i++)
+					{
+						const auto type = clipmap->dynEntDefList[0][i].type;
+						if (type == DYNENT_TYPE_CLUTTER || type == DYNENT_TYPE_DESTRUCT || type == DYNENT_TYPE_HINGE)
+						{
+							dynents.push_back(i);
+						}
+					}
+					return dynents;
+				}
+
+				std::vector<unsigned short> dynents_with_body(const clipMap_t* clipmap, const shared::source& clip)
+				{
+					std::vector<unsigned short> dynents;
+					if (!clipmap->dynEntCount[1])
+					{
+						return dynents;
+					}
+
+					std::set<unsigned int> shapes;
+					for (const auto& model : shared::extract_brush_models(clip))
+					{
+						if (!model.hulls.empty())
+						{
+							shapes.insert(model.index);
+						}
+					}
+
+					for (unsigned short i = 0; i < clipmap->dynEntCount[1]; i++)
+					{
+						const auto& def = clipmap->dynEntDefList[1][i];
+						if (def.type != DYNENT_TYPE_HINGE && shapes.contains(def.brushModel)) // no body crashes (0x1403D3330)
+						{
+							dynents.push_back(i);
+						}
+					}
+					return dynents;
+				}
+
+				std::string make_static_brush_models(const clipMap_t* clipmap, const std::vector<unsigned short>& brush_dynents)
+				{
+					std::string result;
+					for (unsigned short i = 0; i < clipmap->dynEntCount[1]; i++)
+					{
+						if (!std::ranges::binary_search(brush_dynents, i))
+						{
+							const auto& def = clipmap->dynEntDefList[1][i];
+							result.append(map_ents_builder::make_brush_model_entity(def.brushModel, def.pose.origin, def.pose.quat));
+						}
+					}
+
+					if (!result.empty())
+					{
+						ZONETOOL_WARNING("mapents: %zu brush dynents without a physics body converted to script_brushmodel, they do not move or break",
+							clipmap->dynEntCount[1] - brush_dynents.size());
+					}
+					return result;
+				}
+
+				void convert_dynents(clipMap_t* clipmap, target::MapEnts* new_asset, const std::vector<unsigned short>& brush_dynents,
+					const std::vector<target::DynEntityDef>& scriptable_dynents, utils::memory::allocator& allocator)
+				{
+					const std::vector<unsigned short> sources[2]{model_dynents(clipmap), brush_dynents};
+					new_asset->dynEntCount[0] = static_cast<unsigned short>(sources[0].size() + scriptable_dynents.size());
+					new_asset->dynEntCount[1] = static_cast<unsigned short>(brush_dynents.size());
 					new_asset->dynEntCountTotal = new_asset->dynEntCount[0] + new_asset->dynEntCount[1];
 
 					for (auto list = 0; list < 2; list++)
@@ -672,14 +735,19 @@ namespace zonetool::h1
 						new_asset->dynEntGlobalIdList[list] = allocator.allocate_array<target::DynEntityGlobalId>(new_asset->dynEntCountTotal);
 					}
 
-					std::array<unsigned int, DYNENT_TYPE_COUNT> dropped{};
+					const auto linked = std::ranges::count_if(std::span(clipmap->dynEntDefList[0], clipmap->dynEntCount[0]), [](const DynEntityDef& def)
+					{
+						return def.type == DYNENT_TYPE_LINKED || def.type == DYNENT_TYPE_LINKED_NOSHADOW;
+					});
 					auto destruct_as_clutter = 0u;
+					auto fixed_hinges = 0u;
 					std::unordered_set<std::string> clutter_models;
 					for (auto list = 0; list < 2; list++)
 					{
-						for (auto i = 0; i < clipmap->dynEntCount[list]; i++)
+						for (auto i = 0u; i < sources[list].size(); i++)
 						{
-							const auto dynent_def = &clipmap->dynEntDefList[list][i];
+							const auto source_index = sources[list][i];
+							const auto dynent_def = &clipmap->dynEntDefList[list][source_index];
 							const auto new_dynent_def = &new_asset->dynEntDefList[list][i];
 
 							switch (dynent_def->type)
@@ -697,12 +765,14 @@ namespace zonetool::h1
 									clutter_models.insert(dynent_def->baseModel->name);
 								}
 								break;
-							case DYNENT_TYPE_HINGE:
-								new_dynent_def->type = target::DYNENT_TYPE_HINGE;
+							case DYNENT_TYPE_HINGE: // IW7 has no hinge dynents
+								fixed_hinges++;
+								new_dynent_def->type = target::DYNENT_TYPE_CLUTTER;
+								new_dynent_def->noPhysics = true;
+								std::memcpy(&new_dynent_def->initialPose, &dynent_def->pose, sizeof(GfxPlacement));
 								break;
 							default:
 								new_dynent_def->type = target::DYNENT_TYPE_INVALID;
-								dropped[dynent_def->type < DYNENT_TYPE_COUNT ? dynent_def->type : DYNENT_TYPE_INVALID]++;
 								break;
 							}
 
@@ -713,10 +783,9 @@ namespace zonetool::h1
 							}
 							new_dynent_def->baseModel = dynent_def->baseModel ? model_reference(dynent_def->baseModel->name, allocator) : nullptr;
 							new_dynent_def->brushModel = dynent_def->brushModel;
-							new_dynent_def->noPhysics = false;
 							new_dynent_def->spawnEnabled = true;
 
-							const auto source_pose = &clipmap->dynEntPoseList[list][i];
+							const auto source_pose = &clipmap->dynEntPoseList[list][source_index];
 							for (auto basis = 0; basis < 2; basis++)
 							{
 								const auto pose = &new_asset->dynEntPoseList[basis][list][i];
@@ -742,26 +811,28 @@ namespace zonetool::h1
 					{
 						ZONETOOL_WARNING("mapents: %u destruct dynents converted to clutter, they do not break", destruct_as_clutter);
 					}
-					for (auto type = 0; type < DYNENT_TYPE_COUNT; type++)
+					if (fixed_hinges)
 					{
-						if (dropped[type])
-						{
-							ZONETOOL_WARNING("mapents: %u dynents of type %d are not converted", dropped[type], type);
-						}
+						ZONETOOL_WARNING("mapents: %u hinge dynents stay in place, they do not swing", fixed_hinges);
 					}
-					ZONETOOL_INFO("mapents: dynents %u + %u (%u reserved)", new_asset->dynEntCount[0], new_asset->dynEntCount[1], reserved_dynents);
-
-					const auto reserved_base = clipmap->dynEntCount[0];
-					for (unsigned short i = 0; i < reserved_dynents; i++)
+					if (linked)
 					{
-						const auto dynent = &new_asset->dynEntDefList[0][reserved_base + i];
-						dynent->type = target::DYNENT_TYPE_SCRIPTABLEINST;
-						dynent->instanceIndex = 500;
-						dynent->unk4 = static_cast<short>(i);
-						dynent->spawnActive = true;
-						dynent->unk5 = 4;
-						dynent->unk6 = 0x666;
-						dynent->spawnEnabled = true;
+						ZONETOOL_WARNING("mapents: %zu linked dynents are not converted", static_cast<std::size_t>(linked));
+					}
+					ZONETOOL_INFO("mapents: dynents %u + %u (%zu of scriptables)", new_asset->dynEntCount[0], new_asset->dynEntCount[1], scriptable_dynents.size());
+
+					for (auto i = 0u; i < scriptable_dynents.size(); i++)
+					{
+						const auto index = sources[0].size() + i;
+						const auto& dynent = scriptable_dynents[i];
+						new_asset->dynEntDefList[0][index] = dynent;
+						for (auto& poses : new_asset->dynEntPoseList)
+						{
+							auto& pose = poses[0][index];
+							pose.numPoses = static_cast<unsigned int>(dynent.unk5);
+							pose.poses = allocator.allocate_array<target::GfxPlacement>(pose.numPoses);
+							pose.detailBodyToBoneMap = allocator.allocate_array<char>(pose.numPoses);
+						}
 					}
 
 					for (auto i = 0u; i < new_asset->dynEntCountTotal; i++)
@@ -774,28 +845,6 @@ namespace zonetool::h1
 
 					std::fill_n(&new_asset->dynEntPhysicsSetupHead[0][0], 4, static_cast<unsigned short>(0xFFFF));
 					std::fill_n(&new_asset->dynEntPhysicsSetupTail[0][0], 4, static_cast<unsigned short>(0xFFFF));
-				}
-
-				void reserve_scriptables(target::MapEnts* new_asset, utils::memory::allocator& allocator)
-				{
-					auto& scriptable = new_asset->scriptableMapEnts;
-					scriptable.totalInstanceCount = 500;
-					scriptable.runtimeInstanceCount = 500;
-					scriptable.reservedInstanceCount = 500;
-					scriptable.instances = allocator.allocate_array<target::ScriptableInstance>(scriptable.totalInstanceCount);
-
-					const auto capacity = scriptable.totalInstanceCount;
-					scriptable.runtimeData.partRuntimeCount = static_cast<int>(capacity);
-					scriptable.runtimeData.partRuntime = allocator.allocate_array<target::ScriptablePartRuntime>(capacity);
-					scriptable.runtimeData.partRuntimeLocalClientCount = static_cast<int>(capacity);
-					scriptable.runtimeData.partRuntimeLocalClient[0] = allocator.allocate_array<target::ScriptablePartRuntime>(capacity);
-					scriptable.runtimeData.partRuntimeLocalClient[1] = allocator.allocate_array<target::ScriptablePartRuntime>(capacity);
-
-					for (auto client = 0; client < 2; client++)
-					{
-						scriptable.reservedDynents[client].numReservedDynents = reserved_dynents;
-						scriptable.reservedDynents[client].reservedDynents = allocator.allocate_array<target::ScriptableReservedDynent>(reserved_dynents);
-					}
 				}
 
 				target::MapEnts* generate_mapents(clipMap_t* clipmap, const shared::source& clip, utils::memory::allocator& allocator,
@@ -823,6 +872,8 @@ namespace zonetool::h1
 					const auto entity_length = strnlen(asset->entityString, static_cast<std::size_t>(asset->numEntityChars));
 					auto entity_string = decode_entity_keys(std::string{asset->entityString, entity_length});
 					entity_string.append(append_spawn_list(asset->spawnList));
+					const auto brush_dynents = dynents_with_body(clipmap, clip);
+					entity_string.append(make_static_brush_models(clipmap, brush_dynents));
 					entity_string = map_ents_builder::fix_entity_model_references(entity_string, cmodel_bounds, new_asset->trigger);
 					entity_string = map_ents_builder::add_default_entities(entity_string, cmodel_bounds.empty() ? nullptr : &cmodel_bounds[0]);
 					entity_string = map_ents_builder::make_spawn_list(entity_string, new_asset->spawnList, allocator);
@@ -859,8 +910,9 @@ namespace zonetool::h1
 					map_ents_builder::build_cmodels(new_asset, clip, reinterpret_cast<const target::cplane_s*>(clipmap->info.planes),
 						clipmap->info.planeCount, cmodel_shape_index, allocator);
 
-					convert_dynents(clipmap, new_asset, allocator);
-					reserve_scriptables(new_asset, allocator);
+					const auto scriptables = scriptable::dump(clipmap, new_asset, allocator);
+					const auto scriptable_dynents = map_ents_builder::place_scriptables(scriptables, new_asset->scriptableMapEnts, allocator);
+					convert_dynents(clipmap, new_asset, brush_dynents, scriptable_dynents, allocator);
 
 					return new_asset;
 				}
@@ -1104,6 +1156,16 @@ namespace zonetool::h1
 				}
 
 				return first;
+			}
+
+			unsigned int model_dynent_count(const clipMap_t* asset)
+			{
+				return static_cast<unsigned int>(model_dynents(asset).size()) + scriptable::dynent_count(asset->scriptableMapEnts);
+			}
+
+			unsigned int brush_dynent_count(clipMap_t* asset)
+			{
+				return static_cast<unsigned int>(dynents_with_body(asset, make_source(asset)).size());
 			}
 
 			void clear_scriptable_anims()

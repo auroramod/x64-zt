@@ -1859,7 +1859,7 @@ namespace zonetool::t7
 				for (auto i = 0; i < reserved_dynents; i++)
 				{
 					auto& dyn = mapents->dynEntDefList[0][i];
-					dyn.type = zonetool::iw7::DYNENT_TYPE_SCRIPTABLEINST;
+					dyn.type = zonetool::iw7::DYNENT_TYPE_SCRIPTABLEPHYSICS;
 					dyn.instanceIndex = static_cast<short>(runtime_scriptables);
 					dyn.unk4 = static_cast<short>(i);
 					dyn.spawnActive = true;

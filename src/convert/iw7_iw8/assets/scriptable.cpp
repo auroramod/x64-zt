@@ -411,9 +411,8 @@ namespace zonetool::iw7::converter::iw8::scriptable
 					health.base = &converted.base;
 					health.health = source.health;
 					health.validDamageCause = static_cast<target::Scriptable_DamageCause>(source.validDamageCause);
-					health.validAttackers = target::Scriptable_Attackers_All;
+					health.validAttackers = static_cast<target::Scriptable_Attackers>(source.validAttackers);
 					health.validAttackerTeams = target::Scriptable_Team_Filter_All;
-					health.minimumDamage = source.minimumDamage;
 					health.damagePropagationToParent = source.damagePropagationToParent;
 					health.damagePropagationToChild = source.damagePropagationToChild;
 					health.damagePropagationFromParent = source.damagePropagationFromParent;

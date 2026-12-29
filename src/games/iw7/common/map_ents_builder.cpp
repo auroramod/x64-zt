@@ -92,6 +92,53 @@ namespace zonetool::iw7
 				}();
 				return *context;
 			}
+
+			DynEntityDef make_spawned_dynent(const unsigned int instance, const unsigned int index, const unsigned int part_count)
+			{
+				DynEntityDef dynent{};
+				dynent.type = DYNENT_TYPE_SCRIPTABLEPHYSICS;
+				dynent.pose.quat[3] = 1.0f;
+				dynent.spawnActive = true;
+				dynent.instanceIndex = static_cast<short>(instance);
+				dynent.unk4 = static_cast<short>(index);
+				dynent.unk5 = static_cast<short>(part_count);
+				dynent.unk6 = 0x666; // stock value
+				dynent.spawnEnabled = true;
+				return dynent;
+			}
+
+			void angles_to_quat(const float* angles, float* quat)
+			{
+				const auto half_radians = [&](const int axis)
+				{
+					return angles[axis] * std::numbers::pi_v<float> / 360.0f;
+				};
+
+				const auto sp = std::sin(half_radians(0));
+				const auto cp = std::cos(half_radians(0));
+				const auto sy = std::sin(half_radians(1));
+				const auto cy = std::cos(half_radians(1));
+				const auto sr = std::sin(half_radians(2));
+				const auto cr = std::cos(half_radians(2));
+
+				quat[0] = sr * cp * cy - cr * sp * sy;
+				quat[1] = cr * sp * cy + sr * cp * sy;
+				quat[2] = cr * cp * sy - sr * sp * cy;
+				quat[3] = cr * cp * cy + sr * sp * sy;
+			}
+
+			void write_instance_context(const scriptable_placement& placement, const unsigned int part_index, const unsigned int stream_size,
+				ScriptableInstanceContext& context, utils::memory::allocator& allocator)
+			{
+				context.def = placement.def;
+				std::ranges::copy(placement.origin, context.initialOrigin);
+				std::ranges::copy(placement.angles, context.initialAngles);
+				std::ranges::copy(placement.origin, context.origin);
+				std::ranges::copy(placement.angles, context.angles);
+				context.partStateIndex = part_index;
+				context.eventStreamBufferSize = stream_size;
+				context.eventStreamBuffer = allocator.allocate_array<char>(stream_size);
+			}
 		}
 
 		PhysicsAsset* generate_physics_asset(const char* name, const char* body_name, utils::memory::allocator& allocator,
@@ -121,6 +168,35 @@ namespace zonetool::iw7
 			physics_asset->vfxEventAssets = allocator.allocate_array<PhysicsVFXEventAsset*>(1);
 
 			return physics_asset;
+		}
+
+		void unit_quaternion_to_angles(const float* quat, float angles[3])
+		{
+			const auto x = quat[0];
+			const auto y = quat[1];
+			const auto z = quat[2];
+			const auto w = quat[3];
+
+			float axis[3][3];
+			axis[0][0] = 1.0f - 2.0f * (y * y + z * z);
+			axis[0][1] = 2.0f * (x * y + z * w);
+			axis[0][2] = 2.0f * (x * z - y * w);
+			axis[1][0] = 2.0f * (x * y - z * w);
+			axis[1][1] = 1.0f - 2.0f * (x * x + z * z);
+			axis[1][2] = 2.0f * (y * z + x * w);
+			axis[2][0] = 2.0f * (x * z + y * w);
+			axis[2][1] = 2.0f * (y * z - x * w);
+			axis[2][2] = 1.0f - 2.0f * (x * x + y * y);
+
+			AxisToAngles(axis, angles);
+		}
+
+		std::string make_brush_model_entity(const unsigned int brush_model, const float* origin, const float* quat)
+		{
+			float angles[3];
+			unit_quaternion_to_angles(quat, angles);
+			return std::format("{{\n\"classname\" \"script_brushmodel\"\n\"model\" \"*{}\"\n\"origin\" \"{} {} {}\"\n\"angles\" \"{} {} {}\"\n}}\n",
+				brush_model, origin[0], origin[1], origin[2], angles[0], angles[1], angles[2]);
 		}
 
 		std::string fix_entity_model_references(const std::string& source, const std::vector<clip_collision::bounds>& cmodel_bounds,
@@ -568,6 +644,7 @@ namespace zonetool::iw7
 			std::string result;
 			result.reserve(source.size());
 			auto converted = 0;
+			auto named = 0;
 			for (const auto& line : utils::string::split(source, '\n'))
 			{
 				std::smatch match{};
@@ -582,6 +659,9 @@ namespace zonetool::iw7
 						converted++;
 						continue;
 					}
+
+					result.append("0 ");
+					named++;
 				}
 
 				result.append(line);
@@ -593,7 +673,7 @@ namespace zonetool::iw7
 				result.pop_back();
 			}
 
-			ZONETOOL_INFO("mapents: %d key(s) written as IW7 token ids", converted);
+			ZONETOOL_INFO("mapents: %d key(s) written as IW7 token ids, %d without an id by name", converted, named);
 			return result;
 		}
 
@@ -815,6 +895,82 @@ namespace zonetool::iw7
 				ents->cmodels[i].physicsAsset = shape_index != 0xFFFF ? brushmodel_physics : nullptr;
 				ents->cmodels[i].navObstacleIdx = i == 0 ? 0 : 0xFFFF;
 			}
+		}
+
+		std::vector<DynEntityDef> place_scriptables(std::vector<scriptable_placement> placements, ScriptableMapEnts& scriptables,
+			utils::memory::allocator& allocator)
+		{
+			std::ranges::stable_partition(placements, [](const auto& placement) { return placement.def->serverInstancedPartCount != 0; });
+
+			scriptables.runtimeInstanceCount = 500; // stock count
+			scriptables.totalInstanceCount = scriptables.runtimeInstanceCount + static_cast<unsigned int>(placements.size());
+			scriptables.instances = allocator.allocate_array<ScriptableInstance>(scriptables.totalInstanceCount);
+
+			std::vector<DynEntityDef> dynents;
+			auto server_parts = 0u;
+			auto client_parts = 0u;
+			auto server_instances = 0u;
+			for (auto i = 0u; i < placements.size(); i++)
+			{
+				const auto& placement = placements[i];
+				const auto* def = placement.def;
+				const auto index = scriptables.runtimeInstanceCount + i;
+				auto& instance = scriptables.instances[index];
+				write_instance_context(placement, server_parts, def->eventStreamSizeRequiredServer, instance.contextHeader.context, allocator);
+				std::fill_n(instance.contextHeader.unk02, 2, -1);
+				for (auto& header : instance.contextHeaderLocalClient)
+				{
+					write_instance_context(placement, client_parts, def->eventStreamSize, header.context, allocator);
+					std::fill_n(header.unk02, 3, -1);
+				}
+
+				instance.targetname = placement.targetname;
+				instance.debugName = "";
+				server_parts += def->serverInstancedPartCount;
+				client_parts += def->partCount;
+				scriptables.ffMemCost += def->ffMemCost;
+
+				if (def->serverInstancedPartCount)
+				{
+					server_instances++;
+				}
+				else
+				{
+					auto& dynent = dynents.emplace_back();
+					dynent.type = DYNENT_TYPE_SCRIPTABLEINST;
+					angles_to_quat(placement.angles.data(), dynent.pose.quat);
+					std::ranges::copy(placement.origin, dynent.pose.origin);
+					dynent.instanceIndex = static_cast<short>(index);
+					dynent.unk5 = static_cast<short>(def->maxNumDynEntPartsBase);
+				}
+
+				for (auto j = 0u; j < def->maxNumDynEntsRequired; j++)
+				{
+					dynents.emplace_back(make_spawned_dynent(index, j, def->maxNumDynEntPartsForSpawning));
+				}
+			}
+
+			scriptables.reservedInstanceCount = scriptables.runtimeInstanceCount + server_instances;
+			scriptables.runtimeData.partRuntimeCount = static_cast<int>(server_parts);
+			scriptables.runtimeData.partRuntime = allocator.allocate_array<ScriptablePartRuntime>(server_parts);
+			scriptables.runtimeData.partRuntimeLocalClientCount = static_cast<int>(client_parts);
+			for (auto& runtime : scriptables.runtimeData.partRuntimeLocalClient)
+			{
+				runtime = allocator.allocate_array<ScriptablePartRuntime>(client_parts);
+			}
+
+			for (auto i = 0u; i < 64u; i++)
+			{
+				dynents.emplace_back(make_spawned_dynent(scriptables.totalInstanceCount, i, 4)); // stock part count
+			}
+
+			for (auto& reserved : scriptables.reservedDynents)
+			{
+				reserved.numReservedDynents = 64u;
+				reserved.reservedDynents = allocator.allocate_array<ScriptableReservedDynent>(64u);
+			}
+
+			return dynents;
 		}
 
 		void dump_navmesh(const char* name, const std::vector<navpower::triangle>& floors,

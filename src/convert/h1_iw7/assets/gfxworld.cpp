@@ -2,6 +2,7 @@
 
 #include "../include.hpp"
 #include "gfxworld.hpp"
+#include "clipmap.hpp"
 #include "comworld.hpp"
 #include "material.hpp"
 #include "particle_system.hpp"
@@ -3505,12 +3506,15 @@ namespace zonetool::h1
 
 				convert_probe_volume_h1(asset, new_asset, allocator);
 
-				COPY_ARR(dpvsDyn.dynEntClientWordCount);
-				COPY_ARR(dpvsDyn.dynEntClientCount);
-				//COPY_ARR(dpvsDyn.dynEntCellBits);
-
-				new_asset->dpvsDyn.dynEntClientCount[0] += 64; // reserve_dynents
-				new_asset->dpvsDyn.dynEntClientWordCount[0] += 2; // reserve_dynents ( 64 >> 5 )
+				if (auto* clipmap = db_find_x_asset_header_safe(ASSET_TYPE_CLIPMAP, asset->name).clipMap)
+				{
+					new_asset->dpvsDyn.dynEntClientCount[0] = clip_map::model_dynent_count(clipmap);
+					new_asset->dpvsDyn.dynEntClientCount[1] = clip_map::brush_dynent_count(clipmap);
+					for (auto i = 0; i < 2; i++)
+					{
+						new_asset->dpvsDyn.dynEntClientWordCount[i] = (new_asset->dpvsDyn.dynEntClientCount[i] + 31) >> 5;
+					}
+				}
 
 				new_asset->dpvsDyn.dynEntCellBits[0] = allocator.allocate_array<unsigned int>(new_asset->dpvsDyn.dynEntClientCount[0] * new_asset->dpvsPlanes.cellCount); // runtime
 				new_asset->dpvsDyn.dynEntCellBits[1] = allocator.allocate_array<unsigned int>(new_asset->dpvsDyn.dynEntClientCount[1] * new_asset->dpvsPlanes.cellCount); // runtime
