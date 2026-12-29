@@ -2639,6 +2639,7 @@ namespace zonetool::t10
 		};
 	}
 
+#pragma pack(push, 4)
 	struct tacpoint_t
 	{
 		vec3_t m_Pos;
@@ -2652,6 +2653,7 @@ namespace zonetool::t10
 		int m_SearchNext;
 		int m_SearchPrev;
 	}; assert_sizeof(tacpoint_t, 0x34);
+#pragma pack(pop)
 	assert_offsetof(tacpoint_t, m_hArea, 0x1C);
 	assert_offsetof(tacpoint_t, m_SearchNext, 0x2C);
 
