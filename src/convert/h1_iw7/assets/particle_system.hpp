@@ -1,5 +1,7 @@
 #pragma once
 
+#include <set>
+
 namespace zonetool::h1
 {
 	namespace converter::iw7
@@ -12,10 +14,12 @@ namespace zonetool::h1
 				width,
 				height,
 				scale,
+				omni_intensity,
 			};
 
 			struct emitter_build
 			{
+				const FxEffectDef* effect;
 				const FxElemDef* elem;
 				utils::memory::allocator* allocator;
 				unsigned int system_flags;
@@ -30,6 +34,7 @@ namespace zonetool::h1
 			std::string port_createfx(const std::string& fx_source, const std::string& createfx_source);
 			zonetool::iw7::ParticleSystemDef* convert(FxEffectDef* asset, utils::memory::allocator& allocator);
 			void dump(FxEffectDef* asset);
+			std::string dump_upright(FxEffectDef* asset);
 			void mark_dumped_model(const char* name);
 			void mark_dumped_surfs(const char* name);
 			void mark_dumped_material(const char* name);
@@ -40,6 +45,7 @@ namespace zonetool::h1
 			void require_image(const char* name);
 			void set_sky_intensity(float sky_intensity);
 			void finish();
+			const std::set<std::string>& sound_aliases();
 			void clear();
 		}
 	}

@@ -29,6 +29,7 @@ namespace zonetool::h1
 
 				std::mutex g_track_mutex;
 				std::vector<FxEffectDef*> pending_effects;
+				std::set<FxEffectDef*> upright_effects;
 				std::unordered_set<std::string> seen_effects;
 				std::unordered_set<std::string> dumped_models;
 				std::unordered_set<std::string> dumped_surfs;
@@ -38,7 +39,9 @@ namespace zonetool::h1
 				std::unordered_set<std::string> required_surfs;
 				std::unordered_set<std::string> required_materials;
 				std::unordered_set<std::string> required_images;
+				std::set<std::string> used_sounds;
 				std::unordered_map<std::string, std::string> shared_unlit_aliases;
+				std::map<std::pair<std::string, material::effect_use>, std::string> native_effect_names;
 				float g_fx_sky_intensity = 10.0f;
 
 				target::PARTICLE_ELEMENT_TYPE convert_elem_type(const FxElemType type)
@@ -48,6 +51,7 @@ namespace zonetool::h1
 					case FX_ELEM_TYPE_FLARE: return target::PARTICLE_ELEMENT_TYPE_FLARE;
 					case FX_ELEM_TYPE_SPRITE_ORIENTED: return target::PARTICLE_ELEMENT_TYPE_ORIENTED_SPRITE;
 					case FX_ELEM_TYPE_TAIL:
+					case FX_ELEM_TYPE_SPARK_FOUNTAIN:
 					case FX_ELEM_TYPE_LINE: return target::PARTICLE_ELEMENT_TYPE_TAIL;
 					case FX_ELEM_TYPE_TRAIL: return target::PARTICLE_ELEMENT_TYPE_GEO_TRAIL;
 					case FX_ELEM_TYPE_CLOUD: return target::PARTICLE_ELEMENT_TYPE_CLOUD;
@@ -77,6 +81,7 @@ namespace zonetool::h1
 					case FX_ELEM_TYPE_LINE:
 					case FX_ELEM_TYPE_TRAIL:
 					case FX_ELEM_TYPE_FLARE:
+					case FX_ELEM_TYPE_SPARK_FOUNTAIN:
 						return true;
 					default:
 						return false;
@@ -122,9 +127,93 @@ namespace zonetool::h1
 					return is_raw_sprite(elem) && !is_post_spritelight(elem);
 				}
 
+				bool is_light(const FxElemDef* elem)
+				{
+					return elem->elemType == FX_ELEM_TYPE_OMNI_LIGHT || elem->elemType == FX_ELEM_TYPE_SPOT_LIGHT;
+				}
+
+				bool is_fountain(const FxElemDef* elem)
+				{
+					return elem->elemType == FX_ELEM_TYPE_SPARK_FOUNTAIN;
+				}
+
+				bool uses_elem_axis(const FxElemDef* elem)
+				{
+					switch (elem->elemType)
+					{
+					case FX_ELEM_TYPE_SPRITE_BILLBOARD:
+					case FX_ELEM_TYPE_SPRITE_ORIENTED:
+					case FX_ELEM_TYPE_SPRITE_ROTATED:
+					case FX_ELEM_TYPE_TAIL:
+					case FX_ELEM_TYPE_LINE:
+					case FX_ELEM_TYPE_TRAIL:
+					case FX_ELEM_TYPE_PARTICLE_SIM_ANIMATION:
+					case FX_ELEM_TYPE_SPARK_FOUNTAIN:
+						return false;
+					default:
+						return true;
+					}
+				}
+
 				bool is_lit(const FxElemDef* elem)
 				{
 					return elem->elemLitType != FX_ELEM_LIT_TYPE_NONE && elem->hdrLightingFrac > 0.0f;
+				}
+
+				material::effect_use get_effect_use(const FxElemDef* elem)
+				{
+					switch (elem->elemType)
+					{
+					case FX_ELEM_TYPE_CLOUD:
+					case FX_ELEM_TYPE_SPARK_CLOUD:
+						return {material::effect_geometry::cloud, is_lit(elem)};
+					case FX_ELEM_TYPE_FLARE:
+						return {material::effect_geometry::mesh, is_lit(elem)};
+					case FX_ELEM_TYPE_TRAIL:
+						return {material::effect_geometry::trail, is_lit(elem)};
+					default:
+						return {material::effect_geometry::quad, is_lit(elem)};
+					}
+				}
+
+				const std::string* find_native_effect(const FxElemDef* elem, const int visual)
+				{
+					const auto entry = native_effect_names.find({visual_at(elem, visual).material->name, get_effect_use(elem)});
+					return entry != native_effect_names.end() ? &entry->second : nullptr;
+				}
+
+				bool is_native(const FxElemDef* elem)
+				{
+					if (!is_sprite(elem) && !is_cloud(elem))
+					{
+						return false;
+					}
+
+					const auto count = std::ranges::count_if(std::views::iota(0, static_cast<int>(elem->visualCount)), [&](const int visual)
+					{
+						return find_native_effect(elem, visual) != nullptr;
+					});
+					if (count && count != elem->visualCount)
+					{
+						ZONETOOL_WARNING("Effect material \"%s\": the element mixes native and stock materials", visual_at(elem, 0).material->name);
+					}
+
+					return count && count == elem->visualCount;
+				}
+
+				std::string_view get_alias_suffix(const material::effect_geometry geometry)
+				{
+					switch (geometry)
+					{
+					case material::effect_geometry::mesh:
+						return "_mesh";
+					case material::effect_geometry::trail:
+						return "_trail";
+					case material::effect_geometry::cloud:
+						return "_cloud";
+					default:
+						return "_quad";
+					}
 				}
 
 				bool is_elem_convertible(const FxEffectDef* asset, const FxElemDef* elem)
@@ -136,8 +225,6 @@ namespace zonetool::h1
 
 					switch (elem->elemType)
 					{
-					case FX_ELEM_TYPE_SPARK_FOUNTAIN:
-					case FX_ELEM_TYPE_SOUND:
 					case FX_ELEM_TYPE_PARTICLE_SIM_ANIMATION:
 					case FX_ELEM_TYPE_VECTORFIELD:
 						ZONETOOL_WARNING("Effect \"%s\": IW7 has no element of type %d, skipping it", asset->name, elem->elemType);
@@ -157,7 +244,7 @@ namespace zonetool::h1
 						break;
 					}
 
-					if (!elem->visualCount || (elem->visualCount > 1 && !elem->visuals.array))
+					if (!elem->visualCount || (elem->visualCount > 1 && !elem->visuals.array) || (is_fountain(elem) && !elem->extended.sparkFountainDef))
 					{
 						ZONETOOL_WARNING("Effect \"%s\": element without visuals, skipping it", asset->name);
 						return false;
@@ -293,8 +380,8 @@ namespace zonetool::h1
 					}
 
 					const auto intensity = max_emissive(state);
-					const auto linear = intensity > 0.0f ? state.color[channel] * state.emissiveScale[channel] / intensity : 0.0f;
-					return std::sqrt(std::max(0.0f, linear));
+					const auto linear = std::max(0.0f, intensity > 0.0f ? state.color[channel] * state.emissiveScale[channel] / intensity : 0.0f);
+					return is_light(elem) ? linear : std::sqrt(linear);
 				}
 
 				void add_init_spawn_module(emitter_build& build)
@@ -323,6 +410,11 @@ namespace zonetool::h1
 					{
 						data.m_colorMin.v[i] = 1.0f;
 						data.m_colorMax.v[i] = 1.0f;
+					}
+					if (is_fountain(build.elem))
+					{
+						data.m_velocityMin.v[0] = build.elem->extended.sparkFountainDef->velMin * 1000.0f;
+						data.m_velocityMax.v[0] = build.elem->extended.sparkFountainDef->velMax * 1000.0f;
 					}
 				}
 
@@ -395,6 +487,27 @@ namespace zonetool::h1
 					set_inverse_time_deltas(data.m_curves, 4);
 				}
 
+				void add_init_occlusion_query_module(emitter_build& build)
+				{
+					if ((build.elem->flags & FX_ELEM_USE_OCCLUSION_QUERY) == 0)
+					{
+						return;
+					}
+
+					const auto* effect = build.effect;
+					const auto& scale = effect->occlusionQueryScaleRange;
+					auto& data = add_module(build, target::PARTICLE_MODULE_INIT_OCCLUSION_QUERY, &target::ParticleModuleTypeDef::initOcclusionQuery);
+					data.m_fadeOutTime = effect->occlusionQueryDepthBias; // shifted iw7 names (sub_140D2D290)
+					data.m_scale.min = static_cast<float>(effect->occlusionQueryFadeIn) / 1000.0f;
+					data.m_scale.max = static_cast<float>(effect->occlusionQueryFadeOut) / 1000.0f;
+					data.m_worldSize[0] = scale.base;
+					data.m_worldSize[1] = scale.base + scale.amplitude;
+
+					build.state_flags |= target::PARTICLE_STATE_DEF_FLAG_USE_OCCLUSION_QUERY;
+					build.emitter_flags |= target::PARTICLE_EMITTER_DEF_FLAG_USE_OCCLUSION_QUERY;
+					build.system_flags |= target::PARTICLE_SYSTEM_DEF_FLAG_USE_OCCLUSION_QUERY;
+				}
+
 				void add_init_cloud_module(emitter_build& build)
 				{
 					const auto elem = build.elem;
@@ -442,22 +555,17 @@ namespace zonetool::h1
 					flag_random_curves(data.curves[0], data.curves[1], data.m_flags);
 				}
 
-				bool is_sprite_atlas_tail(const FxElemDef* elem)
-				{
-					return (elem->elemType == FX_ELEM_TYPE_TAIL || elem->elemType == FX_ELEM_TYPE_LINE)
-						&& elem->atlas.colIndexBits > 0 && elem->atlas.rowIndexBits > 0;
-				}
-
 				void add_init_tail_module(emitter_build& build)
 				{
-					if ((build.elem->elemType != FX_ELEM_TYPE_TAIL && build.elem->elemType != FX_ELEM_TYPE_LINE)
-						|| is_sprite_atlas_tail(build.elem))
+					const auto fountain = is_fountain(build.elem);
+					if (build.elem->elemType != FX_ELEM_TYPE_TAIL && build.elem->elemType != FX_ELEM_TYPE_LINE && !fountain)
 					{
 						return;
 					}
 
 					auto& data = add_module(build, target::PARTICLE_MODULE_INIT_TAIL, &target::ParticleModuleTypeDef::initTail);
 					data.m_tailLeading = true;
+					data.m_scaleWithVelocity = fountain;
 				}
 
 				void add_init_geo_trail_module(emitter_build& build)
@@ -470,12 +578,12 @@ namespace zonetool::h1
 
 					auto& data = add_module(build, target::PARTICLE_MODULE_INIT_GEO_TRAIL, &target::ParticleModuleTypeDef::initGeoTrail);
 					data.m_numPointsMax = 16;
-					data.m_numSheets = 2;
+					data.m_numSheets = 1;
 					if (const auto trail = elem->extended.trailDef)
 					{
-						data.m_splitDistance = static_cast<float>(trail->repeatDist);
+						data.m_splitDistance = trail->invSplitDist > 0.0f ? 1.0f / trail->invSplitDist : 0.0f;
 						data.m_tileDistance = static_cast<float>(trail->repeatDist);
-						data.m_scrollTime = static_cast<float>(trail->scrollTimeMsec) / 1000.0f;
+						data.m_tileOffset.max = static_cast<float>(trail->scrollTimeMsec) / 1000.0f; // scroll time
 					}
 				}
 
@@ -564,6 +672,20 @@ namespace zonetool::h1
 					build.state_flags |= target::PARTICLE_STATE_DEF_FLAG_HAS_CHILD_EFFECTS;
 				}
 
+				void add_init_sound_module(emitter_build& build)
+				{
+					const auto elem = build.elem;
+					auto& data = add_module(build, target::PARTICLE_MODULE_INIT_SOUND, &target::ParticleModuleTypeDef::initSound);
+					const auto assets = allocate_assets(data.m_linkedAssetList, elem->visualCount, *build.allocator);
+					for (auto i = 0; i < elem->visualCount; i++)
+					{
+						assets[i].sound = visual_at(elem, i).soundName;
+						used_sounds.insert(assets[i].sound);
+					}
+
+					build.state_flags |= target::PARTICLE_STATE_DEF_FLAG_IS_SPRITE | target::PARTICLE_STATE_DEF_FLAG_PLAY_SOUNDS;
+				}
+
 				void add_init_decal_module(emitter_build& build)
 				{
 					const auto elem = build.elem;
@@ -602,16 +724,7 @@ namespace zonetool::h1
 					}
 
 					auto& data = add_module(build, target::PARTICLE_MODULE_INIT_ORIENTED_SPRITE, &target::ParticleModuleTypeDef::initOrientedSprite);
-					for (auto& component : data.m_orientationQuat.v)
-					{
-						component = 0.5f;
-					}
-
-					if ((elem->flags & FX_ELEM_RUN_MASK) == FX_ELEM_RUN_RELATIVE_TO_SPAWN)
-					{
-						data.m_orientationQuat.v[1] = -0.5f;
-						data.m_orientationQuat.v[2] = -0.5f;
-					}
+					data.m_orientationQuat.v[3] = 1.0f;
 				}
 
 				void add_init_material_module(emitter_build& build)
@@ -629,7 +742,11 @@ namespace zonetool::h1
 					for (auto i = 0; i < elem->visualCount; i++)
 					{
 						std::string mat_name = visual_at(elem, i).material->name;
-						if (is_sprite(elem) && !is_lit(elem))
+						if (const auto* native_name = find_native_effect(elem, i))
+						{
+							mat_name = *native_name;
+						}
+						else if (is_sprite(elem) && !is_lit(elem))
 						{
 							if (const auto alias = shared_unlit_aliases.find(mat_name); alias != shared_unlit_aliases.end())
 							{
@@ -685,6 +802,10 @@ namespace zonetool::h1
 					case FX_ELEM_RUN_RELATIVE_TO_OFFSET:
 						data.m_velocityType = target::PARTICLE_RELATIVE_VELOCITY_TYPE_RELATIVE_TO_EFFECT_ORIGIN;
 						break;
+					case FX_ELEM_RUN_RELATIVE_TO_EFFECT:
+						data.m_velocityType = target::PARTICLE_RELATIVE_VELOCITY_TYPE_LOCAL_WITH_BOLT_INFO;
+						data.m_useBoltInfo = true;
+						break;
 					default:
 						data.m_velocityType = target::PARTICLE_RELATIVE_VELOCITY_TYPE_LOCAL;
 						break;
@@ -720,6 +841,10 @@ namespace zonetool::h1
 				void add_init_rotation_3d_module(emitter_build& build)
 				{
 					const auto elem = build.elem;
+					if (!uses_elem_axis(elem))
+					{
+						return;
+					}
 					if (!is_range_used(elem->spawnAngles) && !is_range_used(elem->angularVelocity) && !is_cloud(elem))
 					{
 						return;
@@ -750,34 +875,91 @@ namespace zonetool::h1
 						&& (elem->spawnOffsetRadius.base != 0.0f || elem->spawnOffsetRadius.amplitude != 0.0f);
 				}
 
+				float range_middle(const FxFloatRange& range)
+				{
+					return range.base + range.amplitude * 0.5f;
+				}
+
+				float largest_radius(const FxElemDef* elem)
+				{
+					const auto& radius = elem->spawnOffsetRadius;
+					return std::max(std::abs(radius.base), std::abs(radius.base + radius.amplitude));
+				}
+
+				bool is_box_shape(const FxElemDef* elem) // last shape wins (sub_140D16970)
+				{
+					const auto cylinder = has_nonzero_cylinder(elem);
+					if (!cylinder && !has_nonzero_sphere(elem))
+					{
+						return true;
+					}
+
+					const auto radius = largest_radius(elem);
+					return std::any_of(elem->spawnOrigin + (cylinder ? 1 : 0), elem->spawnOrigin + 3, [&](const FxFloatRange& range)
+					{
+						return std::abs(range.amplitude) * 0.5f > radius;
+					});
+				}
+
+				void set_origin_space(const FxElemDef* elem, unsigned int& flags)
+				{
+					if ((elem->flags & FX_ELEM_SPAWN_RELATIVE_TO_EFFECT) == 0 && elem->elemType != FX_ELEM_TYPE_TRAIL)
+					{
+						flags |= target::PARTICLE_MODULE_FLAG_USE_WORLD_SPACE;
+					}
+				}
+
 				void add_init_spawn_shape_box_module(emitter_build& build)
 				{
 					const auto elem = build.elem;
-					if (!is_range_used(elem->spawnOrigin) && (has_nonzero_cylinder(elem) || has_nonzero_sphere(elem)))
+					if (is_fountain(elem) || !is_box_shape(elem))
 					{
 						return;
 					}
+
 					auto& data = add_module(build, target::PARTICLE_MODULE_INIT_SPAWN_SHAPE_BOX, &target::ParticleModuleTypeDef::initSpawnShapeBox);
 					data.m_axisFlags = target::PARTICLE_MODULE_AXES_FLAG_ALL;
+					set_origin_space(elem, data.m_flags);
 
-					if ((elem->flags & FX_ELEM_SPAWN_RELATIVE_TO_EFFECT) == 0 && elem->elemType != FX_ELEM_TYPE_TRAIL)
-					{
-						data.m_flags |= target::PARTICLE_MODULE_FLAG_USE_WORLD_SPACE;
-					}
-
+					const auto cylinder = has_nonzero_cylinder(elem);
+					const auto radius = cylinder || has_nonzero_sphere(elem) ? largest_radius(elem) : 0.0f;
 					for (auto i = 0; i < 3; i++)
 					{
-						data.m_dimensionsMin.v[i] = elem->spawnOrigin[i].base;
-						data.m_dimensionsMax.v[i] = elem->spawnOrigin[i].base + elem->spawnOrigin[i].amplitude;
+						const auto along_cylinder = cylinder && i == 0;
+						const auto& origin = elem->spawnOrigin[i];
+						const auto& height = elem->spawnOffsetHeight;
+						data.m_dimensionsMin.v[i] = origin.base + (along_cylinder ? height.base : -radius);
+						data.m_dimensionsMax.v[i] = origin.base + origin.amplitude + (along_cylinder ? height.base + height.amplitude : radius);
 					}
 
 					build.state_flags |= target::PARTICLE_STATE_DEF_FLAG_HAS_SPAWN_SHAPE;
 				}
 
+				void add_spawn_origin(const emitter_build& build, target::float4& offset, unsigned int& flags)
+				{
+					const auto elem = build.elem;
+					if (!is_range_used(elem->spawnOrigin))
+					{
+						return;
+					}
+
+					for (auto i = 0; i < 3; i++)
+					{
+						offset.v[i] += range_middle(elem->spawnOrigin[i]);
+					}
+					set_origin_space(elem, flags);
+
+					const auto cylinder = has_nonzero_cylinder(elem);
+					if (std::any_of(elem->spawnOrigin + (cylinder ? 1 : 0), elem->spawnOrigin + 3, [](const FxFloatRange& range) { return range.amplitude != 0.0f; }))
+					{
+						ZONETOOL_WARNING("Effect \"%s\": the spawn box of an element with a spawn radius is dropped", build.effect->name);
+					}
+				}
+
 				void add_init_spawn_shape_cylinder_module(emitter_build& build)
 				{
 					const auto elem = build.elem;
-					if (!has_nonzero_cylinder(elem))
+					if (!has_nonzero_cylinder(elem) || is_box_shape(elem))
 					{
 						return;
 					}
@@ -790,8 +972,9 @@ namespace zonetool::h1
 					data.m_directionQuat.v[3] = 0.7071067690849304f;
 					data.m_radius.min = elem->spawnOffsetRadius.base;
 					data.m_radius.max = elem->spawnOffsetRadius.base + elem->spawnOffsetRadius.amplitude;
-					data.m_halfHeight = elem->spawnOffsetHeight.amplitude * 0.5f;
-					data.unk.v[0] = elem->spawnOffsetHeight.base + data.m_halfHeight;
+					data.m_halfHeight = (std::abs(elem->spawnOffsetHeight.amplitude) + std::abs(elem->spawnOrigin[0].amplitude)) * 0.5f;
+					data.unk.v[0] = range_middle(elem->spawnOffsetHeight);
+					add_spawn_origin(build, data.unk, data.m_flags);
 
 					build.state_flags |= target::PARTICLE_STATE_DEF_FLAG_HAS_SPAWN_SHAPE;
 				}
@@ -799,7 +982,7 @@ namespace zonetool::h1
 				void add_init_spawn_shape_sphere_module(emitter_build& build)
 				{
 					const auto elem = build.elem;
-					if (!has_nonzero_sphere(elem))
+					if (!has_nonzero_sphere(elem) || is_box_shape(elem))
 					{
 						return;
 					}
@@ -809,6 +992,38 @@ namespace zonetool::h1
 
 					data.m_radius.min = elem->spawnOffsetRadius.base;
 					data.m_radius.max = elem->spawnOffsetRadius.base + elem->spawnOffsetRadius.amplitude;
+					add_spawn_origin(build, data.m_offset2, data.m_flags);
+
+					build.state_flags |= target::PARTICLE_STATE_DEF_FLAG_HAS_SPAWN_SHAPE;
+				}
+
+				void add_init_spawn_shape_fountain_module(emitter_build& build)
+				{
+					const auto elem = build.elem;
+					if (!is_fountain(elem))
+					{
+						return;
+					}
+
+					auto& data = add_module(build, target::PARTICLE_MODULE_INIT_SPAWN_SHAPE_SPHERE, &target::ParticleModuleTypeDef::initSpawnShapeSphere);
+					data.m_axisFlags = target::PARTICLE_MODULE_AXES_FLAG_ALL;
+					data.m_spawnFlags = 1; // surface
+					data.m_radius.min = 1.0f;
+					data.m_radius.max = 1.0f;
+					add_spawn_origin(build, data.m_offset2, data.m_flags);
+					for (auto i = 0; i < 3; i++)
+					{
+						data.m_offset.v[i] = -data.m_offset2.v[i];
+					}
+
+					const auto cone = elem->extended.sparkFountainDef->velConeFrac;
+					if (cone != 1.0f && !is_range_used(elem->spawnAngles))
+					{
+						data.m_axisFlags &= ~target::PARTICLE_MODULE_AXES_FLAG_NEG_X;
+						data.m_radius.min = cone;
+						data.m_radius.max = cone;
+						data.m_offset2.v[0] += 1.0f - cone;
+					}
 
 					build.state_flags |= target::PARTICLE_STATE_DEF_FLAG_HAS_SPAWN_SHAPE;
 				}
@@ -824,6 +1039,12 @@ namespace zonetool::h1
 					auto& data = add_module(build, target::PARTICLE_MODULE_COLOR_GRAPH, &target::ParticleModuleTypeDef::colorGraph);
 					data.m_modulateColorByAlpha = false;
 
+					const auto native = is_native(elem);
+					const auto get_value = [&](const FxElemVisualState& state, const int channel)
+					{
+						return native ? state.color[channel] : color_value(elem, state, channel);
+					};
+
 					const auto count = point_count(elem->visStateIntervalCount);
 					for (auto& curve : data.m_curves)
 					{
@@ -835,8 +1056,8 @@ namespace zonetool::h1
 						const auto& sample = visual_sample(elem, i);
 						for (auto channel = 0; channel < 4; channel++)
 						{
-							data.m_curves[channel].controlPoints[i].value = color_value(elem, sample.base, channel);
-							data.m_curves[channel + 4].controlPoints[i].value = color_value(elem, sample.amplitude, channel);
+							data.m_curves[channel].controlPoints[i].value = get_value(sample.base, channel);
+							data.m_curves[channel + 4].controlPoints[i].value = get_value(sample.amplitude, channel);
 						}
 						for (auto& curve : data.m_curves)
 						{
@@ -853,10 +1074,28 @@ namespace zonetool::h1
 					build.state_flags |= target::PARTICLE_STATE_DEF_FLAG_HAS_COLOR;
 				}
 
+				void add_light_share_module(emitter_build& build)
+				{
+					const auto elem = build.elem;
+					if (!is_native(elem) || !is_lit(elem) || elem->hdrLightingFrac == 1.0f)
+					{
+						return;
+					}
+
+					auto& data = add_module(build, target::PARTICLE_MODULE_EMISSIVE_GRAPH, &target::ParticleModuleTypeDef::emissiveGraph);
+					for (auto& curve : data.m_curves)
+					{
+						set_flat_curve(curve, 1.0f, elem->hdrLightingFrac, *build.allocator);
+					}
+
+					set_inverse_time_deltas(data.m_curves, 2);
+					build.state_flags |= target::PARTICLE_STATE_DEF_FLAG_HAS_EMISSIVE_CURVE;
+				}
+
 				void add_intensity_module(emitter_build& build)
 				{
 					const auto elem = build.elem;
-					if (!elem->visSamples || (!is_sprite(elem) && !is_cloud(elem)))
+					if (!elem->visSamples || (!is_sprite(elem) && !is_cloud(elem)) || is_native(elem))
 					{
 						return;
 					}
@@ -905,8 +1144,18 @@ namespace zonetool::h1
 					case size_channel::width: return state.size[0];
 					case size_channel::height: return state.size[1];
 					case size_channel::scale: return state.scale;
+					case size_channel::omni_intensity: return state.scale * state.size[0] * state.size[0] * 2.494e-05f; // falloff_linear to 1550 / distance^2
 					default: return 0.0f;
 					}
+				}
+
+				FxElemVisualState add_amplitude(const FxElemVisStateSample& sample)
+				{
+					auto state = sample.base;
+					state.size[0] += sample.amplitude.size[0];
+					state.size[1] += sample.amplitude.size[1];
+					state.scale += sample.amplitude.scale;
+					return state;
 				}
 
 				void add_size_module(emitter_build& build)
@@ -937,6 +1186,9 @@ namespace zonetool::h1
 							axes[1] = size_channel::width;
 							break;
 						case FX_ELEM_TYPE_OMNI_LIGHT:
+							axes[0] = size_channel::width;
+							axes[1] = size_channel::omni_intensity;
+							break;
 						case FX_ELEM_TYPE_SPOT_LIGHT:
 							axes[0] = size_channel::width;
 							axes[1] = size_channel::scale;
@@ -959,14 +1211,8 @@ namespace zonetool::h1
 						for (auto i = 0; i < count; i++)
 						{
 							const auto& sample = visual_sample(elem, i);
-							const auto base = size_value(sample.base, axes[axis]);
-							scales[axis] = std::max({ scales[axis], std::abs(base), std::abs(base + size_value(sample.amplitude, axes[axis])) });
+							scales[axis] = std::max({ scales[axis], std::abs(size_value(sample.base, axes[axis])), std::abs(size_value(add_amplitude(sample), axes[axis])) });
 						}
-					}
-
-					if (!scales[0] && !scales[1] && !scales[2])
-					{
-						return;
 					}
 
 					auto& data = add_module(build, target::PARTICLE_MODULE_SIZE_GRAPH, &target::ParticleModuleTypeDef::sizeGraph);
@@ -988,11 +1234,10 @@ namespace zonetool::h1
 						for (auto i = 0; i < count; i++)
 						{
 							const auto& sample = visual_sample(elem, i);
-							const auto base = size_value(sample.base, axes[axis]);
 							first.controlPoints[i].time = point_time(i, count);
-							first.controlPoints[i].value = base / scales[axis];
+							first.controlPoints[i].value = size_value(sample.base, axes[axis]) / scales[axis];
 							second.controlPoints[i].time = point_time(i, count);
-							second.controlPoints[i].value = (base + size_value(sample.amplitude, axes[axis])) / scales[axis];
+							second.controlPoints[i].value = size_value(add_amplitude(sample), axes[axis]) / scales[axis];
 						}
 
 						flag_random_curves(first, second, data.m_flags);
@@ -1050,6 +1295,25 @@ namespace zonetool::h1
 					return v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
 				}
 
+				FxElemVec3Range velocity_range(const FxElemVelStateSample& sample, const bool local, const bool world)
+				{
+					FxElemVec3Range range{};
+					for (auto axis = 0; axis < 3; axis++)
+					{
+						if (local)
+						{
+							range.base[axis] += sample.local.velocity.base[axis];
+							range.amplitude[axis] += sample.local.velocity.amplitude[axis];
+						}
+						if (world)
+						{
+							range.base[axis] += sample.world.velocity.base[axis];
+							range.amplitude[axis] += sample.world.velocity.amplitude[axis];
+						}
+					}
+					return range;
+				}
+
 				void add_velocity_module(emitter_build& build)
 				{
 					const auto elem = build.elem;
@@ -1068,13 +1332,12 @@ namespace zonetool::h1
 					const auto count = point_count(elem->velIntervalCount);
 					const auto units_per_second = static_cast<float>(count - 1) * 1000.0f;
 
-					const auto emit_velocity = [&](const bool world)
+					const auto emit_velocity = [&](const bool local, const bool world, const bool additive)
 					{
 						float scales[3]{};
 						for (auto i = 0; i < count; i++)
 						{
-							const auto& sample = velocity_sample(elem, i);
-							const auto& velocity = world ? sample.world.velocity : sample.local.velocity;
+							const auto velocity = velocity_range(velocity_sample(elem, i), local, world);
 							for (auto axis = 0; axis < 3; axis++)
 							{
 								scales[axis] = std::max({ scales[axis], std::abs(velocity.base[axis]), std::abs(velocity.amplitude[axis]) });
@@ -1083,13 +1346,17 @@ namespace zonetool::h1
 
 						if (!scales[0] && !scales[1] && !scales[2])
 						{
-							return;
+							return false;
 						}
 
 						auto& data = add_module(build, target::PARTICLE_MODULE_VELOCITY_GRAPH, &target::ParticleModuleTypeDef::velocityGraph);
 						if (world)
 						{
 							data.m_flags |= target::PARTICLE_MODULE_FLAG_USE_WORLD_SPACE;
+						}
+						if (additive)
+						{
+							data.m_flags |= target::PARTICLE_MODULE_FLAG_GRAPH_ADDITIVE;
 						}
 
 						for (auto axis = 0; axis < 3; axis++)
@@ -1109,8 +1376,7 @@ namespace zonetool::h1
 							allocate_curve(second, count, scale, *build.allocator);
 							for (auto i = 0; i < count; i++)
 							{
-								const auto& sample = velocity_sample(elem, i);
-								const auto& velocity = world ? sample.world.velocity : sample.local.velocity;
+								const auto velocity = velocity_range(velocity_sample(elem, i), local, world);
 								first.controlPoints[i].time = point_time(i, count);
 								first.controlPoints[i].value = velocity.base[axis] * units_per_second / scale;
 								second.controlPoints[i].time = point_time(i, count);
@@ -1122,17 +1388,32 @@ namespace zonetool::h1
 
 						set_inverse_time_deltas(data.m_curves, 6);
 
-						build.state_flags |= world ? target::PARTICLE_STATE_DEF_FLAG_HAS_VELOCITY_CURVE_WORLD : target::PARTICLE_STATE_DEF_FLAG_HAS_VELOCITY_CURVE_LOCAL;
+						if (!additive)
+						{
+							build.state_flags |= world ? target::PARTICLE_STATE_DEF_FLAG_HAS_VELOCITY_CURVE_WORLD : target::PARTICLE_STATE_DEF_FLAG_HAS_VELOCITY_CURVE_LOCAL;
+						}
+						return true;
 					};
 
-					if (has_local)
+					const auto run = elem->flags & FX_ELEM_RUN_MASK;
+					if (has_local && has_world && run == FX_ELEM_RUN_RELATIVE_TO_WORLD)
 					{
-						emit_velocity(false);
+						emit_velocity(true, true, false);
+						return;
 					}
-					if (has_world)
+
+					const auto local_added = has_local && emit_velocity(true, false, false);
+					if (!has_world)
 					{
-						emit_velocity(true);
+						return;
 					}
+
+					if (local_added && run == FX_ELEM_RUN_RELATIVE_TO_OFFSET)
+					{
+						ZONETOOL_WARNING("Effect \"%s\": element with local and world velocity, the world velocity is dropped", build.effect->name);
+						return;
+					}
+					emit_velocity(false, true, local_added);
 				}
 
 				void add_gravity_module(emitter_build& build)
@@ -1148,17 +1429,9 @@ namespace zonetool::h1
 					data.m_gravityPercentage.max = gravity.base + gravity.amplitude;
 				}
 
-				bool wants_ray_cast(const FxElemDef* elem, const target::ParticleEmitterDef* emitter)
+				bool wants_ray_cast(const FxElemDef* elem)
 				{
-					if ((elem->flags & (FX_ELEM_USE_COLLISION | FX_ELEM_USE_MODEL_PHYSICS)) == 0)
-					{
-						return false;
-					}
-
-					const auto reacts = (elem->flags & FX_ELEM_USE_MODEL_PHYSICS) != 0
-						|| elem->effectOnImpact.handle
-						|| (elem->flags & FX_ELEM_DIE_ON_TOUCH) != 0;
-					return reacts && emitter->particleCountMax <= 32;
+					return (elem->flags & (FX_ELEM_USE_COLLISION | FX_ELEM_USE_MODEL_PHYSICS)) != 0 && !is_cloud(elem);
 				}
 
 				void add_physics_ray_cast_module(emitter_build& build)
@@ -1260,6 +1533,25 @@ namespace zonetool::h1
 						return;
 					}
 
+					const auto interval = std::max(elem->spawn.looping.intervalMsec, 1);
+					const auto infinite = elem->spawn.looping.count == 0x7FFFFFFF;
+					const auto particle_count = std::max(elem->spawn.looping.count, 1);
+					if (!infinite && (elem->spawn.looping.count != 1 || elem->elemType == FX_ELEM_TYPE_TRAIL))
+					{
+						const auto emitter_life = static_cast<float>(particle_count * interval) / 1000.0f;
+						emitter->emitterLife.min = emitter_life;
+						emitter->emitterLife.max = emitter_life;
+					}
+
+					if (elem->elemType == FX_ELEM_TYPE_TRAIL)
+					{
+						emitter->particleSpawnRate.min = 1.0f;
+						emitter->particleSpawnRate.max = 1.0f;
+						emitter->particleCountMax = 1;
+						build.emitter_flags |= target::PARTICLE_EMITTER_DEF_FLAG_INFINITE_PARTICLE_LIFE;
+						return;
+					}
+
 					if (elem->spawn.looping.count == 1)
 					{
 						emitter->particleBurstCount.min = 1;
@@ -1269,18 +1561,13 @@ namespace zonetool::h1
 						return;
 					}
 
-					const auto interval = std::max(elem->spawn.looping.intervalMsec, 1);
 					const auto spawn_rate = 1000.0f / static_cast<float>(interval);
 					emitter->particleSpawnRate.min = spawn_rate;
 					emitter->particleSpawnRate.max = spawn_rate;
 
 					auto alive_count = static_cast<int>(std::ceil(spawn_rate * emitter->particleLife.max)) + 1;
-					if (elem->spawn.looping.count != 0x7FFFFFFF)
+					if (!infinite)
 					{
-						const auto particle_count = std::max(elem->spawn.looping.count, 1);
-						const auto emitter_life = static_cast<float>(particle_count * interval) / 1000.0f;
-						emitter->emitterLife.min = emitter_life;
-						emitter->emitterLife.max = emitter_life;
 						alive_count = std::min(alive_count, particle_count);
 					}
 
@@ -1354,7 +1641,7 @@ namespace zonetool::h1
 					build.emitter_flags = 0;
 					build.test_module_count = 0;
 
-					if (is_lit(elem) && max_emissive(elem->visSamples ? elem->visSamples[0].base : FxElemVisualState{}) > 0.0f)
+					if (is_lit(elem) && !is_native(elem) && max_emissive(elem->visSamples ? elem->visSamples[0].base : FxElemVisualState{}) > 0.0f)
 					{
 						ZONETOOL_WARNING("Effect \"%s\": lit element with an emissive scale, the emissive part is dropped", asset->name);
 					}
@@ -1362,7 +1649,7 @@ namespace zonetool::h1
 					emitter->particleLife.min = static_cast<float>(elem->lifeSpanMsec.base) / 1000.0f;
 					emitter->particleLife.max = static_cast<float>(elem->lifeSpanMsec.base + elem->lifeSpanMsec.amplitude) / 1000.0f;
 					set_spawn(elem, looping, emitter, build);
-					build.ray_cast = wants_ray_cast(elem, emitter);
+					build.ray_cast = wants_ray_cast(elem);
 
 					emitter->particleDelay.min = static_cast<float>(elem->spawnDelayMsec.base) / 1000.0f;
 					emitter->particleDelay.max = static_cast<float>(elem->spawnDelayMsec.base + elem->spawnDelayMsec.amplitude) / 1000.0f;
@@ -1388,14 +1675,22 @@ namespace zonetool::h1
 					const auto state = emitter->stateDefs;
 					state->elementType = is_post_spritelight(elem)
 						? target::PARTICLE_ELEMENT_TYPE_LIGHT_OMNI
-						: (is_sprite_atlas_tail(elem)
-							? target::PARTICLE_ELEMENT_TYPE_BILLBOARD_SPRITE
-							: convert_elem_type(elem->elemType));
+						: convert_elem_type(elem->elemType);
 					state->moduleGroupDefs = build.allocator->allocate_array<target::ParticleModuleGroupDef>(target::PARTICLE_MODULE_GROUP_COUNT);
 
 					add_init_spawn_module(build);
 					add_init_attributes_module(build);
+					if (elem->elemType == FX_ELEM_TYPE_SOUND)
+					{
+						add_init_sound_module(build);
+						move_modules(build, state->moduleGroupDefs[target::PARTICLE_MODULE_GROUP_INIT]);
+						emitter->flags = build.emitter_flags;
+						state->flags = build.state_flags;
+						return;
+					}
+
 					add_init_flare_module(build);
+					add_init_occlusion_query_module(build);
 					add_init_cloud_module(build);
 					add_init_tail_module(build);
 					add_init_geo_trail_module(build);
@@ -1413,10 +1708,12 @@ namespace zonetool::h1
 					add_init_spawn_shape_box_module(build);
 					add_init_spawn_shape_cylinder_module(build);
 					add_init_spawn_shape_sphere_module(build);
+					add_init_spawn_shape_fountain_module(build);
 					move_modules(build, state->moduleGroupDefs[target::PARTICLE_MODULE_GROUP_INIT]);
 
 					add_color_module(build);
 					add_intensity_module(build);
+					add_light_share_module(build);
 					add_size_module(build);
 					add_rotation_module(build);
 					add_velocity_module(build);
@@ -1431,6 +1728,133 @@ namespace zonetool::h1
 
 					emitter->flags = build.emitter_flags;
 					state->flags = build.state_flags;
+				}
+
+				void multiply_spawn(FxElemDef* elem, const int sparks, const bool looping)
+				{
+					if (!looping)
+					{
+						elem->spawn.oneShot.count.base *= sparks;
+						elem->spawn.oneShot.count.amplitude *= sparks;
+						return;
+					}
+
+					elem->spawn.looping.intervalMsec = std::max(elem->spawn.looping.intervalMsec / sparks, 1);
+					if (elem->spawn.looping.count != 0x7FFFFFFF)
+					{
+						elem->spawn.looping.count *= sparks;
+					}
+				}
+
+				FxElemDef* make_spark_elem(const FxElemDef* fountain, const int sparks, const bool looping, const bool collides, utils::memory::allocator& allocator)
+				{
+					const auto def = fountain->extended.sparkFountainDef;
+					const auto elem = allocator.allocate<FxElemDef>();
+					*elem = *fountain;
+					multiply_spawn(elem, sparks, looping);
+
+					elem->flags = static_cast<FxElemDefFlags>((elem->flags & (FX_ELEM_SPAWN_RELATIVE_TO_EFFECT | FX_ELEM_SPAWN_FRUSTUM_CULL | FX_ELEM_DRAW_PAST_FOG))
+						| FX_ELEM_RUN_RELATIVE_TO_OFFSET | FX_ELEM_NONUNIFORM_SCALE | (collides ? FX_ELEM_USE_COLLISION : 0));
+					elem->reflectionFactor = {def->bounceFrac, 0.0f};
+					elem->gravity = {def->gravity * -1000000.0f / 800.0f, 0.0f};
+					elem->collBounds = {};
+					elem->useItemClip = 0;
+					elem->effectOnImpact.handle = nullptr;
+					elem->effectOnDeath.handle = nullptr;
+					elem->effectEmitted.handle = nullptr;
+					elem->atlas.behavior = 1; // random frame
+
+					const auto last_start = std::min(static_cast<int>(def->sparkSpacing * static_cast<float>(sparks - 1)), elem->lifeSpanMsec.base - 1);
+					elem->spawnDelayMsec.amplitude += last_start;
+					elem->lifeSpanMsec.base -= last_start;
+					elem->lifeSpanMsec.amplitude += last_start;
+
+					if (elem->visSamples)
+					{
+						const auto count = point_count(elem->visStateIntervalCount);
+						const auto samples = allocator.allocate_array<FxElemVisStateSample>(count);
+						for (auto i = 0; i < count; i++)
+						{
+							samples[i] = visual_sample(elem, i);
+							samples[i].base.size[0] *= 0.5f;
+							samples[i].amplitude.size[0] *= 0.5f;
+							samples[i].base.size[1] = def->sparkLength / 2000.0f; // half length in seconds
+							samples[i].amplitude.size[1] = 0.0f;
+						}
+						elem->visSamples = samples;
+					}
+
+					return elem;
+				}
+
+				int count_sparks(const FxElemDef* elem)
+				{
+					const auto def = elem->extended.sparkFountainDef;
+					const auto sparks = std::max((def->sparkCount + 63) / 64 * 64, 64); // drawn in groups of 64 (FXW_SpawnEffect_AllocTrailsAndFountains)
+					if (def->sparkSpacing <= 0.0f)
+					{
+						return sparks;
+					}
+
+					const auto life = static_cast<float>(elem->lifeSpanMsec.base + elem->lifeSpanMsec.amplitude);
+					return std::clamp(static_cast<int>(life / def->sparkSpacing), 1, sparks);
+				}
+
+				const FxElemDef* make_burst_fountain(const FxElemDef* fountain, utils::memory::allocator& allocator)
+				{
+					const auto spawn = fountain->spawn.looping;
+					const auto elem = allocator.allocate<FxElemDef>();
+					*elem = *fountain;
+					elem->spawn.oneShot.count = {spawn.count, 0};
+					elem->spawnDelayMsec.amplitude += spawn.intervalMsec * (spawn.count - 1);
+					return elem;
+				}
+
+				std::vector<const FxElemDef*> split_fountain(const FxEffectDef* asset, const FxElemDef* elem, const bool looping, utils::memory::allocator& allocator)
+				{
+					const auto def = elem->extended.sparkFountainDef;
+					if (def->boostTime > 0.0f && def->boostFactor > 0.0f)
+					{
+						ZONETOOL_WARNING("Effect \"%s\": the start boost of a spark fountain is dropped", asset->name);
+					}
+
+					const auto sparks = count_sparks(elem);
+					const auto fountains = looping ? 1 : std::max(elem->spawn.oneShot.count.base + elem->spawn.oneShot.count.amplitude, 1);
+					const auto colliding = (elem->flags & FX_ELEM_FOUNTAIN_DISABLE_COLLISION) != 0 ? 0 : std::min(sparks, std::max(64 / fountains, 1)); // ray buffer has 2048 entries (sub_140D1DE50)
+
+					std::vector<const FxElemDef*> elems;
+					if (colliding)
+					{
+						elems.push_back(make_spark_elem(elem, colliding, looping, true, allocator));
+					}
+					if (sparks > colliding)
+					{
+						elems.push_back(make_spark_elem(elem, sparks - colliding, looping, false, allocator));
+					}
+					return elems;
+				}
+
+				std::string upright_name(const FxEffectDef* effect)
+				{
+					return effect->name + "_upright"s;
+				}
+
+				FxEffectDef* make_upright_runner(FxEffectDef* effect, utils::memory::allocator& allocator)
+				{
+					const auto elem = allocator.allocate<FxElemDef>();
+					elem->elemType = FX_ELEM_TYPE_RUNNER;
+					elem->flags = static_cast<FxElemDefFlags>(FX_ELEM_SPAWN_RELATIVE_TO_EFFECT | FX_ELEM_RUN_RELATIVE_TO_SPAWN);
+					elem->spawn.oneShot.count.base = 1;
+					elem->lifeSpanMsec.base = 1000;
+					elem->spawnAngles[0].base = -1.5707964f; // forward is up
+					elem->visualCount = 1;
+					elem->visuals.instance.effectDef.handle = effect;
+
+					const auto runner = allocator.allocate<FxEffectDef>();
+					runner->name = allocator.duplicate_string(upright_name(effect));
+					runner->elemDefCountOneShot = 1;
+					runner->elemDefs = elem;
+					return runner;
 				}
 			}
 
@@ -1469,7 +1893,7 @@ namespace zonetool::h1
 					if (match[1].matched)
 					{
 						const auto kind = utils::string::to_lower(match[1].str());
-						is_effect = match[2].matched && (kind == "oneshoteffect" || kind == "loopeffect");
+						is_effect = match[2].matched && (kind == "oneshoteffect" || kind == "loopeffect" || kind == "exploder");
 						if (is_effect)
 						{
 							current_fxid = utils::string::to_lower(match[2].str());
@@ -1508,6 +1932,7 @@ namespace zonetool::h1
 				new_asset->name = allocator.duplicate_string(asset_name(asset->name));
 
 				emitter_build build{};
+				build.effect = asset;
 				build.allocator = &allocator;
 				build.system_flags = zonetool::iw7::PARTICLE_SYSTEM_DEF_FLAG_KILL_STOPPED_INFINITE_EFFECTS;
 				if ((asset->flags & FX_EFFECT_LINK_TO_SUN) != 0)
@@ -1516,13 +1941,25 @@ namespace zonetool::h1
 				}
 
 				const auto elem_count = asset->elemDefCountLooping + asset->elemDefCountOneShot;
-				new_asset->emitterDefs = allocator.allocate_array<zonetool::iw7::ParticleEmitterDef>(std::max(elem_count, 1));
+				new_asset->emitterDefs = allocator.allocate_array<zonetool::iw7::ParticleEmitterDef>(std::max(elem_count * 2, 1));
 				for (auto i = 0; i < elem_count; i++)
 				{
-					const auto elem = &asset->elemDefs[i];
-					if (is_elem_convertible(asset, elem))
+					const FxElemDef* elem = &asset->elemDefs[i];
+					if (!is_elem_convertible(asset, elem))
 					{
-						convert_emitter(asset, elem, i < asset->elemDefCountLooping, &new_asset->emitterDefs[new_asset->numEmitters++], build);
+						continue;
+					}
+
+					auto looping = i < asset->elemDefCountLooping;
+					if (looping && is_fountain(elem) && elem->spawn.looping.count != 0x7FFFFFFF)
+					{
+						elem = make_burst_fountain(elem, allocator);
+						looping = false;
+					}
+
+					for (const auto* part : is_fountain(elem) ? split_fountain(asset, elem, looping, allocator) : std::vector<const FxElemDef*>{elem})
+					{
+						convert_emitter(asset, part, looping, &new_asset->emitterDefs[new_asset->numEmitters++], build);
 					}
 				}
 
@@ -1549,6 +1986,14 @@ namespace zonetool::h1
 				{
 					pending_effects.push_back(asset);
 				}
+			}
+
+			std::string dump_upright(FxEffectDef* asset)
+			{
+				dump(asset);
+				std::lock_guard lock(g_track_mutex);
+				upright_effects.insert(asset);
+				return asset_name(upright_name(asset));
 			}
 
 			void mark_dumped_model(const char* name)
@@ -1628,8 +2073,14 @@ namespace zonetool::h1
 				g_fx_sky_intensity = sky_intensity;
 			}
 
+			const std::set<std::string>& sound_aliases()
+			{
+				return used_sounds;
+			}
+
 			void finish()
 			{
+				used_sounds.clear();
 				if (pending_effects.empty() && required_models.empty() && required_surfs.empty()
 					&& required_materials.empty() && required_images.empty())
 				{
@@ -1639,8 +2090,8 @@ namespace zonetool::h1
 				const std::size_t initial_count = pending_effects.size();
 				std::unordered_set<std::string> used_models = required_models;
 				std::unordered_set<std::string> used_materials = required_materials;
-				std::unordered_set<std::string> mat_used_lit;
-				std::unordered_set<std::string> mat_used_unlit;
+				std::unordered_set<std::string> mark_materials;
+				std::unordered_map<std::string, std::set<material::effect_use>> effect_uses;
 
 				const auto queue_child = [&](const FxEffectDef* ref)
 				{
@@ -1699,10 +2150,7 @@ namespace zonetool::h1
 								if (const auto* mat = visual_at(elem, v).material; mat && mat->name && *mat->name)
 								{
 									used_materials.insert(mat->name);
-									if (is_sprite(elem))
-									{
-										(is_lit(elem) ? mat_used_lit : mat_used_unlit).insert(mat->name);
-									}
+									effect_uses[mat->name].insert(get_effect_use(elem));
 								}
 							}
 						}
@@ -1715,6 +2163,7 @@ namespace zonetool::h1
 									if (const auto* mat = elem->visuals.markArray[v].materials[m]; mat && mat->name && *mat->name)
 									{
 										used_materials.insert(mat->name);
+										mark_materials.insert(mat->name);
 									}
 								}
 							}
@@ -1818,6 +2267,7 @@ namespace zonetool::h1
 				}
 
 				shared_unlit_aliases.clear();
+				native_effect_names.clear();
 				std::size_t unlit_mats = 0;
 				for (const auto& name : used_materials)
 				{
@@ -1829,8 +2279,30 @@ namespace zonetool::h1
 					}
 					dump_material_images(mat);
 
-					const bool used_lit = mat_used_lit.contains(name);
-					const bool used_unlit = mat_used_unlit.contains(name);
+					auto uses = effect_uses[name];
+					const bool has_other_use = mark_materials.contains(name) || required_materials.contains(name) || mat->materialType != MTL_TYPE_DEFAULT;
+					const bool needs_alias = uses.size() > 1 || has_other_use;
+					std::erase_if(uses, [&](const material::effect_use& use)
+					{
+						const auto native_name = needs_alias ? name + std::string(get_alias_suffix(use.geometry)) + (use.lit ? "_lit" : "") : name;
+						return material::dump_native_effect(mat, use, native_name) && native_effect_names.emplace(std::pair{name, use}, native_name).second;
+					});
+
+					if (uses.empty())
+					{
+						if (has_other_use && dumped_materials.insert(name).second)
+						{
+							material::dump(mat);
+						}
+						continue;
+					}
+
+					const auto is_used = [&](const bool lit)
+					{
+						return std::ranges::any_of(uses, [&](const material::effect_use& use) { return use.lit == lit && use.geometry != material::effect_geometry::cloud; });
+					};
+					const bool used_lit = is_used(true);
+					const bool used_unlit = is_used(false);
 					const auto ts = source_techset_name(mat);
 					const bool is_blend_fx = ts.starts_with("effect_") && ts.find("_add") == std::string_view::npos;
 
@@ -1876,6 +2348,12 @@ namespace zonetool::h1
 					zonetool::iw7::particle_system::dump(convert(fx, allocator));
 				}
 
+				for (auto* fx : upright_effects)
+				{
+					utils::memory::allocator allocator;
+					zonetool::iw7::particle_system::dump(convert(make_upright_runner(fx, allocator), allocator));
+				}
+
 				ZONETOOL_INFO("Dumped %zu particle systems (%zu from common), %zu extra models, %zu extra surfs, %zu unlit effect materials",
 					pending_effects.size(), pending_effects.size() - initial_count, extra_models, extra_surfs, unlit_mats);
 
@@ -1885,6 +2363,7 @@ namespace zonetool::h1
 			void clear()
 			{
 				pending_effects.clear();
+				upright_effects.clear();
 				seen_effects.clear();
 				dumped_models.clear();
 				dumped_surfs.clear();
@@ -1895,6 +2374,7 @@ namespace zonetool::h1
 				required_materials.clear();
 				required_images.clear();
 				shared_unlit_aliases.clear();
+				native_effect_names.clear();
 				g_fx_sky_intensity = 10.0f;
 			}
 		}

@@ -16,6 +16,8 @@ namespace zonetool::h1
 		{
 			namespace
 			{
+				native_materials g_native_materials{};
+
 				std::string clean_name(const std::string& name)
 				{
 					auto new_name = name;
@@ -408,7 +410,12 @@ namespace zonetool::h1
 
 					if (techset.starts_with("particle_cloud_"))
 					{
-						const auto spark = has("spark") || has("sparkf");
+						if (has("sparkf"))
+						{
+							return find_effect_techset("effect_" + blend + "_lin", force_unlit_effect);
+						}
+
+						const auto spark = has("spark");
 						for (const auto outdoor : { has("outdoor"), false })
 						{
 							const auto name = "particle_cloud"s + (spark ? "_spark" : "") + (outdoor ? "_outdoor" : "") + "_" + blend + "_ct_lin";
@@ -486,7 +493,7 @@ namespace zonetool::h1
 				// TODO: replace with proven techset/material mapping
 				std::string fallback_techset(const std::string& techset, const bool force_unlit_effect = false)
 				{
-					if (techset == "2d" || techset.starts_with("2d_"))
+					if (techset == "2d" || techset.starts_with("2d_") || techset.starts_with("tools_b0c0_"))
 					{
 						return "2d";
 					}
@@ -2170,6 +2177,26 @@ namespace zonetool::h1
 				return info;
 			}
 
+			void set_native_materials(const native_materials& callbacks)
+			{
+				g_native_materials = callbacks;
+			}
+
+			bool keeps_vertex_layers(const zonetool::h1::Material* asset)
+			{
+				return asset && g_native_materials.keeps_vertex_layers && g_native_materials.keeps_vertex_layers(asset->name);
+			}
+
+			bool reads_vertex_light(const zonetool::h1::Material* asset)
+			{
+				return asset && g_native_materials.reads_vertex_light && g_native_materials.reads_vertex_light(asset->name);
+			}
+
+			bool dump_native_effect(const zonetool::h1::Material* asset, const effect_use& use, const std::string& output_name)
+			{
+				return g_native_materials.dump_effect && g_native_materials.dump_effect(asset->name, use, output_name.c_str());
+			}
+
 			void dump(zonetool::h1::Material* asset, const bool force_unlit_effect, const char* name_override)
 			{
 				dump_json(asset, force_unlit_effect, name_override);
@@ -2177,6 +2204,11 @@ namespace zonetool::h1
 
 			void dump(zonetool::h1::Material* asset)
 			{
+				if (g_native_materials.dump && g_native_materials.dump(asset->name))
+				{
+					return;
+				}
+
 				dump_json(asset, false, nullptr);
 
 				//utils::memory::allocator allocator;
