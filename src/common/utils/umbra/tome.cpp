@@ -704,6 +704,52 @@ namespace utils::umbra
 		return false;
 	}
 
+	namespace
+	{
+		std::vector<std::uint32_t> read_user_id_starts(const std::vector<unsigned char>& data, const tome_header& header)
+		{
+			std::vector<std::uint32_t> starts(header.m_numObjects + 1u);
+			if (header.m_userIDStarts)
+			{
+				std::memcpy(starts.data(), data.data() + header.m_userIDStarts, starts.size() * 4);
+			}
+			else
+			{
+				std::iota(starts.begin(), starts.end(), 0u);
+			}
+			return starts;
+		}
+
+		bool write_user_ids(std::vector<unsigned char>& data, tome_header header, const std::vector<std::uint32_t>& starts,
+			const std::vector<std::uint32_t>& ids)
+		{
+			if (!header.m_userIDStarts)
+			{
+				header.m_userIDStarts = (header.m_size + 15) & ~15u;
+				header.m_size = header.m_userIDStarts + static_cast<std::uint32_t>(starts.size()) * 4;
+			}
+
+			header.m_userIDs = (header.m_size + 15) & ~15u;
+			header.m_size = (header.m_userIDs + static_cast<std::uint32_t>(ids.size()) * 4 + 15) & ~15u;
+
+			auto patched = data;
+			patched.resize(header.m_size);
+			std::memcpy(patched.data(), &header, sizeof(header));
+			std::memcpy(patched.data() + header.m_userIDStarts, starts.data(), starts.size() * 4);
+			std::memcpy(patched.data() + header.m_userIDs, ids.data(), ids.size() * 4);
+
+			write_checksum(patched);
+
+			std::string reason;
+			if (!is_tome_accepted_by_iw7(patched.data(), patched.size(), reason))
+			{
+				return false;
+			}
+			data = std::move(patched);
+			return true;
+		}
+	}
+
 	bool add_user_ids(std::vector<unsigned char>& data, const std::vector<std::uint32_t>& user_ids, const std::uint32_t host_user_id)
 	{
 		auto ids = read_user_ids(data.data(), data.size());
@@ -716,17 +762,7 @@ namespace utils::umbra
 		tome_header header{};
 		std::memcpy(&header, data.data(), sizeof(header));
 
-		std::vector<std::uint32_t> starts(header.m_numObjects + 1u);
-		if (header.m_userIDStarts)
-		{
-			std::memcpy(starts.data(), data.data() + header.m_userIDStarts, starts.size() * 4);
-		}
-		else
-		{
-			std::iota(starts.begin(), starts.end(), 0u);
-			header.m_userIDStarts = (header.m_size + 15) & ~15u;
-			header.m_size = header.m_userIDStarts + static_cast<std::uint32_t>(starts.size()) * 4;
-		}
+		auto starts = read_user_id_starts(data, header);
 		const auto host_end = std::upper_bound(starts.begin(), starts.end(), static_cast<std::uint32_t>(host - ids.begin()));
 		ids.insert(ids.begin() + *host_end, user_ids.begin(), user_ids.end());
 		for (auto start = host_end; start != starts.end(); ++start)
@@ -734,24 +770,60 @@ namespace utils::umbra
 			*start += static_cast<std::uint32_t>(user_ids.size());
 		}
 
-		header.m_userIDs = (header.m_size + 15) & ~15u;
-		header.m_size = (header.m_userIDs + static_cast<std::uint32_t>(ids.size()) * 4 + 15) & ~15u;
+		return write_user_ids(data, header, starts, ids);
+	}
 
-		auto patched = data;
-		patched.resize(header.m_size);
-		std::memcpy(patched.data(), &header, sizeof(header));
-		std::memcpy(patched.data() + header.m_userIDStarts, starts.data(), starts.size() * 4);
-		std::memcpy(patched.data() + header.m_userIDs, ids.data(), ids.size() * 4);
-
-		write_checksum(patched);
-
-		std::string reason;
-		if (!is_tome_accepted_by_iw7(patched.data(), patched.size(), reason))
+	bool add_user_ids(std::vector<unsigned char>& data, const std::vector<tome_addition>& additions)
+	{
+		const auto ids = read_user_ids(data.data(), data.size());
+		if (ids.empty())
 		{
 			return false;
 		}
-		data = std::move(patched);
-		return true;
+
+		tome_header header{};
+		std::memcpy(&header, data.data(), sizeof(header));
+		if (!header.m_objBounds || header.m_objBounds + header.m_numObjects * 24ull > data.size())
+		{
+			return false;
+		}
+
+		std::vector<std::array<float, 6>> bounds(header.m_numObjects);
+		std::memcpy(bounds.data(), data.data() + header.m_objBounds, bounds.size() * sizeof(bounds[0]));
+
+		const auto starts = read_user_id_starts(data, header);
+		std::vector<std::vector<std::uint32_t>> added(bounds.size());
+		for (const auto& addition : additions)
+		{
+			const auto touches = [&](const std::array<float, 6>& box)
+			{
+				auto result = true;
+				for (auto axis = 0; axis < 3; axis++)
+				{
+					result &= box[axis] <= addition.maxs[axis] && box[3 + axis] >= addition.mins[axis];
+				}
+				return result;
+			};
+
+			const auto touches_none = std::ranges::none_of(bounds, touches);
+			for (std::size_t i = 0; i < bounds.size(); i++)
+			{
+				if (touches_none || touches(bounds[i]))
+				{
+					added[i].push_back(addition.user_id);
+				}
+			}
+		}
+
+		std::vector<std::uint32_t> new_starts(1), new_ids;
+		for (std::size_t i = 0; i < bounds.size(); i++)
+		{
+			new_ids.insert(new_ids.end(), ids.begin() + starts[i], ids.begin() + starts[i + 1]);
+			new_ids.insert(new_ids.end(), added[i].begin(), added[i].end());
+			new_starts.push_back(static_cast<std::uint32_t>(new_ids.size()));
+		}
+
+		return write_user_ids(data, header, new_starts, new_ids);
 	}
 
 	std::uint32_t max_user_ids_per_object(const unsigned char* data, const std::size_t size)
