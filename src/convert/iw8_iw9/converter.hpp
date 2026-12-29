@@ -26,6 +26,7 @@
 #include "assets/scriptfile.hpp"
 #include "assets/sound.hpp"
 #include "assets/streaminginfo.hpp"
+#include "assets/tacticalgraph.hpp"
 #include "assets/xmodeldetailcollision.hpp"
 #include "assets/xmodel.hpp"
 #include "assets/xanim.hpp"

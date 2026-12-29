@@ -65,7 +65,7 @@ namespace zonetool::iw9
 			{
 				walk.array(unknown->values, unknown->valueCount, 3);
 			}
-			walk.script_string(graph.unknown98);
+			walk.script_string(graph.name);
 		}
 
 		template <typename Walk>

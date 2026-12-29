@@ -2641,8 +2641,19 @@ namespace zonetool::t10
 
 	struct tacpoint_t
 	{
-		char unknown0[0x34];
+		vec3_t m_Pos;
+		short m_VerticalClearance;
+		unsigned short m_GraphIdx;
+		unsigned char m_Type;
+		unsigned char m_ZoneIdx;
+		unsigned char m_Flags;
+		char unknown13[0x9];
+		bfx::AreaHandle m_hArea;
+		int m_SearchNext;
+		int m_SearchPrev;
 	}; assert_sizeof(tacpoint_t, 0x34);
+	assert_offsetof(tacpoint_t, m_hArea, 0x1C);
+	assert_offsetof(tacpoint_t, m_SearchNext, 0x2C);
 
 	struct TacVisGraphRowChunk
 	{
@@ -2693,7 +2704,10 @@ namespace zonetool::t10
 
 	struct tacpoint_search_node_t
 	{
-		char unknown0[0x20];
+		vec3_t m_MidPoint;
+		vec3_t m_HalfSize;
+		int m_PointListRoot;
+		int m_FirstChildIndex;
 	}; assert_sizeof(tacpoint_search_node_t, 0x20);
 
 	struct TacExposure
@@ -2725,7 +2739,10 @@ namespace zonetool::t10
 		tacpoint_search_node_t* m_SearchNodes;
 		unsigned int m_NumSearchNodes;
 		scr_string_t name;
-		char unknown30[0xC];
+		unsigned int unknown30;
+		int entNum;
+		bool disabled;
+		char unknown39[3];
 		unsigned int unknown40Size;
 		char* unknown40;
 		unsigned int m_NumExposureLists;
@@ -2734,6 +2751,7 @@ namespace zonetool::t10
 		char unknown58[8];
 	}; assert_sizeof(TacticalGraph, 0x60);
 	assert_offsetof(TacticalGraph, name, 0x2C);
+	assert_offsetof(TacticalGraph, entNum, 0x34);
 	assert_offsetof(TacticalGraph, m_ExposureLists, 0x50);
 
 	struct TacticalGraphData

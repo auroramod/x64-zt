@@ -173,9 +173,16 @@ namespace zonetool::jup::converter::t10
 		server_assets.emplace_back(type, name);
 	}
 
+	std::vector<std::string> server_ttlos_assets;
+
+	void add_server_ttlos(const std::string_view name)
+	{
+		server_ttlos_assets.emplace_back(name);
+	}
+
 	void write_server_csv(const std::string& zone_name)
 	{
-		if (server_assets.empty())
+		if (server_assets.empty() && server_ttlos_assets.empty())
 		{
 			return;
 		}
@@ -191,8 +198,20 @@ namespace zonetool::jup::converter::t10
 			text += std::format("{},{}\n", type, name);
 		}
 
+		for (const auto& name : server_ttlos_assets)
+		{
+			const auto target_name = std::format("maps/mp/{}.vis_dist_data", zone_name);
+			if (const auto rename = std::format("rename,{},{}\n", name, target_name); !text.contains(rename))
+			{
+				text += rename;
+			}
+
+			text += std::format("{},{}\n", zonetool::t10::type_to_string(zonetool::t10::ASSET_TYPE_TTLOS), name);
+		}
+
 		write_text("srv_" + zone_name + ".csv", text);
 		server_assets.clear();
+		server_ttlos_assets.clear();
 	}
 
 	void write_companion_csvs(const std::string& zone_name)
@@ -325,6 +344,12 @@ namespace zonetool::convert::jup_t10
 				break;
 			case source::ASSET_TYPE_PATHDATA:
 				target::pathdata::dump(header_as<source::PathData>(header));
+				break;
+			case source::ASSET_TYPE_TACGRAPH:
+				target::tacticalgraph::dump(header_as<source::TacticalGraphData>(header));
+				break;
+			case source::ASSET_TYPE_TTLOS:
+				target::pathdata::dump(header_as<source::TTLOS>(header));
 				break;
 			case source::ASSET_TYPE_XMODEL_SURFS:
 				target::xsurface::dump(header_as<source::XModelSurfs>(header));

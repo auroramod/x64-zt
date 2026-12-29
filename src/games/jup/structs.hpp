@@ -2260,9 +2260,17 @@ namespace zonetool::jup
 	struct tacpoint_t
 	{
 		vec3_t m_Pos;
-		char unknownC[0x20];
-		int m_NextPoint;
+		short m_VerticalClearance;
+		unsigned short m_GraphIdx;
+		unsigned char m_Type;
+		unsigned char m_ZoneIdx;
+		char unknown12[0x6];
+		bfx::AreaHandle m_hArea;
+		int m_SearchNext;
+		int m_SearchPrev;
 	}; assert_sizeof(tacpoint_t, 0x30);
+	assert_offsetof(tacpoint_t, m_hArea, 0x18);
+	assert_offsetof(tacpoint_t, m_SearchNext, 0x28);
 
 	struct TacVisGraphEntry
 	{
@@ -2337,8 +2345,11 @@ namespace zonetool::jup
 		unsigned int* unknown68;
 		tacpoint_search_node_t m_SearchRoot;
 		TacticalGraphUnknown98* unknown98;
-		scr_string_t unknownA0;
-		char unknownA4[0xC];
+		scr_string_t name;
+		unsigned int unknownA4;
+		int entNum;
+		bool disabled;
+		char unknownAD[3];
 		unsigned int unknownB0Size;
 		unsigned int unknownB4;
 		char* unknownB8;
@@ -2346,7 +2357,8 @@ namespace zonetool::jup
 		unsigned int unknownC4;
 		TacticalGraphUnknownC8* unknownC8;
 	}; assert_sizeof(TacticalGraph, 0xD0);
-	assert_offsetof(TacticalGraph, unknownA0, 0xA0);
+	assert_offsetof(TacticalGraph, name, 0xA0);
+	assert_offsetof(TacticalGraph, entNum, 0xA8);
 	assert_offsetof(TacticalGraph, unknown60, 0x60);
 	assert_offsetof(TacticalGraph, m_SearchRoot, 0x70);
 

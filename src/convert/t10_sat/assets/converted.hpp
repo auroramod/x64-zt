@@ -34,6 +34,7 @@
 #include "sound_misc.hpp"
 #include "st_terrain.hpp"
 #include "streaminginfo.hpp"
+#include "tacgraph.hpp"
 #include "techset_catalog.hpp"
 #include "terrain.hpp"
 #include "vectorfield.hpp"
@@ -95,6 +96,7 @@
 	x(ASSET_TYPE_SOUND_BANK_TRANSIENT, sound, SndBankTransient) \
 	x(ASSET_TYPE_STREAMING_INFO, streaminginfo, StreamingInfo) \
 	x(ASSET_TYPE_ST_TERRAIN, st_terrain, StTerrain) \
+	x(ASSET_TYPE_TACGRAPH, tacgraph, TacticalGraphData) \
 	x(ASSET_TYPE_VECTORFIELD, vectorfield, VectorField) \
 	x(ASSET_TYPE_VFX, vfx, ParticleSystemDef) \
 	x(ASSET_TYPE_VHMDATA, terrain, VHMData) \

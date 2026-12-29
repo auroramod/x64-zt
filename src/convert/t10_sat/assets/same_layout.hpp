@@ -15,6 +15,7 @@
 	x(ASSET_TYPE_PHYSICS_SFX_EVENT_ASSET, physics_sfx_event, PhysicsSFXEventAsset) \
 	x(ASSET_TYPE_STRINGTABLE, string_table, StringTable) \
 	x(ASSET_TYPE_SURFACE_FX, surface_fx, SurfaceFxTable) \
+	x(ASSET_TYPE_TTLOS, ttlos, TTLOS) \
 	x(ASSET_TYPE_VISIONSET, vision_set, VisionSet) \
 	x(ASSET_TYPE_VOLUMETRICHEIGHTMAP, volumetric_heightmap, VolumetricHeightmap) \
 	x(ASSET_TYPE_WATERSYSTEM, water_system, WaterSystem) \

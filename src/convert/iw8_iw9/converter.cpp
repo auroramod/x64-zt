@@ -333,6 +333,9 @@ namespace zonetool::convert::iw8_iw9
 			case source::ASSET_TYPE_PATHDATA:
 				target::pathdata::dump(header_as<source::PathData>(header));
 				break;
+			case source::ASSET_TYPE_TACGRAPH:
+				target::tacticalgraph::dump(header_as<source::TacticalGraphData>(header));
+				break;
 			case source::ASSET_TYPE_STREAMING_INFO:
 				streaming_info = header_as<source::StreamingInfo>(header);
 				break;

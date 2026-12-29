@@ -27,6 +27,7 @@
 #include "assets/pathdata.hpp"
 #include "assets/physics.hpp"
 #include "assets/same_layout.hpp"
+#include "assets/tacticalgraph.hpp"
 #include "assets/xanim.hpp"
 #include "assets/xmodel.hpp"
 #include "assets/xsurface.hpp"
