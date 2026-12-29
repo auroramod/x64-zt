@@ -6545,13 +6545,25 @@ namespace zonetool::sat
 		GFX_RASTERIZER_CULL_BACK = 0x1,
 		GFX_RASTERIZER_CULL_FRONT = 0x2,
 		GFX_RASTERIZER_CULL_MASK = 0x3,
+		GFX_RASTERIZER_OFFSET_DECAL = 0x10,
+		GFX_RASTERIZER_OFFSET_SHADOW = 0x20,
+		GFX_RASTERIZER_OFFSET_MASK = 0x30,
+	};
+
+	enum GfxBlendBits : std::uint64_t
+	{
+		GFX_BLEND_DESC_MASK = 0x3FFFFFF,
+		GFX_BLEND_ENABLE_MASK = 0x3FFFFF,
+		GFX_BLEND_WRITE_DISABLES_SHIFT = 22,
+		GFX_BLEND_WRITE_DISABLES_MASK = 0xF,
+		GFX_BLEND_INDEPENDENT_ENABLE = 1ull << 57,
 	};
 
 	struct GfxStateBits
 	{
 		unsigned __int64 depthStencilRasterizerBits;
-		unsigned __int64 blendBits;
-	}; assert_sizeof(GfxStateBits, 0x10);
+		unsigned __int64 blendBits[2];
+	}; assert_sizeof(GfxStateBits, 0x18);
 
 	struct MaterialInputLayout
 	{
@@ -6639,7 +6651,7 @@ namespace zonetool::sat
 		char unknown10[0x28];
 		MaterialShader* shaders[5];
 		MaterialRenderTargetFormat* renderTargetFormats;
-		char unknown68[0x18];
+		GfxStateBits stateBits;
 		MaterialShaderArgument* args;
 		char unknown88[0x36];
 		unsigned char argCount;
@@ -6647,6 +6659,7 @@ namespace zonetool::sat
 		unsigned char renderTargetFormatCount;
 		char unknownC1[7];
 	}; assert_sizeof(MaterialTechnique, 0xC8);
+	assert_offsetof(MaterialTechnique, stateBits, 0x68);
 
 	struct TechniqueMask
 	{
@@ -6664,6 +6677,7 @@ namespace zonetool::sat
 	enum MaterialTechniqueSlot : std::uint32_t
 	{
 		TECHNIQUE_SLOT_LIT = 18,
+		TECHNIQUE_SLOT_LIT_BLEND = 19,
 		TECHNIQUE_SLOT_LIT_1 = 119,
 		TECHNIQUE_SLOT_LIT_2 = 220,
 	};

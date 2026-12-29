@@ -247,12 +247,17 @@ namespace dxil
 				throw std::runtime_error("dxil: a signature element has no layout");
 			}
 
+			const auto id = std::stoul(fields[0]);
 			const auto semantic = fields[1].substr(2, fields[1].size() - 3);
 			const auto index = read_metadata(this->footer, fields[4]).front();
 			const auto columns = std::stoul(fields[7]);
 			const auto first = std::stoi(fields[9]);
 			const auto mask = first < 0 ? std::string{} : std::string("xyzw").substr(first, columns);
-			elements.push_back({semantic + index, mask});
+			if (id >= elements.size())
+			{
+				elements.resize(id + 1);
+			}
+			elements[id] = {semantic + index, mask};
 		}
 
 		return elements;

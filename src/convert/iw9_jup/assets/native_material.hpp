@@ -1,6 +1,7 @@
 #pragma once
 
 #include "material_splice.hpp"
+#include <io/game_files.hpp>
 
 namespace zonetool::iw9::converter::jup::material
 {
@@ -41,6 +42,7 @@ namespace zonetool::iw9::converter::jup::material
 
 	struct donor_library
 	{
+		std::unique_ptr<game_files::source> jup_files;
 		std::vector<donor_zone> zones;
 		std::deque<donor_techset> techsets;
 	};

@@ -76,7 +76,7 @@ namespace zonetool::jup::converter::t10::mapents
 				return t10_guid_key;
 			}
 
-			for (const auto* name : {"script_float", "script_int", "script_spawndelay"}) // no gsc-tool names
+			for (const auto* name : {"northyaw", "script_float", "script_int", "script_spawndelay"}) // no gsc-tool names
 			{
 				if (iw9_context().hash_id(name) == key)
 				{
@@ -748,7 +748,7 @@ namespace zonetool::jup::converter::t10::mapents
 			return item && item->type == ENTITY_ITEM_STRING && item->string == value;
 		}
 
-		void convert_minimap_corners(std::vector<entity>& entities, std::vector<std::array<float, 3>>& vectors)
+		void convert_minimap_corners(std::vector<entity>& entities, std::vector<MapEntsGuid>& guids, std::vector<std::array<float, 3>>& vectors, const std::string& map_name)
 		{
 			const auto world = std::ranges::find_if(entities, [](const entity& entity)
 			{
@@ -756,10 +756,16 @@ namespace zonetool::jup::converter::t10::mapents
 			});
 
 			const auto* north_item = world == entities.end() ? nullptr : find_item(*world, scr_hash("northyaw"));
-			const auto north_yaw = north_item ? std::strtof(north_item->string.data(), nullptr) : 0.0f;
-			if (north_yaw == 0.0f)
+			auto north_yaw = north_item ? std::strtof(north_item->string.data(), nullptr) : 0.0f;
+			if (!north_item)
 			{
-				return;
+				db_enum_assets(ASSET_TYPE_CLIPMAP, [&](void* header)
+				{
+					if (const auto* clip_map = static_cast<const clipMap_t*>(header); clip_map && clip_map->northYaw != 0.0f)
+					{
+						north_yaw = clip_map->northYaw;
+					}
+				});
 			}
 
 			std::vector<entity> corners;
@@ -772,11 +778,31 @@ namespace zonetool::jup::converter::t10::mapents
 				}
 			}
 
-			const auto* guid = corners.empty() ? nullptr : find_item(corners[0], t10_guid_key);
-			if (corners.size() != 2 || !guid)
+			if (corners.empty())
+			{
+				return;
+			}
+
+			if (corners.size() != 2)
 			{
 				ZONETOOL_WARNING("the minimap has %zu corners, its north yaw %g is not converted", corners.size(), north_yaw);
 				return;
+			}
+
+			entity_item guid_item{t10_guid_key, ENTITY_ITEM_GUID, {}, 0};
+			if (const auto* guid = find_item(corners[0], t10_guid_key))
+			{
+				guid_item = *guid;
+			}
+			else
+			{
+				MapEntsGuid synthesized{};
+				const auto h0 = xhash_named(map_name + "_noent_volume_minimap").value;
+				const auto h1 = xhash_named("noent_volume_minimap_" + map_name).value;
+				std::memcpy(synthesized.bytes, &h0, sizeof(h0));
+				std::memcpy(synthesized.bytes + sizeof(h0), &h1, sizeof(h1));
+				guid_item.index = static_cast<std::uint32_t>(guids.size());
+				guids.push_back(synthesized);
 			}
 
 			const auto first = vectors[find_item(corners[0], scr_hash("origin"))->index];
@@ -794,7 +820,7 @@ namespace zonetool::jup::converter::t10::mapents
 
 			entity volume
 			{
-				*guid,
+				guid_item,
 				{target::MAPENTS_ENTITY_KEY_CLASSNAME, ENTITY_ITEM_STRING, "noent_volume_minimap", 0},
 				{scr_hash("origin"), ENTITY_ITEM_VECTOR, {}, vector_index},
 				{scr_hash("angles"), ENTITY_ITEM_VECTOR, {}, vector_index + 1},
@@ -834,10 +860,23 @@ namespace zonetool::jup::converter::t10::mapents
 			const auto brush_entities = extract_brush_entities(entities, asset->numSubModels);
 
 			auto entity_table = asset->entityTable;
+			std::vector<MapEntsGuid> guids(entity_table.guidCount);
+			if (entity_table.guids && !guids.empty())
+			{
+				std::memcpy(guids.data(), entity_table.guids, guids.size() * sizeof(MapEntsGuid));
+			}
+
 			std::vector<std::array<float, 3>> vectors(entity_table.vectorCount);
-			std::memcpy(vectors.data(), entity_table.vectors, vectors.size() * sizeof(vec3_t));
-			convert_minimap_corners(entities, vectors);
-			entity_table.vectors = reinterpret_cast<vec3_t*>(vectors.data());
+			if (entity_table.vectors && !vectors.empty())
+			{
+				std::memcpy(vectors.data(), entity_table.vectors, vectors.size() * sizeof(vec3_t));
+			}
+
+			convert_minimap_corners(entities, guids, vectors, map_name);
+			entity_table.guidCount = static_cast<unsigned int>(guids.size());
+			entity_table.guids = guids.empty() ? nullptr : guids.data();
+			entity_table.vectorCount = static_cast<unsigned int>(vectors.size());
+			entity_table.vectors = vectors.empty() ? nullptr : reinterpret_cast<vec3_t*>(vectors.data());
 			write_entities(entities, entity_table, result->entities->entityTable, allocator);
 			result->entities->scriptBrushModels = convert_brush_models(asset, map_name, brush_entities, shape_list, result->entities->scriptBrushModelCount, allocator);
 			convert_triggers(asset->triggers, map_name, shape_list, result->triggers, allocator);

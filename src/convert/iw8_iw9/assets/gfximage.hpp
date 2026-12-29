@@ -27,4 +27,5 @@ namespace zonetool::iw8::converter::iw9::gfximage
 	GfxImage* derive_packed_normal(const GfxImage* asset, bool has_occlusion);
 	GfxImage* derive_normal(const GfxImage* normal, const GfxImage* specular, const GfxImage* occlusion);
 	bool convert_cube_sky(GfxImage* asset, const std::array<std::array<float, 4>, 3>& axis, const std::array<float, 4>& scale);
+	void reset();
 }

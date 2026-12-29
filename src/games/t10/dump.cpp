@@ -5,6 +5,7 @@
 
 #include <game.hpp>
 #include <io/output_cache.hpp>
+#include <progress.hpp>
 
 namespace zonetool::t10
 {
@@ -535,7 +536,17 @@ namespace zonetool::t10
 		ZONETOOL_INFO("Loading zone \"%s\"...", zone_path.stem().string().data());
 		const auto zone = load_zone(zone_path);
 
-		ZONETOOL_INFO("Dumping %zu assets...", zone->assets.size());
+		std::size_t dump_total = 0;
+		for (const auto& asset : zone->assets)
+		{
+			if (!asset.referenced)
+			{
+				dump_total++;
+			}
+		}
+
+		ZONETOOL_INFO("Dumping %zu assets...", dump_total);
+		progress_bar progress(converter ? std::format("Converting {} ({}->{})", zone->name, converter->source, converter->target) : std::format("Dumping {}", zone->name), dump_total, "assets");
 		for (const auto& asset : zone->assets)
 		{
 			if (asset.referenced)
@@ -559,7 +570,9 @@ namespace zonetool::t10
 				ZONETOOL_ERROR("Failed to dump %s \"%s\": %s", type_to_string(asset.type),
 					get_asset_name(asset.type, asset.header).data(), e.what());
 			}
+			progress.advance();
 		}
+		progress.finish();
 
 		reference_zone::dump(*zone, required_zones, [&](const loaded_asset& asset)
 		{

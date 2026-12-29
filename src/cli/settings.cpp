@@ -154,14 +154,14 @@ namespace zonetool::cli
 		return this->game_path / "zone";
 	}
 
-	std::filesystem::path settings::game_folder(const zonetool::game& target_game) const
+	std::filesystem::path settings::game_folder(const zonetool::game& target_game, const bool allow_target_path) const
 	{
-		if (&target_game == this->game && !this->target_path)
+		if (&target_game == this->game && (!allow_target_path || !this->target_path))
 		{
 			return this->game_path;
 		}
 
-		auto requested = this->target_path;
+		auto requested = allow_target_path ? this->target_path : std::nullopt;
 		if (!requested)
 		{
 			requested = config_game_path(this->config, target_game);
@@ -216,6 +216,7 @@ namespace zonetool::cli
 		}
 		take_option(args, "-max_image_size");
 		take_option(args, "-threads");
+		take_option(args, "-compression");
 		take_option(args, "-convert_only");
 		take_option(args, "-map_script");
 		take_option(args, "-stream_path");

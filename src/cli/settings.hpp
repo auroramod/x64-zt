@@ -14,7 +14,7 @@ namespace zonetool::cli
 		json config;
 
 		std::filesystem::path zone_folder() const;
-		std::filesystem::path game_folder(const zonetool::game& target_game) const;
+		std::filesystem::path game_folder(const zonetool::game& target_game, bool allow_target_path = true) const;
 	};
 
 	settings load_settings(std::vector<std::string>& args);

@@ -7,6 +7,11 @@
 #include <dxcapi.h>
 #include <wrl/client.h>
 
+#include <io/filesystem.hpp>
+#include <utils/flags.hpp>
+#include <utils/io.hpp>
+#include <xxhash.h>
+
 namespace dxil
 {
 	namespace
@@ -85,13 +90,108 @@ namespace dxil
 			return get_create_instance(library, "dxilconv.dll");
 		}
 
-		ComPtr<IDxcBlobEncoding> create_blob(const std::string_view data, const UINT32 code_page)
+		struct thread_dxc
 		{
 			ComPtr<IDxcLibrary> library;
-			check(get_compiler()(CLSID_DxcLibrary, IID_PPV_ARGS(&library)), "DxcLibrary");
+			ComPtr<IDxcCompiler> compiler;
+			ComPtr<IDxcCompiler3> compiler3;
+			ComPtr<IDxcAssembler> assembler;
+			ComPtr<IDxcOptimizer> optimizer;
+			ComPtr<IDxbcConverter> converter;
 
+			IDxcLibrary* get_library()
+			{
+				if (!this->library)
+				{
+					check(get_compiler()(CLSID_DxcLibrary, IID_PPV_ARGS(&this->library)), "DxcLibrary");
+				}
+				return this->library.Get();
+			}
+
+			IDxcCompiler* get_compiler_iface()
+			{
+				if (!this->compiler)
+				{
+					check(get_compiler()(CLSID_DxcCompiler, IID_PPV_ARGS(&this->compiler)), "DxcCompiler");
+				}
+				return this->compiler.Get();
+			}
+
+			IDxcCompiler3* get_compiler3()
+			{
+				if (!this->compiler3)
+				{
+					check(get_compiler()(CLSID_DxcCompiler, IID_PPV_ARGS(&this->compiler3)), "DxcCompiler3");
+				}
+				return this->compiler3.Get();
+			}
+
+			IDxcAssembler* get_assembler()
+			{
+				if (!this->assembler)
+				{
+					check(get_compiler()(CLSID_DxcAssembler, IID_PPV_ARGS(&this->assembler)), "DxcAssembler");
+				}
+				return this->assembler.Get();
+			}
+
+			IDxcOptimizer* get_optimizer()
+			{
+				if (!this->optimizer)
+				{
+					check(get_compiler()(CLSID_DxcOptimizer, IID_PPV_ARGS(&this->optimizer)), "DxcOptimizer");
+				}
+				return this->optimizer.Get();
+			}
+
+			IDxbcConverter* get_converter_iface()
+			{
+				if (!this->converter)
+				{
+					check(get_converter()(clsid_dxbc_converter, IID_PPV_ARGS(&this->converter)), "DxbcConverter");
+				}
+				return this->converter.Get();
+			}
+		};
+
+		thread_dxc& tls_dxc()
+		{
+			thread_local thread_dxc ctx;
+			return ctx;
+		}
+
+		std::string make_shader_cache_path(const char* kind, const std::string_view input)
+		{
+			const auto h1 = XXH64(input.data(), input.size(), 0x517CC1B727220A95ull);
+			const auto h2 = XXH64(input.data(), input.size(), 0x9E3779B97F4A7C15ull ^ static_cast<std::uint64_t>(input.size()));
+			return zonetool::filesystem::get_cache_path(std::format("dxil\\{}\\{:02x}\\{:016x}_{:016x}.dxil",
+				kind, static_cast<unsigned int>(h1 & 0xFFu), h1, h2));
+		}
+
+		bool read_shader_cache(const char* kind, const std::string_view input, std::string& out)
+		{
+			if (utils::flags::has_flag("no_cache"))
+			{
+				return false;
+			}
+
+			return utils::io::read_file(make_shader_cache_path(kind, input), &out) && !out.empty();
+		}
+
+		void write_shader_cache(const char* kind, const std::string_view input, const std::string& data)
+		{
+			if (utils::flags::has_flag("no_cache") || data.empty())
+			{
+				return;
+			}
+
+			utils::io::write_file(make_shader_cache_path(kind, input), data);
+		}
+
+		ComPtr<IDxcBlobEncoding> create_blob(const std::string_view data, const UINT32 code_page)
+		{
 			ComPtr<IDxcBlobEncoding> blob;
-			check(library->CreateBlobWithEncodingOnHeapCopy(data.data(), static_cast<UINT32>(data.size()), code_page, &blob), "blob creation");
+			check(tls_dxc().get_library()->CreateBlobWithEncodingOnHeapCopy(data.data(), static_cast<UINT32>(data.size()), code_page, &blob), "blob creation");
 			return blob;
 		}
 
@@ -192,11 +292,8 @@ namespace dxil
 
 		std::string assemble_blob(IDxcBlob* source)
 		{
-			ComPtr<IDxcAssembler> assembler;
-			check(get_compiler()(CLSID_DxcAssembler, IID_PPV_ARGS(&assembler)), "DxcAssembler");
-
 			ComPtr<IDxcOperationResult> operation;
-			check(assembler->AssembleToContainer(source, &operation), "assembly");
+			check(tls_dxc().get_assembler()->AssembleToContainer(source, &operation), "assembly");
 
 			HRESULT status{};
 			check(operation->GetStatus(&status), "assembly status");
@@ -246,13 +343,16 @@ namespace dxil
 
 	std::string lift_dxbc(const std::string_view container)
 	{
-		ComPtr<IDxbcConverter> converter;
-		check(get_converter()(clsid_dxbc_converter, IID_PPV_ARGS(&converter)), "DxbcConverter");
+		std::string cached;
+		if (read_shader_cache("lift", container, cached))
+		{
+			return cached;
+		}
 
 		void* data{};
 		UINT32 size{};
 		wchar_t* diagnostics{};
-		const auto result = converter->Convert(container.data(), static_cast<UINT32>(container.size()), L"", &data, &size, &diagnostics);
+		const auto result = tls_dxc().get_converter_iface()->Convert(container.data(), static_cast<UINT32>(container.size()), L"", &data, &size, &diagnostics);
 		const auto free_memory = gsl::finally([&]
 		{
 			CoTaskMemFree(data);
@@ -260,16 +360,15 @@ namespace dxil
 		});
 
 		check(result, "DXBC conversion");
-		return std::string(static_cast<const char*>(data), size);
+		std::string out(static_cast<const char*>(data), size);
+		write_shader_cache("lift", container, out);
+		return out;
 	}
 
 	std::string disassemble(const std::string_view container)
 	{
-		ComPtr<IDxcCompiler> compiler;
-		check(get_compiler()(CLSID_DxcCompiler, IID_PPV_ARGS(&compiler)), "DxcCompiler");
-
 		ComPtr<IDxcBlobEncoding> text;
-		check(compiler->Disassemble(create_blob(container, 0).Get(), &text), "disassembly");
+		check(tls_dxc().get_compiler_iface()->Disassemble(create_blob(container, 0).Get(), &text), "disassembly");
 
 		auto result = to_string(text.Get());
 		std::erase(result, '\0');
@@ -284,13 +383,16 @@ namespace dxil
 
 	std::string compile_pixel_shader(const std::string& source)
 	{
-		ComPtr<IDxcCompiler3> compiler;
-		check(get_compiler()(CLSID_DxcCompiler, IID_PPV_ARGS(&compiler)), "DxcCompiler3");
+		std::string cached;
+		if (read_shader_cache("hlsl", source, cached))
+		{
+			return cached;
+		}
 
 		const DxcBuffer buffer{source.data(), source.size(), DXC_CP_UTF8};
 		std::array<const wchar_t*, 5> arguments{L"-E", L"ps_main", L"-T", L"ps_6_1", L"-O3"};
 		ComPtr<IDxcResult> operation;
-		check(compiler->Compile(&buffer, arguments.data(), static_cast<UINT32>(arguments.size()), nullptr, IID_PPV_ARGS(&operation)), "compilation");
+		check(tls_dxc().get_compiler3()->Compile(&buffer, arguments.data(), static_cast<UINT32>(arguments.size()), nullptr, IID_PPV_ARGS(&operation)), "compilation");
 
 		HRESULT status{};
 		check(operation->GetStatus(&status), "compilation status");
@@ -303,7 +405,9 @@ namespace dxil
 
 		ComPtr<IDxcBlob> container;
 		check(operation->GetResult(&container), "compilation result");
-		return to_string(container.Get());
+		auto out = to_string(container.Get());
+		write_shader_cache("hlsl", source, out);
+		return out;
 	}
 
 	std::vector<std::pair<resource_binding, std::int32_t>> read_bindings(const std::string_view text)
@@ -336,6 +440,12 @@ namespace dxil
 
 	std::string optimize(const std::string_view text)
 	{
+		std::string cached;
+		if (read_shader_cache("opt", text, cached))
+		{
+			return cached;
+		}
+
 		const auto container = assemble(text);
 		const auto bitcode = find_bitcode(reinterpret_cast<const std::uint8_t*>(container.data()), container.size(), false);
 		if (!bitcode)
@@ -343,15 +453,14 @@ namespace dxil
 			throw std::runtime_error("dxil: the module has no bitcode");
 		}
 
-		ComPtr<IDxcOptimizer> optimizer;
-		check(get_compiler()(CLSID_DxcOptimizer, IID_PPV_ARGS(&optimizer)), "DxcOptimizer");
-
 		ComPtr<IDxcBlob> module;
 		ComPtr<IDxcBlobEncoding> output;
 		std::array<const wchar_t*, 4> passes{L"-globaldce", L"-adce", L"-simplifycfg", L"-adce"};
 		const std::string_view data(reinterpret_cast<const char*>(bitcode->data()), bitcode->size());
-		check(optimizer->RunOptimizer(create_blob(data, 0).Get(), passes.data(), static_cast<UINT32>(passes.size()), &module, &output), "optimization");
-		return assemble_blob(module.Get());
+		check(tls_dxc().get_optimizer()->RunOptimizer(create_blob(data, 0).Get(), passes.data(), static_cast<UINT32>(passes.size()), &module, &output), "optimization");
+		auto out = assemble_blob(module.Get());
+		write_shader_cache("opt", text, out);
+		return out;
 	}
 
 	std::string rebind_text(const std::string_view text, const rebind_function& rebind)

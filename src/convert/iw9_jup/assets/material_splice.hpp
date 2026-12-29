@@ -73,7 +73,7 @@ namespace zonetool::iw9::converter::jup::material
 		dxil::code_slice prelude;
 		std::size_t position;
 		dxil::ambient_term ambient;
-		std::optional<dxil::probe_gloss> probe_gloss;
+		std::vector<dxil::probe_gloss> probe_glosses;
 		dxil::decal_mask_term decal_masks;
 		material_slots slots;
 		std::vector<dxil::signature_element> inputs;

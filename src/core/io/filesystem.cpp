@@ -2,6 +2,7 @@
 #include "filesystem.hpp"
 
 #include <cwctype>
+#include <io.h>
 #include <shared_mutex>
 #include <utils/io.hpp>
 
@@ -25,6 +26,9 @@ namespace zonetool
 			std::shared_mutex dir_cache_mutex;
 			std::unordered_map<std::wstring, std::unordered_set<std::wstring>> dir_cache;
 
+			std::shared_mutex created_dirs_mutex;
+			std::unordered_set<std::wstring> created_dirs;
+
 			std::wstring to_lower_wide(std::wstring str)
 			{
 				for (auto& ch : str)
@@ -40,16 +44,17 @@ namespace zonetool
 				dir_cache.clear();
 			}
 
-			void invalidate_dir_cache_for(const std::filesystem::path& path)
+			void record_created_file(const std::filesystem::path& path)
 			{
-				std::unique_lock lock(dir_cache_mutex);
-				if (dir_cache.empty())
-				{
-					return;
-				}
+				const auto long_full = long_path(path);
+				const auto parent = to_lower_wide(long_full.parent_path().wstring());
+				const auto fname = to_lower_wide(long_full.filename().wstring());
 
-				const auto parent = to_lower_wide(long_path(path.parent_path()).wstring());
-				dir_cache.erase(parent);
+				std::unique_lock lock(dir_cache_mutex);
+				if (const auto it = dir_cache.find(parent); it != dir_cache.end())
+				{
+					it->second.emplace(fname);
+				}
 			}
 
 			bool dir_contains_file(const std::filesystem::path& dir, const std::wstring& filename_lower)
@@ -121,7 +126,12 @@ namespace zonetool
 
 			errno_t open_long_path(FILE*& fp, const std::filesystem::path& path, const std::string& mode)
 			{
-				return _wfopen_s(&fp, long_path(path).c_str(), std::wstring(mode.begin(), mode.end()).data());
+				const auto err = _wfopen_s(&fp, long_path(path).c_str(), std::wstring(mode.begin(), mode.end()).data());
+				if (err == 0 && fp)
+				{
+					setvbuf(fp, nullptr, _IOFBF, 65536);
+				}
+				return err;
 			}
 
 			std::string get_renamed_source_path(const std::string& path)
@@ -140,6 +150,11 @@ namespace zonetool
 
 		std::filesystem::path long_path(const std::filesystem::path& path)
 		{
+			const auto& native = path.native();
+			if (native.size() >= 4 && native[0] == L'\\' && native[1] == L'\\' && native[2] == L'?' && native[3] == L'\\')
+			{
+				return path;
+			}
 			return LR"(\\?\)" + std::filesystem::absolute(path).lexically_normal().wstring();
 		}
 
@@ -212,13 +227,23 @@ namespace zonetool
 
 		bool file::exists(bool use_path)
 		{
-			this->open("rb", use_path);
-			if (this->fp)
+			if (use_path)
 			{
-				this->close();
-				return true;
+				const auto rel = this->filepath.string();
+				if (!get_file_path(rel).empty())
+				{
+					return true;
+				}
+
+				const auto source_path = get_renamed_source_path(rel);
+				if (!source_path.empty() && !get_file_path(source_path).empty())
+				{
+					return true;
+				}
 			}
-			return false;
+
+			const auto attrs = GetFileAttributesW(long_path(this->filepath).c_str());
+			return attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY);
 		}
 
 		bool file::exists()
@@ -251,7 +276,7 @@ namespace zonetool
 					auto dir = path + this->parent_path;
 					create_directory(dir);
 					const auto full = path + this->filepath.string();
-					invalidate_dir_cache_for(full);
+					record_created_file(full);
 					return open_long_path(this->fp, full, mode);
 				}
 			}
@@ -355,6 +380,12 @@ namespace zonetool
 		{
 			if (this->fp)
 			{
+				const auto len = _filelengthi64(_fileno(this->fp));
+				if (len >= 0)
+				{
+					return static_cast<std::size_t>(len);
+				}
+
 				auto i = _ftelli64(this->fp);
 				_fseeki64(this->fp, 0, SEEK_END);
 
@@ -599,10 +630,7 @@ namespace zonetool
 			}
 
 			auto path = "dump\\" + fastfile_dir + "\\";
-			if (!std::filesystem::exists(path))
-			{
-				create_directory(path);
-			}
+			create_directory(path);
 
 			return path;
 		}
@@ -618,7 +646,21 @@ namespace zonetool
 		{
 			if (!name.empty())
 			{
-				const auto created = std::filesystem::create_directories(long_path(name));
+				const auto lp = long_path(name);
+				const auto key = to_lower_wide(lp.wstring());
+				{
+					std::shared_lock lock(created_dirs_mutex);
+					if (created_dirs.contains(key))
+					{
+						return false;
+					}
+				}
+
+				const auto created = std::filesystem::create_directories(lp);
+				{
+					std::unique_lock lock(created_dirs_mutex);
+					created_dirs.emplace(key);
+				}
 				if (created)
 				{
 					clear_dir_cache();

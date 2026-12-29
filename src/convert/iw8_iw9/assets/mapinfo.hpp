@@ -16,5 +16,5 @@ namespace zonetool::iw8::converter::iw9::mapinfo
 		const char* text = nullptr;
 	};
 
-	void dump(const std::string& map_name);
+	void dump(const std::string& map_name, bool fallback = false);
 }

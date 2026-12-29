@@ -15,7 +15,9 @@ namespace zonetool::iw8::converter::iw9
 {
 	namespace
 	{
+		std::mutex csv_mutex;
 		std::vector<std::string> csv_rows;
+		std::unordered_set<std::string> csv_row_set;
 		std::vector<std::string> loading_rows;
 		std::filesystem::path target_folder;
 	}
@@ -71,7 +73,8 @@ namespace zonetool::iw8::converter::iw9
 	void add_csv_row(const std::string_view type, const std::string_view name)
 	{
 		auto row = std::format("{},{}", type, name);
-		if (std::ranges::find(csv_rows, row) == csv_rows.end())
+		std::lock_guard lock(csv_mutex);
+		if (csv_row_set.emplace(row).second)
 		{
 			csv_rows.emplace_back(std::move(row));
 		}
@@ -79,7 +82,8 @@ namespace zonetool::iw8::converter::iw9
 
 	bool has_csv_row(const std::string_view type, const std::string_view name)
 	{
-		return std::ranges::find(csv_rows, std::format("{},{}", type, name)) != csv_rows.end();
+		std::lock_guard lock(csv_mutex);
+		return csv_row_set.contains(std::format("{},{}", type, name));
 	}
 
 	std::string map_name(const std::string_view bsp_name)
@@ -105,6 +109,7 @@ namespace zonetool::iw8::converter::iw9
 
 	void write_loading_csv(const std::string& zone_name)
 	{
+		std::lock_guard lock(csv_mutex);
 		if (loading_rows.empty())
 		{
 			return;
@@ -113,7 +118,7 @@ namespace zonetool::iw8::converter::iw9
 		std::string text;
 		for (const auto& row : loading_rows)
 		{
-			if (std::ranges::find(csv_rows, row) != csv_rows.end())
+			if (csv_row_set.contains(row))
 			{
 				text += row + "\n";
 			}
@@ -128,12 +133,14 @@ namespace zonetool::iw8::converter::iw9
 
 	void write_csv(const std::string& zone_name)
 	{
+		std::lock_guard lock(csv_mutex);
 		if (csv_rows.empty())
 		{
 			return;
 		}
 
 		std::string text;
+		text.reserve(csv_rows.size() * 48);
 		for (const auto& row : csv_rows)
 		{
 			text += row + "\n";
@@ -144,6 +151,7 @@ namespace zonetool::iw8::converter::iw9
 		csv.write(text);
 		csv.close();
 		csv_rows.clear();
+		csv_row_set.clear();
 	}
 }
 
@@ -159,6 +167,7 @@ namespace zonetool::convert::iw8_iw9
 		std::vector<zonetool::iw8::XModel*> dumped_model_list;
 		std::vector<std::string> transient_zones;
 		zonetool::iw8::StreamingInfo* streaming_info = nullptr;
+		std::mutex restore_mutex;
 		bool dumped_world = false;
 		bool restored_materials = false;
 
@@ -268,9 +277,13 @@ namespace zonetool::convert::iw8_iw9
 			namespace source = zonetool::iw8;
 			namespace target = zonetool::iw8::converter::iw9;
 
-			if (!std::exchange(restored_materials, true))
 			{
-				target::iw7_material::restore_stock_layouts();
+				std::lock_guard lock(restore_mutex);
+				if (!restored_materials)
+				{
+					target::iw7_material::restore_stock_layouts();
+					restored_materials = true;
+				}
 			}
 
 			switch (type)
@@ -399,7 +412,7 @@ namespace zonetool::convert::iw8_iw9
 			restored_materials = false;
 			dump_transient_zones();
 			dump_used_assets();
-			zonetool::iw8::converter::iw9::mapinfo::dump(zone_name);
+			zonetool::iw8::converter::iw9::mapinfo::dump(zone_name, dumped_world);
 			zonetool::iw8::converter::iw9::material::dump_donor_techsets();
 			zonetool::iw8::converter::iw9::scriptable::dump_anim_trees();
 			zonetool::iw8::converter::iw9::netconststrings::dump_level_strings();
@@ -420,6 +433,7 @@ namespace zonetool::convert::iw8_iw9
 
 			zonetool::iw8::converter::iw9::write_loading_csv(zone_name);
 			zonetool::iw8::converter::iw9::write_csv(zone_name);
+			zonetool::iw8::converter::iw9::gfximage::reset();
 		}
 
 		std::vector<std::string> required_zones(const std::string& zone_name)

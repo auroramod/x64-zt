@@ -734,8 +734,7 @@ namespace zonetool::iw8::converter::iw9::material
 			for (auto i = 0u; techset && techset->maskedTechniques && i < get_technique_count(techset); i++)
 			{
 				const auto* technique = techset->maskedTechniques[i];
-				if (technique && static_cast<unsigned int>(technique->stateBits.blendBits)
-					&& (technique->stateBits.depthStencilRasterizerBits & GFX_RASTERIZER_OFFSET_MASK) == GFX_RASTERIZER_OFFSET_DECAL)
+				if (technique && (technique->stateBits.depthStencilRasterizerBits & GFX_RASTERIZER_OFFSET_MASK) == GFX_RASTERIZER_OFFSET_DECAL)
 				{
 					return true;
 				}
@@ -2286,7 +2285,7 @@ namespace zonetool::iw8::converter::iw9::material
 				: world_vertex_alpha ? hash_value(target::xhash(world_vertex_alpha_techset_name(asset)))
 				: is_world_shadow_caster_material(asset) ? shadow_only_techset_hash(stock.techset)
 				: is_native_glass_material(asset) ? hash_value(target::xhash(glass_techset_name(stock.techset)))
-				: stock.blend && has_decal_offset(asset) ? decal_techset_hash(stock.techset)
+				: has_decal_offset(asset) ? decal_techset_hash(stock.techset)
 				: needs_lit_common_patch(asset, stock) ? lit_common_techset_hash(stock.techset)
 				: stock.techset;
 			result->textureCount = static_cast<unsigned char>(stock.textures.size());
@@ -3339,8 +3338,19 @@ ps_output ps_main(ps_input input)
 					else if (col == 2) factor = rgb_only ? "%zt.vc.b2" : "%zt.vc.ab";
 				}
 
+				const auto raw_value = line.substr(value_begin, value_end - value_begin);
+				auto base_value = raw_value;
+				if (target_it->second == 1 && !rgb_only)
+				{
+					const auto clamped = "%zt.vc.max." + std::to_string(stores);
+					const auto rooted = "%zt.vc.sqrt." + std::to_string(stores);
+					result += line.substr(0, pos) + clamped + " = call float @dx.op.binary.f32(i32 35, float " + raw_value + ", float 0.000000e+00)\n";
+					result += line.substr(0, pos) + rooted + " = call float @dx.op.unary.f32(i32 24, float " + clamped + ")\n";
+					base_value = rooted;
+				}
+
 				const auto scaled = "%zt.vc." + std::to_string(stores++);
-				result += line.substr(0, pos) + scaled + " = fmul fast float " + line.substr(value_begin, value_end - value_begin) + ", " + factor + "\n";
+				result += line.substr(0, pos) + scaled + " = fmul fast float " + base_value + ", " + factor + "\n";
 				result += line.substr(0, value_begin) + scaled + line.substr(value_end) + "\n";
 			}
 
@@ -3692,7 +3702,7 @@ ps_output ps_main(ps_input input)
 			}
 
 			dxil::ambient_term ambient{};
-			std::optional<dxil::probe_gloss> probe_gloss;
+			std::vector<dxil::probe_gloss> probe_glosses;
 			try
 			{
 				ambient = dxil::find_ambient_term(*function);
@@ -3702,13 +3712,13 @@ ps_output ps_main(ps_input input)
 			}
 			try
 			{
-				probe_gloss = dxil::find_probe_gloss(*function);
+				probe_glosses = dxil::find_probe_glosses(*function);
 			}
 			catch (const std::exception&)
 			{
 			}
 
-			if (ambient.diffuse.empty() && ambient.unoccluded.empty() && !probe_gloss)
+			if (ambient.diffuse.empty() && ambient.unoccluded.empty() && probe_glosses.empty())
 			{
 				return {};
 			}
@@ -3729,9 +3739,9 @@ ps_output ps_main(ps_input input)
 					{
 						text += dxil::write_ambient_instruction(ambient, entry, rename);
 					}
-					else if (probe_gloss && probe_gloss->sharpened == &entry)
+					else if (const auto* gloss = dxil::find_probe_gloss_at(probe_glosses, entry))
 					{
-						text += dxil::write_probe_gloss(*probe_gloss, rename);
+						text += dxil::write_probe_gloss(*gloss, rename);
 					}
 					else
 					{
@@ -4043,12 +4053,14 @@ ps_output ps_main(ps_input input)
 
 		bool set_decal_state(target::GfxStateBits& state)
 		{
-			if (!static_cast<unsigned int>(state.blendBits))
+			if ((state.depthStencilRasterizerBits & target::GFX_RASTERIZER_OFFSET_MASK) == target::GFX_RASTERIZER_OFFSET_SHADOW
+				|| (state.blendBits & target::GFX_BLEND_NO_COLOR_WRITE) != 0)
 			{
 				return false;
 			}
 
-			state.depthStencilRasterizerBits |= target::GFX_RASTERIZER_OFFSET_DECAL;
+			state.depthStencilRasterizerBits = (state.depthStencilRasterizerBits & ~static_cast<std::uint64_t>(target::GFX_RASTERIZER_OFFSET_MASK))
+				| target::GFX_RASTERIZER_OFFSET_DECAL;
 			return true;
 		}
 
@@ -4314,6 +4326,7 @@ ps_output ps_main(ps_input input)
 				.material_type = convert_material_type(asset->materialType),
 				.camera_region = convert_camera_region(asset->cameraRegion),
 				.two_sided = (get_techset_features(asset) & TECHSET_FEATURE_TWO_SIDED) != 0 || has_techset_substring(asset, "_2s"),
+				.decal = has_decal_offset(asset),
 				.layer_count = get_layer_count(get_textures(asset)),
 			};
 			return find_native_material(asset, query, stock_materials(), stock_techset_zone);
@@ -4335,6 +4348,7 @@ ps_output ps_main(ps_input input)
 		target::Material* convert_native(const Material* asset, const native_material& native, utils::memory::allocator& allocator)
 		{
 			auto* result = convert(asset, native.stock, {}, allocator);
+			result->techniqueSet->name.value = native.stock.techset;
 			result->textureCount = static_cast<unsigned char>(native.textures.size());
 			result->textureTable = allocator.allocate_array<target::MaterialTextureDef>(result->textureCount);
 			for (std::size_t i = 0; i < native.textures.size(); i++)
@@ -4567,7 +4581,7 @@ ps_output ps_main(ps_input input)
 		{
 			glass_donor_techsets.emplace(stock->techset);
 		}
-		else if (stock->blend && has_decal_offset(asset))
+		else if (has_decal_offset(asset))
 		{
 			decal_donor_techsets.emplace(stock->techset);
 		}

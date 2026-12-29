@@ -5,6 +5,8 @@
 
 #include <game.hpp>
 #include <io/output_cache.hpp>
+#include <parallel.hpp>
+#include <progress.hpp>
 
 namespace zonetool::jup
 {
@@ -396,14 +398,31 @@ namespace zonetool::jup
 		ZONETOOL_INFO("Loading zone \"%s\"...", zone_path.stem().string().data());
 		const auto zone = load_zone(zone_path);
 
-		ZONETOOL_INFO("Dumping %zu assets...", zone->assets.size());
+		const auto parallel_images = !converter || converter->target == "t10";
+		std::vector<const loaded_asset*> image_assets;
+		std::vector<const loaded_asset*> other_assets;
 		for (const auto& asset : zone->assets)
 		{
 			if (asset.referenced)
 			{
 				continue;
 			}
+			if (parallel_images && asset.type == ASSET_TYPE_IMAGE)
+			{
+				image_assets.push_back(&asset);
+			}
+			else
+			{
+				other_assets.push_back(&asset);
+			}
+		}
 
+		const auto dump_total = image_assets.size() + other_assets.size();
+		ZONETOOL_INFO("Dumping %zu assets...", dump_total);
+		progress_bar progress(converter ? std::format("Converting {} ({}->{})", zone->name, converter->source, converter->target) : std::format("Dumping {}", zone->name), dump_total, "assets");
+
+		auto dump_one = [&](const loaded_asset& asset)
+		{
 			try
 			{
 				if (converter)
@@ -420,7 +439,25 @@ namespace zonetool::jup
 				ZONETOOL_ERROR("Failed to dump %s \"%s\": %s", type_to_string(asset.type),
 					get_asset_name(asset.type, asset.header).data(), e.what());
 			}
+			progress.advance();
+		};
+
+		if (!image_assets.empty())
+		{
+			zonetool::parallel::for_each(image_assets.size(), 1, [&](const std::size_t begin, const std::size_t end)
+			{
+				for (auto i = begin; i < end; i++)
+				{
+					dump_one(*image_assets[i]);
+				}
+			});
 		}
+
+		for (const auto* asset : other_assets)
+		{
+			dump_one(*asset);
+		}
+		progress.finish();
 
 		reference_zone::dump(*zone, required_zones, [&](const loaded_asset& asset)
 		{

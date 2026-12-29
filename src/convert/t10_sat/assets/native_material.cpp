@@ -122,6 +122,8 @@ namespace zonetool::t10::converter::sat::native_shaders
 		{
 			slots.constants.insert(added.constants.begin(), added.constants.end());
 			slots.textures.insert(added.textures.begin(), added.textures.end());
+			slots.layer_constants.insert(added.layer_constants.begin(), added.layer_constants.end());
+			slots.layer_textures.insert(added.layer_textures.begin(), added.layer_textures.end());
 		}
 
 		void load_donor(donor_techset& donor)
@@ -184,11 +186,124 @@ namespace zonetool::t10::converter::sat::native_shaders
 			}
 		}
 
+		bool has_source_alpha_blend(const MaterialTechniqueSet& techset)
+		{
+			if (techset_catalog::is_blended(techset))
+			{
+				return true;
+			}
+
+			for (std::size_t i = 0; techset.maskedTechniques && i < get_technique_count(&techset); i++)
+			{
+				const auto* technique = techset.maskedTechniques[i];
+				if (technique && is_source_lit_slot(get_technique_type(&techset, i).value())
+					&& static_cast<unsigned int>(technique->stateBits.blendBits) != 0)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		std::uint64_t get_target_rt_blend_desc(const target::GfxStateBits& state, const unsigned int rt)
+		{
+			const auto selector = rt < 6
+				? (state.blendBits[0] >> (52 + rt * 2)) & 3
+				: (state.blendBits[1] >> (52 + (rt - 6) * 2)) & 3;
+			switch (selector)
+			{
+			case 0: return state.blendBits[0] & target::GFX_BLEND_DESC_MASK;
+			case 1: return (state.blendBits[0] >> 26) & target::GFX_BLEND_DESC_MASK;
+			case 2: return state.blendBits[1] & target::GFX_BLEND_DESC_MASK;
+			default: return (state.blendBits[1] >> 26) & target::GFX_BLEND_DESC_MASK;
+			}
+		}
+
+		bool has_target_color_write(const target::MaterialTechnique& technique)
+		{
+			if (technique.renderTargetFormatCount == 0)
+			{
+				return false;
+			}
+
+			const auto independent = (technique.stateBits.blendBits[1] & target::GFX_BLEND_INDEPENDENT_ENABLE) != 0;
+			const auto count = independent ? std::min<unsigned int>(technique.renderTargetFormatCount, 8u) : 1u;
+			for (auto rt = 0u; rt < count; rt++)
+			{
+				const auto desc = get_target_rt_blend_desc(technique.stateBits, rt);
+				if (((desc >> target::GFX_BLEND_WRITE_DISABLES_SHIFT) & target::GFX_BLEND_WRITE_DISABLES_MASK) != target::GFX_BLEND_WRITE_DISABLES_MASK)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		bool has_target_alpha_blend(const target::MaterialTechniqueSet& techset)
+		{
+			if (techset_catalog::is_blended(techset))
+			{
+				return true;
+			}
+
+			for (std::size_t i = 0; techset.maskedTechniques && i < target::get_technique_count(&techset); i++)
+			{
+				const auto* technique = techset.maskedTechniques[i];
+				if (technique && is_target_lit_slot(target::get_technique_type(&techset, i).value())
+					&& (get_target_rt_blend_desc(technique->stateBits, 0) & target::GFX_BLEND_ENABLE_MASK) != 0)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		bool is_source_two_sided(const MaterialTechniqueSet& techset)
+		{
+			auto found_lit = false;
+			for (std::size_t i = 0; techset.maskedTechniques && i < get_technique_count(&techset); i++)
+			{
+				const auto* technique = techset.maskedTechniques[i];
+				if (!technique || !is_source_lit_slot(get_technique_type(&techset, i).value()))
+				{
+					continue;
+				}
+
+				found_lit = true;
+				if ((technique->stateBits.depthStencilRasterizerBits & GFX_RASTERIZER_CULL_MASK) == GFX_RASTERIZER_CULL_NONE)
+				{
+					return true;
+				}
+			}
+
+			return !found_lit && techset.maskedTechniques && get_technique_count(&techset) && techset.maskedTechniques[0]
+				&& (techset.maskedTechniques[0]->stateBits.depthStencilRasterizerBits & GFX_RASTERIZER_CULL_MASK) == GFX_RASTERIZER_CULL_NONE;
+		}
+
+		bool has_source_decal_offset(const MaterialTechniqueSet& techset)
+		{
+			for (std::size_t i = 0; techset.maskedTechniques && i < get_technique_count(&techset); i++)
+			{
+				const auto* technique = techset.maskedTechniques[i];
+				if (technique && (technique->stateBits.depthStencilRasterizerBits & GFX_RASTERIZER_OFFSET_MASK) == GFX_RASTERIZER_OFFSET_DECAL)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
 		bool is_same_class(const MaterialTechniqueSet& source, const target::Material& converted, const target::MaterialTechniqueSet& donor)
 		{
 			constexpr auto target_flags = target::TECHSET_FLAG_UNKNOWN43 | target::TECHSET_FLAG_UNKNOWN47;
 			return (donor.unknown8 & ~static_cast<std::uint64_t>(target_flags)) == source.unknown8
-				&& donor.unknown10 == static_cast<std::uint64_t>(converted.unknown18) && donor.vertexType == source.vertexType;
+				&& donor.unknown10 == static_cast<std::uint64_t>(converted.unknown18) && donor.vertexType == source.vertexType
+				&& techset_catalog::is_blended(donor) == techset_catalog::is_blended(source)
+				&& has_target_alpha_blend(donor) == has_source_alpha_blend(source);
 		}
 
 		techset_catalog::techset_layout get_layout(const target::Material& converted)
@@ -271,7 +386,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 			shader->loadDef.flags = target::SHADER_LOAD_DEF_RESIDENT;
 		}
 
-		void dump_techset(const donor_techset& donor, const std::string& name, const shader_programs& programs)
+		void dump_techset(const donor_techset& donor, const std::string& name, const shader_programs& programs, const bool two_sided, const bool decal)
 		{
 			utils::memory::allocator allocator;
 			const auto count = target::get_technique_count(donor.techset);
@@ -281,16 +396,41 @@ namespace zonetool::t10::converter::sat::native_shaders
 			for (std::size_t i = 0; i < count; i++)
 			{
 				auto*& technique = techset->maskedTechniques[i];
-				const auto* shader = technique ? technique->shaders[target::MATERIAL_SHADER_PIXEL] : nullptr;
+				if (!technique)
+				{
+					continue;
+				}
+
+				const auto* shader = technique->shaders[target::MATERIAL_SHADER_PIXEL];
 				const auto program = shader ? programs.find(shader->name.value) : programs.end();
-				if (program == programs.end())
+				const auto spliced = program != programs.end();
+				const auto clear_cull = two_sided && (technique->stateBits.depthStencilRasterizerBits & target::GFX_RASTERIZER_CULL_MASK) != target::GFX_RASTERIZER_CULL_NONE;
+				const auto apply_decal = decal
+					&& (technique->stateBits.depthStencilRasterizerBits & target::GFX_RASTERIZER_OFFSET_MASK) != target::GFX_RASTERIZER_OFFSET_SHADOW
+					&& has_target_color_write(*technique);
+				if (!spliced && !clear_cull && !apply_decal)
 				{
 					continue;
 				}
 
 				technique = copy_array(technique, 1, allocator);
 				technique->name.value = bare_hash(target::xhash(std::format("{}_t{}", name, i)).value);
-				set_pixel_shader(*technique, std::format("{}_ps_{:016x}", name, program->first), program->second, allocator);
+				if (spliced)
+				{
+					set_pixel_shader(*technique, std::format("{}_ps_{:016x}", name, program->first), program->second, allocator);
+				}
+
+				if (two_sided)
+				{
+					technique->stateBits.depthStencilRasterizerBits &= ~static_cast<std::uint64_t>(target::GFX_RASTERIZER_CULL_MASK);
+				}
+
+				if (apply_decal)
+				{
+					technique->stateBits.depthStencilRasterizerBits =
+						(technique->stateBits.depthStencilRasterizerBits & ~static_cast<std::uint64_t>(target::GFX_RASTERIZER_OFFSET_MASK))
+						| target::GFX_RASTERIZER_OFFSET_DECAL;
+				}
 
 				const auto states = static_cast<std::size_t>(technique->renderTargetFormatCount);
 				technique->pipelineStates = states ? allocator.allocate_array<target::Packed128>(states) : nullptr;
@@ -304,17 +444,6 @@ namespace zonetool::t10::converter::sat::native_shaders
 			target::technique_set::dump(techset);
 			auto& rows = techset_catalog::dump_unmounted_shaders(*techset) ? dumped_region_rows : dumped_rows;
 			rows += std::format("techset,{}\n", target::get_asset_name(target::ASSET_TYPE_TECHNIQUE_SET, techset));
-		}
-
-		const MaterialTechniqueSet* find_source_techset(const Material& asset)
-		{
-			const auto* techset = asset.techniqueSet;
-			if (techset && !techset->maskedTechniques)
-			{
-				techset = static_cast<const MaterialTechniqueSet*>(db_find_asset(ASSET_TYPE_TECHNIQUE_SET, get_asset_name(ASSET_TYPE_TECHNIQUE_SET, techset)));
-			}
-
-			return techset && techset->maskedTechniques ? techset : nullptr;
 		}
 
 		std::vector<lit_shader> find_lit_shaders(const MaterialTechniqueSet& techset)
@@ -346,7 +475,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 
 				try
 				{
-					result.views[view] = read_material_shader(read_source_shader(*shader), layout);
+					result.views[view] = read_material_shader(read_source_shader(*shader), layout, techset_catalog::is_blended(techset));
 					const auto& slots = result.views[view].slots;
 					add_slots(result.slots, slots);
 					result.slots.layer_constants.insert(slots.layer_constants.begin(), slots.layer_constants.end());
@@ -498,7 +627,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 				const auto cost = get_splice_cost(shader, lighting);
 				if (!cost)
 				{
-					throw std::runtime_error("the donor needs a surface field that the source does not have");
+					throw std::runtime_error("the donor has a different surface");
 				}
 
 				result.cost = std::max(result.cost, *cost);
@@ -568,7 +697,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 				{
 					native_techset result{.name = std::format("sat_t10_{:016x}", bare_hash(target::xhash(key).value)),
 						.donor = bare_hash(candidate.donor->techset->name.value), .route = candidate.route, .layout = candidate.layout};
-					dump_techset(*candidate.donor, result.name, compile_programs(candidate.programs));
+					dump_techset(*candidate.donor, result.name, compile_programs(candidate.programs), is_source_two_sided(techset), has_source_decal_offset(techset));
 					if (candidate.cost >= 100)
 					{
 						ZONETOOL_WARNING("techset \"%s\": the SAT lighting shader has no input for %zu surface values", xhash_name(techset.name).data(), candidate.cost / 100);
@@ -593,6 +722,17 @@ namespace zonetool::t10::converter::sat::native_shaders
 		}
 	}
 
+	const MaterialTechniqueSet* find_source_techset(const Material& asset)
+	{
+		const auto* techset = asset.techniqueSet;
+		if (techset && !techset->maskedTechniques)
+		{
+			techset = static_cast<const MaterialTechniqueSet*>(db_find_asset(ASSET_TYPE_TECHNIQUE_SET, get_asset_name(ASSET_TYPE_TECHNIQUE_SET, techset)));
+		}
+
+		return techset && techset->maskedTechniques ? techset : nullptr;
+	}
+
 	const native_techset* find_native_techset(const Material& asset, const target::Material& converted)
 	{
 		const auto* techset = utils::flags::has_flag("stock_techsets") ? nullptr : find_source_techset(asset);
@@ -606,6 +746,16 @@ namespace zonetool::t10::converter::sat::native_shaders
 		for (const auto word : get_layout(converted).masks)
 		{
 			key += std::format("_{:x}", word);
+		}
+
+		if (is_source_two_sided(*techset))
+		{
+			key += "_2s";
+		}
+
+		if (has_source_decal_offset(*techset))
+		{
+			key += "_decal";
 		}
 
 		const auto [entry, added] = native_techsets.try_emplace(key);

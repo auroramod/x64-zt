@@ -7,6 +7,7 @@
 #include <formats/shaders/dxil_rebind.hpp>
 #include <game.hpp>
 #include <io/game_files.hpp>
+#include <parallel.hpp>
 
 namespace zonetool::jup
 {
@@ -39,8 +40,13 @@ namespace zonetool::iw9::converter::jup::material
 		template <typename F>
 		void with_jup_files(const F& callback)
 		{
-			auto previous_files = game_files::exchange(target::definition().open_files(jup_folder()));
-			const auto _ = gsl::finally([&previous_files] { game_files::set(std::move(previous_files)); });
+			if (!library->jup_files)
+			{
+				library->jup_files = target::definition().open_files(jup_folder());
+			}
+
+			auto previous_files = game_files::exchange(std::move(library->jup_files));
+			const auto _ = gsl::finally([&previous_files] { library->jup_files = game_files::exchange(std::move(previous_files)); });
 			callback();
 		}
 
@@ -246,21 +252,62 @@ namespace zonetool::iw9::converter::jup::material
 			technique->pixelShader = shader;
 		}
 
+		bool is_two_sided(const MaterialTechniqueSet* techset)
+		{
+			auto found_lit = false;
+			for (std::size_t i = 0; techset->maskedTechniques && i < get_technique_count(techset); i++)
+			{
+				const auto* technique = techset->maskedTechniques[i];
+				const auto slot = get_technique_type(techset, i).value();
+				if (!technique || slot < TECHNIQUE_SLOT_LIT || slot > TECHNIQUE_SLOT_LIT_LAST)
+				{
+					continue;
+				}
+
+				found_lit = true;
+				if ((technique->stateBits.depthStencilRasterizerBits & GFX_RASTERIZER_CULL_MASK) == GFX_RASTERIZER_CULL_NONE)
+				{
+					return true;
+				}
+			}
+
+			return !found_lit && techset->maskedTechniques && get_technique_count(techset) && techset->maskedTechniques[0]
+				&& (techset->maskedTechniques[0]->stateBits.depthStencilRasterizerBits & GFX_RASTERIZER_CULL_MASK) == GFX_RASTERIZER_CULL_NONE;
+		}
+
 		void dump_techset(const donor_techset& donor, const std::string& name, const std::map<std::size_t, std::string>& programs, const bool two_sided, const bool decal)
 		{
 			utils::memory::allocator allocator;
+			const auto count = static_cast<std::size_t>(target::get_technique_count(donor.techset));
 			auto* techset = copy_array(donor.techset, 1, allocator);
 			techset->name.value = hash_value(target::xhash(name).value);
-			techset->maskedTechniques = copy_array(donor.techset->maskedTechniques, target::get_technique_count(donor.techset), allocator);
-			for (const auto& [index, program] : programs)
+			techset->maskedTechniques = copy_array(donor.techset->maskedTechniques, count, allocator);
+			for (std::size_t index = 0; index < count; index++)
 			{
 				auto*& technique = techset->maskedTechniques[index];
+				if (!technique)
+				{
+					continue;
+				}
+
+				const auto program = programs.find(index);
+				const auto spliced = program != programs.end();
+				const auto clear_cull = two_sided && (technique->stateBits.depthStencilRasterizerBits & target::GFX_RASTERIZER_CULL_MASK) != target::GFX_RASTERIZER_CULL_NONE;
+				if (!spliced && !clear_cull)
+				{
+					continue;
+				}
+
 				technique = copy_array(technique, 1, allocator);
 				technique->name.value = hash_value(target::xhash(std::format("{}_t{}", name, index)).value);
-				set_pixel_shader(technique, std::format("{}_ps_{}", name, index), program, allocator);
+				if (spliced)
+				{
+					set_pixel_shader(technique, std::format("{}_ps_{}", name, index), program->second, allocator);
+				}
+
 				if (two_sided)
 				{
-					technique->stateBits.depthStencilRasterizerBits &= ~static_cast<std::uint64_t>(target::GFX_RASTERIZER_CULL_BACK);
+					technique->stateBits.depthStencilRasterizerBits &= ~static_cast<std::uint64_t>(target::GFX_RASTERIZER_CULL_MASK);
 				}
 
 				const auto states = static_cast<std::size_t>(technique->pipelineStateInputLayoutCount) * technique->renderTargetFormatCount;
@@ -421,17 +468,58 @@ ps_output ps_main(ps_input input)
 			}
 
 			route = make_slot_route(source_slots, lighting_slots, donor.other_slots, donor.layout);
-			std::map<std::size_t, std::string> programs;
-			std::map<const target::MaterialPixelShader*, std::string> shared;
+
+			struct splice_job
+			{
+				const material_shader* material;
+				const lighting_shader* lighting;
+				std::string program;
+			};
+
+			std::vector<splice_job> jobs;
+			std::unordered_map<const target::MaterialPixelShader*, std::size_t> shader_to_job;
+			std::vector<std::pair<std::size_t, std::size_t>> index_to_job;
 			for (const auto& [index, lighting] : donor.lighting)
 			{
-				auto& program = shared[donor.techset->maskedTechniques[index]->pixelShader];
-				if (program.empty())
+				const auto* ps = donor.techset->maskedTechniques[index]->pixelShader;
+				const auto [it, inserted] = shader_to_job.try_emplace(ps, jobs.size());
+				if (inserted)
 				{
-					program = splice_shader(find_material_shader(materials, lighting), lighting, route);
+					jobs.push_back({&find_material_shader(materials, lighting), &lighting, {}});
 				}
+				index_to_job.emplace_back(index, it->second);
+			}
 
-				programs.emplace(index, program);
+			std::mutex err_mutex;
+			std::exception_ptr first_error;
+			zonetool::parallel::for_each(jobs.size(), 1, [&](const std::size_t begin, const std::size_t end)
+			{
+				for (std::size_t j = begin; j < end; j++)
+				{
+					try
+					{
+						jobs[j].program = splice_shader(*jobs[j].material, *jobs[j].lighting, route);
+					}
+					catch (...)
+					{
+						std::lock_guard lock(err_mutex);
+						if (!first_error)
+						{
+							first_error = std::current_exception();
+						}
+					}
+				}
+			});
+
+			if (first_error)
+			{
+				std::rethrow_exception(first_error);
+			}
+
+			std::map<std::size_t, std::string> programs;
+			for (const auto& [index, job_idx] : index_to_job)
+			{
+				programs.emplace(index, jobs[job_idx].program);
 			}
 
 			return programs;
@@ -455,7 +543,7 @@ ps_output ps_main(ps_input input)
 						native_material result{};
 						const auto programs = splice_techniques(materials, *donor, result.route);
 						const auto name = std::format("iw9_jup_{:016x}", hash_value(target::xhash(key).value));
-						dump_techset(*donor, name, programs, false, has_decal_offset(techset));
+						dump_techset(*donor, name, programs, is_two_sided(techset), has_decal_offset(techset));
 						result.techset = hash_value(target::xhash(name).value);
 						result.donor = donor->material;
 						return result;
@@ -542,6 +630,16 @@ ps_output ps_main(ps_input input)
 			key += std::format("_t{}", slot);
 		}
 
+		if (is_two_sided(techset))
+		{
+			key += "_2s";
+		}
+
+		if (has_decal_offset(techset))
+		{
+			key += "_decal";
+		}
+
 		const auto [entry, added] = native_materials.try_emplace(key);
 		if (added)
 		{
@@ -561,8 +659,7 @@ ps_output ps_main(ps_input input)
 		for (std::size_t i = 0; techset->maskedTechniques && i < get_technique_count(techset); i++)
 		{
 			const auto* technique = techset->maskedTechniques[i];
-			if (technique && static_cast<unsigned int>(technique->stateBits.blendBits)
-				&& (technique->stateBits.depthStencilRasterizerBits & GFX_RASTERIZER_OFFSET_MASK) == GFX_RASTERIZER_OFFSET_DECAL)
+			if (technique && (technique->stateBits.depthStencilRasterizerBits & GFX_RASTERIZER_OFFSET_MASK) == GFX_RASTERIZER_OFFSET_DECAL)
 			{
 				return true;
 			}
@@ -580,14 +677,18 @@ ps_output ps_main(ps_input input)
 		for (std::size_t i = 0; i < count; i++)
 		{
 			auto*& technique = techset->maskedTechniques[i];
-			if (!technique || !static_cast<unsigned int>(technique->stateBits.blendBits))
+			if (!technique
+				|| (technique->stateBits.depthStencilRasterizerBits & target::GFX_RASTERIZER_OFFSET_MASK) == target::GFX_RASTERIZER_OFFSET_SHADOW
+				|| (technique->stateBits.blendBits & target::GFX_BLEND_NO_COLOR_WRITE) != 0)
 			{
 				continue;
 			}
 
 			technique = copy_array(technique, 1, allocator);
 			technique->name.value = hash_value(target::xhash(std::format("{}_decal_t{}", name, i)).value);
-			technique->stateBits.depthStencilRasterizerBits |= target::GFX_RASTERIZER_OFFSET_DECAL;
+			technique->stateBits.depthStencilRasterizerBits =
+				(technique->stateBits.depthStencilRasterizerBits & ~static_cast<std::uint64_t>(target::GFX_RASTERIZER_OFFSET_MASK))
+				| target::GFX_RASTERIZER_OFFSET_DECAL;
 			const auto states = static_cast<std::size_t>(technique->pipelineStateInputLayoutCount) * technique->renderTargetFormatCount;
 			technique->pipelineStates = states ? allocator.allocate_array<target::Packed128>(states) : nullptr;
 			for (std::size_t state = 0; state < states; state++)

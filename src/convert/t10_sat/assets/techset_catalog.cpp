@@ -24,6 +24,8 @@ namespace zonetool::t10::converter::sat::techset_catalog
 			{"mp_sat_rm_raid", ""},
 		};
 
+		const std::vector<std::string> common_zones = {"code_post_gfx", "techsets_global", "techsets_global_shared_mp", "techsets_global_stream_mp"};
+
 		std::set<std::uint64_t> used_techsets;
 
 		std::uint64_t bare_hash(const std::uint64_t name)
@@ -109,6 +111,22 @@ namespace zonetool::t10::converter::sat::techset_catalog
 			return !(material.unknown18 & target::MATERIAL_UNKNOWN18_DECAL_VOLUME) && material.techniqueSet && material.bufferLayout;
 		}
 
+		void add_common_zone(catalog& result, const std::string& name)
+		{
+			const auto db = db_create();
+			db_scope _(*db);
+
+			const auto zone = target::load_zone(get_target_path(name));
+			for (const auto& asset : zone->assets)
+			{
+				if (asset.type == target::ASSET_TYPE_TECHNIQUE_SET && !asset.referenced)
+				{
+					const auto& techset = *static_cast<target::MaterialTechniqueSet*>(asset.header);
+					result.blended.try_emplace(bare_hash(techset.name.value), is_blended(techset));
+				}
+			}
+		}
+
 		void add_target_zone(catalog& result, const std::string& name, std::unordered_map<std::uint64_t, std::uint64_t>& materials)
 		{
 			const auto db = db_create();
@@ -124,7 +142,9 @@ namespace zonetool::t10::converter::sat::techset_catalog
 
 				if (asset.type == target::ASSET_TYPE_TECHNIQUE_SET)
 				{
-					result.map_techset_zones.try_emplace(bare_hash(static_cast<target::MaterialTechniqueSet*>(asset.header)->name.value), name);
+					const auto& techset = *static_cast<target::MaterialTechniqueSet*>(asset.header);
+					result.map_techset_zones.try_emplace(bare_hash(techset.name.value), name);
+					result.blended.try_emplace(bare_hash(techset.name.value), is_blended(techset));
 				}
 
 				const auto* material = asset.type == target::ASSET_TYPE_MATERIAL ? static_cast<target::Material*>(asset.header) : nullptr;
@@ -189,7 +209,12 @@ namespace zonetool::t10::converter::sat::techset_catalog
 
 		std::string get_cache_signature()
 		{
-			std::string result = "version 3\n";
+			std::string result = "version 4\n";
+			for (const auto& name : common_zones)
+			{
+				result += name + get_file_signature(get_target_path(name)) + "\n";
+			}
+
 			for (const auto& map : donor_maps)
 			{
 				result += map.name + get_file_signature(get_target_path(map.name));
@@ -217,6 +242,10 @@ namespace zonetool::t10::converter::sat::techset_catalog
 				if (fields[0] == "z")
 				{
 					result.map_techset_zones.emplace(techset, fields.at(2));
+				}
+				else if (fields[0] == "b")
+				{
+					result.blended.emplace(techset, fields.at(2) == "1");
 				}
 				else if (fields[0] == "f")
 				{
@@ -255,6 +284,11 @@ namespace zonetool::t10::converter::sat::techset_catalog
 				data += std::format("z {:016x} {}\n", techset, zone);
 			}
 
+			for (const auto& [techset, blended] : value.blended)
+			{
+				data += std::format("b {:016x} {:d}\n", techset, blended);
+			}
+
 			utils::io::write_file(filesystem::get_cache_path("sat_techsets.txt"), data);
 		}
 
@@ -267,6 +301,7 @@ namespace zonetool::t10::converter::sat::techset_catalog
 			}
 
 			catalog result;
+			std::ranges::for_each(common_zones, [&](const std::string& name) { add_common_zone(result, name); });
 			for (const auto& map : donor_maps)
 			{
 				ZONETOOL_INFO("Reading the techsets of \"%s\"...", map.name.data());
@@ -289,10 +324,26 @@ namespace zonetool::t10::converter::sat::techset_catalog
 			return result;
 		}
 
-		const techset_counts* find_key(const std::string& key)
+		techset_counts select_loaded(techset_counts techsets, const std::optional<bool> blended)
+		{
+			std::erase_if(techsets, [&](const auto& entry)
+			{
+				const auto loaded = get_catalog().blended.find(entry.first);
+				return loaded == get_catalog().blended.end() || (blended && loaded->second != *blended);
+			});
+			return techsets;
+		}
+
+		techset_counts find_key(const std::string& key, const std::optional<bool> blended)
 		{
 			const auto entry = get_catalog().techsets.find(key);
-			return entry == get_catalog().techsets.end() ? nullptr : &entry->second;
+			return entry == get_catalog().techsets.end() ? techset_counts{} : select_loaded(entry->second, blended);
+		}
+
+		std::optional<bool> find_blended(const Material& source)
+		{
+			const auto* techset = native_shaders::find_source_techset(source);
+			return techset ? std::optional(is_blended(*techset)) : std::nullopt;
 		}
 
 		int get_distance(const std::string& a, const std::string& b)
@@ -312,9 +363,9 @@ namespace zonetool::t10::converter::sat::techset_catalog
 			return std::stoul(layout_key.substr(18, 8), nullptr, 16) & 0x03C00000; // constants 0x46 to 0x49
 		}
 
-		const techset_counts* find_nearest(const std::string& key)
+		techset_counts find_nearest(const std::string& key, const std::optional<bool> blended)
 		{
-			const techset_counts* result{};
+			techset_counts result;
 			auto best = std::numeric_limits<int>::max();
 			for (const auto& [candidate, techsets] : get_catalog().techsets)
 			{
@@ -324,18 +375,20 @@ namespace zonetool::t10::converter::sat::techset_catalog
 					continue;
 				}
 
-				if (const auto distance = get_distance(candidate, key); distance < best)
+				const auto distance = get_distance(candidate, key);
+				if (auto loaded = distance < best ? select_loaded(techsets, blended) : techset_counts{}; !loaded.empty())
 				{
 					best = distance;
-					result = &techsets;
+					result = std::move(loaded);
 				}
 			}
 
 			return result;
 		}
 
-		const techset_counts* find_same_layout(const Material& source, const target::Material& converted)
+		techset_counts find_same_layout(const Material& source, const target::Material& converted)
 		{
+			const auto blended = find_blended(source);
 			const auto source_techset = bare_hash(source.techniqueSet->name.value);
 			const auto signature = get_signature(converted);
 			const auto keys = get_keys(signature);
@@ -345,24 +398,26 @@ namespace zonetool::t10::converter::sat::techset_catalog
 			candidates.emplace_back(get_source_key(source_techset));
 			for (const auto& key : candidates)
 			{
-				if (const auto* techsets = find_key(key))
+				if (auto techsets = find_key(key, blended); !techsets.empty())
 				{
 					return techsets;
 				}
 			}
 
-			return nullptr;
+			return {};
 		}
 
-		const techset_counts* find_techsets(const Material& source, const target::Material& converted)
+		techset_counts find_techsets(const Material& source, const target::Material& converted)
 		{
-			if (const auto* techsets = find_same_layout(source, converted))
+			if (auto techsets = find_same_layout(source, converted); !techsets.empty())
 			{
 				return techsets;
 			}
 
 			ZONETOOL_WARNING("material \"%s\": no SAT techset has the same layout, the nearest layout is used", xhash_name(source.name).data());
-			return find_nearest(get_keys(get_signature(converted)).back());
+			const auto key = get_keys(get_signature(converted)).back();
+			auto techsets = find_nearest(key, find_blended(source));
+			return techsets.empty() ? find_nearest(key, {}) : techsets;
 		}
 
 		const std::unordered_map<std::uint64_t, techset_layout>& get_layouts()
@@ -408,7 +463,23 @@ namespace zonetool::t10::converter::sat::techset_catalog
 
 	bool has_same_layout(const Material& source, const target::Material& converted)
 	{
-		return find_same_layout(source, converted) != nullptr;
+		return !find_same_layout(source, converted).empty();
+	}
+
+	bool is_blended(const MaterialTechniqueSet& techset)
+	{
+		return std::ranges::any_of(std::views::iota(0u, get_technique_count(&techset)), [&](const unsigned int index)
+		{
+			return get_technique_type(&techset, index) == TECHNIQUE_SLOT_LIT_BLEND;
+		});
+	}
+
+	bool is_blended(const target::MaterialTechniqueSet& techset)
+	{
+		return std::ranges::any_of(std::views::iota(0u, target::get_technique_count(&techset)), [&](const unsigned int index)
+		{
+			return target::get_technique_type(&techset, index) == target::TECHNIQUE_SLOT_LIT_BLEND;
+		});
 	}
 
 	std::map<std::uint64_t, std::string> get_map_techsets()
@@ -472,21 +543,20 @@ namespace zonetool::t10::converter::sat::techset_catalog
 		return result;
 	}
 
-	bool has_twin(const Material& source, const target::Material& converted)
+	bool has_twin(const Material& source)
 	{
-		const auto source_techset = bare_hash(source.techniqueSet->name.value);
-		return find_key(get_name_key(bare_hash(source.name.value), converted.layerCount)) || find_key(get_source_key(source_techset));
+		return !find_key(get_source_key(bare_hash(source.techniqueSet->name.value)), find_blended(source)).empty();
 	}
 
 	std::optional<techset> find_techset(const Material& source, const target::Material& converted)
 	{
-		const auto* techsets = find_techsets(source, converted);
-		if (!techsets)
+		const auto techsets = find_techsets(source, converted);
+		if (techsets.empty())
 		{
 			return {};
 		}
 
-		const auto name = std::ranges::max_element(*techsets, {}, [](const auto& entry) { return entry.second; })->first;
+		const auto name = std::ranges::max_element(techsets, {}, [](const auto& entry) { return entry.second; })->first;
 		used_techsets.emplace(name);
 		return get_techset(name);
 	}

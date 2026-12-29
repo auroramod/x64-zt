@@ -183,8 +183,8 @@ namespace zonetool::jup::converter::t10::clipmap
 
 			result->mapName = map_name(name, allocator);
 			result->gravity = asset->gravity;
-			result->northYaw = asset->northYaw;
-			result->unknown54 = asset->unknown88;
+			result->northYaw = 0.0f;
+			std::memcpy(&result->unknown54, &asset->northYaw, sizeof(result->unknown54));
 			std::memcpy(result->broadphaseMin, asset->broadphaseMin, sizeof(result->broadphaseMin));
 			std::memcpy(result->broadphaseMax, asset->broadphaseMax, sizeof(result->broadphaseMax));
 			std::memcpy(result->unknown74, asset->unknownA4, sizeof(result->unknown74));

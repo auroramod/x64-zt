@@ -406,9 +406,9 @@ namespace dxil
 		return ambient;
 	}
 
-	std::optional<probe_gloss> find_probe_gloss(const function_text& function)
+	std::vector<probe_gloss> find_probe_glosses(const function_text& function)
 	{
-		std::optional<probe_gloss> gloss;
+		std::vector<probe_gloss> glosses;
 		for_each_instruction(function, [&](const instruction& entry)
 		{
 			if (entry.operation != "fmul" || !entry.body.contains("0x400187C840000000")) // distance based roughness
@@ -422,15 +422,37 @@ namespace dxil
 				return candidate.is_call("unary.f32") && candidate.argument(0) == "7";
 			});
 
-			if (gloss || sharpened == instructions.rend() || entry.operands.size() != 1)
+			const auto duplicate = std::ranges::any_of(glosses, [&](const probe_gloss& existing)
+			{
+				return existing.sharpened->block == entry.block;
+			});
+
+			if (duplicate || sharpened == instructions.rend() || entry.operands.size() != 1)
 			{
 				throw std::runtime_error("the lighting shader has an unknown probe gloss");
 			}
 
-			gloss = probe_gloss{&*sharpened, entry.operands.front()};
+			glosses.push_back(probe_gloss{&*sharpened, entry.operands.front()});
 		});
 
-		return gloss;
+		return glosses;
+	}
+
+	std::optional<probe_gloss> find_probe_gloss(const function_text& function)
+	{
+		const auto glosses = find_probe_glosses(function);
+		if (glosses.size() > 1)
+		{
+			throw std::runtime_error("the lighting shader has an unknown probe gloss");
+		}
+
+		return glosses.empty() ? std::nullopt : std::optional(glosses.front());
+	}
+
+	const probe_gloss* find_probe_gloss_at(const std::vector<probe_gloss>& glosses, const instruction& entry)
+	{
+		const auto it = std::ranges::find(glosses, &entry, &probe_gloss::sharpened);
+		return it != glosses.end() ? &*it : nullptr;
 	}
 
 	std::string write_probe_gloss(const probe_gloss& gloss, const std::function<std::string(const std::string&)>& replace)

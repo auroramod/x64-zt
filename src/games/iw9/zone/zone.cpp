@@ -5,6 +5,7 @@
 #include "../xpak.hpp"
 
 #include <game.hpp>
+#include <progress.hpp>
 
 #include <utils/flags.hpp>
 
@@ -140,16 +141,26 @@ namespace zonetool::iw9
 			return nullptr;
 		}
 
-		const auto renamed = renamed_asset_name(name);
-		for (const auto& asset : this->m_assets)
+		const auto* indices = this->find_asset_indices(type, renamed_asset_name(name));
+		return indices ? this->m_assets[indices->front()].get() : nullptr;
+	}
+
+	void zone_interface::push_asset(const std::shared_ptr<asset_interface>& asset)
+	{
+		this->m_asset_indices[asset->type()][asset->name()].push_back(this->m_assets.size());
+		this->m_assets.push_back(asset);
+	}
+
+	const std::vector<std::size_t>* zone_interface::find_asset_indices(const std::int32_t type, const std::string& name)
+	{
+		const auto names = this->m_asset_indices.find(type);
+		if (names == this->m_asset_indices.end())
 		{
-			if (asset->type() == type && asset->name() == renamed)
-			{
-				return asset.get();
-			}
+			return nullptr;
 		}
 
-		return nullptr;
+		const auto indices = names->second.find(name);
+		return indices != names->second.end() ? &indices->second : nullptr;
 	}
 
 	void* zone_interface::get_asset_pointer(const std::int32_t type, const std::string& name)
@@ -163,16 +174,23 @@ namespace zonetool::iw9
 		const auto full_name = renamed.starts_with(',') ? renamed.substr(1) : renamed;
 		const auto reference_name = "," + full_name;
 
-		std::optional<std::size_t> index;
-		for (std::size_t i = 0; i < this->m_assets.size(); i++)
+		std::optional<std::size_t> first;
+		std::optional<std::size_t> last_written;
+		for (const auto& asset_name : {full_name, reference_name})
 		{
-			const auto& asset = this->m_assets[i];
-			if (asset->type() == type && (asset->name() == full_name || asset->name() == reference_name) && (!index || i < this->m_write_index))
+			const auto* indices = this->find_asset_indices(type, asset_name);
+			for (auto i = 0u; indices && i < indices->size(); i++)
 			{
-				index = i;
+				const auto asset_index = (*indices)[i];
+				first = first ? std::min(*first, asset_index) : asset_index;
+				if (asset_index < this->m_write_index)
+				{
+					last_written = last_written ? std::max(*last_written, asset_index) : asset_index;
+				}
 			}
 		}
 
+		const auto index = last_written ? last_written : first;
 		if (!index)
 		{
 			return nullptr;
@@ -273,7 +291,7 @@ namespace zonetool::iw9
 				asset->init(","s + name, this->m_zonemem.get()); \
 			} \
 			asset->load_depending(this); \
-			this->m_assets.push_back(asset); \
+			this->push_asset(asset); \
 			return; \
 		}
 
@@ -296,7 +314,7 @@ namespace zonetool::iw9
 		}
 
 		ZONETOOL_WARNING("Asset type %s has no writer, adding \"%s\" as a reference", type_to_string(static_cast<XAssetType>(type)), name.data());
-		this->m_assets.push_back(std::make_shared<asset_reference>(type, name.starts_with(',') ? name : ","s + name));
+		this->push_asset(std::make_shared<asset_reference>(type, name.starts_with(',') ? name : ","s + name));
 	}
 
 	std::int32_t zone_interface::get_type_by_name(const std::string& type)
@@ -350,6 +368,7 @@ namespace zonetool::iw9
 			buf->write(&entry);
 		}
 
+		progress_bar write_progress("Writing " + this->name_, this->m_assets.size(), "assets");
 		for (this->m_write_index = 0; this->m_write_index < this->m_assets.size(); this->m_write_index++)
 		{
 			const auto& asset = this->m_assets[this->m_write_index];
@@ -374,7 +393,9 @@ namespace zonetool::iw9
 			{
 				this->pop_preload();
 			}
+			write_progress.advance();
 		}
+		write_progress.finish();
 		buf->pop_stream();
 		buf->pop_stream();
 		this->m_buffer = nullptr;

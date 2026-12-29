@@ -4,6 +4,7 @@
 
 #include <game.hpp>
 #include <formats/csv.hpp>
+#include <progress.hpp>
 #include <utils/flags.hpp>
 
 namespace zonetool::jup
@@ -211,6 +212,7 @@ namespace zonetool::jup
 			const auto rows = read_csv_rows(parser);
 			register_referenced_assets(rows);
 
+			progress_bar progress("Loading " + csv_name, rows.size(), "rows");
 			for (const auto row : rows)
 			{
 				const auto command = field(row, 0);
@@ -248,7 +250,9 @@ namespace zonetool::jup
 				{
 					add_asset(context, row);
 				}
+				progress.advance();
 			}
+			progress.finish();
 		}
 
 		void clear_build_state()

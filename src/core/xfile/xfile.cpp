@@ -5,8 +5,10 @@
 
 #include "../log.hpp"
 #include "../parallel.hpp"
+#include "../progress.hpp"
 
 #include <formats/archives/vcdiff.hpp>
+#include <io/filesystem.hpp>
 #include <io/game_files.hpp>
 #include <utils/cryptography.hpp>
 #include <utils/compression.hpp>
@@ -1376,29 +1378,136 @@ namespace zonetool::xfile
 		template <typename Work>
 		void run_parallel(const std::size_t count, const Work& work)
 		{
-			const auto worker_count = std::max(1u, std::min<unsigned>(utils::flags::get_thread_count(), static_cast<unsigned>(count)));
-			std::atomic_size_t next{};
-
-			const auto run = [&]
+			zonetool::parallel::for_each(count, 1, [&](const std::size_t begin, const std::size_t end)
 			{
-				for (auto index = next++; index < count; index = next++)
+				for (auto index = begin; index < end; index++)
 				{
 					work(index);
 				}
-			};
-
-			std::vector<std::thread> workers;
-			for (auto i = 1u; i < worker_count; i++)
-			{
-				workers.emplace_back(run);
-			}
-
-			run();
-			for (auto& worker : workers)
-			{
-				worker.join();
-			}
+			});
 		}
+
+		class buffered_file_writer
+		{
+		public:
+			buffered_file_writer(const std::filesystem::path& path, const std::size_t prealloc_size)
+				: buffer_(4 * 1024 * 1024)
+			{
+				if (path.has_parent_path())
+				{
+					std::filesystem::create_directories(path.parent_path());
+				}
+
+				const auto lp = filesystem::long_path(path);
+				this->handle_ = CreateFileW(lp.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS,
+					FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+				if (this->handle_ == INVALID_HANDLE_VALUE)
+				{
+					throw std::runtime_error(std::format("cannot write \"{}\"", path.string()));
+				}
+
+				if (prealloc_size >= 65536)
+				{
+					LARGE_INTEGER li{};
+					li.QuadPart = static_cast<LONGLONG>(prealloc_size);
+					if (SetFilePointerEx(this->handle_, li, nullptr, FILE_BEGIN))
+					{
+						SetEndOfFile(this->handle_);
+						LARGE_INTEGER zero{};
+						SetFilePointerEx(this->handle_, zero, nullptr, FILE_BEGIN);
+					}
+				}
+			}
+
+			~buffered_file_writer()
+			{
+				if (this->handle_ != INVALID_HANDLE_VALUE)
+				{
+					CloseHandle(this->handle_);
+				}
+			}
+
+			void write(const void* data, const std::size_t size)
+			{
+				if (size == 0)
+				{
+					return;
+				}
+
+				const auto* src = static_cast<const std::uint8_t*>(data);
+				if (size >= this->buffer_.size())
+				{
+					this->flush();
+					this->write_raw(src, size);
+					return;
+				}
+
+				if (this->used_ + size > this->buffer_.size())
+				{
+					this->flush();
+				}
+
+				std::memcpy(this->buffer_.data() + this->used_, src, size);
+				this->used_ += size;
+			}
+
+			template <typename T>
+			void write_value(const T& value)
+			{
+				this->write(&value, sizeof(T));
+			}
+
+			void write_zeros(const std::size_t count)
+			{
+				static constexpr std::uint8_t zeros[64]{};
+				std::size_t remaining = count;
+				while (remaining > 0)
+				{
+					const auto chunk = std::min(remaining, sizeof(zeros));
+					this->write(zeros, chunk);
+					remaining -= chunk;
+				}
+			}
+
+			void finish()
+			{
+				this->flush();
+				if (this->handle_ != INVALID_HANDLE_VALUE)
+				{
+					CloseHandle(this->handle_);
+					this->handle_ = INVALID_HANDLE_VALUE;
+				}
+			}
+
+		private:
+			void write_raw(const std::uint8_t* ptr, std::size_t remaining)
+			{
+				while (remaining > 0)
+				{
+					const auto chunk = static_cast<DWORD>(std::min<std::size_t>(remaining, 0x7FFFF000u));
+					DWORD written = 0;
+					if (!WriteFile(this->handle_, ptr, chunk, &written, nullptr) || written != chunk)
+					{
+						throw std::runtime_error("fastfile write failed");
+					}
+					ptr += written;
+					remaining -= written;
+				}
+			}
+
+			void flush()
+			{
+				if (this->used_ > 0)
+				{
+					this->write_raw(this->buffer_.data(), this->used_);
+					this->used_ = 0;
+				}
+			}
+
+			HANDLE handle_{INVALID_HANDLE_VALUE};
+			std::vector<std::uint8_t> buffer_;
+			std::size_t used_{0};
+		};
 
 		std::size_t s2_block_count(const std::string_view data)
 		{
@@ -1547,38 +1656,26 @@ namespace zonetool::xfile
 		constexpr std::size_t iw8_block_size = 0x10000;
 		constexpr std::uint8_t iw8_oodle_block_type = 6;
 
-		std::string compress_iw8_iwc(const std::string_view data)
+		std::vector<std::string> compress_iw8_blocks(const std::string_view data, std::size_t& resident_size)
 		{
-			std::vector<std::string> blocks((data.size() + iw8_block_size - 1) / iw8_block_size);
-			run_parallel(blocks.size(), [&](const std::size_t index)
+			const auto count = (data.size() + iw8_block_size - 1) / iw8_block_size;
+			std::vector<std::string> blocks(count);
+			progress_bar progress("Compressing fastfile", count, "blocks");
+			run_parallel(count, [&](const std::size_t index)
 			{
 				blocks[index] = oodle::compress(data.substr(index * iw8_block_size, iw8_block_size));
+				progress.advance();
 			});
+			progress.finish();
 
-			std::string output;
-			output.push_back(2);
-			output.append("IWC");
-			append(output, static_cast<std::uint32_t>(data.size()));
-			append(output, static_cast<std::uint32_t>(iw8_block_size | (iw8_oodle_block_type << 24)));
-			for (std::size_t i = 0; i < blocks.size(); i++)
+			std::size_t total = 4 + 4 + 4;
+			for (const auto& block : blocks)
 			{
-				append(output, static_cast<std::uint32_t>(blocks[i].size()));
-				append(output, static_cast<std::uint32_t>(std::min(iw8_block_size, data.size() - i * iw8_block_size)));
-				append(output, std::uint32_t{});
-				output.append(blocks[i]);
-				output.append(((blocks[i].size() + 3) & ~std::size_t(3)) - blocks[i].size(), '\0');
+				const auto aligned = (block.size() + 3) & ~std::size_t(3);
+				total += 12 + aligned;
 			}
-
-			return output;
-		}
-
-		std::string store_iw8_iwc(const std::string_view data)
-		{
-			std::string output;
-			output.push_back(1);
-			output.append("IWC");
-			output.append(data);
-			return output;
+			resident_size = total;
+			return blocks;
 		}
 	}
 
@@ -1588,14 +1685,19 @@ namespace zonetool::xfile
 		void write_iw8_header(const std::filesystem::path& path, const format& format, const fastfile& file, Header header,
 			const std::string_view payload)
 		{
-			const auto resident = file.is_compressed ? compress_iw8_iwc(payload) : store_iw8_iwc(payload);
+			std::vector<std::string> compressed_blocks;
+			std::size_t resident_size = 4 + payload.size();
+			if (file.is_compressed)
+			{
+				compressed_blocks = compress_iw8_blocks(payload, resident_size);
+			}
 
 			std::memcpy(header.magic, format.unsigned_magic.data(), sizeof(header.magic));
 			header.header_version = format.version;
 			header.xfile_version = expected_xfile_version<Header>(header.transient_file_type);
 			header.dash_compress_build = 0;
 			header.dash_encrypt_build = 0;
-			header.resident_part_size = static_cast<std::uint32_t>(resident.size());
+			header.resident_part_size = static_cast<std::uint32_t>(resident_size);
 			header.resident_hash = 0;
 			header.size = payload.size();
 			for (std::size_t i = 0; i < std::size(header.block_sizes); i++)
@@ -1603,30 +1705,69 @@ namespace zonetool::xfile
 				header.block_sizes[i] = i < file.block_sizes.size() ? file.block_sizes[i] : 0;
 			}
 
-			std::string output;
-			append(output, header);
+			std::string prefix;
+			append(prefix, header);
 			if constexpr (std::is_same_v<Header, jup_file_header>)
 			{
 				if (file.jup_sections.empty())
 				{
-					append(output, jup_file_sections{{'T', 'A', 'F', 'F'}, 2, 0xFD3D473D, 0x18, {1, 0x02DD4B0B, 0xDA341555, 0x6A886171, 0xB2C0F15D, 0x018108A4},
-						0xC95C6B9C, 0x10, {1, 0, 0x3C29CF2C, 0x32B99E28}}); // stock 14468 of 14964 zones
+					append(prefix, jup_file_sections{{'T', 'A', 'F', 'F'}, 2, 0xFD3D473D, 0x18, {1, 0x02DD4B0B, 0xDA341555, 0x6A886171, 0xB2C0F15D, 0x018108A4},
+						0xC95C6B9C, 0x10, {1, 0, 0x3C29CF2C, 0x32B99E28}});
 				}
 				else
 				{
-					output.append(file.jup_sections);
+					prefix.append(file.jup_sections);
 				}
 
-				output.append(file.jup_asset_table);
+				prefix.append(file.jup_asset_table);
 			}
 
-			output.append(resident);
-
-			std::filesystem::create_directories(path.parent_path());
-			if (!utils::io::write_file(path.string(), output))
+			const auto total_file_size = prefix.size() + resident_size;
+			if (!file.is_compressed && game_files::is_memory_capture_active())
 			{
-				throw std::runtime_error(std::format("cannot write \"{}\"", path.string()));
+				std::string mem_file;
+				mem_file.reserve(total_file_size);
+				mem_file.append(prefix);
+				mem_file.push_back(1);
+				mem_file.append("IWC");
+				mem_file.append(payload);
+				if (game_files::capture_memory_file(path, mem_file.data(), mem_file.size()))
+				{
+					return;
+				}
 			}
+
+			buffered_file_writer writer(path, total_file_size);
+			writer.write(prefix.data(), prefix.size());
+
+			if (!file.is_compressed)
+			{
+				const char iwc[4] = {1, 'I', 'W', 'C'};
+				writer.write(iwc, sizeof(iwc));
+				writer.write(payload.data(), payload.size());
+			}
+			else
+			{
+				const char iwc[4] = {2, 'I', 'W', 'C'};
+				writer.write(iwc, sizeof(iwc));
+				writer.write_value(static_cast<std::uint32_t>(payload.size()));
+				writer.write_value(static_cast<std::uint32_t>(iw8_block_size | (iw8_oodle_block_type << 24)));
+				for (std::size_t i = 0; i < compressed_blocks.size(); i++)
+				{
+					const auto& block = compressed_blocks[i];
+					writer.write_value(static_cast<std::uint32_t>(block.size()));
+					writer.write_value(static_cast<std::uint32_t>(std::min(iw8_block_size, payload.size() - i * iw8_block_size)));
+					writer.write_value(std::uint32_t{});
+					writer.write(block.data(), block.size());
+					const auto pad = ((block.size() + 3) & ~std::size_t(3)) - block.size();
+					if (pad)
+					{
+						writer.write_zeros(pad);
+					}
+				}
+			}
+
+			writer.finish();
 		}
 	}
 
@@ -1702,14 +1843,22 @@ namespace zonetool::xfile
 			output.append(chunk.data);
 		}
 
-		for (std::size_t offset = 0; offset < payload.size(); offset += t9_block_size)
+		const auto block_count = (payload.size() + t9_block_size - 1) / t9_block_size;
+		std::vector<std::string> compressed_blocks(block_count);
+		progress_bar progress("Compressing fastfile", block_count, "blocks");
+		run_parallel(block_count, [&](const std::size_t index)
 		{
-			const auto block = payload.substr(offset, t9_block_size);
-			const auto compressed = oodle::compress(block);
+			compressed_blocks[index] = oodle::compress(payload.substr(index * t9_block_size, t9_block_size));
+			progress.advance();
+		});
+		progress.finish();
 
+		for (std::size_t i = 0; i < block_count; i++)
+		{
+			const auto& compressed = compressed_blocks[i];
 			t9_stream_header stream{};
 			stream.compressed_size = static_cast<std::uint32_t>(compressed.size());
-			stream.decompressed_size = static_cast<std::uint32_t>(block.size());
+			stream.decompressed_size = static_cast<std::uint32_t>(std::min(t9_block_size, payload.size() - i * t9_block_size));
 			stream.aligned_size = (stream.compressed_size + 3) & ~3u;
 			stream.offset = static_cast<std::uint32_t>(output.size());
 			append(output, stream);

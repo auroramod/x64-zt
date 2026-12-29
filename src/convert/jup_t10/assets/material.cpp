@@ -2,6 +2,7 @@
 
 #include "../include.hpp"
 #include "gfximage.hpp"
+#include "keyvaluepairs.hpp"
 #include "material.hpp"
 #include "native_material.hpp"
 #include "techset_pairs.hpp"
@@ -21,6 +22,7 @@ namespace zonetool::jup::converter::t10::material
 		constexpr std::uint64_t jup_minimap_techset = 0x64804a97dad66dc8ull;
 		constexpr std::uint64_t t10_minimap_techset = 0x59f1326d1bc11867ull;
 		constexpr std::uint64_t t10_glass_damage_material = 0x030c133b641f7a26ull;
+		constexpr std::uint64_t t10_glass_techset = 0x107e81094c71bd5bull;
 		constexpr std::uint64_t jup_subsurface_techset = 0x0997eb0312cca5f4ull;
 		constexpr std::uint64_t jup_shadow_techset = 0x298a319b2739262eull;
 		constexpr std::uint64_t t10_shadow_techset = 0x7b145432098ef071ull;
@@ -1052,6 +1054,29 @@ namespace zonetool::jup::converter::t10::material
 			return asset->techniqueSet && bare_hash(asset->techniqueSet->name.value) == jup_shadow_techset;
 		}
 
+		bool is_glass(const Material* asset)
+		{
+			auto found = false;
+			db_enum_assets(ASSET_TYPE_FXWORLD, [&](void* header)
+			{
+				const auto& glass = static_cast<const FxWorld*>(header)->glassGlob;
+				for (auto i = 0u; glass.defs && i < glass.defCount; i++)
+				{
+					found = found || glass.defs[i].material == asset || glass.defs[i].materialShattered == asset;
+				}
+			});
+
+			return found;
+		}
+
+		Material make_translucent(const Material* asset)
+		{
+			auto translucent = *asset;
+			translucent.cameraRegion = CAMERA_REGION_LIT_OPAQUE_SSS;
+			translucent.sortKey = 0x19; // stock glass
+			return translucent;
+		}
+
 		void dump_shadow_caster(const Material* asset, utils::memory::allocator& allocator)
 		{
 			target::Material converted{};
@@ -1360,6 +1385,11 @@ namespace zonetool::jup::converter::t10::material
 		{
 			dump_shadow_caster(asset, allocator);
 		}
+		else if (asset->cameraRegion == CAMERA_REGION_LIT_OPAQUE && asset->techniqueSet && is_glass(asset))
+		{
+			const auto translucent = make_translucent(asset);
+			dump_lit(&translucent, donors().find_by_techset(t10_glass_techset), asset->name.value, allocator);
+		}
 		else if (!dump_native(asset, allocator))
 		{
 			dump_lit(asset, find_donor(asset), asset->name.value, allocator);
@@ -1450,7 +1480,8 @@ namespace zonetool::jup::converter::t10::material
 		if (dumped.emplace(name).second)
 		{
 			utils::memory::allocator allocator;
-			dump_lit(asset, donor, name, allocator);
+			const auto translucent = asset->cameraRegion == CAMERA_REGION_LIT_OPAQUE ? make_translucent(asset) : *asset;
+			dump_lit(&translucent, donor, name, allocator);
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_MATERIAL), std::format("hash_{:016x}", name));
 		}
 
@@ -1851,6 +1882,8 @@ namespace zonetool::jup::converter::t10::material
 		}
 
 		used_techsets.clear();
+		const auto kvp = keyvaluepairs::dump_zone("techsets_" + zone_name);
+		csv = std::format("{},{}\n", target::type_to_string(target::ASSET_TYPE_KEY_VALUE_PAIRS), kvp) + csv;
 		filesystem::file file("techsets_" + zone_name + ".csv");
 		file.open("wb");
 		file.write(csv);

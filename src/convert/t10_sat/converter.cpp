@@ -266,12 +266,12 @@ namespace zonetool::convert::t10_sat
 			converters::write_csv(zone_name);
 		}
 
-		void dump_language_zones(const std::string& map)
+		void dump_companion_zones(const std::string& zone_name, const std::vector<std::string>& prefixes)
 		{
-			for (const std::string prefix : {"eng_", "ens_"})
+			for (const auto& prefix : prefixes)
 			{
-				converters::misc::dump_zone_packs(prefix + map, prefix);
-				converters::write_csv(prefix + map);
+				converters::misc::dump_zone_packs(prefix + zone_name, prefix);
+				converters::write_csv(prefix + zone_name);
 			}
 		}
 
@@ -281,6 +281,7 @@ namespace zonetool::convert::t10_sat
 			auto result = converters::csv_rows;
 			converters::misc::dump_zone_packs("load_" + map, {});
 			converters::write_csv("load_" + map);
+			dump_companion_zones("load_" + map, {"ww_", "jp_", "eng_", "ens_"});
 			return result;
 		}
 
@@ -306,8 +307,9 @@ namespace zonetool::convert::t10_sat
 		{
 			auto map_assets = std::exchange(converters::csv_rows, {});
 			dump_server_zone(map);
-			dump_language_zones(map);
-			converters::csv_rows = dump_loading_zone(map);
+			dump_companion_zones(map, {"eng_", "ens_"});
+			dump_loading_zone(map);
+			converters::csv_rows = {};
 			dump_zone("ww_" + map, zonetool::t10::ASSET_TYPE_MATERIAL);
 			const auto region_assets = std::exchange(converters::csv_rows, {});
 

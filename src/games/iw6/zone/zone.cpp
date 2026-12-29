@@ -14,6 +14,12 @@
 
 namespace zonetool::iw6
 {
+	void zone_interface::push_asset(const std::shared_ptr<asset_interface>& asset)
+	{
+		this->m_asset_lookup[asset->type()].try_emplace(asset->name(), this->m_assets.size());
+		this->m_assets.push_back(asset);
+	}
+
 	asset_interface* zone_interface::find_asset(std::int32_t type, const std::string& name)
 	{
 		if (name.empty())
@@ -21,11 +27,11 @@ namespace zonetool::iw6
 			return nullptr;
 		}
 
-		for (std::size_t idx = 0; idx < m_assets.size(); idx++)
+		if (const auto t = this->m_asset_lookup.find(type); t != this->m_asset_lookup.end())
 		{
-			if (m_assets[idx]->type() == type && m_assets[idx]->name() == name)
+			if (const auto it = t->second.find(name); it != t->second.end())
 			{
-				return m_assets[idx].get();
+				return this->m_assets[it->second].get();
 			}
 		}
 
@@ -39,6 +45,12 @@ namespace zonetool::iw6
 			return nullptr;
 		}
 
+		const auto t = this->m_asset_lookup.find(type);
+		if (t == this->m_asset_lookup.end())
+		{
+			return nullptr;
+		}
+
 		std::string ref_name = "," + name;
 		if (name.starts_with(","))
 		{
@@ -46,13 +58,20 @@ namespace zonetool::iw6
 			ref_name.erase(0, 1);
 		}
 
-		for (std::size_t idx = 0; idx < m_assets.size(); idx++)
+		std::optional<std::size_t> idx;
+		if (const auto it = t->second.find(name); it != t->second.end())
 		{
-			if (m_assets[idx]->type() == type && (m_assets[idx]->name() == name || m_assets[idx]->name() == ref_name))
-			{
-				auto ptr = reinterpret_cast<void*>(0xFDFDFDF300000000 + (this->m_assetbase + ((16 * idx) + 8) + 1));
-				return ptr;
-			}
+			idx = it->second;
+		}
+		if (const auto it = t->second.find(ref_name); it != t->second.end())
+		{
+			idx = idx ? std::min(*idx, it->second) : it->second;
+		}
+
+		if (idx)
+		{
+			auto ptr = reinterpret_cast<void*>(0xFDFDFDF300000000 + (this->m_assetbase + ((16 * *idx) + 8) + 1));
+			return ptr;
 		}
 
 		return nullptr;
@@ -67,12 +86,9 @@ namespace zonetool::iw6
 
 		const std::string& name = get_asset_name(XAssetType(type), pointer);
 
-		for (std::size_t idx = 0; idx < m_assets.size(); idx++)
+		if (this->find_asset(type, name))
 		{
-			if (m_assets[idx]->type() == type && m_assets[idx]->name() == name)
-			{
-				return;
-			}
+			return;
 		}
 
 #define ADD_ASSET_PTR(__type__, ___) \
@@ -81,7 +97,7 @@ namespace zonetool::iw6
 			auto asset = std::make_shared < ___ >(); \
 			asset->init(pointer, this->m_zonemem.get()); \
 			asset->load_depending(this); \
-			m_assets.push_back(asset); \
+			this->push_asset(asset); \
 		}
 
 		try
@@ -132,7 +148,7 @@ namespace zonetool::iw6
 				asset->init(","s + name, this->m_zonemem.get()); \
 			} \
 			asset->load_depending(this); \
-			m_assets.push_back(asset); \
+			this->push_asset(asset); \
 		}
 
 		try

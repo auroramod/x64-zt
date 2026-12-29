@@ -18,4 +18,5 @@ namespace zonetool::iw9::converter::jup::mapinfo
 	};
 
 	void dump(MapInfo* asset);
+	void dump_fallback(const std::string& map_name);
 }

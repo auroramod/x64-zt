@@ -972,7 +972,7 @@ namespace zonetool::jup::converter::t10::material
 				const auto& name = this->material.inputs.at(parse_index(entry.argument(1)).value()).name;
 				const auto component = parse_index(entry.argument(3)).value();
 				const auto target = std::ranges::find(this->lighting.inputs, name, &dxil::signature_element::name);
-				if (target == this->lighting.inputs.end() || !target->mask.contains("xyzw"[component]))
+				if (target == this->lighting.inputs.end() || component >= target->mask.size())
 				{
 					unsupported(std::format("the lighting shader has no input {}.{}", name, component));
 				}
@@ -1167,11 +1167,38 @@ namespace zonetool::jup::converter::t10::material
 
 			std::string write_lighting_instruction(const instruction& entry, const dxil::value_map& surface) const
 			{
-				auto text = dxil::replace_values(entry.body, [&](const std::string& value)
+				const auto replace = [&](const std::string& value)
 				{
 					const auto replaced = surface.find(value);
 					return replaced == surface.end() ? lighting_name(value) : replaced->second;
-				});
+				};
+
+				if (!this->material.sharpened_probes)
+				{
+					if (const auto* gloss = dxil::find_probe_gloss_at(this->lighting.probe_glosses, entry))
+					{
+						return dxil::write_probe_gloss(*gloss, replace);
+					}
+				}
+
+				if (this->material.specular_occlusion && this->lighting.ambient.entry == &entry)
+				{
+					const auto unoccluded = dxil::replace_values(entry.body, [&](const std::string& value)
+					{
+						return value == this->lighting.ambient.value ? std::string(one) : replace(value);
+					});
+					return std::format("  {} = {}\n", lighting_name(entry.result), unoccluded);
+				}
+
+				const auto& decal_masks = this->lighting.decal_masks;
+				const auto mask = decal_masks.products.find(entry.result);
+				if (this->material.squared_decal_masks && !decal_masks.squared && mask != decal_masks.products.end())
+				{
+					return std::format("  %k{} = {}\n  {} = fmul fast float %k{}, {}\n", entry.result.substr(1),
+						dxil::replace_values(entry.body, replace), lighting_name(entry.result), entry.result.substr(1), replace(mask->second));
+				}
+
+				auto text = dxil::replace_values(entry.body, replace);
 
 				for (const auto& input : entry.inputs)
 				{
@@ -1251,6 +1278,60 @@ namespace zonetool::jup::converter::t10::material
 				return text;
 			}
 		};
+
+		dxil::value_set find_blended_values(const function_text& function, const std::string& value)
+		{
+			dxil::value_set values;
+			std::vector pending{value};
+			while (!pending.empty())
+			{
+				const auto current = pending.back();
+				pending.pop_back();
+				if (current.empty() || !values.emplace(current).second)
+				{
+					continue;
+				}
+
+				for (const auto* user : dxil::find_users(function, current))
+				{
+					if (user->operation == "phi")
+					{
+						pending.emplace_back(user->result);
+					}
+				}
+			}
+
+			return values;
+		}
+
+		ambient_occlusion find_ambient_occlusion(const function_text& function, const std::string& occlusion)
+		{
+			ambient_occlusion result{};
+			const auto blended = find_blended_values(function, occlusion);
+			for (const auto& value : blended)
+			{
+				const auto users = dxil::find_users(function, value);
+				if (std::ranges::any_of(users, [](const instruction* user) { return user->operation == "phi"; }))
+				{
+					continue;
+				}
+
+				for (const auto* user : users)
+				{
+					if (user->is_call("binary.f32") && user->argument(0) == "36" && user->operands.size() == 2)
+					{
+						if (result.entry)
+						{
+							unsupported("the lighting shader has two ambient terms");
+						}
+
+						result = {user, value};
+					}
+				}
+			}
+
+			return result;
+		}
 
 		slot_map assign_slots(const slot_set& source, const slot_set& reserved, const buffer_layout& layout, const bool texture)
 		{
@@ -1334,6 +1415,9 @@ namespace zonetool::jup::converter::t10::material
 		shader.layout = layout;
 		shader.inputs = shader.function->read_signature("Input");
 		find_material_surface(shader);
+		shader.specular_occlusion = dxil::find_ambient_term(*shader.function).specular_only;
+		shader.sharpened_probes = !dxil::find_probe_glosses(*shader.function).empty();
+		shader.squared_decal_masks = dxil::find_decal_mask_term(*shader.function).squared;
 
 		std::vector<std::string> roots;
 		std::ranges::copy_if(shader.surface, std::back_inserter(roots), [](const std::string& value) { return value.starts_with('%'); });
@@ -1348,6 +1432,9 @@ namespace zonetool::jup::converter::t10::material
 		shader.function = dxil::parse_function(dxil::disassemble(container));
 		shader.inputs = shader.function->read_signature("Input");
 		find_lighting_surface(shader);
+		shader.ambient = find_ambient_occlusion(*shader.function, shader.surface[surface_occlusion]);
+		shader.probe_glosses = dxil::find_probe_glosses(*shader.function);
+		shader.decal_masks = dxil::find_decal_mask_term(*shader.function);
 
 		std::vector<std::string> roots;
 		const std::unordered_set<std::size_t> blocks(shader.prelude.blocks.begin(), shader.prelude.blocks.end());

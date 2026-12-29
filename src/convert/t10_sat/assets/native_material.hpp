@@ -70,6 +70,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 		bool texture;
 	};
 
+	const MaterialTechniqueSet* find_source_techset(const Material& asset);
 	const native_techset* find_native_techset(const Material& asset, const target::Material& converted);
 	void finish(std::string& rows, std::string& region_rows);
 }

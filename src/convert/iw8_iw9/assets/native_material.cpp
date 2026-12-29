@@ -6,6 +6,7 @@
 #include <formats/shaders/dxil_rebind.hpp>
 #include <game.hpp>
 #include <io/game_files.hpp>
+#include <parallel.hpp>
 
 namespace zonetool::iw9
 {
@@ -161,7 +162,7 @@ namespace zonetool::iw8::converter::iw9::material
 			technique->pixelShader = shader;
 		}
 
-		void dump_techset(const native_donor& donor, const std::string& name, const std::map<std::size_t, std::string>& programs)
+		void dump_techset(const native_donor& donor, const std::string& name, const std::map<std::size_t, std::string>& programs, const bool decal)
 		{
 			utils::memory::allocator allocator;
 			const auto count = target::get_technique_count(donor.techset);
@@ -178,6 +179,9 @@ namespace zonetool::iw8::converter::iw9::material
 
 				const auto program = programs.find(i);
 				const auto spliced = program != programs.end();
+				const auto apply_decal = decal
+					&& (source->stateBits.depthStencilRasterizerBits & target::GFX_RASTERIZER_OFFSET_MASK) != target::GFX_RASTERIZER_OFFSET_SHADOW
+					&& (source->stateBits.blendBits & target::GFX_BLEND_NO_COLOR_WRITE) == 0;
 				const std::pair<target::XAssetType, const void*> stages[] =
 				{
 					{target::ASSET_TYPE_VERTEXSHADER, source->vertexShader},
@@ -194,14 +198,23 @@ namespace zonetool::iw8::converter::iw9::material
 					}
 				}
 
-				if (!spliced)
+				if (!spliced && !apply_decal)
 				{
 					continue;
 				}
 
 				auto* technique = copy_array(source, 1, allocator);
 				technique->name.value = hash_value(target::xhash(std::format("{}_t{}", name, i)));
-				dump_pixel_shader(source->pixelShader, std::format("{}_ps_{}", name, i), program->second, allocator, technique);
+				if (apply_decal)
+				{
+					technique->stateBits.depthStencilRasterizerBits =
+						(technique->stateBits.depthStencilRasterizerBits & ~static_cast<std::uint64_t>(target::GFX_RASTERIZER_OFFSET_MASK))
+						| target::GFX_RASTERIZER_OFFSET_DECAL;
+				}
+				if (spliced)
+				{
+					dump_pixel_shader(source->pixelShader, std::format("{}_ps_{}", name, i), program->second, allocator, technique);
+				}
 				const auto states = static_cast<std::size_t>(technique->pipelineStateInputLayoutCount) * technique->renderTargetFormatCount;
 				technique->pipelineStates = states ? allocator.allocate_array<target::Packed128>(states) : nullptr;
 				for (std::size_t state = 0; state < states; state++)
@@ -218,7 +231,17 @@ namespace zonetool::iw8::converter::iw9::material
 
 		std::map<std::size_t, std::string> splice_techniques(const material_shader& material, const native_donor& donor)
 		{
-			std::map<std::size_t, std::string> programs;
+			struct splice_job
+			{
+				std::size_t index;
+				const lighting_shader* lighting;
+				std::string program;
+			};
+
+			std::vector<splice_job> jobs;
+			std::unordered_map<const target::MaterialPixelShader*, std::size_t> shader_to_job;
+			std::vector<std::pair<std::size_t, std::size_t>> index_to_job;
+
 			for (std::size_t i = 0; i < target::get_technique_count(donor.techset); i++)
 			{
 				const auto* technique = donor.techset->maskedTechniques[i];
@@ -243,12 +266,49 @@ namespace zonetool::iw8::converter::iw9::material
 					throw std::runtime_error(lighting.error);
 				}
 
-				programs.emplace(i, splice_shader(material, *lighting.shader, donor.lighting_flags_row));
+				const auto [it, inserted] = shader_to_job.try_emplace(technique->pixelShader, jobs.size());
+				if (inserted)
+				{
+					jobs.push_back({i, &*lighting.shader, {}});
+				}
+				index_to_job.emplace_back(i, it->second);
 			}
 
-			if (programs.empty())
+			if (jobs.empty())
 			{
 				throw std::runtime_error("the donor has no lighting shader");
+			}
+
+			std::mutex err_mutex;
+			std::exception_ptr first_error;
+			zonetool::parallel::for_each(jobs.size(), 1, [&](const std::size_t begin, const std::size_t end)
+			{
+				for (std::size_t j = begin; j < end; j++)
+				{
+					try
+					{
+						jobs[j].program = splice_shader(material, *jobs[j].lighting, donor.lighting_flags_row);
+					}
+					catch (...)
+					{
+						std::lock_guard lock(err_mutex);
+						if (!first_error)
+						{
+							first_error = std::current_exception();
+						}
+					}
+				}
+			});
+
+			if (first_error)
+			{
+				std::rethrow_exception(first_error);
+			}
+
+			std::map<std::size_t, std::string> programs;
+			for (const auto& [index, job_idx] : index_to_job)
+			{
+				programs.emplace(index, jobs[job_idx].program);
 			}
 
 			return programs;
@@ -284,8 +344,8 @@ namespace zonetool::iw8::converter::iw9::material
 					try
 					{
 						const auto programs = splice_techniques(material, donor);
-						const auto name = std::format("iw8_iw9_{}", techset->name);
-						dump_techset(donor, name, programs);
+						const auto name = std::format("iw8_iw9_{}{}{}", techset->name, query.two_sided ? "_2s" : "", query.decal ? "_decal" : "");
+						dump_techset(donor, name, programs, query.decal);
 						for (const auto constant : material.dropped_constants)
 						{
 							ZONETOOL_WARNING("techset \"%s\": the light term of material constant %u is not converted", techset->name, static_cast<unsigned int>(constant));
@@ -342,7 +402,8 @@ namespace zonetool::iw8::converter::iw9::material
 			techset = loaded;
 		}
 
-		const auto [entry, added] = native_materials.try_emplace(techset->name);
+		const auto key = std::format("{}{}{}", techset->name, query.two_sided ? "_2s" : "", query.decal ? "_decal" : "");
+		const auto [entry, added] = native_materials.try_emplace(key);
 		if (added)
 		{
 			if (!library)
@@ -365,6 +426,7 @@ namespace zonetool::iw8::converter::iw9::material
 			ZONETOOL_INFO("%zu of %zu opaque techsets use native IW8 shaders", static_cast<std::size_t>(count), native_materials.size());
 		}
 
+		native_materials.clear();
 		library.reset();
 	}
 

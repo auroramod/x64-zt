@@ -114,6 +114,47 @@ namespace zonetool::iw8::converter::iw9::mapinfo
 			return {};
 		}
 
+		std::optional<map_row> find_fallback_row()
+		{
+			if (const auto row = find_row("mp_rust"))
+			{
+				return row;
+			}
+
+			const auto* table = static_cast<const StringTable*>(db_find_asset(ASSET_TYPE_STRINGTABLE, "mp/mapinfo.csv"));
+			if (table && table->rowCount > 0)
+			{
+				return map_row(*table, 0);
+			}
+
+			return {};
+		}
+
+		std::string resolve_loading_image(const std::string& map_name, const std::optional<map_row>& row, const bool is_fallback)
+		{
+			if (!is_fallback && row)
+			{
+				return row->text(loading_image_column);
+			}
+
+			const auto preferred = "image_" + map_name + "_loading";
+			if (db_find_asset(ASSET_TYPE_IMAGE, preferred))
+			{
+				return preferred;
+			}
+
+			if (row)
+			{
+				const auto* candidate = row->text(loading_image_column);
+				if (candidate && *candidate && db_find_asset(ASSET_TYPE_IMAGE, candidate))
+				{
+					return candidate;
+				}
+			}
+
+			return {};
+		}
+
 		void dump_texts(std::unordered_set<std::string>& names)
 		{
 			const auto dump_text = [&names](const LocalizeEntry* source)
@@ -163,8 +204,8 @@ namespace zonetool::iw8::converter::iw9::mapinfo
 		class bundle_builder
 		{
 		public:
-			bundle_builder(const map_row& row, const std::string& map_name)
-				: row_(row), map_name_(map_name)
+			bundle_builder(const std::optional<map_row>& row, const std::string& map_name, const std::string& loading_image, const bool is_fallback)
+				: row_(row), map_name_(map_name), loading_image_(loading_image), is_fallback_(is_fallback)
 			{
 			}
 
@@ -179,16 +220,33 @@ namespace zonetool::iw8::converter::iw9::mapinfo
 				switch (entry.value.type)
 				{
 				case target::SCRIPT_BUNDLE_VALUE_INT:
-					value = this->row_.integer(field.column);
+					value = this->row_ ? this->row_->integer(field.column) : 0;
 					break;
 				case target::SCRIPT_BUNDLE_VALUE_LOCALIZED:
-					value = this->add_text(field.text ? "MP_CHYRON/" + utils::string::to_upper(this->map_name_ + field.text) : this->row_.text(field.column));
+					value = this->add_text(field.text
+						? "MP_CHYRON/" + utils::string::to_upper(this->map_name_ + field.text)
+						: this->row_ ? this->row_->text(field.column) : "");
 					break;
 				case target::SCRIPT_BUNDLE_VALUE_STRING:
-					value = this->add_string(field.text ? field.text : this->row_.text(field.column));
+					if (field.text)
+					{
+						value = this->add_string(field.text);
+					}
+					else if (this->is_fallback_ && (field.column == 0 || field.column == 1))
+					{
+						value = this->add_string(this->map_name_);
+					}
+					else if (this->is_fallback_ && field.column == loading_image_column)
+					{
+						value = this->add_string(this->loading_image_);
+					}
+					else
+					{
+						value = this->add_string(this->row_ ? this->row_->text(field.column) : "");
+					}
 					break;
 				case target::SCRIPT_BUNDLE_VALUE_HASH:
-					value = static_cast<std::int64_t>(target::xhash_named(this->row_.text(loading_image_column)).value);
+					value = this->loading_image_.empty() ? 0 : static_cast<std::int64_t>(target::xhash_named(this->loading_image_).value);
 					break;
 				default:
 					break;
@@ -211,8 +269,10 @@ namespace zonetool::iw8::converter::iw9::mapinfo
 			}
 
 		private:
-			const map_row& row_;
+			std::optional<map_row> row_;
 			const std::string& map_name_;
+			const std::string& loading_image_;
+			bool is_fallback_;
 			std::string pool_ = std::string(1, '\0');
 			std::vector<target::ScriptBundleObjectEntry> entries_;
 			std::unordered_set<std::string> texts_;
@@ -241,36 +301,43 @@ namespace zonetool::iw8::converter::iw9::mapinfo
 		};
 	}
 
-	void dump(const std::string& map_name)
+	void dump(const std::string& map_name, const bool fallback)
 	{
-		const auto row = find_row(map_name);
-		if (!row)
+		const auto exact_row = find_row(map_name);
+		const auto is_fallback = !exact_row;
+		if (is_fallback && !fallback)
 		{
 			return;
 		}
 
-		bundle_builder bundle(*row, map_name);
+		const auto row = is_fallback ? find_fallback_row() : exact_row;
+
+		const auto loading_image_name = resolve_loading_image(map_name, row, is_fallback);
+		bundle_builder bundle(row, map_name, loading_image_name, is_fallback);
 		for (const auto& field : iw9_fields)
 		{
 			bundle.add(field);
 		}
 
 		target::GfxImage image{};
-		image.name = target::xhash_named(row->text(loading_image_column));
+		if (!loading_image_name.empty())
+		{
+			image.name = target::xhash_named(loading_image_name);
+		}
 
 		target::MapInfo result{};
 		result.name = target::xhash_named(map_name);
 		result.mapName = map_name.data();
-		result.displayName = row->text(1);
+		result.displayName = is_fallback || !row ? map_name.data() : row->text(1);
 		result.gameTypes = stock_game_types;
-		result.loadingImage = row->text(loading_image_column);
-		result.image = *result.loadingImage ? &image : nullptr;
-		for (auto i = 0; i < static_cast<int>(std::size(result.unknown40)); i++)
+		result.loadingImage = loading_image_name.data();
+		result.image = !loading_image_name.empty() ? &image : nullptr;
+		for (auto i = 0; row && i < static_cast<int>(std::size(result.unknown40)); i++)
 		{
 			result.unknown40[i] = row->number(36 + i);
 		}
 
-		for (auto i = 0; i < static_cast<int>(std::size(result.unknown54)); i++)
+		for (auto i = 0; row && i < static_cast<int>(std::size(result.unknown54)); i++)
 		{
 			result.unknown54[i] = row->integer(41 + i);
 		}
@@ -282,10 +349,13 @@ namespace zonetool::iw8::converter::iw9::mapinfo
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_MAPINFO), target::get_asset_name(target::ASSET_TYPE_MAPINFO, &result));
 		add_loading_asset(target::type_to_string(target::ASSET_TYPE_MAPINFO), target::get_asset_name(target::ASSET_TYPE_MAPINFO, &result));
 
-		if (auto* loading_image = static_cast<GfxImage*>(db_find_asset(ASSET_TYPE_IMAGE, result.loadingImage)))
+		if (!loading_image_name.empty())
 		{
-			gfximage::dump(loading_image);
-			add_loading_asset("image", target::xhash_name(image.name));
+			if (auto* loading_image = static_cast<GfxImage*>(db_find_asset(ASSET_TYPE_IMAGE, result.loadingImage)))
+			{
+				gfximage::dump(loading_image);
+				add_loading_asset("image", target::xhash_name(image.name));
+			}
 		}
 
 		dump_texts(bundle.texts());

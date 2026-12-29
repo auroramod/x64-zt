@@ -5,6 +5,7 @@
 
 #include <formats/images/image_compress.hpp>
 #include <formats/archives/xpak.hpp>
+#include <io/game_files.hpp>
 #include <jup/xpak.hpp>
 #include <utils/io.hpp>
 
@@ -69,14 +70,39 @@ namespace zonetool::jup::converter::t10::gfximage
 
 	namespace
 	{
+		std::mutex dumped_images_mutex;
 		std::unordered_set<std::uint64_t> dumped_images;
+		std::mutex written_xpak_mutex;
+		std::unordered_set<std::uint64_t> written_xpak_keys;
 
 		bool write_stream_part(const std::uint64_t key, const stream_reader& read)
 		{
-			const auto path = filesystem::get_dump_path() + zonetool::xpak::get_entry_name(key);
-			if (std::filesystem::exists(path))
 			{
+				std::lock_guard lock(written_xpak_mutex);
+				if (written_xpak_keys.contains(key))
+				{
+					return true;
+				}
+			}
+
+			const auto rel = zonetool::xpak::get_entry_name(key);
+			const auto path = filesystem::get_dump_path() + rel;
+			if (utils::io::file_exists(path))
+			{
+				std::lock_guard lock(written_xpak_mutex);
+				written_xpak_keys.emplace(key);
 				return true;
+			}
+
+			if (const auto& passthrough = game_files::get_passthrough_xpak_folder(); !passthrough.empty())
+			{
+				const auto src = passthrough / rel;
+				if (utils::io::file_exists(src.string()) && utils::io::hardlink_or_copy(src, path))
+				{
+					std::lock_guard lock(written_xpak_mutex);
+					written_xpak_keys.emplace(key);
+					return true;
+				}
 			}
 
 			const auto data = read(key);
@@ -85,11 +111,13 @@ namespace zonetool::jup::converter::t10::gfximage
 				return false;
 			}
 
-			if (!utils::io::write_file(path, *data))
+			if (!utils::io::write_file_bytes(path, data->data(), data->size()))
 			{
 				ZONETOOL_WARNING("Cannot write \"%s\"", path.data());
 			}
 
+			std::lock_guard lock(written_xpak_mutex);
+			written_xpak_keys.emplace(key);
 			return true;
 		}
 
@@ -203,7 +231,10 @@ namespace zonetool::jup::converter::t10::gfximage
 			image.streams = nullptr;
 			image.pixels.residentData = pixels.data();
 			target::gfx_image::dump(&image);
-			dumped_images.emplace(image.name.value);
+			{
+				std::lock_guard lock(dumped_images_mutex);
+				dumped_images.emplace(image.name.value);
+			}
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_IMAGE), target::get_asset_name(target::ASSET_TYPE_IMAGE, &image));
 		}
 	}
@@ -326,17 +357,28 @@ namespace zonetool::jup::converter::t10::gfximage
 		}
 
 		target::gfx_image::dump(&converted);
-		dumped_images.emplace(asset->name.value & 0x7FFFFFFFFFFFFFFFull);
+		{
+			std::lock_guard lock(dumped_images_mutex);
+			dumped_images.emplace(asset->name.value & 0x7FFFFFFFFFFFFFFFull);
+		}
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_IMAGE), target::get_asset_name(target::ASSET_TYPE_IMAGE, &converted));
 	}
 
 	bool is_dumped(const std::uint64_t name)
 	{
+		std::lock_guard lock(dumped_images_mutex);
 		return dumped_images.contains(name & 0x7FFFFFFFFFFFFFFFull);
 	}
 
 	void reset()
 	{
-		dumped_images.clear();
+		{
+			std::lock_guard lock(dumped_images_mutex);
+			dumped_images.clear();
+		}
+		{
+			std::lock_guard lock(written_xpak_mutex);
+			written_xpak_keys.clear();
+		}
 	}
 }

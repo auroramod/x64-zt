@@ -15,6 +15,8 @@
 #include <formats/images/image_compress.hpp>
 #include <formats/maps/umbra_tome.hpp>
 
+#include <DirectXPackedVector.h>
+
 namespace zonetool::iw8::converter::iw9
 {
 	namespace
@@ -2584,6 +2586,99 @@ namespace zonetool::iw8::converter::iw9
 			return sea_level;
 		}
 
+		unsigned char* build_fallback_probe(const GfxWorld* asset, const transient_zone_list& zones, utils::memory::allocator& allocator)
+		{
+			auto* probe = allocator.allocate<target::GfxWorldFallbackProbe>();
+			probe->unknown36[0] = 0x3C00;
+			probe->unknown36[1] = 0x3C00;
+
+			for (const auto* zone : zones)
+			{
+				const auto* grid = zone ? zone->gpuLightGrid.gpuLightGrid : nullptr;
+				if (!grid || !grid->probeCount || !grid->probes || !grid->probePositions)
+				{
+					continue;
+				}
+
+				const auto count = grid->probeCount;
+				auto lowest = grid->probePositions[0][2];
+				auto highest = lowest;
+				for (auto i = 1u; i < count; i++)
+				{
+					lowest = std::min(lowest, grid->probePositions[i][2]);
+					highest = std::max(highest, grid->probePositions[i][2]);
+				}
+
+				const auto sky_height = highest - (highest - lowest) * 0.05f;
+				std::array<double, 27> sum{};
+				auto sky_probes = 0u;
+				for (auto i = 0u; i < count; i++)
+				{
+					if (grid->probePositions[i][2] < sky_height)
+					{
+						continue;
+					}
+
+					const auto& source = grid->probes[i];
+					DirectX::PackedVector::XMFLOAT3PK packed(source.l0);
+					DirectX::XMFLOAT3 color;
+					DirectX::XMStoreFloat3(&color, DirectX::PackedVector::XMLoadFloat3PK(&packed));
+					const std::array<double, 3> l0 = {color.x, color.y, color.z};
+					for (auto channel = 0u; channel < 3; channel++)
+					{
+						sum[channel * 9] += l0[channel];
+						for (auto k = 0u; k < 8; k++)
+						{
+							sum[channel * 9 + 1 + k] += l0[channel] * (source.shRatios[channel][k] * 2.0 / 255.0 - 1.0);
+						}
+					}
+
+					sky_probes++;
+				}
+
+				if (sky_probes)
+				{
+					const auto band1 = std::sqrt(3.0);
+					const auto band2 = std::sqrt(15.0) / 2.0;
+					const std::array scales = {1.0, band1, band1, band1, band2, band2, std::sqrt(5.0), band2, band2};
+					for (auto channel = 0u; channel < 3; channel++)
+					{
+						for (auto i = 0u; i < scales.size(); i++)
+						{
+							probe->sh[channel][i] = DirectX::PackedVector::XMConvertFloatToHalf(
+								static_cast<float>(sum[channel * scales.size() + i] / sky_probes * scales[i]));
+						}
+					}
+
+					return reinterpret_cast<unsigned char*>(probe);
+				}
+			}
+
+			const auto& reflection = asset->draw.reflectionProbeData;
+			if (reflection.reflectionProbeSH && reflection.reflectionProbeCount > 0)
+			{
+				const auto count = reflection.reflectionProbeCount;
+				for (auto channel = 0u; channel < 3; channel++)
+				{
+					const auto& sh = reflection.reflectionProbeSH[(channel + 1) * count];
+					for (auto i = 0u; i < 9; i++)
+					{
+						probe->sh[channel][i] = DirectX::PackedVector::XMConvertFloatToHalf(sh.coeffs[i] * 0.282095f);
+					}
+				}
+			}
+			else
+			{
+				const auto neutral = DirectX::PackedVector::XMConvertFloatToHalf(0.282095f);
+				for (auto channel = 0u; channel < 3; channel++)
+				{
+					probe->sh[channel][0] = neutral;
+				}
+			}
+
+			return reinterpret_cast<unsigned char*>(probe);
+		}
+
 		target::GfxWorld* convert(const GfxWorld* asset, utils::memory::allocator& allocator)
 		{
 			const auto* com_world = static_cast<ComWorld*>(db_find_asset(ASSET_TYPE_COMWORLD, asset->name));
@@ -2602,7 +2697,7 @@ namespace zonetool::iw8::converter::iw9
 			convert_lights(asset, order, result, allocator);
 
 			result->unknown1990 = 1;
-			result->unknown1998 = copied_bytes(&asset->outdoorLookupMatrix[0][0], 16, allocator);
+			result->unknown1998 = build_fallback_probe(asset, zones, allocator);
 
 			convert_reflection_probes(asset, result, allocator);
 			convert_ies_profiles(asset, com_world, result, allocator);

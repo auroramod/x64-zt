@@ -293,20 +293,20 @@ namespace zonetool::t10::converter::sat::material
 
 		void add_routed_values(material_slots& values, const material_slots& source, const native_shaders::native_techset& techset)
 		{
-			const auto add = [](auto& slots, const auto& source_slots, const native_shaders::slot_map& route, const auto& convert_slot)
+			const auto add = [](auto& slots, const auto& source_slots, const native_shaders::slot_map& route)
 			{
 				for (const auto& [from, to] : route)
 				{
 					const auto value = source_slots.find(from);
-					if (convert_slot(from) != to && value != source_slots.end())
+					if (value != source_slots.end())
 					{
 						slots[to] = value->second;
 					}
 				}
 			};
 
-			add(values.textures, source.textures, techset.route.textures, convert_texture_slot);
-			add(values.constants, source.constants, techset.route.constants, convert_constant_slot);
+			add(values.textures, source.textures, techset.route.textures);
+			add(values.constants, source.constants, techset.route.constants);
 		}
 
 		template <typename Key, typename Value>
@@ -457,7 +457,7 @@ namespace zonetool::t10::converter::sat::material
 		auto result = convert(asset, nullptr, allocator);
 		if (asset->techniqueSet && result.bufferLayout)
 		{
-			const auto* native = techset_catalog::has_twin(*asset, result) ? nullptr : native_shaders::find_native_techset(*asset, result);
+			const auto* native = techset_catalog::has_twin(*asset) ? nullptr : native_shaders::find_native_techset(*asset, result);
 			if (native)
 			{
 				auto techset = techset_catalog::get_techset(native->donor);

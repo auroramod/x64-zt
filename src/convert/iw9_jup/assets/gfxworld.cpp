@@ -772,7 +772,7 @@ namespace zonetool::iw9::converter::jup::gfxworld
 		void convert_world_reflection_probes(const GfxWorldReflectionProbes& source, target::GfxWorldReflectionProbes& result,
 			utils::memory::allocator& allocator)
 		{
-			result.unknown0[0] = source.unknown0[0];
+			result.transientImages = source.unknown0[0] != 0;
 			result.unknown4 = source.unknown4;
 
 			if (source.unknown8 && source.unknown10)

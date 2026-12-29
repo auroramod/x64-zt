@@ -34,13 +34,17 @@ namespace zonetool::cli
 		return nullptr;
 	}
 
-	const converter* find_converter(const std::string_view source, const std::string_view target)
+	std::span<const converter* const> enabled_converters()
 	{
 #define CONVERTER_ENTRY(name) &convert::name::definition(),
 		static const std::vector<const converter*> converters{ZONETOOL_CONVERTERS(CONVERTER_ENTRY)};
 #undef CONVERTER_ENTRY
+		return converters;
+	}
 
-		for (const auto* converter : converters)
+	const converter* find_converter(const std::string_view source, const std::string_view target)
+	{
+		for (const auto* converter : enabled_converters())
 		{
 			if (converter->source == source && converter->target == target)
 			{

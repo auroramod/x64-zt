@@ -77,12 +77,24 @@ namespace zonetool::jup::converter::t10::material
 	{
 		dxil::code_slice code;
 		buffer_layout layout;
+		bool specular_occlusion;
+		bool sharpened_probes;
+		bool squared_decal_masks;
+	};
+
+	struct ambient_occlusion
+	{
+		const dxil::instruction* entry;
+		std::string value;
 	};
 
 	struct lighting_shader : surface_shader
 	{
 		dxil::code_slice prelude;
 		std::size_t position;
+		ambient_occlusion ambient;
+		std::vector<dxil::probe_gloss> probe_glosses;
+		dxil::decal_mask_term decal_masks;
 	};
 
 	struct slot_route

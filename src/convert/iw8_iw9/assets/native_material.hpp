@@ -12,6 +12,7 @@ namespace zonetool::iw8::converter::iw9::material
 		unsigned int material_type;
 		unsigned char camera_region;
 		bool two_sided;
+		bool decal;
 		int layer_count;
 	};
 

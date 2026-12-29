@@ -18,16 +18,26 @@ namespace zonetool::iw8::converter::iw9::gfximage
 {
 	namespace
 	{
+		std::mutex image_state_mutex;
 		std::unordered_set<std::string> dumped_images;
 		std::unordered_set<std::string> remapped_sky_images;
 		std::unordered_map<std::string, std::array<unsigned char, 4>> average_colors;
 		std::unordered_map<std::string, std::function<std::optional<std::string>()>> derived_pixels;
 		utils::memory::allocator derived_memory;
+		bool terrain_maps_cached = false;
+		std::unordered_set<std::string> terrain_combined_maps;
 
 		std::optional<std::string> read_pixels(const GfxImage* asset)
 		{
-			const auto derived = derived_pixels.find(asset->name);
-			return derived != derived_pixels.end() ? derived->second() : get_image_pixels(asset);
+			std::function<std::optional<std::string>()> fn;
+			{
+				std::lock_guard lock(image_state_mutex);
+				if (const auto derived = derived_pixels.find(asset->name); derived != derived_pixels.end())
+				{
+					fn = derived->second;
+				}
+			}
+			return fn ? fn() : get_image_pixels(asset);
 		}
 
 		std::optional<unsigned int> convert_map_type(const GfxImageFlags flags)
@@ -77,24 +87,36 @@ namespace zonetool::iw8::converter::iw9::gfximage
 
 		std::size_t get_max_image_size()
 		{
-			return std::stoull(utils::flags::get_flag("max_image_size").value_or("0"));
+			static const auto size = std::stoull(utils::flags::get_flag("max_image_size").value_or("0"));
+			return size;
 		}
 
 		bool is_terrain_combined_map(const GfxImage* asset)
 		{
-			auto found = false;
-			db_enum_assets(ASSET_TYPE_ST_TERRAIN, [&](void* header)
+			std::lock_guard lock(image_state_mutex);
+			if (!terrain_maps_cached)
 			{
-				const auto* terrain = static_cast<const StTerrain*>(header);
-				for (auto i = 0u; terrain && terrain->surfaces && i < terrain->surfaceCount; i++)
+				terrain_combined_maps.clear();
+				db_enum_assets(ASSET_TYPE_ST_TERRAIN, [&](void* header)
 				{
-					const auto& surface = terrain->surfaces[i];
-					found |= (surface.combinedAlbedoMap && !std::strcmp(surface.combinedAlbedoMap->name, asset->name))
-						|| (surface.combinedNogMap && !std::strcmp(surface.combinedNogMap->name, asset->name));
-				}
-			});
+					const auto* terrain = static_cast<const StTerrain*>(header);
+					for (auto i = 0u; terrain && terrain->surfaces && i < terrain->surfaceCount; i++)
+					{
+						const auto& surface = terrain->surfaces[i];
+						if (surface.combinedAlbedoMap && surface.combinedAlbedoMap->name)
+						{
+							terrain_combined_maps.emplace(surface.combinedAlbedoMap->name);
+						}
+						if (surface.combinedNogMap && surface.combinedNogMap->name)
+						{
+							terrain_combined_maps.emplace(surface.combinedNogMap->name);
+						}
+					}
+				});
+				terrain_maps_cached = true;
+			}
 
-			return found;
+			return asset && asset->name && terrain_combined_maps.contains(asset->name);
 		}
 
 		std::uint32_t get_first_level(const GfxImage* asset)
@@ -195,7 +217,7 @@ namespace zonetool::iw8::converter::iw9::gfximage
 
 				image.pixels = reinterpret_cast<std::uint8_t*>(const_cast<char*>(pixels.data())) + offset;
 				offset += (image.slicePitch + 15) & ~static_cast<std::size_t>(15);
-				if (image.width <= 1024 && image.height <= 1024)
+				if (image.width <= 64 && image.height <= 64)
 				{
 					break;
 				}
@@ -243,11 +265,14 @@ namespace zonetool::iw8::converter::iw9::gfximage
 				}
 			}
 
-			auto& average = average_colors[asset->name];
+			std::array<unsigned char, 4> avg{};
 			for (std::size_t channel = 0; channel < 4; channel++)
 			{
-				average[channel] = static_cast<unsigned char>(sums[channel] / (image.width * image.height));
+				avg[channel] = static_cast<unsigned char>(sums[channel] / (image.width * image.height));
 			}
+
+			std::lock_guard lock(image_state_mutex);
+			average_colors[asset->name] = avg;
 		}
 
 		constexpr unsigned char min_mean_occlusion = 48;
@@ -339,7 +364,7 @@ namespace zonetool::iw8::converter::iw9::gfximage
 						}
 					}
 
-					const auto compressed = image_compress::compress(rgba, DXGI_FORMAT_BC7_UNORM, DirectX::TEX_COMPRESS_DEFAULT);
+					const auto compressed = image_compress::compress(rgba, DXGI_FORMAT_BC7_UNORM, DirectX::TEX_COMPRESS_BC7_QUICK);
 					if (!compressed)
 					{
 						return {};
@@ -527,7 +552,12 @@ namespace zonetool::iw8::converter::iw9::gfximage
 
 			store_average_color(asset, *pixels);
 
-			auto first_level = derived_pixels.contains(asset->name) && has_one_color(asset, *pixels) ? get_smallest_level(asset) : get_first_level(asset);
+			bool is_derived = false;
+			{
+				std::lock_guard lock(image_state_mutex);
+				is_derived = derived_pixels.contains(asset->name);
+			}
+			auto first_level = is_derived && has_one_color(asset, *pixels) ? get_smallest_level(asset) : get_first_level(asset);
 			if (first_level)
 			{
 				if (auto trimmed = drop_levels(asset, *pixels, first_level))
@@ -580,6 +610,7 @@ namespace zonetool::iw8::converter::iw9::gfximage
 
 	std::optional<std::array<unsigned char, 4>> get_average_color(const GfxImage* asset)
 	{
+		std::lock_guard lock(image_state_mutex);
 		const auto average = average_colors.find(asset->name);
 		return average != average_colors.end() ? average->second : std::optional<std::array<unsigned char, 4>>{};
 	}
@@ -656,9 +687,12 @@ namespace zonetool::iw8::converter::iw9::gfximage
 
 	void dump(GfxImage* asset)
 	{
-		if (!dumped_images.emplace(asset->name).second)
 		{
-			return;
+			std::lock_guard lock(image_state_mutex);
+			if (!dumped_images.emplace(asset->name).second)
+			{
+				return;
+			}
 		}
 
 		utils::memory::allocator allocator;
@@ -675,12 +709,14 @@ namespace zonetool::iw8::converter::iw9::gfximage
 
 	void dump_octahedron_sky(GfxImage* asset)
 	{
-		if (!asset || !asset->name || !remapped_sky_images.emplace(asset->name).second)
 		{
-			return;
+			std::lock_guard lock(image_state_mutex);
+			if (!asset || !asset->name || !remapped_sky_images.emplace(asset->name).second)
+			{
+				return;
+			}
+			dumped_images.emplace(asset->name);
 		}
-
-		dumped_images.emplace(asset->name);
 		utils::memory::allocator allocator;
 		if (const auto converted = convert_internal(asset, allocator, true))
 		{
@@ -773,7 +809,7 @@ namespace zonetool::iw8::converter::iw9::gfximage
 				to_compress = &mip_chain;
 			}
 
-			const auto compressed = image_compress::compress(*to_compress, DXGI_FORMAT_BC7_UNORM, DirectX::TEX_COMPRESS_DEFAULT);
+			const auto compressed = image_compress::compress(*to_compress, DXGI_FORMAT_BC7_UNORM, DirectX::TEX_COMPRESS_BC7_QUICK);
 			if (!compressed)
 			{
 				return nullptr;
@@ -1003,7 +1039,7 @@ namespace zonetool::iw8::converter::iw9::gfximage
 				to_compress = &mip_chain;
 			}
 
-			const auto compressed = image_compress::compress(*to_compress, bc_format, DirectX::TEX_COMPRESS_DEFAULT);
+			const auto compressed = image_compress::compress(*to_compress, bc_format, DirectX::TEX_COMPRESS_BC7_QUICK);
 			if (!compressed)
 			{
 				return false;
@@ -1714,5 +1750,17 @@ namespace zonetool::iw8::converter::iw9::gfximage
 		asset->levelCount = 1;
 		asset->semantic = TS_FUNCTION;
 		return true;
+	}
+
+	void reset()
+	{
+		std::lock_guard lock(image_state_mutex);
+		dumped_images.clear();
+		remapped_sky_images.clear();
+		average_colors.clear();
+		derived_pixels.clear();
+		derived_memory.clear();
+		terrain_combined_maps.clear();
+		terrain_maps_cached = false;
 	}
 }

@@ -710,7 +710,7 @@ namespace zonetool::iw9::converter::jup::material
 				}
 
 				const auto target = std::ranges::find(this->lighting.inputs, name, &dxil::signature_element::name);
-				if (target == this->lighting.inputs.end() || !target->mask.contains("xyzw"[component]))
+				if (target == this->lighting.inputs.end() || component >= target->mask.size())
 				{
 					unsupported(std::format("the lighting shader has no input {}.{}", name, component));
 				}
@@ -860,9 +860,12 @@ namespace zonetool::iw9::converter::jup::material
 					return dxil::write_ambient_instruction(ambient, entry, replace);
 				}
 
-				if (!this->material.sharpened_probes && this->lighting.probe_gloss && this->lighting.probe_gloss->sharpened == &entry)
+				if (!this->material.sharpened_probes)
 				{
-					return dxil::write_probe_gloss(*this->lighting.probe_gloss, replace);
+					if (const auto* gloss = dxil::find_probe_gloss_at(this->lighting.probe_glosses, entry))
+					{
+						return dxil::write_probe_gloss(*gloss, replace);
+					}
 				}
 
 				const auto& decal_masks = this->lighting.decal_masks;
@@ -999,7 +1002,7 @@ namespace zonetool::iw9::converter::jup::material
 		shader.inputs = shader.function->read_signature("Input");
 		find_material_surface(shader);
 		shader.specular_occlusion = dxil::find_ambient_term(*shader.function).specular_only;
-		shader.sharpened_probes = dxil::find_probe_gloss(*shader.function).has_value();
+		shader.sharpened_probes = !dxil::find_probe_glosses(*shader.function).empty();
 		shader.squared_decal_masks = dxil::find_decal_mask_term(*shader.function).squared;
 
 		std::vector<std::string> roots;
@@ -1016,7 +1019,7 @@ namespace zonetool::iw9::converter::jup::material
 		shader.inputs = shader.function->read_signature("Input");
 		find_lighting_surface(shader);
 		shader.ambient = dxil::find_ambient_term(*shader.function);
-		shader.probe_gloss = dxil::find_probe_gloss(*shader.function);
+		shader.probe_glosses = dxil::find_probe_glosses(*shader.function);
 		shader.decal_masks = dxil::find_decal_mask_term(*shader.function);
 		const std::unordered_set<std::size_t> blocks(shader.prelude.blocks.begin(), shader.prelude.blocks.end());
 		shader.slots = read_slots(*shader.function, target_format, layout, [&](const instruction& entry)

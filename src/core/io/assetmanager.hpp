@@ -53,11 +53,18 @@ namespace zonetool
 		class dumper
 		{
 		private:
+			struct range_value
+			{
+				std::uintptr_t end;
+				std::uint32_t index;
+			};
+
 			filesystem::file file;
 			std::vector<std::uint8_t> out_buffer;
 			std::vector<dump_entry> dump_entries;
 			std::unordered_map<std::uintptr_t, std::uint32_t> exact_start_index;
-			std::vector<std::pair<std::uint32_t, dump_entry>> range_entries;
+			std::map<std::uintptr_t, range_value> range_map;
+			std::uintptr_t max_range_span = 0;
 
 			template <typename T>
 			bool get_entry_dumped(dump_entry entry, std::uint32_t* index, std::uint32_t* array_index)
@@ -75,19 +82,23 @@ namespace zonetool
 					}
 				}
 
-				for (const auto& [idx, r] : range_entries)
+				if (!range_map.empty())
 				{
-					if (idx >= best)
+					auto it = range_map.upper_bound(entry.start);
+					while (it != range_map.begin())
 					{
-						break;
-					}
+						--it;
+						if (entry.start - it->first > max_range_span)
+						{
+							break;
+						}
 
-					if (r.start <= entry.start && r.end >= entry.end
-						&& (entry.start - r.start) % sizeof(T) == 0)
-					{
-						best = idx;
-						best_array_index = static_cast<std::uint32_t>((entry.start - r.start) / sizeof(T));
-						break;
+						if (it->second.index < best && it->second.end >= entry.end
+							&& (entry.start - it->first) % sizeof(T) == 0)
+						{
+							best = it->second.index;
+							best_array_index = static_cast<std::uint32_t>((entry.start - it->first) / sizeof(T));
+						}
 					}
 				}
 
@@ -110,7 +121,16 @@ namespace zonetool
 				exact_start_index.emplace(entry.start, idx);
 				if (entry.end > entry.start)
 				{
-					range_entries.emplace_back(idx, entry);
+					const auto span = entry.end - entry.start;
+					if (span > max_range_span)
+					{
+						max_range_span = span;
+					}
+					auto [it, inserted] = range_map.emplace(entry.start, range_value{entry.end, idx});
+					if (!inserted && entry.end > it->second.end)
+					{
+						it->second = {entry.end, idx};
+					}
 				}
 			}
 
@@ -219,7 +239,8 @@ namespace zonetool
 				}
 				dump_entries.clear();
 				exact_start_index.clear();
-				range_entries.clear();
+				range_map.clear();
+				max_range_span = 0;
 			}
 
 			bool is_open()
@@ -256,7 +277,8 @@ namespace zonetool
 				out_buffer.clear();
 				dump_entries.clear();
 				exact_start_index.clear();
-				range_entries.clear();
+				range_map.clear();
+				max_range_span = 0;
 			}
 
 			void dump_char(std::int8_t c)

@@ -2,6 +2,7 @@
 #include "xpak.hpp"
 #include "structs.hpp"
 
+#include <shared_mutex>
 #include <io/game_files.hpp>
 #include <log.hpp>
 #include <xfile/oodle.hpp>
@@ -50,10 +51,28 @@ namespace zonetool::iw8::xpak
 			return index;
 		}
 
-		const std::unordered_map<std::uint64_t, entry_location>& get_index()
+		std::shared_ptr<const std::unordered_map<std::uint64_t, entry_location>> get_index()
 		{
-			static const auto index = load_index();
-			return index;
+			static std::shared_mutex mutex;
+			static std::uint64_t cached_gen = 0;
+			static std::shared_ptr<const std::unordered_map<std::uint64_t, entry_location>> cached;
+
+			const auto gen = game_files::source_generation();
+			{
+				std::shared_lock lock(mutex);
+				if (cached && cached_gen == gen)
+				{
+					return cached;
+				}
+			}
+
+			std::unique_lock lock(mutex);
+			if (!cached || cached_gen != gen)
+			{
+				cached = std::make_shared<std::unordered_map<std::uint64_t, entry_location>>(load_index());
+				cached_gen = gen;
+			}
+			return cached;
 		}
 
 		void decompress_blocks(const std::string& data, std::string& output)
@@ -109,9 +128,9 @@ namespace zonetool::iw8::xpak
 
 	std::optional<std::string> read(const std::uint64_t key, const std::size_t size)
 	{
-		const auto& index = get_index();
-		const auto location = index.find(key);
-		if (location == index.end())
+		const auto index = get_index();
+		const auto location = index->find(key);
+		if (location == index->end())
 		{
 			return {};
 		}

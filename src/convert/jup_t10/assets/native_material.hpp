@@ -1,6 +1,7 @@
 #pragma once
 
 #include "material_splice.hpp"
+#include <io/game_files.hpp>
 
 namespace zonetool::jup::converter::t10::material
 {
@@ -29,6 +30,7 @@ namespace zonetool::jup::converter::t10::material
 
 	struct donor_library
 	{
+		std::unique_ptr<game_files::source> t10_files;
 		std::vector<t10_zone> zones;
 		std::unordered_map<std::uint64_t, donor_techset> techsets;
 	};

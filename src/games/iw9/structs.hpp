@@ -12587,6 +12587,13 @@ namespace zonetool::iw9
 	}; assert_sizeof(GfxWorldUnknown5E50, 0x100);
 	assert_offsetof(GfxWorldUnknown5E50, unknown8, 0x8);
 
+	struct GfxWorldFallbackProbe
+	{
+		unsigned short sh[3][9];
+		unsigned short unknown36[2];
+		unsigned short unknown3A[3];
+	}; assert_sizeof(GfxWorldFallbackProbe, 0x40);
+
 	struct GfxWorld
 	{
 		XHash name;

@@ -85,12 +85,18 @@ namespace zonetool::t10::converter::sat::native_shaders
 		surface_values surface;
 		std::size_t position;
 		buffer_slots slots;
+		bool coat; // lights a second surface with its own layers
 	};
 
 	struct material_shader : surface_shader
 	{
 		dxil::code_slice code;
 		buffer_layout layout;
+		bool specular_occlusion;
+		bool sharpened_probes;
+		bool squared_decal_masks;
+		bool unlit;
+		std::array<std::string, 4> output; // unlit color
 	};
 
 	struct shared_resource
@@ -103,10 +109,19 @@ namespace zonetool::t10::converter::sat::native_shaders
 	using resource_key = std::tuple<dxil::resource_class, int, int, int>; // kind, space, register
 	using shared_resources = std::map<resource_key, shared_resource>;
 
+	struct ambient_visibility
+	{
+		std::size_t block;
+		dxil::value_map unoccluded; // value, value without material occlusion
+	};
+
 	struct lighting_shader : surface_shader
 	{
 		dxil::code_slice prelude;
 		shared_resources shared;
+		dxil::decal_mask_term decal_masks;
+		ambient_visibility ambient;
+		std::vector<dxil::probe_gloss> probe_glosses;
 	};
 
 	struct slot_route
@@ -120,7 +135,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 
 	buffer_layout make_source_layout(const MaterialBufferLayout& source);
 	buffer_layout make_target_layout(const std::array<unsigned int, 8>& masks, unsigned int layer_count);
-	material_shader read_material_shader(std::string_view container, const buffer_layout& layout);
+	material_shader read_material_shader(std::string_view container, const buffer_layout& layout, bool blended);
 	lighting_shader read_lighting_shader(std::string_view container, const buffer_layout& layout);
 	buffer_slots read_buffer_slots(std::string_view container, const buffer_layout& layout);
 	std::optional<std::size_t> get_splice_cost(const material_shader& material, const lighting_shader& lighting);

@@ -988,9 +988,9 @@ namespace zonetool::iw8::converter::iw9::material
 					return dxil::write_ambient_instruction(this->lighting.ambient, entry, replace);
 				}
 
-				if (this->lighting.probe_gloss && this->lighting.probe_gloss->sharpened == &entry)
+				if (const auto* gloss = dxil::find_probe_gloss_at(this->lighting.probe_glosses, entry))
 				{
-					return dxil::write_probe_gloss(*this->lighting.probe_gloss, replace);
+					return dxil::write_probe_gloss(*gloss, replace);
 				}
 
 				auto text = dxil::replace_values(entry.body, replace);
@@ -1496,7 +1496,7 @@ namespace zonetool::iw8::converter::iw9::material
 		find_lighting_resources(shader);
 		find_lighting_roles(shader);
 		shader.ambient = dxil::find_ambient_term(*shader.function);
-		shader.probe_gloss = dxil::find_probe_gloss(*shader.function);
+		shader.probe_glosses = dxil::find_probe_glosses(*shader.function);
 		return shader;
 	}
 

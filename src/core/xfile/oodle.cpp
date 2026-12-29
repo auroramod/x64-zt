@@ -1,6 +1,9 @@
 #include <std_include.hpp>
 #include "oodle.hpp"
 
+#include <utils/flags.hpp>
+#include <utils/string.hpp>
+
 namespace zonetool::xfile::oodle
 {
 	namespace
@@ -21,8 +24,37 @@ namespace zonetool::xfile::oodle
 
 		enum compression_level
 		{
+			compression_level_super_fast = 1,
+			compression_level_very_fast = 2,
+			compression_level_fast = 3,
+			compression_level_normal = 4,
 			compression_level_optimal = 5,
 		};
+
+		int resolve_compression_level()
+		{
+			if (const auto level = utils::flags::get_flag("compression"))
+			{
+				const auto lower = utils::string::to_lower(*level);
+				if (lower == "superfast" || lower == "1") return compression_level_super_fast;
+				if (lower == "veryfast" || lower == "2") return compression_level_very_fast;
+				if (lower == "fast" || lower == "3") return compression_level_fast;
+				if (lower == "normal" || lower == "4") return compression_level_normal;
+				if (lower == "optimal" || lower == "5") return compression_level_optimal;
+			}
+
+			if (utils::flags::has_flag("fast"))
+			{
+				return compression_level_super_fast;
+			}
+
+			if (utils::flags::has_flag("optimal"))
+			{
+				return compression_level_optimal;
+			}
+
+			return compression_level_fast;
+		}
 
 		decompress_function decompress_ = nullptr;
 		compress_function compress_ = nullptr;
@@ -82,9 +114,10 @@ namespace zonetool::xfile::oodle
 			throw std::runtime_error("the Oodle library is not loaded");
 		}
 
+		const auto level = resolve_compression_level();
 		std::string destination(source.size() + 0x1000, '\0');
 		const auto size = compress_(compressor_kraken, source.data(), static_cast<std::intptr_t>(source.size()), destination.data(),
-			compression_level_optimal, nullptr, nullptr, nullptr, nullptr, 0);
+			level, nullptr, nullptr, nullptr, nullptr, 0);
 		if (size <= 0)
 		{
 			throw std::runtime_error("oodle compression failed");

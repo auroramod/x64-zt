@@ -2,11 +2,13 @@
 #include "xpak.hpp"
 #include "structs.hpp"
 
+#include <shared_mutex>
 #include <formats/archives/xpak.hpp>
 #include <io/filesystem.hpp>
 #include <io/game_files.hpp>
 #include <io/output_cache.hpp>
 #include <log.hpp>
+#include <utils/flags.hpp>
 #include <utils/io.hpp>
 #include <xfile/oodle.hpp>
 
@@ -74,10 +76,28 @@ namespace zonetool::jup::xpak
 			return index;
 		}
 
-		const entry_index& get_index()
+		std::shared_ptr<const entry_index> get_index()
 		{
-			static const auto index = load_index();
-			return index;
+			static std::shared_mutex mutex;
+			static std::uint64_t cached_gen = 0;
+			static std::shared_ptr<const entry_index> cached;
+
+			const auto gen = game_files::source_generation();
+			{
+				std::shared_lock lock(mutex);
+				if (cached && cached_gen == gen)
+				{
+					return cached;
+				}
+			}
+
+			std::unique_lock lock(mutex);
+			if (!cached || cached_gen != gen)
+			{
+				cached = std::make_shared<entry_index>(load_index());
+				cached_gen = gen;
+			}
+			return cached;
 		}
 
 		constexpr std::size_t record_chunk_size = 0x100000;
@@ -182,7 +202,17 @@ namespace zonetool::jup::xpak
 
 	std::optional<std::string> read(const std::uint64_t key)
 	{
-		const auto [begin, end] = get_index().equal_range(key);
+		if (const auto& passthrough = game_files::get_passthrough_xpak_folder(); !passthrough.empty())
+		{
+			std::string raw;
+			if (utils::io::read_file((passthrough / zonetool::xpak::get_entry_name(key)).string(), &raw))
+			{
+				return raw;
+			}
+		}
+
+		const auto index = get_index();
+		const auto [begin, end] = index->equal_range(key);
 		for (auto location = begin; location != end; ++location)
 		{
 			const auto& entry = location->second;
@@ -225,7 +255,7 @@ namespace zonetool::jup::xpak
 	void write_build_entries(const std::string& zone_name)
 	{
 		auto& entries = get_build_entries();
-		if (!entries.empty())
+		if (!entries.empty() && !utils::flags::has_flag("skip_xpak_pack"))
 		{
 			std::vector<std::uint64_t> keys;
 			for (const auto& [key, path] : entries)

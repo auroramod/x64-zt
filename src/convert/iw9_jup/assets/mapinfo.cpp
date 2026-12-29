@@ -234,4 +234,63 @@ namespace zonetool::iw9::converter::jup::mapinfo
 			}
 		}
 	}
+
+	void dump_fallback(const std::string& map_name)
+	{
+		utils::memory::allocator allocator;
+		const auto loading_image_name = "image_" + map_name + "_loading";
+		const auto has_loading_image = db_find_asset(ASSET_TYPE_IMAGE, loading_image_name) != nullptr;
+
+		MapInfo source{};
+		source.name = xhash_named(map_name);
+		source.mapName = map_name.data();
+		source.displayName = map_name.data();
+		source.gameTypes = stock_game_types;
+		source.loadingImage = has_loading_image ? loading_image_name.data() : "";
+
+		GfxImage source_image{};
+		if (has_loading_image)
+		{
+			source_image.name = xhash_named(loading_image_name);
+			source.image = &source_image;
+		}
+
+		auto* result = allocator.allocate<target::MapInfo>();
+		result->name.value = source.name.value;
+		result->mapName = map_name.data();
+		result->displayName = map_name.data();
+		result->gameTypes = stock_game_types;
+		result->loadingImage = source.loadingImage;
+		if (source.image)
+		{
+			result->image = allocator.allocate<target::GfxImage>();
+			result->image->name.value = source.image->name.value;
+		}
+
+		result->unknown68 = 0xC8;
+		constexpr auto count = std::size(jup_fields);
+		result->data.count = static_cast<unsigned int>(count);
+		result->data.keys = allocator.allocate_array<std::uint64_t>(count);
+		result->data.unknown10 = allocator.allocate_array<std::uint64_t>(count);
+		result->data.values = allocator.allocate_array<target::ScriptBundleValue>(count);
+		for (auto i = 0u; i < count; i++)
+		{
+			result->data.keys[i] = jup_fields[i].key;
+			result->data.unknown10[i] = jup_fields[i].key_1;
+			convert_value(source, jup_fields[i], result->data.values[i], allocator);
+			if (jup_fields[i].key == map_info_image && result->image)
+			{
+				const auto hash = result->image->name.value;
+				std::memcpy(result->data.values[i].data.raw, &hash, sizeof(hash));
+			}
+		}
+
+		target::map_info::dump(result);
+		add_csv_row(target::type_to_string(target::ASSET_TYPE_MAPINFO), target::get_asset_name(target::ASSET_TYPE_MAPINFO, result));
+		add_loading_asset(target::type_to_string(target::ASSET_TYPE_MAPINFO), target::get_asset_name(target::ASSET_TYPE_MAPINFO, result));
+		if (result->image)
+		{
+			add_loading_asset(target::type_to_string(target::ASSET_TYPE_IMAGE), target::asset_name_string(result->image->name));
+		}
+	}
 }

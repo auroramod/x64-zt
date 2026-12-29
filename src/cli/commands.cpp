@@ -45,7 +45,10 @@ namespace zonetool::cli
 			option{"-copy_to <folder>", "copies .ff, .pak, _soundfile.pak, .xpak and .xsub to folder"},
 			option{"-more_memory", "doubles zone memory limit"},
 			option{"-keep_mp_traverse_nodes", "keeps invalid mp traverse nodes in aipaths (h2)"},
-			option{"-uncompressed", "writes zone without compression (iw8)"},
+			option{"-uncompressed", "writes zone without compression (iw8/iw9/jup/t10)"},
+			option{"-compression <level>", "Oodle level: superfast, veryfast, fast (default), normal, optimal"},
+			option{"-fast", "uses SuperFast Oodle compression (fastest builds)"},
+			option{"-optimal", "uses Optimal1 Oodle compression (smallest .ff, slower)"},
 		};
 	}
 
@@ -56,9 +59,10 @@ namespace zonetool::cli
 			option{"-game <name>", "source game"},
 			option{"-path <folder>", "source game folder"},
 			option{"-target_path <folder>", "target game folder"},
-			option{"-cache_path <folder>", "cache folder (overrides %LOCALAPPDATA%/zonetool)"},
+			option{"-cache_path <folder>", "cache folder (overrides %LOCALAPPDATA%/zonetool; also used for chain scratch)"},
 			option{"-no_cache", "ignores cache and writes all files"},
-			option{"-quiet", "suppresses info logs (warnings and errors still print)"},
+			option{"-no_ram_chain", "disables in-RAM intermediate zones during multi-hop chain ports"},
+			option{"-quiet", "suppresses info logs and progress bar (warnings and errors still print)"},
 			option{"-threads <n>", "limit worker threads"},
 		};
 
@@ -70,7 +74,7 @@ namespace zonetool::cli
 		static const std::array list
 		{
 			command{"inspect", "inspect <zone> | inspect --all", "Shows the fastfile header and container data", inspect},
-			command{"dumpzone", "dumpzone <zone> [--target <game>]", "Writes assets of a zone to dump/<zone>/", dump_zone, dump_options},
+			command{"dumpzone", "dumpzone <zone> [--target <game>]", "Writes assets of a zone to dump/<zone>/ (supports multi-hop chains e.g. iw7 -> t10)", dump_zone, dump_options},
 			command{"dumpmap", "dumpmap <map> [--target <game>] [--skip-common]", "Writes map zones to dump/<map>/ (h1, h2, iw6, s1, iw3/iw4/iw5 -> h1)",
 				dump_map, dump_options},
 			command{"dumpasset", "dumpasset <type> <name|*> <zone> [--target <game>]", "Writes one asset (* = all of the type) to dump/assets/",

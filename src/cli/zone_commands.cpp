@@ -195,6 +195,15 @@ namespace zonetool::cli
 			return;
 		}
 
+		if (!target->empty() && *target != settings.game->name && !find_converter(settings.game->name, *target))
+		{
+			if (const auto chain = find_chain_route(settings.game->name, *target))
+			{
+				dump_chain(settings, *chain, args.front(), *path);
+				return;
+			}
+		}
+
 		const auto converter = select_converter(settings, *target);
 		if (!converter)
 		{

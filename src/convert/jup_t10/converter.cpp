@@ -13,7 +13,9 @@ namespace zonetool::jup::converter::t10
 {
 	namespace
 	{
+		std::mutex csv_mutex;
 		std::vector<std::string> csv_rows;
+		std::unordered_set<std::string> csv_row_set;
 		std::vector<std::pair<std::string, std::string>> server_assets;
 		std::vector<std::string> loading_rows;
 		std::filesystem::path target_folder;
@@ -124,7 +126,8 @@ namespace zonetool::jup::converter::t10
 	void add_csv_row(const std::string_view type, const std::string_view name)
 	{
 		auto row = std::format("{},{}", type, name);
-		if (std::ranges::find(csv_rows, row) == csv_rows.end())
+		std::lock_guard lock(csv_mutex);
+		if (csv_row_set.emplace(row).second)
 		{
 			csv_rows.emplace_back(std::move(row));
 		}
@@ -132,7 +135,8 @@ namespace zonetool::jup::converter::t10
 
 	bool has_csv_row(const std::string_view type, const std::string_view name)
 	{
-		return std::ranges::find(csv_rows, std::format("{},{}", type, name)) != csv_rows.end();
+		std::lock_guard lock(csv_mutex);
+		return csv_row_set.contains(std::format("{},{}", type, name));
 	}
 
 	void visit_common_assets(const XAssetType type, const std::function<bool()>& is_done, const std::function<void(void*)>& visit)
@@ -176,7 +180,7 @@ namespace zonetool::jup::converter::t10
 			return;
 		}
 
-		std::string text;
+		auto text = std::format("{},{}\n", zonetool::t10::type_to_string(zonetool::t10::ASSET_TYPE_KEY_VALUE_PAIRS), keyvaluepairs::dump_zone("srv_" + zone_name));
 		for (const auto& [type, name] : server_assets)
 		{
 			if (const auto rename = std::format("rename,{},{}\n", name, zone_name); !text.contains(rename))
@@ -191,6 +195,16 @@ namespace zonetool::jup::converter::t10
 		server_assets.clear();
 	}
 
+	void write_companion_csvs(const std::string& zone_name)
+	{
+		for (const auto& companion : {"ww_" + zone_name, "eng_" + zone_name, "ens_" + zone_name,
+			"ww_load_" + zone_name, "eng_load_" + zone_name, "ens_load_" + zone_name, "techsets_load_" + zone_name})
+		{
+			const auto kvp = keyvaluepairs::dump_zone(companion);
+			write_text(companion + ".csv", std::format("{},{}\n", zonetool::t10::type_to_string(zonetool::t10::ASSET_TYPE_KEY_VALUE_PAIRS), kvp));
+		}
+	}
+
 	void add_loading_asset(const std::string_view type, const std::string_view name)
 	{
 		loading_rows.emplace_back(std::format("{},{}", type, name));
@@ -198,6 +212,7 @@ namespace zonetool::jup::converter::t10
 
 	void write_loading_csv(const std::string& zone_name)
 	{
+		std::lock_guard lock(csv_mutex);
 		if (loading_rows.empty())
 		{
 			return;
@@ -206,8 +221,9 @@ namespace zonetool::jup::converter::t10
 		std::string text;
 		for (const auto& row : loading_rows)
 		{
-			if (std::erase(csv_rows, row))
+			if (csv_row_set.erase(row))
 			{
+				std::erase(csv_rows, row);
 				text += row + "\n";
 			}
 		}
@@ -218,6 +234,7 @@ namespace zonetool::jup::converter::t10
 
 	void write_csv(const std::string& zone_name)
 	{
+		std::lock_guard lock(csv_mutex);
 		if (csv_rows.empty())
 		{
 			return;
@@ -235,6 +252,7 @@ namespace zonetool::jup::converter::t10
 		});
 
 		std::string text;
+		text.reserve(csv_rows.size() * 48);
 		for (const auto& row : csv_rows)
 		{
 			text += row + "\n";
@@ -242,6 +260,7 @@ namespace zonetool::jup::converter::t10
 
 		write_text(zone_name + ".csv", text);
 		csv_rows.clear();
+		csv_row_set.clear();
 	}
 }
 
@@ -250,6 +269,7 @@ namespace zonetool::convert::jup_t10
 	namespace
 	{
 		std::map<std::int32_t, std::size_t> skipped_types;
+		bool dumped_world = false;
 
 		template <typename S>
 		S* header_as(void* header)
@@ -368,6 +388,7 @@ namespace zonetool::convert::jup_t10
 				break;
 			case source::ASSET_TYPE_GFXWORLD:
 				target::gfxworld::dump(header_as<source::GfxWorld>(header));
+				dumped_world = true;
 				break;
 			case source::ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE:
 				target::gfxworld::dump(header_as<source::GfxWorldTransientZone>(header));
@@ -427,7 +448,7 @@ namespace zonetool::convert::jup_t10
 			zonetool::jup::converter::t10::xmodel::dump_requested_models();
 			zonetool::jup::converter::t10::physics::dump_missing_jup_collision();
 			zonetool::jup::converter::t10::material::dump_missing_jup_materials();
-			zonetool::jup::converter::t10::mapinfo::dump(zone_name);
+			zonetool::jup::converter::t10::mapinfo::dump(zone_name, dumped_world);
 			zonetool::jup::converter::t10::hwconfig::dump_missing_map_config(zone_name);
 			zonetool::jup::converter::t10::material::dump_missing_jup_images();
 			zonetool::jup::converter::t10::material::dump_minimap_alias(zone_name);
@@ -436,17 +457,29 @@ namespace zonetool::convert::jup_t10
 			zonetool::jup::converter::t10::gfximage::reset();
 			zonetool::jup::converter::t10::write_server_csv(zone_name);
 			zonetool::jup::converter::t10::write_loading_csv(zone_name);
+			if (dumped_world)
+			{
+				zonetool::jup::converter::t10::write_companion_csvs(zone_name);
+				dumped_world = false;
+			}
+
 			zonetool::jup::converter::t10::write_csv(zone_name);
 		}
 
 		std::vector<std::string> required_zones(const std::string& zone_name)
 		{
-			if (zone_name.starts_with("techsets_"))
+			if (zone_name.starts_with("techsets_") || zone_name.starts_with("load_"))
 			{
 				return {};
 			}
 
-			return {"techsets_" + zone_name, "jp_" + zone_name, "ww_" + zone_name, "eng_" + zone_name};
+			std::vector<std::string> zones{"techsets_" + zone_name, "jp_" + zone_name, "ww_" + zone_name, "eng_" + zone_name};
+			if (game_files::find_zone("load_" + zone_name))
+			{
+				zones.emplace_back("load_" + zone_name);
+			}
+
+			return zones;
 		}
 	}
 

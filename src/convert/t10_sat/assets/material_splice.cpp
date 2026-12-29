@@ -345,10 +345,47 @@ namespace zonetool::t10::converter::sat::native_shaders
 
 			if (!surface[*field].empty())
 			{
-				unsupported("two surface fields have the same use");
+				unsupported(std::format("two surface values have the use of field {}", static_cast<int>(*field)));
 			}
 
 			surface[*field] = value;
+		}
+
+		bool is_metal_color(const function_text& function, const std::string& value, const std::size_t block) // specular color of a metal
+		{
+			dxil::value_set visited;
+			std::vector pending{value};
+			while (!pending.empty())
+			{
+				const auto current = pending.back();
+				pending.pop_back();
+				if (!visited.emplace(current).second)
+				{
+					continue;
+				}
+
+				for (const auto* user : dxil::find_users(function, current))
+				{
+					if (user->block < block)
+					{
+						continue;
+					}
+
+					if (user->operation == "phi")
+					{
+						pending.emplace_back(user->result);
+						continue;
+					}
+
+					const auto* factor = user->operation == "fmul" ? function.find(std::string(user->argument(0))) : nullptr;
+					if (factor && factor->operation == "fmul" && factor->argument(1) == "0x3FF1C71C80000000")
+					{
+						return true;
+					}
+				}
+			}
+
+			return false;
 		}
 
 		std::size_t find_metal(const function_text& function, const std::vector<const instruction*>& merge)
@@ -395,9 +432,38 @@ namespace zonetool::t10::converter::sat::native_shaders
 			});
 		}
 
-		std::optional<std::vector<const instruction*>> find_merge(const function_text& function, const shader_game game)
+		std::vector<const instruction*> find_block_merge(const function_text& function, const dxil::basic_block& block)
 		{
 			constexpr auto minimum_values = 11;
+			std::vector<const instruction*> merge;
+			for (const auto& entry : block.instructions)
+			{
+				if (entry.body.starts_with("phi float "))
+				{
+					merge.emplace_back(&entry);
+				}
+			}
+
+			return merge.size() >= minimum_values && !is_forwarded(function, merge) && find_metal(function, merge) < merge.size() ? merge : std::vector<const instruction*>{};
+		}
+
+		std::vector<const instruction*> find_base_merge(const function_text& function, const std::vector<const instruction*>& coat) // surface below a coat with its own layers
+		{
+			const auto coat_values = dxil::collect_values(function, {coat[find_metal(function, coat)]->result});
+			for (std::size_t i = 0; i < coat.front()->block; i++)
+			{
+				const auto merge = find_block_merge(function, function.blocks[i]);
+				if (!merge.empty() && !is_reachable(function, i, i))
+				{
+					return coat_values.contains(merge[find_metal(function, merge)]->result) ? std::vector<const instruction*>{} : merge;
+				}
+			}
+
+			return {};
+		}
+
+		std::optional<std::vector<const instruction*>> find_merge(const function_text& function, const shader_game game, bool& coat)
+		{
 			std::size_t last_layer_block{};
 			for (const auto& [entry, address] : find_addresses(function, game))
 			{
@@ -406,19 +472,15 @@ namespace zonetool::t10::converter::sat::native_shaders
 
 			for (const auto& block : function.blocks | std::views::drop(last_layer_block))
 			{
-				std::vector<const instruction*> merge;
-				for (const auto& entry : block.instructions)
+				const auto merge = find_block_merge(function, block);
+				if (merge.empty() || is_reachable(function, merge.front()->block, last_layer_block))
 				{
-					if (entry.body.starts_with("phi float "))
-					{
-						merge.emplace_back(&entry);
-					}
+					continue;
 				}
 
-				if (merge.size() >= minimum_values && !is_forwarded(function, merge) && !is_reachable(function, merge.front()->block, last_layer_block) && find_metal(function, merge) < merge.size())
-				{
-					return merge;
-				}
+				const auto base = find_base_merge(function, merge);
+				coat = !base.empty();
+				return coat ? base : merge;
 			}
 
 			return {};
@@ -589,7 +651,8 @@ namespace zonetool::t10::converter::sat::native_shaders
 					{
 						set_field(surface, surface_gloss, operand);
 					}
-					else if (uses.starts("binary.f32(36,1.000000e+00,X") || uses.starts("fadd(X,-1.000000e+00"))
+					else if (uses.starts("binary.f32(36,1.000000e+00,X") || uses.starts("fadd(X,-1.000000e+00")
+						|| (uses.starts("fsub(1.000000e+00,X") && !uses.starts("fmul(_,X")))
 					{
 						set_field(surface, surface_occlusion, operand);
 					}
@@ -635,7 +698,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 			for (std::size_t i = 2; i < metal; i += 3)
 			{
 				const auto uses = get_uses(i);
-				const auto field = find_color_field(uses);
+				const auto field = is_metal_color(function, merge[i]->result, block) ? std::optional(surface_red) : find_color_field(uses);
 				if (field == surface_sheen_red)
 				{
 					sheens.emplace_back(uses.count(), i);
@@ -667,6 +730,11 @@ namespace zonetool::t10::converter::sat::native_shaders
 				if (game == shader_game::t10 && field == surface_sheen_scale)
 				{
 					field = surface_unknown28;
+				}
+
+				if (!field && i == metal + 1)
+				{
+					field = surface_coverage;
 				}
 
 				if (merge[i - 1]->result == surface[surface_gloss])
@@ -811,13 +879,18 @@ namespace zonetool::t10::converter::sat::native_shaders
 			}
 		}
 
-		bool is_slice_store(const function_text& function, const dxil::code_slice& slice, const instruction& entry)
+		bool is_slice_store(const function_text& function, const dxil::code_slice& slice, const instruction& entry, const bool discards = false)
 		{
+			if (discards && entry.is_call("discard"))
+			{
+				return true;
+			}
+
 			const auto* pointer = entry.operation == "store" ? function.find(entry.operands.back()) : nullptr;
 			return pointer && slice.values.contains(pointer->operation == "getelementptr" ? pointer->operands.front() : pointer->result);
 		}
 
-		bool has_slice_store(const function_text& function, const dxil::code_slice& slice, const std::size_t branch, const std::size_t join)
+		bool has_slice_store(const function_text& function, const dxil::code_slice& slice, const std::size_t branch, const std::size_t join, const bool discards)
 		{
 			std::set<std::size_t> visited{branch, join};
 			auto pending = function.blocks[branch].successors;
@@ -831,7 +904,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 				}
 
 				const auto& [instructions, successors] = std::tie(function.blocks[block].instructions, function.blocks[block].successors);
-				if (std::ranges::any_of(instructions, [&](const instruction& entry) { return is_slice_store(function, slice, entry); }))
+				if (std::ranges::any_of(instructions, [&](const instruction& entry) { return is_slice_store(function, slice, entry, discards); }))
 				{
 					return true;
 				}
@@ -842,7 +915,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 			return false;
 		}
 
-		dxil::code_slice slice_with_stores(const function_text& function, const std::size_t last_block, dxil::value_set roots, const std::function<bool(const instruction&)>& is_before)
+		dxil::code_slice slice_with_stores(const function_text& function, const std::size_t last_block, dxil::value_set roots, const std::function<bool(const instruction&)>& is_before, const bool discards = false)
 		{
 			while (true)
 			{
@@ -850,7 +923,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 				const auto count = roots.size();
 				dxil::for_each_instruction(function, [&](const instruction& entry)
 				{
-					if (is_slice_store(function, slice, entry) && is_before(entry))
+					if (is_slice_store(function, slice, entry, discards) && is_before(entry))
 					{
 						roots.insert(entry.operands.begin(), entry.operands.end());
 					}
@@ -858,7 +931,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 
 				for (const auto& [branch, join] : slice.joins)
 				{
-					if (!slice.live_branches.contains(branch) && has_slice_store(function, slice, branch, join))
+					if (!slice.live_branches.contains(branch) && has_slice_store(function, slice, branch, join, discards))
 					{
 						const auto& operands = function.blocks[branch].instructions.back().operands;
 						roots.insert(operands.begin(), operands.end());
@@ -885,7 +958,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 				if (is_before(entry))
 				{
 					if (entry.result.empty() && entry.operation != "br" && entry.operation != "switch" && entry.operation != "store"
-						&& entry.operation != "bufferStore.i32") // virtual texture feedback
+						&& entry.operation != "bufferStore.i32" && !entry.is_call("discard")) // virtual texture feedback
 					{
 						unsupported("the donor material has a side effect: " + entry.operation);
 					}
@@ -903,7 +976,28 @@ namespace zonetool::t10::converter::sat::native_shaders
 				}
 			});
 
-			shader.prelude = slice_with_stores(function, merge_block, std::move(roots), is_before);
+			shader.prelude = slice_with_stores(function, merge_block, std::move(roots), is_before, true);
+		}
+
+		bool has_material_discard(const lighting_shader& shader, const buffer_layout& layout)
+		{
+			const auto slice = slice_with_stores(*shader.function, shader.prelude.last_block, {}, [&](const instruction& entry)
+			{
+				return std::pair(entry.block, entry.position) < std::pair(shader.prelude.last_block, shader.position);
+			}, true);
+			return !read_slots(*shader.function, shader_game::sat, layout, [&](const instruction& entry) { return slice.values.contains(entry.result); }).textures.empty();
+		}
+
+		bool reads_input(const surface_shader& shader, const std::string_view name)
+		{
+			const auto input = std::ranges::find(shader.inputs, name, &dxil::signature_element::name);
+			const auto index = std::to_string(input - shader.inputs.begin());
+			auto result = false;
+			dxil::for_each_instruction(*shader.function, [&](const instruction& entry)
+			{
+				result |= entry.operation.starts_with("loadInput") && entry.argument(1) == index;
+			});
+			return result;
 		}
 
 		dxil::resource_slot get_target_binding(const dxil::resource_binding& binding)
@@ -940,7 +1034,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 				return {row, component};
 			}
 
-			static const std::map<int, int> rows{{4, 4}, {22, 21}, {25, 25}, {131, 132}, {132, 133}, {133, 134}, {308, 340}, {413, 461}};
+			static const std::map<int, int> rows{{4, 4}, {22, 21}, {25, 25}, {26, 28}, {131, 132}, {132, 133}, {133, 134}, {308, 340}, {413, 461}};
 			if (const auto entry = rows.find(row); buffer == 3 && entry != rows.end())
 			{
 				return {entry->second, component};
@@ -1052,7 +1146,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 			std::string write()
 			{
 				const auto surface = this->write_material();
-				const auto body = this->write_lighting(surface);
+				const auto body = this->material.unlit ? this->write_unlit(surface) : this->write_lighting(surface);
 				const auto& function = *this->lighting.function;
 				std::set<std::string> types;
 				auto footer = function.footer;
@@ -1310,10 +1404,34 @@ namespace zonetool::t10::converter::sat::native_shaders
 
 			std::string write_lighting_instruction(const instruction& entry, const dxil::value_map& surface) const
 			{
-				auto text = dxil::replace_values(entry.body, [&](const std::string& value)
+				const auto replace = [&](const std::string& value)
 				{
 					const auto replaced = surface.find(value);
 					return replaced == surface.end() ? lighting_name(value) : replaced->second;
+				};
+
+				if (!this->material.sharpened_probes)
+				{
+					if (const auto* gloss = dxil::find_probe_gloss_at(this->lighting.probe_glosses, entry))
+					{
+						return dxil::write_probe_gloss(*gloss, replace);
+					}
+				}
+
+				const auto& decal_masks = this->lighting.decal_masks;
+				const auto mask = decal_masks.products.find(entry.result);
+				if (this->material.squared_decal_masks && !decal_masks.squared && mask != decal_masks.products.end())
+				{
+					return std::format("  %k{} = {}\n  {} = fmul fast float %k{}, {}\n", entry.result.substr(1),
+						dxil::replace_values(entry.body, replace), lighting_name(entry.result), entry.result.substr(1), replace(mask->second));
+				}
+
+				const auto& ambient = this->lighting.ambient;
+				auto text = dxil::replace_values(entry.body, [&](const std::string& value)
+				{
+					const auto unoccluded = ambient.unoccluded.find(value);
+					return this->material.specular_occlusion && entry.block == ambient.block && entry.operation != "phi" && unoccluded != ambient.unoccluded.end()
+						? lighting_name(unoccluded->second) : replace(value);
 				});
 
 				for (const auto& input : entry.inputs)
@@ -1342,6 +1460,30 @@ namespace zonetool::t10::converter::sat::native_shaders
 				}
 
 				return value.empty() ? std::string(get_default_value(field).value()) : material_name(value);
+			}
+
+			std::string write_unlit(const std::string& material_code)
+			{
+				auto text = "dentry:\n" + this->arrays + material_code;
+				std::set<std::pair<unsigned int, unsigned int>> outputs;
+				dxil::for_each_instruction(*this->lighting.function, [&](const instruction& entry)
+				{
+					if (!entry.operation.starts_with("storeOutput."))
+					{
+						return;
+					}
+
+					const auto target = parse_index(entry.argument(1)).value();
+					const auto component = parse_index(entry.argument(3)).value();
+					if (outputs.emplace(target, component).second)
+					{
+						const auto value = target ? std::string(entry.operation == "storeOutput.i32" ? "0" : zero) : material_name(this->material.output[component]);
+						text += std::format("  {}{})\n", entry.body.substr(0, entry.body.rfind(' ') + 1), value);
+						this->operations.emplace(entry.operation);
+					}
+				});
+
+				return text + "  ret void\n";
 			}
 
 			std::string write_lighting(const std::string& material_code) const
@@ -1375,7 +1517,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 							text += std::format("  br label %d{}\n", blocks[*join].name);
 						}
 						else if (!before || terminator || prelude.values.contains(entry.result)
-							|| is_slice_store(*this->lighting.function, prelude, entry))
+							|| is_slice_store(*this->lighting.function, prelude, entry, true))
 						{
 							text += this->write_lighting_instruction(entry, before ? dxil::value_map{} : surface);
 						}
@@ -1417,9 +1559,49 @@ namespace zonetool::t10::converter::sat::native_shaders
 			return layout;
 		}
 
-		std::pair<std::size_t, std::size_t> find_surface(const function_text& function, const shader_game game, surface_values& surface)
+		bool is_unlit(const function_text& function)
 		{
-			const auto merge = find_merge(function, game);
+			auto unlit = true;
+			dxil::for_each_instruction(function, [&](const instruction& entry)
+			{
+				unlit &= entry.operation != "fadd" || entry.argument(1) != "0xBFB99999A0000000";
+			});
+			return unlit;
+		}
+
+		std::pair<std::size_t, std::size_t> find_unlit_output(const function_text& function, std::array<std::string, 4>& output)
+		{
+			const instruction* first{};
+			auto discards = false;
+			dxil::for_each_instruction(function, [&](const instruction& entry)
+			{
+				discards |= entry.is_call("discard");
+				if (!entry.is_call("storeOutput.f32") || entry.argument(1) != "0")
+				{
+					return;
+				}
+
+				first = first ? first : &entry;
+				auto& value = output[parse_index(entry.argument(3)).value()];
+				if (entry.block != first->block || !value.empty())
+				{
+					unsupported("the unlit shader has two outputs");
+				}
+
+				value = entry.argument(4);
+			});
+
+			if (!first || std::ranges::contains(output, std::string{}) || (discards && output[3] != zero))
+			{
+				unsupported("the unlit shader has an unknown output");
+			}
+
+			return {first->block, first->position};
+		}
+
+		std::pair<std::size_t, std::size_t> find_surface(const function_text& function, const shader_game game, surface_values& surface, bool& coat)
+		{
+			const auto merge = find_merge(function, game, coat);
 			if (!merge)
 			{
 				return find_plain_surface(function, game, surface);
@@ -1428,6 +1610,100 @@ namespace zonetool::t10::converter::sat::native_shaders
 			const auto block = find_merge_surface(function, game, *merge, surface);
 			const auto& instructions = function.blocks[block].instructions;
 			return {block, std::ranges::find_if(instructions, [](const instruction& entry) { return entry.operation != "phi"; })->position};
+		}
+
+		dxil::value_set find_blended_values(const function_text& function, const std::string& value)
+		{
+			dxil::value_set values;
+			std::vector pending{value};
+			while (!pending.empty())
+			{
+				const auto current = pending.back();
+				pending.pop_back();
+				if (current.empty() || !values.emplace(current).second)
+				{
+					continue;
+				}
+
+				for (const auto* user : dxil::find_users(function, current))
+				{
+					if (user->operation == "phi")
+					{
+						pending.emplace_back(user->result);
+					}
+				}
+			}
+
+			return values;
+		}
+
+		bool has_ambient_occlusion(const function_text& function, const std::string& occlusion)
+		{
+			if (!occlusion.starts_with('%'))
+			{
+				return true;
+			}
+
+			for (const auto& value : find_blended_values(function, occlusion))
+			{
+				const auto users = dxil::find_users(function, value);
+				if (std::ranges::any_of(users, [](const instruction* user) { return user->operation == "phi"; }))
+				{
+					continue;
+				}
+
+				for (const auto* user : users)
+				{
+					if ((user->is_call("binary.f32") && user->argument(0) == "36" && user->operands.size() == 2)
+						|| (user->operation == "fcmp" && user->operands.size() == 2))
+					{
+						return true;
+					}
+				}
+			}
+
+			return false;
+		}
+
+		ambient_visibility find_ambient_visibility(const function_text& function, const std::string& occlusion)
+		{
+			ambient_visibility ambient{};
+			for (const auto& value : find_blended_values(function, occlusion))
+			{
+				for (const auto* user : dxil::find_users(function, value))
+				{
+					if (user->operation != "fcmp" || user->operands.size() != 2) // material against screen occlusion
+					{
+						continue;
+					}
+
+					if (!ambient.unoccluded.empty())
+					{
+						unsupported("the lighting shader has two ambient terms");
+					}
+
+					const auto& source = function.blocks[user->block];
+					for (const auto next : source.successors)
+					{
+						for (const auto& entry : function.blocks[next].instructions)
+						{
+							const auto input = std::ranges::find(entry.inputs, source.name, &dxil::phi_input::block);
+							if (input != entry.inputs.end())
+							{
+								ambient.block = next;
+								ambient.unoccluded.emplace(entry.result, input->value);
+							}
+						}
+					}
+
+					if (ambient.unoccluded.size() != 4)
+					{
+						unsupported("the lighting shader has an unknown ambient term");
+					}
+				}
+			}
+
+			return ambient;
 		}
 
 		bool is_zero_value(const function_text& function, const std::string& value)
@@ -1453,27 +1729,37 @@ namespace zonetool::t10::converter::sat::native_shaders
 		return make_layout(words.subspan(0, 3), words.subspan(3, 3), words.subspan(6, 1), words.subspan(7, 1), shader_game::sat, layer_count);
 	}
 
-	material_shader read_material_shader(const std::string_view container, const buffer_layout& layout)
+	material_shader read_material_shader(const std::string_view container, const buffer_layout& layout, const bool blended)
 	{
 		material_shader shader{};
 		shader.function = dxil::parse_function(dxil::disassemble(container));
 		shader.layout = layout;
 		shader.inputs = shader.function->read_signature("Input");
+		shader.unlit = blended && is_unlit(*shader.function);
 		auto splice = std::pair(std::size_t{}, std::size_t{});
-		if (const auto block = find_chained_block(*shader.function))
+		if (shader.unlit)
+		{
+			splice = find_unlit_output(*shader.function, shader.output);
+		}
+		else if (const auto block = find_chained_block(*shader.function))
 		{
 			splice.first = *block;
 			find_chained_surface(*shader.function, *block, shader.surface);
 		}
 		else
 		{
-			splice = find_surface(*shader.function, shader_game::t10, shader.surface);
+			splice = find_surface(*shader.function, shader_game::t10, shader.surface, shader.coat);
 		}
 
 		shader.position = splice.second;
+		shader.specular_occlusion = !shader.unlit && !shader.surface[surface_occlusion].empty() && !has_ambient_occlusion(*shader.function, shader.surface[surface_occlusion]);
+		shader.sharpened_probes = !dxil::find_probe_glosses(*shader.function).empty();
+		shader.squared_decal_masks = dxil::find_decal_mask_term(*shader.function).squared;
 
 		dxil::value_set roots;
-		std::ranges::copy_if(shader.surface, std::inserter(roots, roots.end()), [](const std::string& value) { return value.starts_with('%'); });
+		const auto is_value = [](const std::string& value) { return value.starts_with('%'); };
+		std::ranges::copy_if(shader.surface, std::inserter(roots, roots.end()), is_value);
+		std::ranges::copy_if(shader.output, std::inserter(roots, roots.end()), is_value);
 		shader.code = slice_with_stores(*shader.function, splice.first, std::move(roots), [&](const instruction& entry)
 		{
 			return entry.block != splice.first || entry.position < splice.second;
@@ -1487,9 +1773,17 @@ namespace zonetool::t10::converter::sat::native_shaders
 		lighting_shader shader{};
 		shader.function = dxil::parse_function(dxil::disassemble(container));
 		shader.inputs = shader.function->read_signature("Input");
-		const auto splice = find_surface(*shader.function, shader_game::sat, shader.surface);
+		const auto splice = find_surface(*shader.function, shader_game::sat, shader.surface, shader.coat);
 		shader.position = splice.second;
+		shader.decal_masks = dxil::find_decal_mask_term(*shader.function);
+		shader.ambient = find_ambient_visibility(*shader.function, shader.surface[surface_occlusion]);
+		shader.probe_glosses = dxil::find_probe_glosses(*shader.function);
 		find_lighting_prelude(shader, splice.first);
+		if (has_material_discard(shader, layout))
+		{
+			unsupported("the donor material has an alpha test");
+		}
+
 		if (std::ranges::any_of(shader.surface, [&](const std::string& value) { return shader.prelude.values.contains(value); }))
 		{
 			unsupported("the donor uses the surface before the lighting");
@@ -1525,6 +1819,16 @@ namespace zonetool::t10::converter::sat::native_shaders
 
 	std::optional<std::size_t> get_splice_cost(const material_shader& material, const lighting_shader& lighting)
 	{
+		if (material.unlit)
+		{
+			return 0;
+		}
+
+		if (material.coat != lighting.coat || (reads_input(material, "LMAPCOORDS0") && !reads_input(lighting, "LMAPCOORDS0")))
+		{
+			return {};
+		}
+
 		std::size_t cost{};
 		for (std::size_t field = 0; field < surface_field_count; field++)
 		{

@@ -47,6 +47,8 @@ namespace dxil
 	std::string find_coverage(const function_text& function, std::size_t mask_block);
 	ambient_term find_ambient_term(const function_text& function);
 	std::optional<probe_gloss> find_probe_gloss(const function_text& function);
+	std::vector<probe_gloss> find_probe_glosses(const function_text& function);
+	const probe_gloss* find_probe_gloss_at(const std::vector<probe_gloss>& glosses, const instruction& entry);
 	std::string write_probe_gloss(const probe_gloss& gloss, const std::function<std::string(const std::string&)>& replace);
 	decal_mask_term find_decal_mask_term(const function_text& function);
 	std::string write_ambient_instruction(const ambient_term& ambient, const instruction& entry, const std::function<std::string(const std::string&)>& replace);

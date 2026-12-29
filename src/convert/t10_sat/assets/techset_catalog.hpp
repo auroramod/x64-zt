@@ -27,6 +27,7 @@ namespace zonetool::t10::converter::sat::techset_catalog
 		std::unordered_map<std::string, techset_counts> techsets;
 		std::map<std::uint64_t, std::map<std::string, std::size_t>> features;
 		std::map<std::uint64_t, std::string> map_techset_zones;
+		std::map<std::uint64_t, bool> blended; // techsets of loaded zones
 	};
 
 	struct techset_layout
@@ -41,6 +42,8 @@ namespace zonetool::t10::converter::sat::techset_catalog
 		std::string source;
 	};
 
+	bool is_blended(const MaterialTechniqueSet& techset);
+	bool is_blended(const target::MaterialTechniqueSet& techset);
 	std::map<std::uint64_t, std::string> get_map_techsets();
 	std::optional<techset_layout> find_layout(std::uint64_t techset);
 	techset get_techset(std::uint64_t techset);
@@ -48,7 +51,7 @@ namespace zonetool::t10::converter::sat::techset_catalog
 	std::filesystem::path get_target_path(const std::string& name);
 	bool dump_unmounted_shaders(const target::MaterialTechniqueSet& techset);
 	bool has_same_layout(const Material& source, const target::Material& converted);
-	bool has_twin(const Material& source, const target::Material& converted);
+	bool has_twin(const Material& source);
 	std::optional<techset> find_techset(const Material& source, const target::Material& converted);
 	std::string dump_techsets(const std::string& zone_name, std::string csv = {});
 }

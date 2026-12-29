@@ -13,6 +13,19 @@ namespace zonetool::jup::converter::t10::mapinfo
 	{
 		namespace target = zonetool::t10;
 
+		constexpr auto stock_game_types = "war dom sd dm control koth conf gun team_gun xfire oic hq infect aon cdl_koth cdl_sd cdl_control ctf";
+
+		std::uint32_t string_hash(const std::string_view value)
+		{
+			std::uint32_t hash = 0;
+			for (const auto c : value)
+			{
+				hash = (hash * 0x1000193) ^ static_cast<std::uint8_t>(c);
+			}
+
+			return hash;
+		}
+
 		constexpr map_info_field spawn_list_fields[] = {
 			{0xcb39583b71b91019ull, 0x801430285d3b4c56ull, 8, 0x0ull},
 			{0xe899d826bbb1532dull, 0xa5c87d50c245dc00ull, 8, 0x0ull},
@@ -286,6 +299,18 @@ namespace zonetool::jup::converter::t10::mapinfo
 						value.data.string->value = source->data.string->value;
 						std::memcpy(value.data.string->unknown8, source->data.string->unknown8, sizeof(value.data.string->unknown8));
 					}
+					else if (field.key == map_info_map_name && this->source_.mapName)
+					{
+						value.data.string->value = this->source_.mapName;
+						const auto hash = string_hash(this->source_.mapName);
+						std::memcpy(value.data.string->unknown8, &hash, sizeof(hash));
+					}
+					else if (field.key == map_info_game_types && this->source_.gameTypes)
+					{
+						value.data.string->value = this->source_.gameTypes;
+						const auto hash = string_hash(this->source_.gameTypes);
+						std::memcpy(value.data.string->unknown8, &hash, sizeof(hash));
+					}
 					break;
 				case target::SCRIPT_BUNDLE_VALUE_OBJECT:
 					value.data.object = this->allocator_.allocate<target::ScriptBundleData>();
@@ -376,7 +401,7 @@ namespace zonetool::jup::converter::t10::mapinfo
 		}
 	}
 
-	void dump(const std::string& map_name)
+	void dump(const std::string& map_name, const bool fallback)
 	{
 		const auto map_hash = bare_hash(xhash_named(map_name).value);
 		auto found = false;
@@ -410,7 +435,7 @@ namespace zonetool::jup::converter::t10::mapinfo
 			result->unknown50[5] = 1.0f;
 			result->unknown50[6] = -1.0f;
 			result->unknown80 = source->unknown68;
-			field_converter(*source, texts, allocator).convert(&source->data, t10_fields, result->data);
+			field_converter(*source, texts, allocator).convert(source->data.count ? &source->data : nullptr, t10_fields, result->data);
 
 			const auto loading_image = result->loadingImage ? bare_hash(xhash_reference(result->loadingImage).value) : 0;
 			const auto image = result->unknown38 ? result->unknown38->name.value : 0;
@@ -433,7 +458,31 @@ namespace zonetool::jup::converter::t10::mapinfo
 
 		if (!found)
 		{
-			ZONETOOL_WARNING("the JUP common zones have no map info for \"%s\"", map_name.data());
+			if (!fallback)
+			{
+				return;
+			}
+
+			ZONETOOL_WARNING("the JUP zones have no map info for \"%s\", synthesizing fallback T10 MapInfo", map_name.data());
+			const auto loading_image_name = "image_" + map_name + "_loading";
+			const auto has_loading_image = db_find_asset(ASSET_TYPE_IMAGE, xhash_name(xhash_named(loading_image_name))) != nullptr
+				|| db_find_asset(ASSET_TYPE_IMAGE, loading_image_name) != nullptr;
+			MapInfo synthetic{};
+			synthetic.name = xhash_named(map_name);
+			synthetic.mapName = map_name.data();
+			synthetic.displayName = map_name.data();
+			synthetic.gameTypes = stock_game_types;
+			synthetic.loadingImage = has_loading_image ? loading_image_name.data() : "";
+			synthetic.unknown68 = 0xC8;
+
+			GfxImage synthetic_image{};
+			if (has_loading_image)
+			{
+				synthetic_image.name = xhash_named(loading_image_name);
+				synthetic.image = &synthetic_image;
+			}
+
+			dump_map_info(&synthetic);
 			return;
 		}
 

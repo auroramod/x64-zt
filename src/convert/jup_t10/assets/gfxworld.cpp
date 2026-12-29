@@ -82,7 +82,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 					return sign;
 				}
 
-				const auto shifted = (mant | 0x800000u) >> (14 - exp);
+				const auto shifted = (mant | 0x800000u) >> (13 - exp);
 				return static_cast<unsigned short>(sign | ((shifted + 1u) >> 1));
 			}
 
@@ -93,6 +93,53 @@ namespace zonetool::jup::converter::t10::gfxworld
 
 			const auto rounded = (static_cast<unsigned int>(exp) << 10) + ((mant + 0x1000u) >> 13);
 			return static_cast<unsigned short>(sign | std::min(rounded, 0x7C00u));
+		}
+
+		double fp16_to_double(const unsigned short value)
+		{
+			const auto exponent = (value >> 10) & 0x1F;
+			const auto mantissa = value & 0x3FF;
+			const auto magnitude = exponent ? std::ldexp(mantissa + 0x400, exponent - 25) : std::ldexp(mantissa, -24);
+			return value & 0x8000 ? -magnitude : magnitude;
+		}
+
+		std::array<double, 3> get_volume_center(const vec4_t (&transform)[3])
+		{
+			const auto cofactor = [&](const unsigned int row, const unsigned int column)
+			{
+				const auto r0 = (row + 1) % 3, r1 = (row + 2) % 3;
+				const auto c0 = (column + 1) % 3, c1 = (column + 2) % 3;
+				return static_cast<double>(transform[r0][c0]) * transform[r1][c1] - static_cast<double>(transform[r0][c1]) * transform[r1][c0];
+			};
+
+			const auto determinant = transform[0][0] * cofactor(0, 0) + transform[0][1] * cofactor(0, 1) + transform[0][2] * cofactor(0, 2);
+			std::array<double, 3> center{};
+			for (auto axis = 0u; determinant != 0.0 && axis < 3; axis++)
+			{
+				for (auto row = 0u; row < 3; row++)
+				{
+					center[axis] += cofactor(row, axis) * (0.5 - transform[row][3]) / determinant;
+				}
+			}
+
+			return center;
+		}
+
+		void convert_volume_transform(const vec4_t (&source)[3], target::GfxLightGridAtlasTransform& result)
+		{
+			const auto center = get_volume_center(source);
+			for (auto row = 0u; row < 3; row++)
+			{
+				auto translation = static_cast<double>(source[row][3]);
+				for (auto column = 0u; column < 3; column++)
+				{
+					auto& rotation = result.rotation[row * 3 + column];
+					rotation = float_to_fp16(source[row][column]);
+					translation += (source[row][column] - fp16_to_double(rotation)) * center[column]; // keeps the volume center exact
+				}
+
+				result.translation[row] = static_cast<float>(translation);
+			}
 		}
 
 		float srgb_to_linear(const float value)
@@ -1696,24 +1743,62 @@ namespace zonetool::jup::converter::t10::gfxworld
 			std::memcpy(result.unknown5C, source.unknown5C, sizeof(result.unknown5C));
 		}
 
-		unsigned int leading_opaque_material_count(const GfxSModelSurfMatIndirection* surfaces, const unsigned int surface_count, const unsigned int material_count)
+		struct smodel_material_info
 		{
-			std::vector<bool> opaque(material_count, true);
-			for (auto i = 0u; i < surface_count; i++)
+			bool transparent;
+			bool alpha_test;
+			bool decal;
+		};
+
+		std::vector<smodel_material_info> inspect_static_model_materials(const GfxWorldStaticModels& smodels)
+		{
+			std::vector<smodel_material_info> info(smodels.materialCount);
+			for (auto i = 0u; smodels.materials && i < smodels.materialCount; i++)
 			{
-				if (surfaces[i].smodelMaterialIndex < material_count && (surfaces[i].cullType | 0x80) != target::SMODEL_SURF_CULL_OPAQUE)
+				auto* mat = smodels.materials[i];
+				if (!mat)
 				{
-					opaque[surfaces[i].smodelMaterialIndex] = false;
+					continue;
+				}
+
+				if (auto* loaded = static_cast<Material*>(db_find_asset(ASSET_TYPE_MATERIAL, get_asset_name(ASSET_TYPE_MATERIAL, mat))))
+				{
+					mat = loaded;
+				}
+
+				const auto flags = material::target_techset_flags(mat);
+				info[i].alpha_test = (flags & target::TECHSET_FLAG_ALPHA_TEST) != 0;
+				info[i].transparent = mat->cameraRegion == CAMERA_REGION_LIT_TRANS || mat->cameraRegion == CAMERA_REGION_EMISSIVE;
+				info[i].decal = mat->cameraRegion == CAMERA_REGION_LIT_DECAL;
+
+				const auto* techset = mat->techniqueSet;
+				if (techset && !techset->maskedTechniques)
+				{
+					techset = static_cast<const MaterialTechniqueSet*>(db_find_asset(ASSET_TYPE_TECHNIQUE_SET, get_asset_name(ASSET_TYPE_TECHNIQUE_SET, techset)));
+				}
+
+				for (std::size_t t = 0; techset && techset->maskedTechniques && t < get_technique_count(techset); t++)
+				{
+					const auto* technique = techset->maskedTechniques[t];
+					if (!technique)
+					{
+						continue;
+					}
+
+					const auto slot = get_technique_type(techset, t).value();
+					if (slot >= TECHNIQUE_SLOT_LIT && slot <= TECHNIQUE_SLOT_LIT_LAST && static_cast<unsigned int>(technique->stateBits.blendBits) != 0)
+					{
+						info[i].transparent = true;
+					}
+
+					if ((technique->stateBits.depthStencilRasterizerBits & GFX_RASTERIZER_OFFSET_MASK) == GFX_RASTERIZER_OFFSET_DECAL)
+					{
+						info[i].decal = true;
+					}
 				}
 			}
 
-			auto count = 0u;
-			while (count < material_count && opaque[count])
-			{
-				count++;
-			}
-
-			return count;
+			return info;
 		}
 
 		target::GfxWorldStaticModelCollection* convert_static_model_collections(const GfxWorld* world, utils::memory::allocator& allocator)
@@ -1835,7 +1920,8 @@ namespace zonetool::jup::converter::t10::gfxworld
 			return result;
 		}
 
-		target::GfxWorldStaticModelSurfMaterial* convert_static_model_surface_materials(const GfxWorldStaticModels& smodels, utils::memory::allocator& allocator)
+		target::GfxWorldStaticModelSurfMaterial* convert_static_model_surface_materials(const GfxWorldStaticModels& smodels,
+			const std::vector<smodel_material_info>& info, std::vector<bool>& decal_flags, utils::memory::allocator& allocator)
 		{
 			const auto source = reinterpret_cast<const GfxSModelSurfMatIndirection*>(smodels.smodelSurfMatIndirection);
 			if (!source || !smodels.surfaceCount)
@@ -1847,13 +1933,32 @@ namespace zonetool::jup::converter::t10::gfxworld
 			const auto result = allocator.allocate_array<target::GfxWorldStaticModelSurfMaterial>(smodels.surfaceCount);
 			for (auto i = 0u; i < smodels.surfaceCount; i++)
 			{
-				result[i].smodelMaterialIndex = source[i].smodelMaterialIndex;
-				result[i].cullType = source[i].cullType | 0x80; // TODO: set in all stock T10 surfaces
-				result[i].unknown3 = (source[i].cullType & target::SMODEL_SURF_CULL_SMALL_TRIANGLE) ? 1 : 0; // TODO: stock T10 rule
-				result[i].emitType = source[i].emitType & target::SMODEL_SURF_EMIT_VIEWS;
-				if (source[i].smodelMaterialIndex < deform_types.size())
+				const auto mat_index = source[i].smodelMaterialIndex;
+				const auto has_info = mat_index < info.size();
+				if (has_info && (source[i].cullType & target::SMODEL_SURF_CULL_DECAL_DEPTH_BIAS))
 				{
-					result[i].emitType |= deform_types[source[i].smodelMaterialIndex];
+					decal_flags[mat_index] = true;
+				}
+
+				auto cull = static_cast<unsigned char>((source[i].cullType & ~target::SMODEL_SURF_CULL_DECAL_DEPTH_BIAS) | 0x80u);
+				unsigned char unknown3 = 0;
+				if (has_info && info[mat_index].transparent)
+				{
+					cull &= ~static_cast<unsigned char>(target::SMODEL_SURF_CULL_SMALL_TRIANGLE);
+					unknown3 = 0;
+				}
+				else if (cull & target::SMODEL_SURF_CULL_SMALL_TRIANGLE)
+				{
+					unknown3 = has_info && info[mat_index].alpha_test ? 1 : 3;
+				}
+
+				result[i].smodelMaterialIndex = mat_index;
+				result[i].cullType = cull;
+				result[i].unknown3 = unknown3;
+				result[i].emitType = source[i].emitType & target::SMODEL_SURF_EMIT_VIEWS;
+				if (mat_index < deform_types.size())
+				{
+					result[i].emitType |= deform_types[mat_index];
 				}
 			}
 
@@ -2105,24 +2210,103 @@ namespace zonetool::jup::converter::t10::gfxworld
 				}
 			}
 
+			const auto mat_info = inspect_static_model_materials(smodels);
+			std::vector<bool> decal_flags(smodels.materialCount, false);
+			for (auto i = 0u; i < smodels.materialCount; i++)
+			{
+				decal_flags[i] = mat_info[i].decal;
+			}
+
 			result.modelStaticIndirection = convert_static_model_indirection(smodels, allocator);
 			result.smodelInstanceData = copy_bytes<unsigned char>(smodels.smodelInstanceData, smodels.instanceCount * sizeof(GfxSModelInstanceData), allocator);
 			result.unknownE8 = copy_bytes<unsigned char>(smodels.lmapTransforms, smodels.lmapTransformsCount * 0xA, allocator);
 			result.smodelSurfData = copy_bytes<unsigned char>(smodels.smodelSurfData, smodels.surfaceCount * sizeof(GfxBaseSModelSurfData), allocator);
 			result.smodelExpansionData = convert_static_model_expansion(smodels, allocator);
-			result.smodelSurfMatIndirection = convert_static_model_surface_materials(smodels, allocator);
+			result.smodelSurfMatIndirection = convert_static_model_surface_materials(smodels, mat_info, decal_flags, allocator);
 			result.unknown148 = result.unknown20Size ? allocator.allocate_array<unsigned char>(result.unknown20Size) : nullptr;
 			result.smodelSurfUGBIndirection = copy_bytes<unsigned int>(smodels.smodelSurfUGBIndirection, smodels.surfaceCount * sizeof(unsigned int), allocator);
 
 			convert_splines(world, result, allocator);
 
-			const auto surface_materials = reinterpret_cast<const GfxSModelSurfMatIndirection*>(smodels.smodelSurfMatIndirection);
-			const auto opaque_count = surface_materials ? leading_opaque_material_count(surface_materials, smodels.surfaceCount, smodels.materialCount) : 0u;
-			auto& ranges = result.materialRanges; // TODO: no reader found, only the opaque range is filled
-			ranges[target::GFX_STATIC_MODEL_MATERIAL_RANGE_OPAQUE] = {0, opaque_count};
-			ranges[target::GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_1] = {opaque_count, 0};
+			auto c0 = 0u;
+			auto c1 = 0u;
+			auto c2 = 0u;
+			if (result.materials && smodels.materialCount && result.smodelSurfMatIndirection && smodels.surfaceCount)
+			{
+				std::vector<bool> has_surf(smodels.materialCount, false);
+				std::vector<bool> all_1s_opaque(smodels.materialCount, true);
+				std::vector<bool> has_2s_alpha_test(smodels.materialCount, false);
+				for (auto i = 0u; i < smodels.surfaceCount; i++)
+				{
+					const auto& surf = result.smodelSurfMatIndirection[i];
+					if (surf.smodelMaterialIndex >= smodels.materialCount)
+					{
+						continue;
+					}
+
+					const auto idx = surf.smodelMaterialIndex;
+					has_surf[idx] = true;
+					if (surf.cullType != target::SMODEL_SURF_CULL_OPAQUE || surf.unknown3 != 3)
+					{
+						all_1s_opaque[idx] = false;
+					}
+
+					if (surf.cullType == (target::SMODEL_SURF_CULL_OPAQUE & ~target::SMODEL_SURF_CULL_BACK_FACE) && surf.unknown3 == 1)
+					{
+						has_2s_alpha_test[idx] = true;
+					}
+				}
+
+				std::array<std::vector<unsigned int>, 4> buckets;
+				for (auto i = 0u; i < smodels.materialCount; i++)
+				{
+					if (has_surf[i] && all_1s_opaque[i])
+					{
+						buckets[decal_flags[i] ? 1 : 0].push_back(i);
+					}
+					else if (has_2s_alpha_test[i])
+					{
+						buckets[2].push_back(i);
+					}
+					else
+					{
+						buckets[3].push_back(i);
+					}
+				}
+
+				std::vector<unsigned short> old_to_new(smodels.materialCount);
+				const auto sorted_materials = allocator.allocate_array<target::Material*>(smodels.materialCount);
+				auto out_idx = 0u;
+				for (const auto& bucket : buckets)
+				{
+					for (const auto old_idx : bucket)
+					{
+						old_to_new[old_idx] = static_cast<unsigned short>(out_idx);
+						sorted_materials[out_idx] = result.materials[old_idx];
+						out_idx++;
+					}
+				}
+
+				result.materials = sorted_materials;
+				for (auto i = 0u; i < smodels.surfaceCount; i++)
+				{
+					auto& mat_idx = result.smodelSurfMatIndirection[i].smodelMaterialIndex;
+					if (mat_idx < smodels.materialCount)
+					{
+						mat_idx = old_to_new[mat_idx];
+					}
+				}
+
+				c0 = static_cast<unsigned int>(buckets[0].size());
+				c1 = static_cast<unsigned int>(buckets[1].size());
+				c2 = static_cast<unsigned int>(buckets[2].size());
+			}
+
+			auto& ranges = result.materialRanges;
+			ranges[target::GFX_STATIC_MODEL_MATERIAL_RANGE_OPAQUE] = {0, c0};
+			ranges[target::GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_1] = {c0, c1};
 			ranges[target::GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_2] = {smodels.materialCount, 0};
-			ranges[target::GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_3] = {opaque_count, 0};
+			ranges[target::GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_3] = {c0 + c1, c2};
 			ranges[target::GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_4] = {smodels.materialCount, 0};
 		}
 
@@ -2668,17 +2852,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 						const auto hi = (sx & 0x3Fu) | ((sy & 0x3Fu) << 6) | ((sz & 0x3Fu) << 12);
 						atlas->unknown68[i] = static_cast<std::uint64_t>(lo) | (static_cast<std::uint64_t>(hi) << 32);
 
-						transforms[i].translation[0] = volumes[i].volumeTransform[0][3];
-						transforms[i].translation[1] = volumes[i].volumeTransform[1][3];
-						transforms[i].translation[2] = volumes[i].volumeTransform[2][3];
-						for (auto r = 0u; r < 3; r++)
-						{
-							for (auto c = 0u; c < 3; c++)
-							{
-								transforms[i].rotation[r * 3 + c] = float_to_fp16(volumes[i].volumeTransform[r][c]);
-							}
-						}
-
+						convert_volume_transform(volumes[i].volumeTransform, transforms[i]);
 						std::memcpy(&transforms[i].flags, volumes[i].flags, sizeof(transforms[i].flags));
 					}
 

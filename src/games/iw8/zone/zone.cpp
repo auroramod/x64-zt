@@ -4,6 +4,7 @@
 #include "loader.hpp"
 
 #include <game.hpp>
+#include <progress.hpp>
 
 #include <utils/flags.hpp>
 
@@ -346,6 +347,7 @@ namespace zonetool::iw8
 			buf->write(&entry);
 		}
 
+		progress_bar write_progress("Writing " + this->name_, this->m_assets.size(), "assets");
 		for (this->m_write_index = 0; this->m_write_index < this->m_assets.size(); this->m_write_index++)
 		{
 			const auto& asset = this->m_assets[this->m_write_index];
@@ -368,7 +370,9 @@ namespace zonetool::iw8
 			{
 				this->pop_preload();
 			}
+			write_progress.advance();
 		}
+		write_progress.finish();
 		buf->pop_stream();
 		buf->pop_stream();
 		this->m_buffer = nullptr;

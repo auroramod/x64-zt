@@ -5,6 +5,7 @@
 #include <formats/csv.hpp>
 
 #include <timing.hpp>
+#include <progress.hpp>
 #include <utils/flags.hpp>
 
 namespace zonetool::iw7
@@ -270,6 +271,7 @@ namespace zonetool::iw7
 			const auto rows = read_csv_rows(parser);
 			register_referenced_assets(rows);
 
+			progress_bar progress("Loading " + csv_name, rows.size(), "rows");
 			for (const auto row : rows)
 			{
 				const auto command = field(row, 0);
@@ -313,7 +315,9 @@ namespace zonetool::iw7
 				{
 					add_asset(context, row);
 				}
+				progress.advance();
 			}
+			progress.finish();
 		}
 
 		void clear_build_state()

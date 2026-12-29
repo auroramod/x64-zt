@@ -249,14 +249,12 @@ namespace zonetool::t10::converter::sat::mapinfo
 		const auto load_zone_name = "load_" + map;
 		const auto load_path = game_files::find_zone(load_zone_name);
 		const auto path = load_path ? load_path : game_files::find_zone("global");
-		if (!path)
-		{
-			return;
-		}
 
 		const auto name = bare_hash(xhash_named(map).value);
+		auto found = false;
 		std::set<std::uint64_t> texts;
 		std::set<std::uint64_t> movies;
+		if (path)
 		{
 			const auto db = db_create();
 			db_scope _(*db);
@@ -271,6 +269,7 @@ namespace zonetool::t10::converter::sat::mapinfo
 					continue;
 				}
 
+				found = true;
 				texts = get_texts(*map_info);
 				movies = get_movies(*map_info);
 				if (map_info->unknown38)
@@ -288,6 +287,21 @@ namespace zonetool::t10::converter::sat::mapinfo
 					dump_asset(asset.type, asset.header);
 				}
 			}
+		}
+
+		if (!found)
+		{
+			ZONETOOL_WARNING("T10 zones have no map info for \"%s\", synthesizing fallback SAT MapInfo", map.data());
+			MapInfo synthetic{};
+			synthetic.name = xhash_named(map);
+			synthetic.mapName = map.data();
+			synthetic.gameTypes = "war dom sd dm control koth conf gun";
+			synthetic.scriptFolder = "scripts/mp/maps";
+			synthetic.constBaselines = "mp/constbaselines";
+			synthetic.loadingImage = "";
+			synthetic.unknown80 = 0xC8;
+			dump(&synthetic);
+			return;
 		}
 
 		dump_zone_assets(load_zone_name, ASSET_TYPE_MOVIE, movies, dump_asset);

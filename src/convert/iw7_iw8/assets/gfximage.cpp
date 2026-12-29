@@ -4,6 +4,7 @@
 #include "gfximage.hpp"
 
 #include <io/output_cache.hpp>
+#include <parallel.hpp>
 #include <utils/flags.hpp>
 
 #include <formats/images/image_compress.hpp>
@@ -371,12 +372,14 @@ namespace zonetool::iw7::converter::iw8::gfximage
 				return source;
 			}
 
+			if (DirectX::IsCompressed(format))
+			{
+				return image_compress::compress(source, format, DirectX::TEX_COMPRESS_BC7_QUICK);
+			}
+
 			DirectX::ScratchImage result;
-			const auto status = DirectX::IsCompressed(format)
-				? DirectX::Compress(source.GetImages(), source.GetImageCount(), source.GetMetadata(), format, DirectX::TEX_COMPRESS_PARALLEL | DirectX::TEX_COMPRESS_BC7_QUICK,
-					DirectX::TEX_THRESHOLD_DEFAULT, result)
-				: DirectX::Convert(source.GetImages(), source.GetImageCount(), source.GetMetadata(), format, DirectX::TEX_FILTER_DEFAULT,
-					DirectX::TEX_THRESHOLD_DEFAULT, result);
+			const auto status = DirectX::Convert(source.GetImages(), source.GetImageCount(), source.GetMetadata(), format, DirectX::TEX_FILTER_DEFAULT,
+				DirectX::TEX_THRESHOLD_DEFAULT, result);
 			if (FAILED(status))
 			{
 				return {};
@@ -1004,43 +1007,57 @@ namespace zonetool::iw7::converter::iw8::gfximage
 			return texels;
 		}
 
+		std::mutex converted_mutex;
+		std::unordered_map<std::string, target::GfxImage*> converted_cache;
+		utils::memory::allocator converted_allocator;
+
 		target::GfxImage* dump_once(const std::string& name, const std::optional<std::uint64_t> fingerprint,
 			const target::GfxImageSemanticSpecific semantic_specific, const std::function<target::GfxImage*()>& convert_image)
 		{
-			static utils::memory::allocator allocator;
-			static std::unordered_map<std::string, target::GfxImage*> converted;
-
-			const auto [entry, inserted] = converted.try_emplace(name);
-			if (!inserted)
 			{
-				return entry->second;
+				std::lock_guard lock(converted_mutex);
+				if (const auto it = converted_cache.find(name); it != converted_cache.end())
+				{
+					return it->second;
+				}
 			}
 
 			auto file_name = name;
 			std::ranges::replace(file_name, '*', '_');
 			const auto output = std::format("{}images\\{}.iw8Image", filesystem::get_dump_path(), file_name);
+			target::GfxImage* result = nullptr;
 			if (fingerprint && is_dump_current(output, *fingerprint))
 			{
-				entry->second = allocator.allocate<target::GfxImage>();
-				entry->second->name = allocator.duplicate_string(name);
-				entry->second->semanticSpecific = semantic_specific;
+				std::lock_guard lock(converted_mutex);
+				result = converted_allocator.allocate<target::GfxImage>();
+				result->name = converted_allocator.duplicate_string(name);
+				result->semanticSpecific = semantic_specific;
 			}
-			else if ((entry->second = convert_image()))
+			else if ((result = convert_image()))
 			{
-				entry->second->semanticSpecific = semantic_specific;
-				target::gfx_image::dump(entry->second);
+				result->semanticSpecific = semantic_specific;
+				target::gfx_image::dump(result);
 				if (fingerprint)
 				{
 					update_dump_cache(output, *fingerprint);
 				}
 			}
 
-			if (entry->second)
+			{
+				std::lock_guard lock(converted_mutex);
+				auto [entry, inserted] = converted_cache.try_emplace(name, result);
+				if (!inserted)
+				{
+					return entry->second;
+				}
+			}
+
+			if (result)
 			{
 				add_csv_row("image", name);
 			}
 
-			return entry->second;
+			return result;
 		}
 	}
 
@@ -1270,10 +1287,19 @@ namespace zonetool::iw7::converter::iw8::gfximage
 				return nullptr;
 			}
 
-			auto luminance = 0.0f;
-			for (auto i = 0u; i < probe_count; i++)
+			std::vector<float> luminances(probe_count, 0.0f);
+			zonetool::parallel::for_each(probe_count, 1, [&](const std::size_t begin, const std::size_t end)
 			{
-				luminance += write_probe_octahedron(*cubes, i, get_luminance_sh(samples, *cubes, i), octahedrons);
+				for (auto i = begin; i < end; i++)
+				{
+					luminances[i] = write_probe_octahedron(*cubes, i, get_luminance_sh(samples, *cubes, i), octahedrons);
+				}
+			});
+
+			auto luminance = 0.0f;
+			for (const auto v : luminances)
+			{
+				luminance += v;
 			}
 
 			ZONETOOL_INFO("Image \"%s\": %zu reflection probes, mean luminance %.2f", asset->name, probe_count, luminance / probe_count);
@@ -1425,7 +1451,9 @@ namespace zonetool::iw7::converter::iw8::gfximage
 			return shadow_image.pixels[shadow_row * shadow_image.rowPitch + shadow_column];
 		};
 
-		for (auto row = 0u; row < target_height; row++)
+		zonetool::parallel::for_each(target_height, 8, [&](const std::size_t row_begin, const std::size_t row_end)
+		{
+		for (auto row = row_begin; row < row_end; row++)
 		{
 			for (auto column = 0u; column < target_width; column++)
 			{
@@ -1499,6 +1527,7 @@ namespace zonetool::iw7::converter::iw8::gfximage
 				direction_texel[3] = 255;
 			}
 		}
+		});
 
 		const auto compressed_ambient = image_compress::compress(ambient, DXGI_FORMAT_BC4_UNORM, DirectX::TEX_COMPRESS_DEFAULT);
 		const auto packed_irradiance = decode(std::move(irradiance), DXGI_FORMAT_R11G11B10_FLOAT);
@@ -1603,5 +1632,12 @@ namespace zonetool::iw7::converter::iw8::gfximage
 		}
 
 		file.close();
+	}
+
+	void reset()
+	{
+		std::lock_guard lock(converted_mutex);
+		converted_cache.clear();
+		converted_allocator.clear();
 	}
 }
