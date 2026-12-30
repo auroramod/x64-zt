@@ -34,7 +34,7 @@ show_submodels()
 
     foreach ( part in level.submodels[self.model] )
     {
-        if ( part.tag == "" )
+        if ( !isdefined( part.offset ) )
         {
             self attach( part.model );
             continue;
@@ -93,15 +93,22 @@ show_submodels()
 			const auto owner = xmodel::use(model);
 			for (const auto& part : std::span(model->submodels, model->numSubmodels)) // 0x14233DE00
 			{
-				const auto* bone = part.boneName ? SL_ConvertToString(part.boneName) : ""; // "" joins the bones by name
+				const auto* bone = part.boneName ? SL_ConvertToString(part.boneName) : "";
 				const auto name = xmodel::use(part.model);
-				if (owner.empty() || name.empty() || (*bone && iw7::map::bone_index(model, bone) < 0))
+				if (owner.empty() || name.empty())
 				{
 					ZONETOOL_WARNING("XModel \"%s\": its part \"%s\" is left out", model->name, name.data());
 					continue;
 				}
 
 				precaches += std::format("    precachemodel( \"{}\" );\n", name);
+				if (!*bone) // joins the bones by name
+				{
+					parts += std::format("    add_submodel( \"{}\", \"{}\" );\n", owner, name);
+					continue;
+				}
+
+				bone = iw7::map::bone_index(model, bone) < 0 ? "" : bone; // the root (0x1423362FE)
 				parts += std::format("    add_submodel( \"{}\", \"{}\", \"{}\", ( {:.3f}, {:.3f}, {:.3f} ), ( {:.3f}, {:.3f}, {:.3f} ) );\n", owner, name, bone,
 					part.trans[0], part.trans[1], part.trans[2], part.rot[0], part.rot[1], part.rot[2]);
 			}

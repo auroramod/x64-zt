@@ -46,6 +46,7 @@ namespace zonetool::t7::converter::h1::mapents
 		const std::unordered_set<std::string> dropped_classes // drawn, baked or read by other parts
 		{
 			"build_light",
+			"build_probe",
 			"export_volume",
 			"fx",
 			"glass",
