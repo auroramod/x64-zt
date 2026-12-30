@@ -2,7 +2,9 @@
 #include "map_events.hpp"
 #include "map_module.hpp"
 #include "script_source.hpp"
-#include "../effects.hpp"
+#include "../clipmap/clip_source.hpp"
+#include "../comworld.hpp"
+#include "../effects/placement.hpp"
 #include "../sound.hpp"
 #include "../xmodel.hpp"
 
@@ -21,9 +23,9 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 		{
 			"abs", "array", "arrayinsert", "arrayremovevalue", "assert", "ceil", "clamp", "cos", "distance", "distance2d", "distance2dsquared",
 			"distancesquared", "floor", "get_array", "getaiarchetypearray", "getactorarray", "getdvarfloat", "getdvarint", "getdvarstring", "getent",
-			"getentarray", "getgametypesetting", "getnodearray", "getplayers", "getspawnerarray", "gettime", "getvehiclenode", "int", "isactor", "isalive",
+			"getentarray", "getgametypesetting", "getlocalplayer", "getnodearray", "getplayers", "getspawnerarray", "gettime", "getvehiclenode", "int", "isactor", "isalive",
 			"isarray", "isinarray", "isplayer", "issubstr", "istouching", "isvehicle", "randomfloat", "randomfloatrange", "randomint", "randomintrange",
-			"randomize", "get", "sessionmodeisonlinegame", "sessionmodeisprivateonlinegame", "sin", "spawnstruct", "strtok", "tolower", "waitforclient",
+			"on_localplayer_spawned", "randomize", "get", "sessionmodeisonlinegame", "sessionmodeisprivateonlinegame", "sin", "spawnstruct", "strtok", "tolower", "waitforclient",
 		};
 
 		const std::unordered_set<std::string> bo3_calls // H1 or another part of the converter does it
@@ -68,6 +70,7 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 					this->entity_text_ = {source.map_ents->entityString, strnlen(source.map_ents->entityString, source.map_ents->numEntityChars)};
 				}
 
+				this->only_saves_lights_ = only_saves_lights(source);
 				for (const auto* entry : this->library_.entry_points())
 				{
 					this->time_ = 0.0f;
@@ -161,6 +164,7 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 			script_source::variables variables_;
 			std::map<std::string, std::string> places_; // variable to targetname
 			float time_{};
+			bool only_saves_lights_{};
 
 			void read_function(const function& code)
 			{
@@ -564,6 +568,27 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 					&& this->entity_text_.find(std::get<std::string>(name)) == std::string_view::npos;
 			}
 
+			static bool only_saves_lights(const map_source& source) // BO3 turns off the lamps that a player inside cannot see
+			{
+				const auto entities = clipmap::read_entities(source);
+				return std::ranges::all_of(entities, [&](const iw7::map_entities::entity& trigger)
+				{
+					const auto* targetname = trigger.get("targetname");
+					if (!targetname || *targetname != "clientLightExploder")
+					{
+						return true;
+					}
+
+					const auto* started = trigger.get("script_exploder_radiant");
+					const auto* name = started ? started : trigger.get("script_stop_exploder_radiant");
+					return name && comworld::only_turns_lights_off(source.com_world, *name)
+						&& std::ranges::none_of(effects::read_placements(source), [&](const effects::placement& place)
+						{
+							return std::ranges::contains(place.exploders, *name, &effects::exploder::name);
+						});
+				});
+			}
+
 			std::set<const function*> find_called(const function& code) const
 			{
 				std::set<const function*> result;
@@ -609,7 +634,8 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 				std::set<std::string> names;
 				for (const auto& call : script_source::find_calls(*code.code->body))
 				{
-					const auto is_known = silent_calls.contains(call.name) || bo3_calls.contains(call.name) || this->used_.contains(call.node);
+					const auto is_radiant_exploder = call.name == "playradiantexploder" || call.name == "stopradiantexploder";
+					const auto is_known = (this->only_saves_lights_ && is_radiant_exploder) || silent_calls.contains(call.name) || bo3_calls.contains(call.name) || this->used_.contains(call.node);
 					if (!is_known && !this->library_.find(code, call) && !this->names_no_exploder(call))
 					{
 						names.insert(call.name.empty() ? "a function pointer" : call.name);

@@ -341,6 +341,16 @@ namespace zonetool::t7::converter::h1::comworld
 		return converted.light_remap[source_light];
 	}
 
+	bool only_turns_lights_off(const ComWorld* source, const std::string_view name)
+	{
+		const auto hash = hash_exploder(name);
+		return std::ranges::all_of(std::span(source->lightExploders, source->lightExploderCount), [&](const ComLightExploder& exploder)
+		{
+			return static_cast<std::uint32_t>(exploder.nameHash) != hash
+				|| std::ranges::all_of(std::span(exploder.triggerData, exploder.triggerCount), &ComLightTriggerData::reversed);
+		});
+	}
+
 	float get_image_level(const std::uint16_t light, const std::array<double, 3>& position)
 	{
 		const auto& shape = converted.shapes[light];
