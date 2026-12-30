@@ -93,11 +93,11 @@ namespace zonetool::t7::converter::h1::effects
 			return true;
 		}
 
-		const std::array base{elem.spawnAngles[0].base, elem.spawnAngles[1].base, elem.spawnAngles[2].base};
-		const auto angles = axes_to_angles(multiply(angles_to_axes(base), rotation));
+		const auto middle = [&](const int axis) { return elem.spawnAngles[axis].base + elem.spawnAngles[axis].amplitude * 0.5f; };
+		const auto angles = axes_to_angles(multiply(angles_to_axes({middle(0), middle(1), middle(2)}), rotation));
 		for (auto i = 0; i < 3; i++)
 		{
-			elem.spawnAngles[i].base = angles[i];
+			elem.spawnAngles[i].base = angles[i] - elem.spawnAngles[i].amplitude * 0.5f;
 		}
 
 		return is_fixed(elem, 0) && is_fixed(elem, 1);

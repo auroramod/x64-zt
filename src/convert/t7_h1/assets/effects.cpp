@@ -138,7 +138,7 @@ namespace zonetool::t7::converter::h1::effects
 				return;
 			}
 
-			places[{effect.name, find_variant(asset, effect.variant)}].push_back(place);
+			places[{asset->name, find_variant(asset, effect.variant)}].push_back(place);
 			for (const auto& child : find_children(asset, effect.variant))
 			{
 				add_place(place, child, seen);

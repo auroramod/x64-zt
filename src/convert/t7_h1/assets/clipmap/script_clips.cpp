@@ -1,8 +1,10 @@
 #include <std_include.hpp>
 #include "script_clips.hpp"
+#include "surface_flags.hpp"
 #include "../scripts/map_events.hpp"
 
 #include <t7_iw7/map_common.hpp>
+#include <t7_iw7/surface_parms.hpp>
 
 #include <numbers>
 
@@ -83,6 +85,32 @@ namespace zonetool::t7::converter::h1::clipmap
 			return result;
 		}
 
+		std::size_t add_shot_clip(const XModel* model, const scripts::map_events::script_model& clip, source_shape& world) // stops bullets, not players
+		{
+			std::size_t count = 0;
+			for (const auto& surface : std::span(model->collSurfs, model->collSurfs ? model->numCollSurfs : 0))
+			{
+				plane_list planes;
+				for (const auto& triangle : std::span(surface.collTris, surface.collTris ? surface.numCollTris : 0))
+				{
+					planes.push_back({triangle.plane[0], triangle.plane[1], triangle.plane[2], triangle.plane[3]});
+				}
+
+				source_solid solid{};
+				if (!iw7::convex::closed_from_planes(move_planes(planes, clip), solid.hull))
+				{
+					continue;
+				}
+
+				solid.contents = iw7::surface_parms::shot_contents(convert_contents(static_cast<std::uint32_t>(surface.contents)));
+				solid.face_flags.assign(solid.hull.faces.size(), static_cast<std::uint32_t>(surface.surfFlags));
+				world.solids.push_back(std::move(solid));
+				count++;
+			}
+
+			return count;
+		}
+
 		std::size_t add_clip(const XModel* model, const scripts::map_events::script_model& clip, source_shape& world)
 		{
 			std::size_t count = 0;
@@ -104,7 +132,7 @@ namespace zonetool::t7::converter::h1::clipmap
 				}
 			}
 
-			return count;
+			return count ? count : add_shot_clip(model, clip, world);
 		}
 	}
 

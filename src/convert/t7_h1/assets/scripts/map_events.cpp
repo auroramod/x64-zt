@@ -36,7 +36,9 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 			"level._effect", "level._enablelastvalidposition", "level.add_raps_drop_locations", "level.add_raps_omit_locations", "level.cleandepositpoints",
 			"level.domflagbasefxoverride", "level.destructible_callbacks", "level.disablefxaniminsplitscreencount", "level.domflagcapfxoverride", "level.endgamexcamname", "level.escort_drop_accel", "level.escort_drop_height",
 			"level.escort_drop_speed", "level.levelescortdisable", "level.end_game_video", "level.end_game_video.duration", "level.end_game_video.name", "level.raps_hurt_trigger_immune_duration_ms", "level.remotemissile_kill_z", "level.team_free_targeting",
-			"level.update_escort_robot_path",
+			"level.update_escort_robot_path", "level.counter_uav_position_z_offset", "level.cuav_map_x_offset", "level.cuav_map_y_offset", "level.rotator_x_offset",
+			"level.rotator_y_offset", "level.satellite_spawn_from_angle_max", "level.satellite_spawn_from_angle_min", "level.uav_z_offset",
+			"level._id_BB421B36", // no BO3 script reads it
 		};
 
 		struct spawned_object
