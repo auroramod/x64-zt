@@ -80,9 +80,10 @@ namespace zonetool::t7::converter::h1::decal_order
 			return place;
 		}
 
-		void add_cells(const std::span<const float> triangles, const float size, const std::uint32_t layer, std::vector<cell>& cells)
+		void add_cells(const std::span<const float> triangles, const std::span<const float> alphas, const float size, const std::uint32_t layer, std::vector<cell>& cells)
 		{
 			constexpr auto golden_ratio = 0.618034f;
+			constexpr auto least_alpha = 0.05f; // no one sees the order under it
 			const auto first = cells.size();
 			for (std::size_t i = 0; i + 9 <= triangles.size(); i += 9)
 			{
@@ -99,12 +100,19 @@ namespace zonetool::t7::converter::h1::decal_order
 					const auto across = std::fmod(static_cast<float>(sample) * golden_ratio + 0.5f, 1.0f);
 					const std::array weights{1.0f - along, along * (1.0f - across), along * across};
 					std::array<float, 3> point{};
+					auto alpha = alphas.empty() ? 1.0f : 0.0f;
 					for (auto corner = 0; corner < 3; corner++)
 					{
+						alpha += alphas.empty() ? 0.0f : alphas[i / 3 + corner] * weights[corner];
 						for (auto k = 0; k < 3; k++)
 						{
 							point[k] += triangles[i + corner * 3 + k] * weights[corner];
 						}
+					}
+
+					if (alpha < least_alpha)
+					{
+						continue;
 					}
 
 					for (const auto shifted : {false, true})
@@ -152,6 +160,22 @@ namespace zonetool::t7::converter::h1::decal_order
 			return triangles;
 		}
 
+		std::vector<float> get_alphas(const gfxworld::world_surface& surface)
+		{
+			std::vector<float> alphas;
+			alphas.reserve(surface.indices.size());
+			std::ranges::transform(surface.indices, std::back_inserter(alphas), [&](const auto index)
+			{
+				return static_cast<float>(surface.vertices[index].color.array[3]) / 255.0f;
+			});
+			if (std::ranges::none_of(alphas, [](const float alpha) { return alpha > 0.0f; })) // not in use
+			{
+				alphas.clear();
+			}
+
+			return alphas;
+		}
+
 		void add_model_cells(const XModel* model, const float* origin, const float (*axis)[3], const float scale, const float size, std::vector<cell>& cells)
 		{
 			const auto lods = stage::xmodel::lod_meshes(model);
@@ -165,7 +189,7 @@ namespace zonetool::t7::converter::h1::decal_order
 			{
 				if (is_decal(materials[i]))
 				{
-					add_cells(stage::xmodel_mesh::placed_triangles(mesh, i, origin, axis, scale), size, indices.at(get_model_layer(materials[i])), cells);
+					add_cells(stage::xmodel_mesh::placed_triangles(mesh, i, origin, axis, scale), {}, size, indices.at(get_model_layer(materials[i])), cells);
 				}
 			}
 		}
@@ -461,7 +485,7 @@ namespace zonetool::t7::converter::h1::decal_order
 		std::vector<cell> cells;
 		for (const auto& [i, index] : surface_indices)
 		{
-			add_cells(get_triangles(surfaces[i]), world_cell_size, index, cells);
+			add_cells(get_triangles(surfaces[i]), get_alphas(surfaces[i]), world_cell_size, index, cells);
 		}
 		add_models_below(source.gfx_world, world_cell_size, cells);
 		find_overlaps(cells, world_cell_size);
