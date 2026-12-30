@@ -81,23 +81,47 @@ namespace zonetool::t7::converter::h1::atmosphere::fog
 			}
 
 			result.extinction = std::clamp(source.fogopacity, 0.0f, 1.0f);
-			result.distance_scale = 1.0f;
+			result.distance_scale = source.halfheight > 0.0f ? ln2 : 1.0f; // sub_141C4EE10
 			result.start = std::max(source.basedist, 0.0f);
 			result.half_distance = source.halfdist;
+			result.base_height = source.baseheight;
+			result.half_height = std::max(source.halfheight, 0.0f);
 			result.sun_direction = {0.0f, 0.0f, 1.0f};
 			result.sky_distance = source.worldfogskysize > 1000.0f ? source.worldfogskysize : 65000.0f;
 			return result;
 		}
 
-		std::optional<fog_model> read(const map_source& source)
+		void lower_base(fog_model& fog, const float lowest)
 		{
-			if (const auto atmosphere = world_fog::read(source.gfx_world))
+			if (fog.half_height <= 0.0f || fog.base_height <= lowest)
 			{
-				return from_atmosphere(*atmosphere, get_play_area_size(source));
+				return;
 			}
 
+			const auto base = std::max(lowest, fog.base_height - 2.0f * fog.half_height);
+			fog.half_distance *= std::exp2((base - fog.base_height) / fog.half_height);
+			fog.base_height = base; // no growth below it (0x14062A0C0)
+		}
+
+		std::optional<fog_model> read(const map_source& source)
+		{
+			std::optional<fog_model> result;
 			const auto* bank = map::fog_bank(source.gfx_world);
-			return bank && bank->fogopacity > 0.0f && bank->halfdist > 0.0f ? std::optional(from_bank(*bank)) : std::nullopt;
+			if (const auto atmosphere = world_fog::read(source.gfx_world))
+			{
+				result = from_atmosphere(*atmosphere, get_play_area_size(source));
+			}
+			else if (bank && bank->fogopacity > 0.0f && bank->halfdist > 0.0f)
+			{
+				result = from_bank(*bank);
+			}
+
+			if (result)
+			{
+				lower_base(*result, source.gfx_world->mins[2]);
+			}
+
+			return result;
 		}
 
 		float to_srgb(const float value)
