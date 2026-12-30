@@ -423,7 +423,7 @@ namespace zonetool::iw9
 		: m_assetbase(0)
 		, m_write_index(std::numeric_limits<std::size_t>::max())
 		, name_(std::move(name))
-		, m_zonemem(std::make_shared<zone_memory>(utils::flags::has_flag("more_memory") ? max_zone_size * 2 : max_zone_size))
+		, m_zonemem(std::make_shared<zone_memory>(utils::flags::has_flag("more_memory") ? max_zone_size * 4 : max_zone_size))
 	{
 	}
 

@@ -337,7 +337,7 @@ namespace zonetool::jup::converter::t10::material
 			return result;
 		}
 
-		void dump_techset(const donor_techset& donor, const std::string& name, const std::map<std::size_t, std::string>& programs, const bool two_sided, const bool decal)
+		std::string dump_techset(const donor_techset& donor, const std::string& name, const std::map<std::size_t, std::string>& programs, const bool two_sided, const bool decal)
 		{
 			utils::memory::allocator allocator;
 			const auto count = static_cast<std::size_t>(target::get_technique_count(donor.techset));
@@ -358,7 +358,7 @@ namespace zonetool::jup::converter::t10::material
 				const auto clear_cull = two_sided && (technique->stateBits.depthStencilRasterizerBits & target::GFX_RASTERIZER_CULL_MASK) != target::GFX_RASTERIZER_CULL_NONE;
 				const auto apply_decal = decal
 					&& (technique->stateBits.depthStencilRasterizerBits & target::GFX_RASTERIZER_OFFSET_MASK) != target::GFX_RASTERIZER_OFFSET_SHADOW
-					&& (technique->stateBits.blendBits & target::GFX_BLEND_NO_COLOR_WRITE) == 0;
+					&& (technique->stateBits.blendBits & target::GFX_BLEND_NO_COLOR_WRITE) != target::GFX_BLEND_NO_COLOR_WRITE;
 				if (!spliced && !clear_cull && !apply_decal)
 				{
 					continue;
@@ -393,7 +393,7 @@ namespace zonetool::jup::converter::t10::material
 
 			db_scope scope(*donor.owner);
 			target::technique_set::dump(techset);
-			dumped_techsets.emplace_back(target::get_asset_name(target::ASSET_TYPE_TECHNIQUE_SET, techset));
+			return target::get_asset_name(target::ASSET_TYPE_TECHNIQUE_SET, techset);
 		}
 
 		slot_set read_table(const unsigned short* entries, const unsigned char count)
@@ -478,7 +478,7 @@ namespace zonetool::jup::converter::t10::material
 				programs.emplace(index, program);
 			}
 
-			dump_techset(donor, name, programs, (source->stateBits.depthStencilRasterizerBits & GFX_RASTERIZER_CULL_MASK) == GFX_RASTERIZER_CULL_NONE, false);
+			dumped_techsets.emplace_back(dump_techset(donor, name, programs, (source->stateBits.depthStencilRasterizerBits & GFX_RASTERIZER_CULL_MASK) == GFX_RASTERIZER_CULL_NONE, false));
 			return result;
 		}
 
@@ -629,7 +629,7 @@ namespace zonetool::jup::converter::t10::material
 						else
 						{
 							const auto programs = splice_techniques(materials, *donor, result.route);
-							dump_techset(*donor, name, programs, is_source_two_sided(techset), has_source_decal_offset(techset));
+							dumped_techsets.emplace_back(dump_techset(*donor, name, programs, is_source_two_sided(techset), has_source_decal_offset(techset)));
 							result.reserved = donor->reserved;
 						}
 
@@ -668,6 +668,22 @@ namespace zonetool::jup::converter::t10::material
 		}
 
 		return false;
+	}
+
+	bool has_decal_offset(const Material* asset)
+	{
+		const auto* techset = find_source_techset(asset);
+		return techset && has_source_decal_offset(techset);
+	}
+
+	std::string get_decal_techset_name(const std::uint64_t donor)
+	{
+		return std::format("jup_t10_decal_{:016x}", donor);
+	}
+
+	std::string dump_decal_techset(const target::MaterialTechniqueSet* techset, database& owner)
+	{
+		return dump_techset({.owner = &owner, .techset = techset}, get_decal_techset_name(bare_hash(techset->name.value)), {}, false, true);
 	}
 
 	const native_techset* find_native_techset(const Material* asset, const std::uint32_t material_flags, const std::function<donor_material_list()>& get_donors)

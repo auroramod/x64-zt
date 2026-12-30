@@ -368,6 +368,7 @@ namespace zonetool::jup::converter::t10::material
 		};
 
 		std::set<std::uint64_t> used_techsets;
+		std::set<std::uint64_t> decal_techsets;
 		std::map<std::uint64_t, target::GfxImage*> donor_images;
 		std::unordered_set<std::uint64_t> referenced_source_images;
 		std::map<std::uint64_t, std::set<unsigned int>> layer_masks;
@@ -1174,9 +1175,14 @@ namespace zonetool::jup::converter::t10::material
 					}
 				}
 			}
+			else if (const auto techset = bare_hash(donor_material->techniqueSet->name.value); has_decal_offset(asset))
+			{
+				converted.techniqueSet->name.value = bare_hash(target::xhash(get_decal_techset_name(techset)).value);
+				decal_techsets.emplace(techset);
+			}
 			else
 			{
-				used_techsets.emplace(bare_hash(donor_material->techniqueSet->name.value));
+				used_techsets.emplace(techset);
 			}
 
 			if (asset->techniqueSet && bare_hash(asset->techniqueSet->name.value) == jup_minimap_techset)
@@ -1844,7 +1850,7 @@ namespace zonetool::jup::converter::t10::material
 	{
 		dump_donor_images();
 		auto csv = finish_native_techsets();
-		if (used_techsets.empty() && csv.empty())
+		if (used_techsets.empty() && decal_techsets.empty() && csv.empty())
 		{
 			return;
 		}
@@ -1853,7 +1859,7 @@ namespace zonetool::jup::converter::t10::material
 		std::ranges::copy_if(techset_only_zones, std::back_inserter(zones), [](const std::string& zone) { return has_t10_zone("techsets_" + zone); });
 		for (const auto& donor_zone : zones)
 		{
-			if (used_techsets.empty())
+			if (used_techsets.empty() && decal_techsets.empty())
 			{
 				break;
 			}
@@ -1867,6 +1873,11 @@ namespace zonetool::jup::converter::t10::material
 				}
 
 				auto* techset = static_cast<target::MaterialTechniqueSet*>(loaded.header);
+				if (decal_techsets.erase(bare_hash(techset->name.value)))
+				{
+					csv += std::format("techset,{}\n", dump_decal_techset(techset, *techsets.db));
+				}
+
 				if (used_techsets.erase(bare_hash(techset->name.value)))
 				{
 					db_scope scope(*techsets.db);
@@ -1881,7 +1892,13 @@ namespace zonetool::jup::converter::t10::material
 			csv += std::format("techset,,hash_{:016x}\n", techset);
 		}
 
+		for (const auto techset : decal_techsets)
+		{
+			ZONETOOL_WARNING("T10 techset hash_%016llx for decals is missing", techset);
+		}
+
 		used_techsets.clear();
+		decal_techsets.clear();
 		const auto kvp = keyvaluepairs::dump_zone("techsets_" + zone_name);
 		csv = std::format("{},{}\n", target::type_to_string(target::ASSET_TYPE_KEY_VALUE_PAIRS), kvp) + csv;
 		filesystem::file file("techsets_" + zone_name + ".csv");

@@ -1284,7 +1284,7 @@ namespace zonetool::iw8::converter::iw9::material
 			return image;
 		}
 
-		target::GfxImage* convert_image(const GfxImage* image, utils::memory::allocator& allocator)
+		target::GfxImage* convert_image(const GfxImage* image, utils::memory::allocator& allocator, const bool is_mask = false)
 		{
 			if (image->name[0] == '$')
 			{
@@ -1293,7 +1293,7 @@ namespace zonetool::iw8::converter::iw9::material
 
 			if (auto* loaded = static_cast<GfxImage*>(db_find_asset(ASSET_TYPE_IMAGE, image->name)))
 			{
-				gfximage::dump(loaded);
+				is_mask ? gfximage::dump_mask(loaded) : gfximage::dump(loaded);
 			}
 
 			const auto result = allocator.allocate<target::GfxImage>();
@@ -1520,7 +1520,8 @@ namespace zonetool::iw8::converter::iw9::material
 						}
 					}
 
-					result[i].image = convert_image(found->second, allocator);
+					const auto is_mask = texture.index >= target::MATERIAL_TEXTURE_LAYER_MASK && texture.index < target::MATERIAL_TEXTURE_LAYER_MASK + 4;
+					result[i].image = convert_image(found->second, allocator, is_mask);
 				}
 				else if (const auto image = default_image(texture.index))
 				{
@@ -3323,7 +3324,7 @@ ps_output ps_main(ps_input input)
 				const auto value_begin = line.find(", float ", col_end) + 8;
 				const auto value_end = line.find(')', value_begin);
 
-				if (tint_base_color || (rgb_only && (target_it->second != 0 || col >= 3)))
+				if (tint_base_color || (rgb_only && col >= 3))
 				{
 					stores++;
 					result += line + "\n";
@@ -3340,13 +3341,20 @@ ps_output ps_main(ps_input input)
 
 				const auto raw_value = line.substr(value_begin, value_end - value_begin);
 				auto base_value = raw_value;
-				if (target_it->second == 1 && !rgb_only)
+				if (target_it->second == 1)
 				{
 					const auto clamped = "%zt.vc.max." + std::to_string(stores);
 					const auto rooted = "%zt.vc.sqrt." + std::to_string(stores);
 					result += line.substr(0, pos) + clamped + " = call float @dx.op.binary.f32(i32 35, float " + raw_value + ", float 0.000000e+00)\n";
 					result += line.substr(0, pos) + rooted + " = call float @dx.op.unary.f32(i32 24, float " + clamped + ")\n";
 					base_value = rooted;
+				}
+
+				if (target_it->second == 1 && rgb_only)
+				{
+					stores++;
+					result += line.substr(0, value_begin) + base_value + line.substr(value_end) + "\n";
+					continue;
 				}
 
 				const auto scaled = "%zt.vc." + std::to_string(stores++);

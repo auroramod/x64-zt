@@ -31,6 +31,7 @@ namespace zonetool::xfile::oodle
 			compression_level_fast = 3,
 			compression_level_normal = 4,
 			compression_level_optimal = 5,
+			compression_level_optimal2 = 6,
 		};
 
 		int resolve_compression_level()
@@ -43,6 +44,7 @@ namespace zonetool::xfile::oodle
 				if (lower == "fast" || lower == "3") return compression_level_fast;
 				if (lower == "normal" || lower == "4") return compression_level_normal;
 				if (lower == "optimal" || lower == "5") return compression_level_optimal;
+				if (lower == "optimal2" || lower == "6") return compression_level_optimal2;
 			}
 
 			if (utils::flags::has_flag("fast"))

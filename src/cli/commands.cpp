@@ -46,7 +46,7 @@ namespace zonetool::cli
 			option{"-more_memory", "doubles zone memory limit"},
 			option{"-keep_mp_traverse_nodes", "keeps invalid mp traverse nodes in aipaths (h2)"},
 			option{"-uncompressed", "writes zone without compression (iw8/iw9/jup/t10)"},
-			option{"-compression <level>", "Oodle level: superfast, veryfast, fast (default), normal, optimal"},
+			option{"-compression <level>", "Oodle level: superfast, veryfast, fast (default), normal, optimal, optimal2"},
 			option{"-fast", "uses SuperFast Oodle compression (fastest builds)"},
 			option{"-optimal", "uses Optimal1 Oodle compression (smallest .ff, slower)"},
 		};

@@ -109,18 +109,12 @@ namespace zonetool::t10::converter::sat::native_shaders
 	using resource_key = std::tuple<dxil::resource_class, int, int, int>; // kind, space, register
 	using shared_resources = std::map<resource_key, shared_resource>;
 
-	struct ambient_visibility
-	{
-		std::size_t block;
-		dxil::value_map unoccluded; // value, value without material occlusion
-	};
-
 	struct lighting_shader : surface_shader
 	{
 		dxil::code_slice prelude;
 		shared_resources shared;
 		dxil::decal_mask_term decal_masks;
-		ambient_visibility ambient;
+		dxil::value_map unoccluded; // value, value without material occlusion
 		std::vector<dxil::probe_gloss> probe_glosses;
 	};
 

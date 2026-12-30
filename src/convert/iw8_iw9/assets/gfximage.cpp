@@ -26,6 +26,8 @@ namespace zonetool::iw8::converter::iw9::gfximage
 		utils::memory::allocator derived_memory;
 		bool terrain_maps_cached = false;
 		std::unordered_set<std::string> terrain_combined_maps;
+		std::unordered_map<std::string, const GfxImage*> shared_sources;
+		std::unordered_multimap<std::size_t, const GfxImage*> sources_by_pixels;
 
 		std::optional<std::string> read_pixels(const GfxImage* asset)
 		{
@@ -511,7 +513,43 @@ namespace zonetool::iw8::converter::iw9::gfximage
 			return result;
 		}
 
-		zonetool::iw9::GfxImage* convert_internal(const GfxImage* asset, utils::memory::allocator& allocator, const bool remap_sky)
+		std::optional<std::string> generate_mips(const GfxImage* asset, const std::string_view pixels)
+		{
+			DirectX::Image image{asset->width, asset->height, get_dxgi_format(asset->format)};
+			if (asset->levelCount > 1 || asset->width % 4 || asset->height % 4 || get_image_item_count(asset) != 1
+				|| (asset->flags & IMG_DISK_FLAG_MAPTYPE_MASK) != IMG_DISK_FLAG_MAPTYPE_2D || !DirectX::IsCompressed(image.format)
+				|| FAILED(DirectX::ComputePitch(image.format, image.width, image.height, image.rowPitch, image.slicePitch)) || image.slicePitch > pixels.size())
+			{
+				return {};
+			}
+
+			image.pixels = reinterpret_cast<std::uint8_t*>(const_cast<char*>(pixels.data()));
+			DirectX::ScratchImage decoded, chain;
+			if (FAILED(DirectX::Decompress(image, DirectX::IsSRGB(image.format) ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM, decoded))
+				|| FAILED(DirectX::GenerateMipMaps(*decoded.GetImage(0, 0, 0), DirectX::TEX_FILTER_LINEAR | DirectX::TEX_FILTER_FORCE_NON_WIC, 0, chain)))
+			{
+				return {};
+			}
+
+			const auto compressed = image_compress::compress(chain, image.format, DirectX::TEX_COMPRESS_BC7_QUICK);
+			if (!compressed)
+			{
+				return {};
+			}
+
+			std::string result(pixels.substr(0, image.slicePitch));
+			result.resize((result.size() + 15) & ~static_cast<std::size_t>(15));
+			for (std::size_t level = 1; level < compressed->GetMetadata().mipLevels; level++)
+			{
+				const auto* out = compressed->GetImage(level, 0, 0);
+				result.append(reinterpret_cast<const char*>(out->pixels), out->slicePitch);
+				result.resize((result.size() + 15) & ~static_cast<std::size_t>(15));
+			}
+
+			return result;
+		}
+
+		zonetool::iw9::GfxImage* convert_internal(const GfxImage* asset, utils::memory::allocator& allocator, const bool remap_sky, const bool is_mask = false)
 		{
 			const auto format = zonetool::iw8::converter::iw9::gfximage::convert_format(asset->format);
 			if (!format)
@@ -532,6 +570,15 @@ namespace zonetool::iw8::converter::iw9::gfximage
 			{
 				ZONETOOL_WARNING("Cannot read the pixels of image \"%s\"", asset->name);
 				return nullptr;
+			}
+
+			GfxImage with_mips{};
+			if (auto generated = is_mask ? generate_mips(asset, *pixels) : std::nullopt)
+			{
+				pixels = std::move(generated);
+				with_mips = *asset;
+				with_mips.levelCount = static_cast<unsigned char>(std::bit_width(static_cast<unsigned int>(std::max(asset->width, asset->height))));
+				asset = &with_mips;
 			}
 
 			if (remap_sky)
@@ -685,6 +732,24 @@ namespace zonetool::iw8::converter::iw9::gfximage
 		return convert_internal(asset, allocator, false);
 	}
 
+	void dump_mask(GfxImage* asset)
+	{
+		{
+			std::lock_guard lock(image_state_mutex);
+			if (!dumped_images.emplace(asset->name).second)
+			{
+				return;
+			}
+		}
+
+		utils::memory::allocator allocator;
+		if (const auto converted = convert_internal(asset, allocator, false, true))
+		{
+			zonetool::iw9::gfx_image::dump(converted);
+			add_csv_row("image", zonetool::iw9::xhash_name(converted->name));
+		}
+	}
+
 	void dump(GfxImage* asset)
 	{
 		{
@@ -730,7 +795,7 @@ namespace zonetool::iw8::converter::iw9::gfximage
 		using pixel_remap = std::function<void(const std::uint8_t* source, std::uint8_t* target, bool srgb)>;
 
 		zonetool::iw9::GfxImage* dump_remapped(const GfxImage* asset, const std::string& suffix, const zonetool::iw9::TextureSemantic semantic,
-			const pixel_remap& remap, utils::memory::allocator& allocator)
+			const pixel_remap& remap, utils::memory::allocator& allocator, const bool single_channel = false)
 		{
 			if (!asset || !asset->name)
 			{
@@ -804,12 +869,12 @@ namespace zonetool::iw8::converter::iw9::gfximage
 
 			DirectX::ScratchImage mip_chain;
 			const DirectX::ScratchImage* to_compress = &remapped;
-			if (source->levelCount > 1 && SUCCEEDED(DirectX::GenerateMipMaps(*dst_img, DirectX::TEX_FILTER_LINEAR | DirectX::TEX_FILTER_FORCE_NON_WIC, 0, mip_chain)))
+			if (SUCCEEDED(DirectX::GenerateMipMaps(*dst_img, DirectX::TEX_FILTER_LINEAR | DirectX::TEX_FILTER_FORCE_NON_WIC, 0, mip_chain)))
 			{
 				to_compress = &mip_chain;
 			}
 
-			const auto compressed = image_compress::compress(*to_compress, DXGI_FORMAT_BC7_UNORM, DirectX::TEX_COMPRESS_BC7_QUICK);
+			const auto compressed = image_compress::compress(*to_compress, single_channel ? DXGI_FORMAT_BC4_UNORM : DXGI_FORMAT_BC7_UNORM, DirectX::TEX_COMPRESS_BC7_QUICK);
 			if (!compressed)
 			{
 				return nullptr;
@@ -841,7 +906,7 @@ namespace zonetool::iw8::converter::iw9::gfximage
 			dump_img->height = source->height;
 			dump_img->depth = 1;
 			dump_img->numElements = 1;
-			dump_img->format = zonetool::iw9::GFX_PF_BC7;
+			dump_img->format = static_cast<unsigned char>(single_channel ? zonetool::iw9::GFX_PF_BC4 : zonetool::iw9::GFX_PF_BC7);
 			dump_img->unknown2B = static_cast<char>((semantic & 0xF) | (zonetool::iw9::IMG_CATEGORY_LOAD_FROM_FILE << 4));
 			dump_img->levelCount = level_count;
 			dump_img->pixels.residentData = dump_alloc.allocate_array<char>(compressed_bytes.size());
@@ -874,7 +939,7 @@ namespace zonetool::iw8::converter::iw9::gfximage
 		return dump_remapped(asset, "_height", zonetool::iw9::TS_2D, [](const std::uint8_t* source, std::uint8_t* target, const bool)
 		{
 			std::memset(target, source[1], 4);
-		}, allocator);
+		}, allocator, true);
 	}
 
 	zonetool::iw9::GfxImage* dump_water_normal(const GfxImage* asset, utils::memory::allocator& allocator)
@@ -1145,6 +1210,44 @@ namespace zonetool::iw8::converter::iw9::gfximage
 			return asset && asset->name && asset->name[0] != '$' ? static_cast<GfxImage*>(db_find_asset(ASSET_TYPE_IMAGE, asset->name)) : nullptr;
 		}
 
+		const GfxImage* find_shared_source(const GfxImage* asset)
+		{
+			const auto* loaded = find_loaded(asset);
+			if (!loaded)
+			{
+				return nullptr;
+			}
+
+			std::lock_guard lock(image_state_mutex);
+			const auto [entry, inserted] = shared_sources.try_emplace(loaded->name, loaded);
+			if (!inserted || derived_pixels.contains(loaded->name))
+			{
+				return entry->second;
+			}
+
+			const auto pixels = get_image_pixels(loaded);
+			if (!pixels)
+			{
+				return loaded;
+			}
+
+			const auto hash = std::hash<std::string>{}(*pixels);
+			const auto [first, last] = sources_by_pixels.equal_range(hash);
+			for (auto it = first; it != last; ++it)
+			{
+				const auto* other = it->second;
+				if (other->width == loaded->width && other->height == loaded->height && other->format == loaded->format
+					&& other->flags == loaded->flags && other->levelCount == loaded->levelCount && get_image_pixels(other) == pixels)
+				{
+					entry->second = other;
+					return other;
+				}
+			}
+
+			sources_by_pixels.emplace(hash, loaded);
+			return loaded;
+		}
+
 		std::optional<DirectX::ScratchImage> read_level(const GfxImage* asset, const std::size_t width, const std::size_t height)
 		{
 			const auto pixels = read_pixels(asset);
@@ -1330,7 +1433,8 @@ namespace zonetool::iw8::converter::iw9::gfximage
 		GfxImage* derive_gray(const GfxImage* asset, const char* suffix, const std::function<std::uint8_t(const std::uint8_t*)>& get_value,
 			const DirectX::TEX_FILTER_FLAGS filter = DirectX::TEX_FILTER_DEFAULT)
 		{
-			return !find_loaded(asset) ? nullptr : derive(std::string(asset->name) + suffix, {asset}, false, TS_2D, 0,
+			const auto* loaded = find_shared_source(asset);
+			return !loaded ? nullptr : derive(std::string(loaded->name) + suffix, {loaded}, false, TS_2D, 0,
 				[get_value](const source_texels& source, std::uint8_t* target)
 			{
 				std::memset(target, get_value(source[0]), 4);
@@ -1481,7 +1585,7 @@ namespace zonetool::iw8::converter::iw9::gfximage
 	GfxImage* derive_color_specular(const GfxImage* color, const GfxImage* specular, const std::array<float, 3>& tint, const bool premultiply, const bool packed,
 		const GfxImage* coverage)
 	{
-		auto* loaded = find_loaded(color);
+		auto* loaded = const_cast<GfxImage*>(find_shared_source(color));
 		if (!loaded)
 		{
 			return const_cast<GfxImage*>(color);
@@ -1578,13 +1682,13 @@ namespace zonetool::iw8::converter::iw9::gfximage
 
 	GfxImage* derive_premultiplied(const GfxImage* asset)
 	{
-		const auto* loaded = find_loaded(asset);
+		const auto* loaded = find_shared_source(asset);
 		if (!loaded)
 		{
 			return const_cast<GfxImage*>(asset);
 		}
 
-		return derive(asset->name + "_premultiplied"s, {asset}, true, TS_COLOR_MAP, 0, [linear = make_linear_table(loaded)](const source_texels& source, std::uint8_t* target)
+		return derive(loaded->name + "_premultiplied"s, {loaded}, true, TS_COLOR_MAP, 0, [linear = make_linear_table(loaded)](const source_texels& source, std::uint8_t* target)
 		{
 			for (auto channel = 0u; channel < 3; channel++)
 			{
@@ -1672,7 +1776,8 @@ namespace zonetool::iw8::converter::iw9::gfximage
 
 	GfxImage* derive_packed_normal(const GfxImage* asset, const bool has_occlusion)
 	{
-		return !find_loaded(asset) ? nullptr : derive(asset->name + (has_occlusion ? "_nog"s : "_ng"s), {asset}, false, TS_NORMAL_OCCLUSION_GLOSS_MAP, 0xFF00FF,
+		const auto* loaded = find_shared_source(asset);
+		return !loaded ? nullptr : derive(loaded->name + (has_occlusion ? "_nog"s : "_ng"s), {loaded}, false, TS_NORMAL_OCCLUSION_GLOSS_MAP, 0xFF00FF,
 			[has_occlusion](const source_texels& source, std::uint8_t* target)
 		{
 			std::memcpy(target, source[0], 4);
@@ -1760,6 +1865,8 @@ namespace zonetool::iw8::converter::iw9::gfximage
 		average_colors.clear();
 		derived_pixels.clear();
 		derived_memory.clear();
+		shared_sources.clear();
+		sources_by_pixels.clear();
 		terrain_combined_maps.clear();
 		terrain_maps_cached = false;
 	}

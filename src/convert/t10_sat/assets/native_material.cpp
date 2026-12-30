@@ -733,6 +733,22 @@ namespace zonetool::t10::converter::sat::native_shaders
 		return techset && techset->maskedTechniques ? techset : nullptr;
 	}
 
+	bool has_decal_offset(const Material& asset)
+	{
+		const auto* techset = find_source_techset(asset);
+		return techset && has_source_decal_offset(*techset);
+	}
+
+	std::string get_decal_techset_name(const std::uint64_t donor)
+	{
+		return std::format("t10_sat_decal_{:016x}", donor);
+	}
+
+	void dump_decal_techset(const target::MaterialTechniqueSet& techset, database& owner)
+	{
+		dump_techset({.owner = &owner, .techset = &techset}, get_decal_techset_name(bare_hash(techset.name.value)), {}, false, true);
+	}
+
 	const native_techset* find_native_techset(const Material& asset, const target::Material& converted)
 	{
 		const auto* techset = utils::flags::has_flag("stock_techsets") ? nullptr : find_source_techset(asset);

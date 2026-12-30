@@ -71,6 +71,9 @@ namespace zonetool::t10::converter::sat::native_shaders
 	};
 
 	const MaterialTechniqueSet* find_source_techset(const Material& asset);
+	bool has_decal_offset(const Material& asset);
+	std::string get_decal_techset_name(std::uint64_t donor);
+	void dump_decal_techset(const target::MaterialTechniqueSet& techset, database& owner);
 	const native_techset* find_native_techset(const Material& asset, const target::Material& converted);
 	void finish(std::string& rows, std::string& region_rows);
 }

@@ -755,6 +755,11 @@ namespace zonetool::t10::converter::sat::native_shaders
 			return block == function.blocks.end() ? std::nullopt : std::optional(static_cast<std::size_t>(block - function.blocks.begin()));
 		}
 
+		bool is_thermal_level(const surface_uses& uses)
+		{
+			return uses.starts("binary.f32(35,X,_") && uses.starts("fadd(_,X") && !uses.has("fmul(") && !uses.has("fsub(");
+		}
+
 		void find_chained_surface(const function_text& function, const std::size_t block, surface_values& surface)
 		{
 			using color_channel = std::pair<std::pair<std::size_t, std::size_t>, std::string>;
@@ -772,7 +777,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 				}
 
 				const surface_uses uses(function, entry.result, [&](const instruction& user) { return !is_material(user); });
-				if (!uses.is_used())
+				if (!uses.is_used() || is_thermal_level(uses))
 				{
 					return;
 				}
@@ -1426,12 +1431,10 @@ namespace zonetool::t10::converter::sat::native_shaders
 						dxil::replace_values(entry.body, replace), lighting_name(entry.result), entry.result.substr(1), replace(mask->second));
 				}
 
-				const auto& ambient = this->lighting.ambient;
 				auto text = dxil::replace_values(entry.body, [&](const std::string& value)
 				{
-					const auto unoccluded = ambient.unoccluded.find(value);
-					return this->material.specular_occlusion && entry.block == ambient.block && entry.operation != "phi" && unoccluded != ambient.unoccluded.end()
-						? lighting_name(unoccluded->second) : replace(value);
+					const auto unoccluded = this->lighting.unoccluded.find(value);
+					return this->material.specular_occlusion && unoccluded != this->lighting.unoccluded.end() ? lighting_name(unoccluded->second) : replace(value);
 				});
 
 				for (const auto& input : entry.inputs)
@@ -1665,9 +1668,9 @@ namespace zonetool::t10::converter::sat::native_shaders
 			return false;
 		}
 
-		ambient_visibility find_ambient_visibility(const function_text& function, const std::string& occlusion)
+		dxil::value_map find_unoccluded_values(const function_text& function, const std::string& occlusion)
 		{
-			ambient_visibility ambient{};
+			dxil::value_map unoccluded;
 			for (const auto& value : find_blended_values(function, occlusion))
 			{
 				for (const auto* user : dxil::find_users(function, value))
@@ -1677,7 +1680,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 						continue;
 					}
 
-					if (!ambient.unoccluded.empty())
+					if (!unoccluded.empty())
 					{
 						unsupported("the lighting shader has two ambient terms");
 					}
@@ -1690,20 +1693,28 @@ namespace zonetool::t10::converter::sat::native_shaders
 							const auto input = std::ranges::find(entry.inputs, source.name, &dxil::phi_input::block);
 							if (input != entry.inputs.end())
 							{
-								ambient.block = next;
-								ambient.unoccluded.emplace(entry.result, input->value);
+								unoccluded.emplace(entry.result, input->value);
 							}
 						}
 					}
 
-					if (ambient.unoccluded.size() != 4)
+					const auto& screen = user->operands[user->operands[0] == value];
+					for (const auto* minimum : dxil::find_users(function, value))
+					{
+						if (minimum->is_call("binary.f32") && minimum->argument(0) == "36" && std::ranges::contains(minimum->operands, screen))
+						{
+							unoccluded.emplace(minimum->result, screen);
+						}
+					}
+
+					if (unoccluded.size() != 5)
 					{
 						unsupported("the lighting shader has an unknown ambient term");
 					}
 				}
 			}
 
-			return ambient;
+			return unoccluded;
 		}
 
 		bool is_zero_value(const function_text& function, const std::string& value)
@@ -1776,7 +1787,7 @@ namespace zonetool::t10::converter::sat::native_shaders
 		const auto splice = find_surface(*shader.function, shader_game::sat, shader.surface, shader.coat);
 		shader.position = splice.second;
 		shader.decal_masks = dxil::find_decal_mask_term(*shader.function);
-		shader.ambient = find_ambient_visibility(*shader.function, shader.surface[surface_occlusion]);
+		shader.unoccluded = find_unoccluded_values(*shader.function, shader.surface[surface_occlusion]);
 		shader.probe_glosses = dxil::find_probe_glosses(*shader.function);
 		find_lighting_prelude(shader, splice.first);
 		if (has_material_discard(shader, layout))

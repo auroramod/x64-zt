@@ -27,6 +27,7 @@ namespace zonetool::t10::converter::sat::techset_catalog
 		const std::vector<std::string> common_zones = {"code_post_gfx", "techsets_global", "techsets_global_shared_mp", "techsets_global_stream_mp"};
 
 		std::set<std::uint64_t> used_techsets;
+		std::set<std::uint64_t> decal_techsets;
 
 		std::uint64_t bare_hash(const std::uint64_t name)
 		{
@@ -459,6 +460,48 @@ namespace zonetool::t10::converter::sat::techset_catalog
 				{static_cast<unsigned int>(std::stoul(fields.at(1))), static_cast<unsigned int>(std::stoul(fields.at(2)))},
 			};
 		}
+
+		void dump_decal_techsets()
+		{
+			std::set<std::string> zones;
+			for (const auto techset : decal_techsets)
+			{
+				if (const auto zone = get_catalog().map_techset_zones.find(techset); zone != get_catalog().map_techset_zones.end())
+				{
+					zones.emplace(zone->second);
+				}
+			}
+
+			std::vector<std::string> names(zones.begin(), zones.end());
+			names.insert(names.end(), common_zones.begin(), common_zones.end());
+			for (const auto& name : names)
+			{
+				if (decal_techsets.empty())
+				{
+					return;
+				}
+
+				const auto db = db_create();
+				db_scope _(*db);
+				const auto zone = target::load_zone(get_target_path(name));
+				for (const auto& asset : zone->assets)
+				{
+					const auto* techset = asset.type == target::ASSET_TYPE_TECHNIQUE_SET && !asset.referenced
+						? static_cast<target::MaterialTechniqueSet*>(asset.header) : nullptr;
+					if (techset && decal_techsets.erase(bare_hash(techset->name.value)))
+					{
+						native_shaders::dump_decal_techset(*techset, *db);
+					}
+				}
+			}
+
+			for (const auto techset : decal_techsets)
+			{
+				ZONETOOL_WARNING("SAT techset hash_%016llx for decals is missing", techset);
+			}
+
+			decal_techsets.clear();
+		}
 	}
 
 	bool has_same_layout(const Material& source, const target::Material& converted)
@@ -557,8 +600,18 @@ namespace zonetool::t10::converter::sat::techset_catalog
 		}
 
 		const auto name = std::ranges::max_element(techsets, {}, [](const auto& entry) { return entry.second; })->first;
-		used_techsets.emplace(name);
-		return get_techset(name);
+		auto result = get_techset(name);
+		if (native_shaders::has_decal_offset(source))
+		{
+			decal_techsets.emplace(name);
+			result.name = bare_hash(target::xhash(native_shaders::get_decal_techset_name(name)).value);
+		}
+		else
+		{
+			used_techsets.emplace(name);
+		}
+
+		return result;
 	}
 
 	std::string dump_techsets(const std::string& zone_name, std::string csv)
@@ -595,6 +648,7 @@ namespace zonetool::t10::converter::sat::techset_catalog
 			}
 		}
 
+		dump_decal_techsets();
 		native_shaders::finish(csv, region_csv);
 		used_techsets.clear();
 		filesystem::file file("techsets_" + zone_name + ".csv");
