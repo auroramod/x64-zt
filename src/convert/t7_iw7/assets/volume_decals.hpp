@@ -25,7 +25,7 @@ namespace zonetool::t7
 			float tangent[3]{};
 			float binormal_sign = 1.0f;
 			std::vector<vertex> verts;
-			std::vector<unsigned short> indices;
+			std::vector<unsigned int> indices;
 		};
 
 		struct point

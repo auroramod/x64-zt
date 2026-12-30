@@ -420,7 +420,7 @@ namespace zonetool::t7
 			void project(box& b, const std::vector<xmodel_mesh::placed_corner>& corners_of_triangles, const hole_mask* holes)
 			{
 				const auto& decal = *b.source;
-				std::map<std::array<int, 3>, unsigned short> known;
+				std::map<std::array<int, 3>, unsigned int> known;
 				for (std::size_t t = 0; t + 3 <= corners_of_triangles.size(); t += 3)
 				{
 					polygon whole(3);
@@ -487,7 +487,7 @@ namespace zonetool::t7
 							continue;
 						}
 
-						std::vector<unsigned short> corners;
+						std::vector<unsigned int> corners;
 						for (std::size_t i = 0; i < part.size(); i++)
 						{
 							const auto& p = part[i];
@@ -496,7 +496,7 @@ namespace zonetool::t7
 							{
 								key[k] = static_cast<int>(std::lround(p.world[k] * 256.0));
 							}
-							const auto [place, added] = known.emplace(key, static_cast<unsigned short>(b.out.verts.size()));
+							const auto [place, added] = known.emplace(key, static_cast<unsigned int>(b.out.verts.size()));
 							if (added)
 							{
 								auto& v = b.out.verts.emplace_back();
@@ -524,9 +524,9 @@ namespace zonetool::t7
 
 			void sort_top_first(projected& decal) // the first triangle on a lightmap texel lights it
 			{
-				std::vector<std::array<unsigned short, 3>> triangles(decal.indices.size() / 3);
-				std::memcpy(triangles.data(), decal.indices.data(), decal.indices.size() * sizeof(unsigned short));
-				const auto height = [&](const std::array<unsigned short, 3>& triangle)
+				std::vector<std::array<unsigned int, 3>> triangles(decal.indices.size() / 3);
+				std::memcpy(triangles.data(), decal.indices.data(), decal.indices.size() * sizeof(unsigned int));
+				const auto height = [&](const std::array<unsigned int, 3>& triangle)
 				{
 					auto sum = 0.0f;
 					for (const auto index : triangle)
@@ -539,7 +539,42 @@ namespace zonetool::t7
 					return sum;
 				};
 				std::ranges::stable_sort(triangles, std::greater{}, height);
-				std::memcpy(decal.indices.data(), triangles.data(), decal.indices.size() * sizeof(unsigned short));
+				std::memcpy(decal.indices.data(), triangles.data(), decal.indices.size() * sizeof(unsigned int));
+			}
+
+			std::vector<projected> split_to_surfaces(projected&& decal) // a surface has 16-bit indices and a 16-bit triangle count
+			{
+				constexpr std::size_t limit = std::numeric_limits<unsigned short>::max();
+				std::vector<projected> parts;
+				if (decal.verts.size() <= limit && decal.indices.size() <= limit * 3)
+				{
+					parts.push_back(std::move(decal));
+					return parts;
+				}
+
+				const auto verts = std::exchange(decal.verts, {});
+				const auto indices = std::exchange(decal.indices, {});
+				std::unordered_map<unsigned int, unsigned int> places;
+				for (std::size_t i = 0; i < indices.size(); i += 3)
+				{
+					if (parts.empty() || parts.back().verts.size() + 3 > limit || parts.back().indices.size() + 3 > limit * 3)
+					{
+						parts.push_back(decal);
+						places.clear();
+					}
+
+					auto& part = parts.back();
+					for (auto corner = i; corner < i + 3; corner++)
+					{
+						const auto [place, added] = places.emplace(indices[corner], static_cast<unsigned int>(part.verts.size()));
+						if (added)
+						{
+							part.verts.push_back(verts[indices[corner]]);
+						}
+						part.indices.push_back(place->second);
+					}
+				}
+				return parts;
 			}
 		}
 
@@ -725,7 +760,7 @@ namespace zonetool::t7
 				}
 				sort_top_first(b.out);
 				vertices += b.out.verts.size();
-				out.push_back(std::move(b.out));
+				std::ranges::move(split_to_surfaces(std::move(b.out)), std::back_inserter(out));
 			}
 			for (const auto& [name, count] : missed)
 			{
