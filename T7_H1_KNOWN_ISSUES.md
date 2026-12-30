@@ -17,6 +17,18 @@ Remove a row when its fix is seen in the game. "Reported" rows come from the 25 
 | The game sometimes stays in the main menu after a start | Client | Cause unknown |
 | Maps built before round 5 need a rebuild | apartments, ethiopia, metro, nuketown_x, redwood_ice, sector, waterpark, mountain | Open |
 
+## Limits of MWR
+
+| What is different | Where | Reason |
+|---|---|---|
+| The map does not convert | City | 88540 world surfaces, MWR allows 65535. Its robots are driven, MWR has no such vehicle |
+| Some moving props stand still | Shrine 90 of 105, Banzai 34 of 183, Miniature 38 of 38 | All skeletons of one picture share 262128 bytes (1.15 0x343200). The small props near the spawn points move |
+| Hanging meat and chair tops do not swing when they are hit | Kung Fu, Conduit | BO3 hangs them on a physics joint. The MWR hinge only takes a prop whose pose is a turn around its axis |
+| No ripples in the water below a waterfall | Banzai | MWR has no ripple simulation. The waves of BO3 are less than one unit high |
+| Areas that do not count for Hardpoint count | Shrine, Banzai | The mode script of MWR has no such areas |
+| A layer inside a liquid does not drift | Miniature | MWR has no scrolling layer below a surface |
+| One place of blowing sand is hidden below a roof | Cryogen | BO3 leaves the roof test out for that place. The converter decides by the material |
+
 ## Not a converter fault
 
 - Shoot House places `fx_fol_leaves_vine_dead_fall_lng_line_100`. The BO3 map zone holds only `fx_fol_leaves_vine_dead_fall_lng_line`, so the converter has nothing to convert for that one place.
