@@ -28,12 +28,11 @@ add_scene( bundle, loops )
     return def;
 }
 
-add_scene_object( def, name, model, main )
+add_scene_object( def, name, model )
 {
     object = spawnstruct();
     object.name = name;
     object.model = model;
-    object.main = main;
     object.main_min = 0;
     object.main_max = 0;
     object.init_min = 0;
@@ -450,7 +449,7 @@ init_scene_object()
     if ( self.def.spawns_early )
         self spawn_scene_model();
 
-    if ( self.def.first_frame )
+    if ( self.def.first_frame && isdefined( self.def.main ) )
         self show_first_frame();
     else
     {
@@ -468,9 +467,14 @@ play_scene_object()
     self notify( "new_state" );
     self endon( "new_state" );
     waittillframeend;
-    self spawn_scene_model();
-    self.state = 1;
-    self play_scene_anim( self.def.main, self.def.main_min, self.def.main_max );
+
+    if ( isdefined( self.def.main ) )
+    {
+        self spawn_scene_model();
+        self.state = 1;
+        self play_scene_anim( self.def.main, self.def.main_min, self.def.main_max );
+    }
+
     self.state = 2;
 
     if ( isdefined( self.def.end ) )
@@ -751,14 +755,13 @@ play_scene_anim( name, delay_min, delay_max )
 		std::string make_object(const scene& scene, const scene_object& object, const std::vector<entity>& entities, std::map<std::string, std::string>& anims)
 		{
 			const auto model = xmodel::use(object.model);
-			const auto main = use_anim(object.main);
-			if (model.empty() || main.empty())
+			if (model.empty())
 			{
-				ZONETOOL_WARNING("map script: scene model \"%s\" with \"%s\" is left out, its %s did not convert", object.model->name, object.main->name, model.empty() ? "model" : "animation");
+				ZONETOOL_WARNING("map script: scene model \"%s\" is left out, it did not convert", object.model->name);
 				return "";
 			}
 
-			auto text = std::format("    object = add_scene_object( scene, \"{}\", \"{}\", \"{}\" );\n", object.name, model, main);
+			auto text = std::format("    object = add_scene_object( scene, \"{}\", \"{}\" );\n", object.name, model);
 			for (const auto* anim : animations(object))
 			{
 				if (const auto name = use_anim(anim); !name.empty())
@@ -772,7 +775,12 @@ play_scene_anim( name, delay_min, delay_max )
 			{
 				const auto name = use_anim(anim);
 				text += name.empty() ? "" : std::format("    object.{} = \"{}\";\n", field, name);
+				if (name.empty() && anim)
+				{
+					ZONETOOL_WARNING("map script: animation \"%s\" of scene model \"%s\" is left out, it did not convert", anim->name, object.model->name);
+				}
 			};
+			add_anim("main", object.main);
 			add_anim("init", object.init);
 			add_anim("init_loop", object.init_loop);
 			add_anim("end", object.end);
@@ -836,7 +844,7 @@ play_scene_anim( name, delay_min, delay_max )
 		{
 			auto disabled = false;
 			auto object = read_object(source, disabled);
-			if (!disabled && object.model && object.model->name && object.main && object.main->name)
+			if (!disabled && object.model && object.model->name && (object.main || has_init_state(object)))
 			{
 				result.objects.push_back(std::move(object));
 			}
@@ -869,7 +877,7 @@ play_scene_anim( name, delay_min, delay_max )
 
 		return start == start::plays && std::ranges::any_of(scene.objects, [&](const scene_object& object)
 		{
-			return !object.main->bLoop && (scene.loops || object.end || object.end_loop || object.deletes_at_end || !scene.next.empty());
+			return object.main && !object.main->bLoop && (scene.loops || object.end || object.end_loop || object.deletes_at_end || !scene.next.empty());
 		});
 	}
 
