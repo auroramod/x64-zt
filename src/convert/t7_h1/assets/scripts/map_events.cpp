@@ -38,6 +38,7 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 			"level.escort_drop_speed", "level.levelescortdisable", "level.end_game_video", "level.end_game_video.duration", "level.end_game_video.name", "level.raps_hurt_trigger_immune_duration_ms", "level.remotemissile_kill_z", "level.team_free_targeting",
 			"level.update_escort_robot_path", "level.counter_uav_position_z_offset", "level.cuav_map_x_offset", "level.cuav_map_y_offset", "level.rotator_x_offset",
 			"level.rotator_y_offset", "level.satellite_spawn_from_angle_max", "level.satellite_spawn_from_angle_min", "level.uav_z_offset",
+			"level.cuav_map_x_percentage", "level.cuav_map_y_percentage", "level.heli_visual_range_override", "level.uav_rotation_radius", "level.uav_rotation_random_offset",
 			"level._id_BB421B36", // no BO3 script reads it
 		};
 
@@ -164,7 +165,7 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 					{
 						this->read_statements(code, *condition.body);
 					}
-					else if (test && test->name == "isprophuntgametype") // no mode of H1
+					else if ((test && test->name == "isprophuntgametype") || tests_prop_hunt(*condition.test)) // no mode of H1
 					{
 						for (const auto& call : script_source::find_calls(condition))
 						{
@@ -186,6 +187,23 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 				default:
 					return true;
 				}
+			}
+
+			static bool tests_prop_hunt(const arc::expr& test)
+			{
+				if (test.kind() == arc::node::expr_paren)
+				{
+					return tests_prop_hunt(*static_cast<const arc::expr_paren&>(test).value);
+				}
+
+				if (test.kind() != arc::node::expr_binary)
+				{
+					return false;
+				}
+
+				const auto& binary = static_cast<const arc::expr_binary&>(test);
+				return binary.oper == arc::expr_binary::op::eq && script_source::get_variable(*binary.lvalue) == "level.gametype"
+					&& script_source::evaluate(*binary.rvalue) == value("prop");
 			}
 
 			void read_expression(const function& code, const arc::expr& expression)
