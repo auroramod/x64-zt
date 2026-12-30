@@ -229,7 +229,7 @@ namespace zonetool::t7::converter::h1::material
 		std::string make_name(const std::string& base, const effect_techset::look& look, const effect_techset::values& values)
 		{
 			auto key = values.reversed ? std::string("reversed|") : std::string();
-			key += std::format("{}|{}{}{}{}{}{}|{}x{}{}|{}", look.stock, look.srgb_color, look.srgb_mask, look.mask, look.levels, look.dissolve, look.additive,
+			key += std::format("{}|{}{}{}{}{}{}|{}x{}{}|{}", look.stock + (look.outdoor ? "_outdoor" : ""), look.srgb_color, look.srgb_mask, look.mask, look.levels, look.dissolve, look.additive,
 				values.atlas_columns, values.atlas_rows, values.frame_blend, values.two_sided);
 			for (const auto& [hash, value] : values.constants)
 			{
@@ -389,6 +389,7 @@ namespace zonetool::t7::converter::h1::material
 		}
 
 		look.levels = constants->levels != std::array{0.0f, 1.0f, 0.0f, 1.0f};
+		look.outdoor = name.ends_with("_outdoor");
 		look.dissolve = !is_cloud && elem->alphaDissolve != 1.0f;
 		look.additive = state && state->blend[0].rgbOp && state->blend[0].rgbDst == D3D11_BLEND_ONE;
 		result.additive = look.additive;

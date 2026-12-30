@@ -23,6 +23,25 @@ namespace zonetool::t7::converter::h1::effect_shader
 		std::optional<reflection_example> example; // when the stock shader has no reflection
 	};
 
+	struct roof_options // hides what lies below the outdoor image
+	{
+		std::uint32_t image_slot;
+		std::uint32_t input;
+	};
+
+	struct roof_vertex_options
+	{
+		std::uint32_t lookup_row; // of the matrices for each draw
+		std::optional<std::uint32_t> world_row; // when the stock shader works in view space
+		std::uint32_t eye_row;
+	};
+
+	struct roof_vertex
+	{
+		std::string bytecode;
+		std::uint32_t output;
+	};
+
 	struct sprite_options
 	{
 		std::uint32_t color_slot;
@@ -37,6 +56,7 @@ namespace zonetool::t7::converter::h1::effect_shader
 		bool trail_fade; // the vertex shader gives the fades of both ends
 		std::optional<std::uint32_t> angle_row; // falloff parms, when the vertices have no normal
 		std::optional<reflection_options> reflection;
+		std::optional<roof_options> roof;
 	};
 
 	struct distortion_options
@@ -54,5 +74,6 @@ namespace zonetool::t7::converter::h1::effect_shader
 	std::string make_distortion_vertex(const std::string& stock);
 	std::string make_cloud_vertex(const std::string& stock, float share); // hides the other particles
 	std::string make_reflecting_vertex(const std::string& stock); // also returns the position from the eye
+	roof_vertex make_roof_vertex(const std::string& stock, const roof_vertex_options& options);
 	std::string make_frame_blend_vertex(const std::string& stock); // no fade by angle, the next frame lies in place of the normal (0x1402DADD0)
 }

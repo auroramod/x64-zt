@@ -157,6 +157,46 @@ namespace zonetool::t7::converter::h1::effect_techset
 			pass.stableArgCount = static_cast<std::uint8_t>(stable.size());
 		}
 
+		std::uint32_t add_vertex_rows(std::vector<target::MaterialShaderArgument>& args, std::uint16_t& size, const std::uint32_t index, const std::uint32_t row_count)
+		{
+			const auto row = static_cast<std::uint32_t>((size + sizeof(vec4_t) - 1) / sizeof(vec4_t));
+			auto arg = make_arg(target::MTL_ARG_CODE_CONST, row, 0);
+			arg.shader = target::MTL_SHADER_STAGE_VERTEX;
+			arg.u.codeConst.index = static_cast<std::uint16_t>(index);
+			arg.u.codeConst.rowCount = static_cast<std::uint8_t>(row_count);
+			args.push_back(arg);
+			size = static_cast<std::uint16_t>((row + row_count) * sizeof(vec4_t));
+			return row;
+		}
+
+		effect_shader::roof_vertex_options add_roof_args(target::MaterialPass& pass)
+		{
+			constexpr auto matrix_rows = 4u;
+			const auto stock = get_args(pass);
+			const auto draw_end = stock.begin() + pass.perPrimArgCount, object_end = draw_end + pass.perObjArgCount;
+			std::vector<target::MaterialShaderArgument> draw(stock.begin(), draw_end), object(draw_end, object_end);
+			effect_shader::roof_vertex_options options{};
+			const auto is_in_view_space = std::ranges::any_of(draw, [](const target::MaterialShaderArgument& arg)
+			{
+				return arg.type == target::MTL_ARG_CODE_CONST && arg.u.codeConst.index == target::CONST_SRC_CODE_TRANSPOSE_WORLD_VIEW_MATRIX0;
+			});
+			if (is_in_view_space)
+			{
+				options.world_row = add_vertex_rows(draw, pass.perPrimArgSize, target::CONST_SRC_CODE_TRANSPOSE_WORLD_MATRIX0, matrix_rows);
+				options.eye_row = add_vertex_rows(object, pass.perObjArgSize, target::CONST_SRC_CODE_WORLD_MATRIX_EYE_OFFSET, 1);
+			}
+
+			options.lookup_row = add_vertex_rows(draw, pass.perPrimArgSize, target::CONST_SRC_CODE_TRANSPOSE_WORLD_OUTDOOR_LOOKUP_MATRIX, matrix_rows);
+			pass.perPrimArgCount = static_cast<std::uint8_t>(draw.size());
+			pass.perObjArgCount = static_cast<std::uint8_t>(object.size());
+			draw.insert(draw.end(), object.begin(), object.end());
+			draw.insert(draw.end(), object_end, stock.end());
+			auto* args = memory.allocate_array<target::MaterialShaderArgument>(draw.size());
+			std::ranges::copy(draw, args);
+			pass.args = args;
+			return options;
+		}
+
 		std::string read_shader(const std::int32_t type, const char* name)
 		{
 			const auto shader = techset::get_zones().find_shader(type, name);
@@ -196,7 +236,7 @@ namespace zonetool::t7::converter::h1::effect_techset
 			const std::pair<bool, char> flags[]
 			{
 				{look.srgb_color, 's'}, {look.mask, 'e'}, {look.mask && look.srgb_mask, 'm'}, {look.levels, 'l'}, {look.dissolve, 'd'}, {look.additive, 'a'},
-				{look.reflection, 'r'}, {look.trail_fade, 't'}, {has_no_normal(look), 'n'},
+				{look.reflection, 'r'}, {look.trail_fade, 't'}, {has_no_normal(look), 'n'}, {look.outdoor, 'o'},
 			};
 
 			std::string result = look.type == kind::flare ? "_t7f" : "_t7";
@@ -226,6 +266,8 @@ namespace zonetool::t7::converter::h1::effect_techset
 
 			std::vector<target::MaterialShaderArgument> added;
 			auto free_texture = find_free_texture(pass);
+			std::string vertex, vertex_suffix;
+			const auto get_vertex = [&] { return vertex.empty() ? read_shader(target::ASSET_TYPE_VERTEXSHADER, pass.vertexShader->name) : vertex; };
 			if (adds_reflection(look))
 			{
 				const auto example = get_reflecting_pass(look, index);
@@ -238,8 +280,8 @@ namespace zonetool::t7::converter::h1::effect_techset
 				added.push_back(make_arg(target::MTL_ARG_MATERIAL_CONST, options.reflection->row, reflection_parms));
 				if (!has_no_normal(look))
 				{
-					const auto vertex = effect_shader::make_reflecting_vertex(read_shader(target::ASSET_TYPE_VERTEXSHADER, pass.vertexShader->name));
-					pass.vertexShader = dump_shader<target::MaterialVertexShader>(make_name(pass.vertexShader->name, "_t7r"), vertex, target::vertex_shader::dump);
+					vertex = effect_shader::make_reflecting_vertex(get_vertex());
+					vertex_suffix = "_t7r";
 				}
 			}
 			else if (look.reflection)
@@ -252,14 +294,36 @@ namespace zonetool::t7::converter::h1::effect_techset
 			{
 				options.angle_row = effect_shader::row_count + (options.reflection ? 1u : 0u);
 				added.push_back(make_arg(target::MTL_ARG_MATERIAL_CONST, *options.angle_row, falloff_parms));
-				const auto vertex = effect_shader::make_frame_blend_vertex(read_shader(target::ASSET_TYPE_VERTEXSHADER, pass.vertexShader->name));
-				pass.vertexShader = dump_shader<target::MaterialVertexShader>(make_name(pass.vertexShader->name, "_t7n"), vertex, target::vertex_shader::dump);
+				vertex = effect_shader::make_frame_blend_vertex(get_vertex());
+				vertex_suffix = "_t7n";
 			}
 
 			if (look.mask)
 			{
 				options.mask_slot = free_texture;
 				added.push_back(make_arg(target::MTL_ARG_MATERIAL_TEXTURE, *options.mask_slot, emissive_map));
+			}
+
+			if (look.particles)
+			{
+				vertex = effect_shader::make_cloud_vertex(get_vertex(), static_cast<float>(look.particles) / static_cast<float>(look.drawn_particles));
+				vertex_suffix = suffix;
+			}
+
+			if (look.outdoor)
+			{
+				const auto roof = effect_shader::make_roof_vertex(get_vertex(), add_roof_args(pass));
+				vertex = roof.bytecode;
+				vertex_suffix += look.particles ? "" : "_t7o";
+				auto image = make_arg(target::MTL_ARG_CODE_TEXTURE, look.mask ? *options.mask_slot + 1 : free_texture, 0);
+				image.u.codeSampler = target::TEXTURE_SRC_CODE_OUTDOOR;
+				added.push_back(image);
+				options.roof = effect_shader::roof_options{image.dest, roof.output};
+			}
+
+			if (!vertex.empty())
+			{
+				pass.vertexShader = dump_shader<target::MaterialVertexShader>(make_name(pass.vertexShader->name, vertex_suffix), vertex, target::vertex_shader::dump);
 			}
 
 			const auto stock = read_shader(target::ASSET_TYPE_PIXELSHADER, pass.pixelShader->name);
@@ -271,14 +335,8 @@ namespace zonetool::t7::converter::h1::effect_techset
 				pass.customBufferFlags |= target::CUSTOM_BUFFER_MATERIAL;
 			}
 
-			pass.pixelShader = dump_shader<target::MaterialPixelShader>(make_name(pass.pixelShader->name, suffix),
+			pass.pixelShader = dump_shader<target::MaterialPixelShader>(make_name(pass.pixelShader->name, options.roof ? std::format("{}{}", suffix, options.roof->input) : suffix),
 				is_flare ? effect_shader::make_flare(stock, options) : effect_shader::make_sprite(stock, options), target::pixel_shader::dump);
-			if (look.particles)
-			{
-				const auto vertex = effect_shader::make_cloud_vertex(read_shader(target::ASSET_TYPE_VERTEXSHADER, pass.vertexShader->name),
-					static_cast<float>(look.particles) / static_cast<float>(look.drawn_particles));
-				pass.vertexShader = dump_shader<target::MaterialVertexShader>(make_name(pass.vertexShader->name, suffix), vertex, target::vertex_shader::dump);
-			}
 			add_args(pass, added);
 		}
 

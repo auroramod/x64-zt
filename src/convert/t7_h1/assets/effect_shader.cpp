@@ -15,6 +15,7 @@ namespace zonetool::t7::converter::h1::effect_shader
 		constexpr std::uint32_t code_buffer = 2;
 		constexpr std::uint32_t material_buffer = 3;
 		constexpr std::uint32_t position_semantic = 9; // TEXCOORD, free in all stock effect shaders
+		constexpr std::uint32_t roof_semantic = 10;
 		constexpr std::uint32_t mask_x = 1;
 		constexpr std::uint32_t mask_y = 2;
 		constexpr std::uint32_t mask_xy = 3;
@@ -30,6 +31,11 @@ namespace zonetool::t7::converter::h1::effect_shader
 		operand_t output(const std::uint32_t mask)
 		{
 			return detail::create_operand(D3D10_SB_OPERAND_TYPE_OUTPUT, mask, {0u});
+		}
+
+		operand_t vertex_output(const std::uint32_t index, const std::uint32_t mask)
+		{
+			return detail::create_operand(D3D10_SB_OPERAND_TYPE_OUTPUT, mask, {index});
 		}
 
 		operand_t reg(const std::uint32_t index, const std::string& components)
@@ -220,10 +226,10 @@ namespace zonetool::t7::converter::h1::effect_shader
 				return {};
 			}
 
-			std::uint32_t add_element(const std::uint32_t chunk, const std::uint32_t index) // TEXCOORD, three components
+			std::uint32_t add_element(const std::uint32_t chunk, const std::uint32_t index, const std::uint32_t mask, const std::optional<std::uint32_t> slot = {}) // TEXCOORD
 			{
 				auto& signature = this->shader_.get_signatures()[chunk];
-				const auto like = std::ranges::find_if(signature, [](const auto& element) { return element.name == "TEXCOORD" && element.mask == mask_xyz; });
+				const auto like = std::ranges::find(signature, "TEXCOORD", [](const auto& element) { return element.name; });
 				if (like == signature.end())
 				{
 					throw std::runtime_error("the stock effect shader has no element like the position");
@@ -231,15 +237,17 @@ namespace zonetool::t7::converter::h1::effect_shader
 
 				auto added = *like;
 				added.semantic_index = index;
-				added.register_ = std::ranges::max(signature, {}, [](const auto& element) { return element.register_; }).register_ + 1;
+				added.mask = mask;
+				added.rw_mask = chunk == alys::shader::chunk_osgn ? mask_all & ~mask : mask; // an output lists what is never written
+				added.register_ = slot.value_or(std::ranges::max(signature, {}, [](const auto& element) { return element.register_; }).register_ + 1);
 				signature.push_back(added);
 				return added.register_;
 			}
 
-			std::uint32_t add_input(const std::uint32_t index)
+			std::uint32_t add_input(const std::uint32_t index, const std::uint32_t mask, const std::optional<std::uint32_t> at = {})
 			{
-				const auto slot = this->add_element(alys::shader::chunk_isgn, index);
-				this->read_input(slot, mask_xyz);
+				const auto slot = this->add_element(alys::shader::chunk_isgn, index, mask, at);
+				this->read_input(slot, mask);
 				return slot;
 			}
 
@@ -498,13 +506,33 @@ namespace zonetool::t7::converter::h1::effect_shader
 			code.mul(dest(fade, mask_x), reg(fade, "xxxx"), reg(view, "xxxx"));
 		}
 
+		std::uint32_t add_output(writer& code, const std::uint32_t semantic, const std::uint32_t mask)
+		{
+			const auto slot = code.add_element(alys::shader::chunk_osgn, semantic, mask);
+			code.insert(code.find_opcode(D3D10_SB_OPCODE_DCL_TEMPS), {make(D3D10_SB_OPCODE_DCL_OUTPUT, {vertex_output(slot, mask)})});
+			return slot;
+		}
+
 		void return_position(writer& code)
 		{
-			const auto slot = code.add_element(alys::shader::chunk_osgn, position_semantic);
+			const auto slot = add_output(code, position_semantic, mask_xyz);
 			const auto placed = code.find_placed_position();
 			const auto position = code.at(placed).operands.at(0).indices[0].value.uint32;
-			code.insert(placed + 1, {make(D3D10_SB_OPCODE_MOV, {detail::create_operand(D3D10_SB_OPERAND_TYPE_OUTPUT, mask_xyz, {slot}), reg(position, "xyzx")})});
-			code.insert(code.find_opcode(D3D10_SB_OPCODE_DCL_TEMPS), {make(D3D10_SB_OPCODE_DCL_OUTPUT, {detail::create_operand(D3D10_SB_OPERAND_TYPE_OUTPUT, mask_xyz, {slot})})});
+			code.insert(placed + 1, {make(D3D10_SB_OPCODE_MOV, {vertex_output(slot, mask_xyz), reg(position, "xyzx")})});
+		}
+
+		void fade_below_roof(writer& code, const instruction_t& stock_sample, const roof_options& options, const std::uint32_t input, const std::uint32_t fade)
+		{
+			const auto roof = code.temp(1), inside = code.temp(3);
+			code.sample(stock_sample, roof, vertex(input, "xyxx"), options.image_slot);
+			code.add(dest(roof, mask_x), vertex(input, "zzzz"), negate(reg(roof, "xxxx")));
+			code.mul(dest(roof, mask_x), reg(roof, "xxxx"), vertex(input, "wwww"), true); // over one unit, as BO3
+			code.op(D3D10_SB_OPCODE_GE, {dest(inside, mask_xy), vertex(input, "xyxx"), literal(0.0f)});
+			code.op(D3D10_SB_OPCODE_GE, {dest(inside, 4 | mask_w), literal(1.0f), vertex(input, "xxxy")});
+			code.op(D3D10_SB_OPCODE_AND, {dest(inside, mask_xy), reg(inside, "xyxx"), reg(inside, "zwzz")});
+			code.op(D3D10_SB_OPCODE_AND, {dest(inside, mask_x), reg(inside, "xxxx"), reg(inside, "yyyy")});
+			code.op(D3D10_SB_OPCODE_MOVC, {dest(roof, mask_x), reg(inside, "xxxx"), reg(roof, "xxxx"), literal(1.0f)});
+			code.mul(dest(fade, mask_x), reg(fade, "xxxx"), reg(roof, "xxxx"));
 		}
 
 		// PS f3b3722f8a, a Schlick fresnel for gEnvBRDFGlass
@@ -597,6 +625,11 @@ namespace zonetool::t7::converter::h1::effect_shader
 			code.copy_texture(options.color_slot, *options.mask_slot);
 		}
 
+		if (options.roof)
+		{
+			code.copy_texture(options.color_slot, options.roof->image_slot);
+		}
+
 		std::optional<reflection_samples> reflection;
 		if (adds_reflection)
 		{
@@ -607,11 +640,13 @@ namespace zonetool::t7::converter::h1::effect_shader
 			reflection = take_reflection(code, *options.reflection);
 		}
 
-		const auto position = adds_reflection || options.angle_row ? std::optional(code.add_input(position_semantic)) : std::nullopt;
+		const auto position = adds_reflection || options.angle_row ? std::optional(code.add_input(position_semantic, mask_xyz)) : std::nullopt;
 		if (adds_reflection)
 		{
 			position_or_frame = position;
 		}
+
+		const auto below_roof = options.roof ? std::optional(code.add_input(roof_semantic, mask_all, options.roof->input)) : std::nullopt;
 
 		const auto first = code.find_sample(options.color_slot);
 		const auto stock_sample = code.at(first);
@@ -653,6 +688,11 @@ namespace zonetool::t7::converter::h1::effect_shader
 		if (options.angle_row)
 		{
 			fade_by_angle(code, *options.angle_row, *position, work);
+		}
+
+		if (below_roof)
+		{
+			fade_below_roof(code, stock_sample, *options.roof, *below_roof, work);
 		}
 
 		if (options.trail_fade)
@@ -868,6 +908,39 @@ namespace zonetool::t7::converter::h1::effect_shader
 		writer code(stock);
 		return_position(code);
 		return code.serialize();
+	}
+
+	roof_vertex make_roof_vertex(const std::string& stock, const roof_vertex_options& options)
+	{
+		constexpr auto draw_buffer = 0u, object_buffer = 1u;
+		writer code(stock);
+		const auto slot = add_output(code, roof_semantic, mask_all);
+		code.use_rows(draw_buffer, options.lookup_row + 3);
+		const auto placed = code.find_placed_position();
+		const auto& last_row = code.at(placed);
+		auto position = last_row.operands.at(0).indices[0].value.uint32;
+		std::vector<instruction_t> added;
+		if (options.world_row)
+		{
+			const auto local = last_row.operands.at(1);
+			position = code.temp(0);
+			for (auto i = 0u; i < 3; i++)
+			{
+				added.push_back(make(D3D10_SB_OPCODE_DP4, {dest(position, 1u << i), local, constant(draw_buffer, *options.world_row + i, "xyzw")}));
+			}
+			added.push_back(make(D3D10_SB_OPCODE_ADD, {dest(position, mask_xyz), reg(position, "xyzx"), negate(constant(object_buffer, options.eye_row, "xyzx"))}));
+			added.push_back(make(D3D10_SB_OPCODE_MOV, {dest(position, mask_w), literal(1.0f)}));
+			code.use_rows(object_buffer, options.eye_row + 1);
+		}
+
+		for (auto i = 0u; i < 3; i++)
+		{
+			added.push_back(make(D3D10_SB_OPCODE_DP4, {vertex_output(slot, 1u << i), reg(position, "xyzw"), constant(draw_buffer, options.lookup_row + i, "xyzw")}));
+		}
+
+		added.push_back(make(D3D10_SB_OPCODE_DIV, {vertex_output(slot, mask_w), literal(1.0f), constant(draw_buffer, options.lookup_row + 2, "zzzz")}));
+		code.insert(code.find_placed_position() + 1, added);
+		return {code.serialize(), slot};
 	}
 
 	std::string make_frame_blend_vertex(const std::string& stock)

@@ -27,6 +27,7 @@ namespace zonetool::t7::converter::h1::effect_techset
 		std::uint32_t particles; // of a cloud, 0: all that H1 draws
 		std::uint32_t drawn_particles;
 		bool trail_fade;
+		bool outdoor; // not drawn below a roof
 	};
 
 	struct texture
