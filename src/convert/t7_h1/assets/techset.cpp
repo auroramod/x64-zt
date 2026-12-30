@@ -260,6 +260,7 @@ namespace zonetool::t7::converter::h1::techset
 				this->options_.resolved_normal = this->source_.resolved_normal;
 				this->options_.scene_depth = this->source_.scene_depth;
 				this->options_.scene_position = this->source_.water_depth.has_value();
+				this->options_.own_lobes = this->source_.water_depth.has_value();
 				this->options_.fixed_constants = this->source_.fixed_constants;
 				this->options_.zero_buffers = this->source_.zero_buffers;
 				this->options_.script_value = this->source_.script_value;

@@ -238,7 +238,7 @@ namespace zonetool::t7::converter::h1::shader_join
 						continue;
 					}
 
-					for (auto i = 0u; i < 3; i++)
+					for (auto i = 0u; i < 4; i++)
 					{
 						result.push_back(detail::create_instruction(D3D10_SB_OPCODE_DCL_OUTPUT));
 						result.back().operands = {target(i, 15)};
@@ -425,6 +425,8 @@ namespace zonetool::t7::converter::h1::shader_join
 		s.op(D3D10_SB_OPCODE_MUL, {write(color, 8), read(color, "wwww"), read(color, "wwww")}); // H1 multiplies the reflection with alpha twice
 		s.op(D3D10_SB_OPCODE_DIV, {target(2, 7), literal(0.02f), read(color, "wwww")});
 		s.op(D3D10_SB_OPCODE_MOV, {target(2, 8), literal(1.0f)});
+		s.op(D3D10_SB_OPCODE_MOV, {target(3, 3), s.constant("specularLobeRoughnessControl", "ywyy")});
+		s.op(D3D10_SB_OPCODE_MOV, {target(3, 12), s.constant("lobeWeightingThicknessRefraction", "xxxy")});
 		return s.finish();
 	}
 }

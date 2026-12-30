@@ -1115,6 +1115,11 @@ namespace zonetool::t7::converter::h1::shader_join
 					}
 				}
 
+				if (this->options_.own_lobes)
+				{
+					live[this->targets_ + 3] = 15;
+				}
+
 				this->body_ = remove_dead_code(this->body_, live);
 				for (auto& instruction : this->body_)
 				{
@@ -2049,9 +2054,103 @@ namespace zonetool::t7::converter::h1::shader_join
 				}
 			}
 
+			static bool is_reflected_light(const std::vector<instruction_t>& light, const std::size_t first) // N.H, its lobe
+			{
+				constexpr std::array<std::uint32_t, 6> opcodes{D3D10_SB_OPCODE_DP3, D3D10_SB_OPCODE_MUL, D3D10_SB_OPCODE_MAD, D3D10_SB_OPCODE_MAD, D3D10_SB_OPCODE_MUL, D3D10_SB_OPCODE_DIV};
+				return first + opcodes.size() <= light.size() && std::ranges::equal(opcodes, std::span(light).subspan(first, opcodes.size()), {}, {},
+					[](const instruction_t& instruction) { return instruction.opcode.type; }) && light[first + 5].operands[1].type == temp;
+			}
+
+			static bool is_result(const operand_t& operand, const operand_t& result)
+			{
+				return operand.type == temp && operand.indices[0].value.uint32 == result.indices[0].value.uint32
+					&& result.components.mask == 1u << operand.components.names[0];
+			}
+
+			static void remove_visibility(std::vector<instruction_t>& light, const std::size_t lobe)
+			{
+				const auto& result = light[lobe].operands[0];
+				for (auto i = lobe + 1; i < light.size(); i++)
+				{
+					const auto& product = light[i];
+					if (product.opcode.type != D3D10_SB_OPCODE_MUL || (!is_result(product.operands[1], result) && !is_result(product.operands[2], result)))
+					{
+						continue;
+					}
+
+					const auto& visibility = product.operands[is_result(product.operands[1], result) ? 2 : 1];
+					for (auto j = i; j-- > 0;)
+					{
+						if (light[j].opcode.type == D3D11_SB_OPCODE_RCP && is_result(visibility, light[j].operands[0]))
+						{
+							light[j] = make(D3D10_SB_OPCODE_MOV, {light[j].operands[0], literal(1.0f)});
+							return;
+						}
+					}
+					break;
+				}
+
+				throw std::runtime_error("a reflected light has no visibility");
+			}
+
+			void use_own_lobes(std::vector<instruction_t>& light) // bd5193e3b2: lobes * N.H / (4 V.H), Fresnel of N.V
+			{
+				const auto lobes = this->targets_ + 3, dots = this->end_, work = this->end_ + 1;
+				const auto view = this->light_input("TEXCOORD", 5, 7); // from the eye
+				for (std::size_t i = 0; i < light.size(); i++)
+				{
+					if (!is_reflected_light(light, i))
+					{
+						continue;
+					}
+
+					const auto normal = light[i].operands[1], half = light[i].operands[2];
+					code c;
+					c.op(D3D10_SB_OPCODE_DP3, {dest(work, 1), source(input, view.value(), "xyzx"), source(input, *view, "xyzx")});
+					c.op(D3D10_SB_OPCODE_RSQ, {dest(work, 1), reg(work, "xxxx")});
+					c.op(D3D10_SB_OPCODE_DP3, {dest(dots, 1), half, source(input, *view, "xyzx", D3D10_SB_OPERAND_MODIFIER_NEG)});
+					c.op(D3D10_SB_OPCODE_DP3, {dest(dots, 2), normal, source(input, *view, "xyzx", D3D10_SB_OPERAND_MODIFIER_NEG)});
+					c.mul(dots, 3, reg(dots, "xyxx"), reg(work, "xxxx"), true);
+					c.op(D3D10_SB_OPCODE_DP3, {dest(dots, 4), normal, half}, true);
+
+					c.add(work, 3, literal(1.0f), negated(dots, "xyxx"));
+					c.mul(work, 12, reg(work, "xxxy"), reg(work, "xxxy"));
+					c.mul(work, 12, reg(work, "xxzw"), reg(work, "xxzw"));
+					c.mul(work, 3, reg(work, "xyxx"), reg(work, "zwzz"));
+					c.add(work, 4, reg(this->color_, "wwww"), literal(-0.02f)); // H1 multiplies its Fresnel with alpha
+					c.mad(work, 1, reg(work, "xxxx"), reg(work, "zzzz"), literal(0.02f));
+					c.mad(work, 2, reg(work, "yyyy"), literal(0.98f), literal(0.02f));
+					c.op(D3D10_SB_OPCODE_DIV, {dest(dots, 8), reg(work, "yyyy"), reg(work, "xxxx")});
+
+					c.mul(work, 4, reg(dots, "zzzz"), reg(dots, "zzzz"));
+					c.add(work, 3, reg(lobes, "xyxx"), literal(-1.0f));
+					c.mad(work, 3, reg(work, "zzzz"), reg(work, "xyxx"), literal(1.0f));
+					c.mul(work, 3, reg(work, "xyxx"), reg(work, "xyxx"));
+					c.op(D3D10_SB_OPCODE_MAX, {dest(work, 3), reg(work, "xyxx"), literal(1e-12f)});
+					c.op(D3D10_SB_OPCODE_DIV, {dest(work, 3), reg(lobes, "xyxx"), reg(work, "xyxx")});
+					c.op(D3D10_SB_OPCODE_DP2, {dest(work, 1), reg(work, "xyxx"), reg(lobes, "zwzz")});
+					c.mul(work, 1, reg(work, "xxxx"), reg(dots, "zzzz"));
+					c.mul(work, 1, reg(work, "xxxx"), reg(dots, "wwww"));
+					c.op(D3D10_SB_OPCODE_MAX, {dest(dots, 1), reg(dots, "xxxx"), literal(1e-4f)});
+					c.mul(dots, 1, reg(dots, "xxxx"), literal(4.0f));
+					c.op(D3D10_SB_OPCODE_DIV, {dest(work, 1), reg(work, "xxxx"), reg(dots, "xxxx")});
+
+					remove_visibility(light, i + 5);
+					light[i + 5] = make(D3D10_SB_OPCODE_MOV, {light[i + 5].operands[0], reg(work, "xxxx")});
+					light.insert(light.begin() + i, c.list.begin(), c.list.end());
+					i += c.list.size() + 5;
+				}
+				this->end_ += 2;
+			}
+
 			void assemble()
 			{
 				auto& light = this->light_.get_instructions();
+				if (this->options_.own_lobes)
+				{
+					this->use_own_lobes(light);
+				}
+
 				if (this->options_.transmission)
 				{
 					this->split_transmitted_light(light);
