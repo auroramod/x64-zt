@@ -13,7 +13,6 @@ namespace zonetool::t7::converter::h1::effects
 		float light_level; // 0 when the effect has no place
 		effect_variant variant;
 		int max_copies; // of an element that spawns several at a time
-		bool over_haze; // drawn after the scene copy, BO3's haze bends only the scene without effects (7ea9c6069d)
 		utils::memory::allocator& allocator;
 	};
 

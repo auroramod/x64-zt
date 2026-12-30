@@ -346,11 +346,6 @@ namespace zonetool::t7::converter::h1::effects
 				break;
 			}
 
-			if (context.over_haze && !context.variant.underwater)
-			{
-				result.flags2 |= target::FX_ELEM2_USE_EMISSIVE_DRAW;
-			}
-
 			if (look.glow > 0.0f)
 			{
 				set_glow(context.elem, look, result);

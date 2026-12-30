@@ -21,7 +21,6 @@ namespace zonetool::t7::converter::h1::effects
 		std::deque<std::pair<const FxEffectDef*, effect_variant>> waiting;
 		std::map<effect_key, std::vector<placement>> places; // children included
 		std::unordered_set<std::string> carried_loops;
-		bool has_haze = false;
 		std::unique_ptr<sprite_light> lighting;
 
 		std::string make_name(const std::string& effect, const effect_variant& variant) // start and hash of a long name
@@ -307,7 +306,7 @@ namespace zonetool::t7::converter::h1::effects
 							light.worst, light.worst_level, light.worst_place[0], light.worst_place[1], light.worst_place[2], light.scale, places.at({asset->name, variant}).size());
 					}
 
-					const auto converted = convert_element({asset, elem, index, light.scale, light.level, variant, copies, has_haze, allocator}, kind == 0);
+					const auto converted = convert_element({asset, elem, index, light.scale, light.level, variant, copies, allocator}, kind == 0);
 					counts[kind] += static_cast<int>(converted.size());
 					elems.insert(elems.end(), converted.begin(), converted.end());
 				}
@@ -408,27 +407,6 @@ namespace zonetool::t7::converter::h1::effects
 			}
 
 			return nullptr;
-		}
-
-		bool shows_haze(const FxEffectDef* asset, std::unordered_set<const FxEffectDef*>& seen) // the effect or one that it starts
-		{
-			if (!asset || !seen.insert(asset).second)
-			{
-				return false;
-			}
-
-			for (const auto& elem : elements(asset))
-			{
-				for (auto i = 0; elem.elemType <= FX_ELEM_TYPE_TRAIL && i < elem.visualCount; i++)
-				{
-					if (material::is_haze((elem.visualCount == 1 ? elem.visuals.instance : elem.visuals.array[i]).material))
-					{
-						return true;
-					}
-				}
-			}
-
-			return std::ranges::any_of(find_children(asset, {}), [&](const effect_key& child) { return shows_haze(find_effect(child.name.data()), seen); });
 		}
 
 		std::vector<effect_name> placed_effects(const std::vector<placement>& placements)
@@ -533,8 +511,6 @@ namespace zonetool::t7::converter::h1::effects
 
 	void finish()
 	{
-		std::unordered_set<const FxEffectDef*> seen;
-		has_haze = std::ranges::any_of(waiting, [&](const auto& entry) { return shows_haze(entry.first, seen); });
 		auto count = 0;
 		while (!waiting.empty())
 		{
@@ -553,7 +529,6 @@ namespace zonetool::t7::converter::h1::effects
 		waiting.clear();
 		places.clear();
 		carried_loops.clear();
-		has_haze = false;
 		lighting.reset();
 	}
 }
