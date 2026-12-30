@@ -544,6 +544,49 @@ namespace zonetool::t7::converter::h1::material
 			});
 		}
 
+		const shader_eval::cbuffer_variable* find_variable(const shader_eval::cbuffer_desc* desc, const std::string_view name)
+		{
+			if (!desc)
+			{
+				return nullptr;
+			}
+
+			const auto found = std::ranges::find(desc->variables, name, &shader_eval::cbuffer_variable::name);
+			return found != desc->variables.end() ? &*found : nullptr;
+		}
+
+		bool copy_constant(const shader_eval::cbuffer_variable* source, const std::string_view from, const shader_eval::cbuffer_variable* target, std::string& constants)
+		{
+			if (!source || !target)
+			{
+				return false;
+			}
+
+			const auto size = std::min(source->size, target->size);
+			if (source->offset + size > from.size() || target->offset + size > constants.size())
+			{
+				return false;
+			}
+
+			std::memcpy(constants.data() + target->offset, from.data() + source->offset, size);
+			return true;
+		}
+
+		void add_water_constants(const Material* asset, const std::uint32_t technique, const MaterialVertexShader* vertex, const source_shader& shader, std::string& constants) // BO3 makes the foam coordinates in the vertex shader
+		{
+			const auto from = get_static_constants(asset->constantBufferInfo.constantBuffers[technique].vsStatic);
+			if (from.empty() || !vertex || !vertex->prog.loadDef.program || !vertex->prog.loadDef.programSize)
+			{
+				return;
+			}
+
+			const auto program = shader_eval::program::parse(vertex->prog.loadDef.program, vertex->prog.loadDef.programSize);
+			for (const auto* name : {"foamMaskScroll01", "foamMaskScroll23", "foamMaskScale01", "foamMaskScale23", "shoreUVControl"})
+			{
+				copy_constant(find_variable(program->find_cbuffer("$Globals"), name), from, find_variable(shader.program->find_cbuffer("$Globals"), name), constants);
+			}
+		}
+
 		// decal_emissive_scroll and lit_backlit_scroll move the texture coordinate in the vertex shader, H1 draws them with its own.
 		void add_uv_motion(const Material* asset, const std::uint32_t technique, const MaterialVertexShader* vertex, source_shader& shader, std::string& constants)
 		{
@@ -554,23 +597,12 @@ namespace zonetool::t7::converter::h1::material
 			}
 
 			const auto program = shader_eval::program::parse(vertex->prog.loadDef.program, vertex->prog.loadDef.programSize);
-			const auto find = [](const shader_eval::cbuffer_desc* desc, const std::string_view name) -> const shader_eval::cbuffer_variable*
-			{
-				if (!desc)
-				{
-					return nullptr;
-				}
-
-				const auto found = std::ranges::find(desc->variables, name, &shader_eval::cbuffer_variable::name);
-				return found != desc->variables.end() ? &*found : nullptr;
-			};
-
 			const auto* globals = program->find_cbuffer("$Globals");
 			const auto* own = shader.program->find_cbuffer("$Globals");
 			const auto* bound = program->find_binding("$Globals", binding_buffer);
 			const auto* scene = program->find_binding("PerSceneConsts", binding_buffer);
-			const auto* time = find(program->find_cbuffer("PerSceneConsts"), "gameTime");
-			const auto* scroll = find(globals, "scrollUVs");
+			const auto* time = find_variable(program->find_cbuffer("PerSceneConsts"), "gameTime");
+			const auto* scroll = find_variable(globals, "scrollUVs");
 			if (!own || !bound || !scene || !time || !scroll || !reads_constant(*program, bound->bind_point, scroll->offset / static_cast<std::uint32_t>(sizeof(vec4_t))))
 			{
 				return;
@@ -581,17 +613,9 @@ namespace zonetool::t7::converter::h1::material
 			motion.time_row = time->offset / static_cast<std::uint32_t>(sizeof(vec4_t));
 			for (const auto* name : {"rotateUVs", "scrollUVs", "scaleUVs", "offsetUVs", "zoomUVs", "zoomRate", "clampU", "clampV", "rowCount", "columnCount", "imageTime", "uvMotionToggle"})
 			{
-				const auto* source = find(globals, name);
-				const auto* target = find(own, name);
-				if (!source || !target)
+				const auto* target = find_variable(own, name);
+				if (copy_constant(find_variable(globals, name), from, target, constants))
 				{
-					continue;
-				}
-
-				const auto size = std::min(source->size, target->size);
-				if (source->offset + size <= from.size() && target->offset + size <= constants.size())
-				{
-					std::memcpy(constants.data() + target->offset, from.data() + source->offset, size);
 					motion.constants[name] = target->offset;
 				}
 			}
@@ -1310,7 +1334,9 @@ namespace zonetool::t7::converter::h1::material
 				}
 
 				std::string constants(get_own_constants(asset, lit->technique));
-				add_uv_motion(asset, lit->technique, asset->techniqueSet->techniques[lit->technique]->drawMethods[1].vertexShader, shader, constants);
+				const auto* vertex = asset->techniqueSet->techniques[lit->technique]->drawMethods[1].vertexShader;
+				add_uv_motion(asset, lit->technique, vertex, shader, constants);
+				add_water_constants(asset, lit->technique, vertex, shader, constants);
 				convert(asset, name, shader, std::move(constants), {lit->technique, 7, false, lit->blend || shader.reads_depth, true, lit->decal, false, false, digit}, model);
 				return true;
 			}
