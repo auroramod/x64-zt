@@ -1083,6 +1083,7 @@ namespace zonetool::t7::converter::h1::material
 				{
 					auto& bits = states[i].loadBits[target::GFXS_RAWBITS_CULL_INDEX];
 					bits = (bits & ~target::GFXS0_CULL_MASK) | target::GFXS0_CULL_NONE;
+					states[i].rasterizerState = static_cast<unsigned char>((states[i].rasterizerState & ~target::RASTERIZER_STATE_CULL_MASK) | target::RASTERIZER_STATE_CULL_NONE);
 				}
 				if (offset && (states[i].loadBits[1] & target::GFXS1_POLYGON_OFFSET_MASK) != target::GFXS1_POLYGON_OFFSET_SHADOWMAP)
 				{
