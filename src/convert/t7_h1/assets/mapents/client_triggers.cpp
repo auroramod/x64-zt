@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "client_triggers.hpp"
 #include "../atmosphere.hpp"
+#include "../atmosphere/fog.hpp"
 #include "../sound.hpp"
 
 namespace zonetool::t7::converter::h1::mapents::client_triggers
@@ -38,6 +39,17 @@ namespace zonetool::t7::converter::h1::mapents::client_triggers
 				std::ranges::stable_sort(this->result_, std::ranges::greater{}, &client_trigger::priority); // the first trigger wins
 			}
 
+			void add_fog_volumes()
+			{
+				for (const auto& volume : atmosphere::fog::get_volumes(this->source_))
+				{
+					if (const auto hull = this->make_convex_hull(volume.planes))
+					{
+						this->result_.push_back({target::CLIENT_TRIGGER_VISIONSET, "", "", {}, {*hull}, volume.blend_time, 0, volume.vision});
+					}
+				}
+			}
+
 			void add_lightsets(const atmosphere::light_settings& settings)
 			{
 				std::map<std::string, std::size_t> lightsets;
@@ -68,9 +80,7 @@ namespace zonetool::t7::converter::h1::mapents::client_triggers
 					this->result_.resize(255);
 				}
 
-				constexpr float mins[3]{-262144.0f, -262144.0f, -262144.0f};
-				constexpr float maxs[3]{262144.0f, 262144.0f, 262144.0f};
-				this->result_.push_back({type, settings.lightset, this->source_.map, {}, {make_box(mins, maxs)}, settings.blend_time, 0});
+				this->result_.push_back({type, settings.lightset, this->source_.map, {}, {make_box(world_mins, world_maxs)}, settings.blend_time, 0});
 			}
 
 			void write(target::ClientTriggers& converted, utils::memory::allocator& allocator) const
@@ -116,6 +126,7 @@ namespace zonetool::t7::converter::h1::mapents::client_triggers
 					converted.trigger.models[i] = {1, static_cast<unsigned short>(trigger.hulls.size()), static_cast<unsigned short>(hulls.size())};
 					hulls.insert(hulls.end(), trigger.hulls.begin(), trigger.hulls.end());
 					converted.triggerType[i] = static_cast<short>(trigger.type);
+					converted.visionSetTriggers[i] = add_string(trigger.type & target::CLIENT_TRIGGER_VISIONSET ? trigger.vision : "");
 					converted.lightSetTriggers[i] = add_string(trigger.type & target::CLIENT_TRIGGER_LIGHTSET ? trigger.lightset : "");
 					converted.audioTriggers[i] = add_string(trigger.type & target::CLIENT_TRIGGER_AUDIO ? trigger.audio : "");
 					converted.scriptDelay[i] = trigger.delay;
@@ -139,6 +150,9 @@ namespace zonetool::t7::converter::h1::mapents::client_triggers
 			}
 
 		private:
+			static constexpr float world_mins[3]{-262144.0f, -262144.0f, -262144.0f};
+			static constexpr float world_maxs[3]{262144.0f, 262144.0f, 262144.0f};
+
 			static target::TriggerHull make_box(const float* mins, const float* maxs)
 			{
 				target::TriggerHull hull{};
@@ -150,6 +164,90 @@ namespace zonetool::t7::converter::h1::mapents::client_triggers
 				}
 
 				return hull;
+			}
+
+			std::optional<target::TriggerHull> make_convex_hull(const std::vector<std::array<float, 4>>& planes)
+			{
+				if (planes.empty())
+				{
+					return make_box(world_mins, world_maxs);
+				}
+
+				const auto corners = find_corners(planes);
+				if (corners.empty())
+				{
+					return std::nullopt;
+				}
+
+				float mins[3]{};
+				float maxs[3]{};
+				for (auto axis = 0; axis < 3; axis++)
+				{
+					const auto [low, high] = std::ranges::minmax(corners, {}, [&](const auto& corner) { return corner[axis]; });
+					mins[axis] = low[axis];
+					maxs[axis] = high[axis];
+				}
+
+				auto hull = make_box(mins, maxs);
+				hull.firstSlab = static_cast<unsigned short>(this->slabs_.size());
+				for (const auto& plane : planes)
+				{
+					if (std::max({std::fabs(plane[0]), std::fabs(plane[1]), std::fabs(plane[2])}) > 0.9999f)
+					{
+						continue;
+					}
+
+					const auto get_height = [&](const std::array<float, 3>& corner) { return corner[0] * plane[0] + corner[1] * plane[1] + corner[2] * plane[2]; };
+					const auto low = get_height(*std::ranges::min_element(corners, {}, get_height));
+					const auto high = -plane[3];
+					this->slabs_.push_back({{plane[0], plane[1], plane[2]}, (low + high) * 0.5f, (high - low) * 0.5f});
+					hull.slabCount++;
+				}
+
+				return hull;
+			}
+
+			static std::vector<std::array<float, 3>> find_corners(const std::vector<std::array<float, 4>>& planes)
+			{
+				const auto cross = [](const auto& a, const auto& b)
+				{
+					return std::array<double, 3>{static_cast<double>(a[1]) * b[2] - static_cast<double>(a[2]) * b[1],
+						static_cast<double>(a[2]) * b[0] - static_cast<double>(a[0]) * b[2], static_cast<double>(a[0]) * b[1] - static_cast<double>(a[1]) * b[0]};
+				};
+				std::vector<std::array<float, 3>> corners;
+				for (std::size_t i = 0; i < planes.size(); i++)
+				{
+					for (auto j = i + 1; j < planes.size(); j++)
+					{
+						for (auto k = j + 1; k < planes.size(); k++)
+						{
+							const auto a = cross(planes[j], planes[k]);
+							const auto b = cross(planes[k], planes[i]);
+							const auto c = cross(planes[i], planes[j]);
+							const auto volume = a[0] * planes[i][0] + a[1] * planes[i][1] + a[2] * planes[i][2];
+							if (std::fabs(volume) < 1e-6)
+							{
+								continue;
+							}
+
+							std::array<float, 3> corner{};
+							for (auto axis = 0; axis < 3; axis++)
+							{
+								corner[axis] = static_cast<float>(-(a[axis] * planes[i][3] + b[axis] * planes[j][3] + c[axis] * planes[k][3]) / volume);
+							}
+
+							if (std::ranges::all_of(planes, [&](const auto& plane)
+							{
+								return corner[0] * plane[0] + corner[1] * plane[1] + corner[2] * plane[2] + plane[3] <= 0.5f;
+							}))
+							{
+								corners.push_back(corner);
+							}
+						}
+					}
+				}
+
+				return corners;
 			}
 
 			target::TriggerHull make_cylinder(const float radius, const float height)
@@ -207,6 +305,7 @@ namespace zonetool::t7::converter::h1::mapents::client_triggers
 		trigger_builder builder(source, converted->trigger);
 		builder.add_rooms();
 		const auto rooms = builder.size();
+		builder.add_fog_volumes();
 		builder.add_lightsets(settings);
 		builder.add_map_trigger(settings);
 		if (builder.size())

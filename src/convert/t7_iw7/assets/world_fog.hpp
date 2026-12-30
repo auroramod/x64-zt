@@ -32,6 +32,7 @@ namespace zonetool::t7
 		};
 
 		std::optional<fog> read(const GfxWorld* world);
+		std::optional<fog> read(const GfxWorld* world, const GfxConfig_FogBank* bank);
 
 		float phase(const fog& bank, float cos_to_sun);
 		float haze_share(const fog& bank, float distance);

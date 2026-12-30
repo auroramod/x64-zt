@@ -63,7 +63,11 @@ namespace zonetool::t7
 
 		std::optional<fog> read(const GfxWorld* world)
 		{
-			const auto* bank = map::fog_bank(world);
+			return read(world, map::fog_bank(world));
+		}
+
+		std::optional<fog> read(const GfxWorld* world, const GfxConfig_FogBank* bank)
+		{
 			if (!bank || bank->atmosphereextinctionstrength <= 0.0f || bank->atmospherefogdensity <= 0.0f || bank->halfdist <= 0.0f)
 			{
 				return {};

@@ -13,6 +13,7 @@ namespace zonetool::t7::converter::h1::mapents::client_triggers
 		std::vector<target::TriggerHull> hulls;
 		float delay;
 		int priority;
+		std::string vision;
 	};
 
 	void convert(const map_source& source, target::MapEnts* converted, utils::memory::allocator& allocator);

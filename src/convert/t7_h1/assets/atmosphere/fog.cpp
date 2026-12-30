@@ -17,6 +17,7 @@ namespace zonetool::t7::converter::h1::atmosphere::fog
 		constexpr auto pi = std::numbers::pi_v<float>;
 		constexpr auto no_sky_fog_distance = 1.0f; // 0 gives NaN
 		constexpr auto far_away = 1000000.0f;
+		constexpr std::size_t max_entries = 12; // 32 KB of text (0x1400BEB60)
 
 		std::array<float, 2> get_play_area_size(const map_source& source)
 		{
@@ -103,11 +104,10 @@ namespace zonetool::t7::converter::h1::atmosphere::fog
 			fog.base_height = base; // no growth below it (0x14062A0C0)
 		}
 
-		std::optional<fog_model> read(const map_source& source)
+		std::optional<fog_model> read(const map_source& source, const GfxConfig_FogBank* bank)
 		{
 			std::optional<fog_model> result;
-			const auto* bank = map::fog_bank(source.gfx_world);
-			if (const auto atmosphere = world_fog::read(source.gfx_world))
+			if (const auto atmosphere = world_fog::read(source.gfx_world, bank))
 			{
 				result = from_atmosphere(*atmosphere, get_play_area_size(source));
 			}
@@ -119,6 +119,71 @@ namespace zonetool::t7::converter::h1::atmosphere::fog
 			if (result)
 			{
 				lower_base(*result, source.gfx_world->mins[2]);
+			}
+
+			return result;
+		}
+
+		struct map_fog
+		{
+			std::vector<std::pair<std::string, std::optional<fog_model>>> entries; // the map's own fog is the first
+			std::vector<fog_volume> volumes;
+		};
+
+		float get_blend_time(const GfxWorldFogVolume& volume)
+		{
+			return volume.fogTransitionTime > 0.0f ? 0.001f / volume.fogTransitionTime : 0.0f; // 1 / ms (0x141CA9276)
+		}
+
+		map_fog build(const map_source& source)
+		{
+			const auto* world = source.gfx_world;
+			map_fog result;
+			result.entries.emplace_back(source.map, read(source, map::fog_bank(world)));
+			if (!world || !world->worldFogVolumes || !world->worldFogVolumePlanes)
+			{
+				return result;
+			}
+
+			const auto state = map::lighting_state();
+			auto base_blend_time = 0.0f;
+			for (const auto& volume : std::span(world->worldFogVolumes, world->worldFogVolumeCount)) // 0x141CAA160
+			{
+				if (!(volume.lightingStateMask & (1u << state)) || volume.planeCount <= 0)
+				{
+					continue;
+				}
+
+				const auto fog = read(source, &volume.bank[state]);
+				auto entry = std::ranges::find(result.entries, fog, &std::pair<std::string, std::optional<fog_model>>::second);
+				if (entry == result.entries.end())
+				{
+					if (result.entries.size() == max_entries)
+					{
+						ZONETOOL_WARNING("fog: a fog volume keeps the fog of the map, H1 reads %zu fogs", max_entries);
+						continue;
+					}
+
+					result.entries.emplace_back(std::format("{}_fog_{}", source.map, result.entries.size()), fog);
+					entry = std::prev(result.entries.end());
+				}
+
+				auto& converted = result.volumes.emplace_back(fog_volume{entry->first, {}, get_blend_time(volume)});
+				for (const auto& plane : std::span(world->worldFogVolumePlanes + volume.planeStart, static_cast<std::size_t>(volume.planeCount)))
+				{
+					converted.planes.push_back({plane[0], plane[1], plane[2], plane[3]});
+				}
+			}
+
+			while (!result.volumes.empty() && result.volumes.back().vision == source.map)
+			{
+				base_blend_time = std::max(base_blend_time, result.volumes.back().blend_time);
+				result.volumes.pop_back();
+			}
+
+			if (!result.volumes.empty())
+			{
+				result.volumes.push_back({source.map, {}, base_blend_time});
 			}
 
 			return result;
@@ -244,8 +309,20 @@ namespace zonetool::t7::converter::h1::atmosphere::fog
 
 	std::string make_script(const map_source& source)
 	{
-		const auto fog = read(source);
-		return std::format("main()\n{{\n{}\n{}}}\n\nsetupfog()\n{{\n}}\n", make_entry(source.map, fog), make_entry("", fog));
+		const auto fog = build(source);
+		std::string entries;
+		for (const auto& [vision, model] : fog.entries)
+		{
+			entries += make_entry(vision, model) + "\n";
+		}
+
+		ZONETOOL_INFO("fog: %zu fogs in %zu volumes", fog.entries.size(), fog.volumes.size());
+		return std::format("main()\n{{\n{}{}}}\n\nsetupfog()\n{{\n}}\n", entries, make_entry("", fog.entries.front().second));
+	}
+
+	std::vector<fog_volume> get_volumes(const map_source& source)
+	{
+		return build(source).volumes;
 	}
 
 	bool is_in_sky(const map_source& source)

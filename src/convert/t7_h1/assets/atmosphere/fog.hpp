@@ -21,7 +21,18 @@ namespace zonetool::t7::converter::h1::atmosphere::fog
 		float sun_strength;
 		vec3 sun_direction;
 		float sky_distance;
+
+		bool operator==(const fog_model&) const = default;
 	};
+
+	struct fog_volume
+	{
+		std::string vision;
+		std::vector<std::array<float, 4>> planes; // face outwards, none for the whole map
+		float blend_time;
+	};
+
+	std::vector<fog_volume> get_volumes(const map_source& source); // the first one around the camera wins
 
 	std::string make_script(const map_source& source); // maps/createart/<map>_fog_hdr.gsc
 	bool is_in_sky(const map_source& source); // the sky image holds the fog
