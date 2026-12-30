@@ -54,6 +54,11 @@ namespace zonetool::t7::converter::h1::effects
 				flags |= source & from ? to : 0;
 			}
 
+			if ((source & FX_ELEM_RUN_MASK) == FX_ELEM_RUN_RELATIVE_TO_EFFECT_OFFSET)
+			{
+				flags = (flags & ~FX_ELEM_RUN_MASK) | target::FX_ELEM_RUN_RELATIVE_TO_OFFSET;
+			}
+
 			return static_cast<target::FxElemDefFlags>(flags);
 		}
 
