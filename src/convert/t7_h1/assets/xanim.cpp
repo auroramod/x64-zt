@@ -15,10 +15,9 @@ namespace zonetool::t7::converter::h1::xanim
 		target::XAnimParts* convert(const XAnimParts* asset, const bool loop, utils::memory::allocator& allocator)
 		{
 			constexpr auto max_count = std::numeric_limits<unsigned short>::max();
-			if (asset->dataByteCount > max_count || asset->dataShortCount > max_count || asset->dataIntCount > max_count)
+			if (asset->dataByteCount > max_count || asset->dataIntCount > max_count)
 			{
-				throw std::runtime_error(std::format("{} bytes, {} shorts and {} ints of key data, H1 allows {}", asset->dataByteCount, asset->dataShortCount,
-					asset->dataIntCount, max_count));
+				throw std::runtime_error(std::format("{} bytes and {} ints of key data, H1 allows {}", asset->dataByteCount, asset->dataIntCount, max_count));
 			}
 
 			for (const auto count : asset->boneCount)

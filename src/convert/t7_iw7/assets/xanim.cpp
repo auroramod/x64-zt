@@ -221,6 +221,12 @@ namespace zonetool::t7
 						}
 					}
 
+					constexpr auto max_shorts = std::numeric_limits<unsigned short>::max();
+					if ((overflowed ? asset->dataShortCount : out_data_short.size()) > max_shorts)
+					{
+						throw std::runtime_error(std::format("{} shorts of key data, {} are allowed", out_data_short.size(), max_shorts));
+					}
+
 					if (overflowed)
 					{
 						ZONETOOL_WARNING("xanim \"%s\" has unexpected short data, dumping it unconverted", asset->name);
