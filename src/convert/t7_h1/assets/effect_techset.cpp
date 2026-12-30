@@ -588,6 +588,10 @@ namespace zonetool::t7::converter::h1::effect_techset
 				}
 
 				result.samplerState = source->sampler_state;
+				if (values.frame_blend)
+				{
+					result.samplerState &= ~(target::SAMPLER_CLAMP_U | target::SAMPLER_CLAMP_V); // the next frame can lie past the border (0x1402D8254)
+				}
 				result.u.image = allocator.allocate<target::GfxImage>();
 				result.u.image->name = allocator.duplicate_string(source->image);
 				stage::add_csv_row("image", source->image, source->image.starts_with('$'));
