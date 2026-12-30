@@ -72,7 +72,7 @@ namespace zonetool::t7::converter::h1::effect_shader
 	std::string make_flare(const std::string& stock, const sprite_options& options);
 	std::string make_distortion(const std::string& stock, const distortion_options& options);
 	std::string make_distortion_vertex(const std::string& stock);
-	std::string make_cloud_vertex(const std::string& stock, float share); // hides the other particles
+	std::string make_cloud_vertex(const std::string& stock, std::uint32_t particles, bool has_dense_center); // hides the other particles
 	std::string make_reflecting_vertex(const std::string& stock); // also returns the position from the eye
 	roof_vertex make_roof_vertex(const std::string& stock, const roof_vertex_options& options);
 	std::string make_frame_blend_vertex(const std::string& stock); // no fade by angle, the next frame lies in place of the normal (0x1402DADD0)

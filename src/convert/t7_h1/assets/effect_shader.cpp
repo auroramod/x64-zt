@@ -171,6 +171,21 @@ namespace zonetool::t7::converter::h1::effect_shader
 				throw std::runtime_error("the stock effect vertex shader has no world position");
 			}
 
+			std::uint32_t find_particle_place() const
+			{
+				for (auto i = 0u; i < this->list_.size(); i++)
+				{
+					const auto& instruction = this->list_[i];
+					if (instruction.opcode.type == D3D10_SB_OPCODE_MOV && instruction.operands[0].type == D3D10_SB_OPERAND_TYPE_TEMP && instruction.operands[0].components.mask == mask_xyz
+						&& instruction.operands[1].type == D3D10_SB_OPERAND_TYPE_INPUT && instruction.operands[1].indices[0].value.uint32 == 0)
+					{
+						return i;
+					}
+				}
+
+				throw std::runtime_error("the stock cloud vertex shader does not copy the place of the particle");
+			}
+
 			std::uint32_t find_angle_fade() const
 			{
 				const auto is_parm = [](const operand_t& operand, const std::uint8_t component)
@@ -887,18 +902,33 @@ namespace zonetool::t7::converter::h1::effect_shader
 		return code.serialize();
 	}
 
-	std::string make_cloud_vertex(const std::string& stock, const float share)
+	std::string make_cloud_vertex(const std::string& stock, const std::uint32_t particles, const bool has_dense_center)
 	{
+		constexpr auto order = 619.0f / 1024.0f; // each cell of the 8 x 8 x 16 holds one particle (1.4 0x1405AD920)
 		writer code(stock);
 		const auto size = code.find_opcode(D3D10_SB_OPCODE_MUL);
 		const auto corner = code.at(size).operands.at(0).indices[0].value.uint32;
-		const auto random = code.temp(0);
+		const auto cell = code.temp(0), place = code.temp(1);
+		if (has_dense_center)
+		{
+			constexpr auto spread = 0.559f; // x * |x| with the deviation of BO3, 0.25 (0x1414A4A8C)
+			code.at(code.find_particle_place()).operands.at(1) = reg(place, "xyzx");
+			code.insert(size + 1,
+			{
+				make(D3D10_SB_OPCODE_MAX, {dest(place, mask_xyz), vertex(0, "xyzx"), negate(vertex(0, "xyzx"))}),
+				make(D3D10_SB_OPCODE_MUL, {dest(place, mask_xyz), reg(place, "xyzx"), vertex(0, "xyzx")}),
+				make(D3D10_SB_OPCODE_MUL, {dest(place, mask_xyz), reg(place, "xyzx"), literal(spread)}),
+			});
+		}
+
 		code.insert(size + 1,
 		{
-			make(D3D10_SB_OPCODE_DP3, {dest(random, 1), vertex(0, "xyzx"), literal(1934.97f, 8349.28f, 7385.61f, 0.0f)}), // as the stock atlas shader
-			make(D3D10_SB_OPCODE_FRC, {dest(random, 1), reg(random, "xxxx")}),
-			make(D3D10_SB_OPCODE_LT, {dest(random, 1), reg(random, "xxxx"), literal(share)}),
-			make(D3D10_SB_OPCODE_MOVC, {dest(corner, 15), reg(random, "xxxx"), reg(corner, "xyzw"), literal(0.0f)}),
+			make(D3D10_SB_OPCODE_MAD, {dest(cell, mask_xyz), vertex(0, "xyzx"), literal(4.0f, 4.0f, 8.0f, 0.0f), literal(4.0f, 4.0f, 8.0f, 0.0f)}),
+			make(D3D10_SB_OPCODE_ROUND_NI, {dest(cell, mask_xyz), reg(cell, "xyzx")}),
+			make(D3D10_SB_OPCODE_DP3, {dest(cell, mask_x), reg(cell, "xyzx"), literal(order, order * 8.0f, order * 64.0f, 0.0f)}),
+			make(D3D10_SB_OPCODE_FRC, {dest(cell, mask_x), reg(cell, "xxxx")}),
+			make(D3D10_SB_OPCODE_LT, {dest(cell, mask_x), reg(cell, "xxxx"), literal((static_cast<float>(particles) - 0.5f) / 1024.0f)}),
+			make(D3D10_SB_OPCODE_MOVC, {dest(corner, mask_all), reg(cell, "xxxx"), reg(corner, "xyzw"), literal(0.0f)}),
 		});
 		return code.serialize();
 	}

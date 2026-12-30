@@ -248,7 +248,7 @@ namespace zonetool::t7::converter::h1::effect_techset
 				}
 			}
 
-			return look.particles ? std::format("{}{}of{}", result, look.particles, look.drawn_particles) : result;
+			return look.particles ? std::format("{}{}{}", result, look.particles, look.has_dense_center ? "c" : "p") : result;
 		}
 
 		void convert_sprite_pass(const look& look, const std::string& suffix, target::MaterialPass& pass, const std::int32_t index)
@@ -306,7 +306,7 @@ namespace zonetool::t7::converter::h1::effect_techset
 
 			if (look.particles)
 			{
-				vertex = effect_shader::make_cloud_vertex(get_vertex(), static_cast<float>(look.particles) / static_cast<float>(look.drawn_particles));
+				vertex = effect_shader::make_cloud_vertex(get_vertex(), look.particles, look.has_dense_center);
 				vertex_suffix = suffix;
 			}
 

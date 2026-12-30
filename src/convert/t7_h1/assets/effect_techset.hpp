@@ -24,8 +24,8 @@ namespace zonetool::t7::converter::h1::effect_techset
 		bool dissolve;
 		bool additive;
 		bool reflection;
-		std::uint32_t particles; // of a cloud, 0: all that H1 draws
-		std::uint32_t drawn_particles;
+		std::uint32_t particles; // of a cloud
+		bool has_dense_center;
 		bool trail_fade;
 		bool outdoor; // not drawn below a roof
 	};

@@ -25,7 +25,7 @@ namespace zonetool::t7::converter::h1::material
 	struct cloud_size
 	{
 		std::uint32_t particles;
-		std::uint32_t shape; // H1 draws 1024 >> shape (0x14063A516)
+		bool dense_center;
 	};
 
 	cloud_size get_cloud_size(const FxElemDef* elem);

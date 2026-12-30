@@ -626,20 +626,6 @@ namespace zonetool::t7::converter::h1::effects
 			return result;
 		}
 
-		void set_cloud_particles(const element_context& context, target::FxElemDef& result)
-		{
-			if (result.elemType != target::FX_ELEM_TYPE_CLOUD)
-			{
-				return;
-			}
-
-			constexpr std::array shapes
-			{
-				target::FX_ELEM_CLOUD_SHAPE_CUBE, target::FX_ELEM_CLOUD_SHAPE_SPHERE_LARGE, target::FX_ELEM_CLOUD_SHAPE_SPHERE_MEDIUM, target::FX_ELEM_CLOUD_SHAPE_SPHERE_SMALL,
-			};
-			result.flags = static_cast<target::FxElemDefFlags>(result.flags | shapes[material::get_cloud_size(context.elem).shape]);
-		}
-
 		void set_children(const element_context& context, target::FxElemDef& result)
 		{
 			const auto* elem = context.elem;
@@ -787,7 +773,6 @@ namespace zonetool::t7::converter::h1::effects
 			hide(converted);
 		}
 
-		set_cloud_particles(context, converted);
 		set_children(context, converted);
 		std::vector parts{converted};
 		if (const auto carrier = split_carrier(context, parts.front()))
