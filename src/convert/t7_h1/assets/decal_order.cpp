@@ -31,7 +31,7 @@ namespace zonetool::t7::converter::h1::decal_order
 		std::vector<decal_layer> layers; // of each world surface and of each model material, in draw order
 		std::map<decal_layer, std::uint32_t> indices; // of the models
 		std::map<std::size_t, std::uint32_t> surface_indices;
-		std::vector<bool> overlaps; // first layer * count + second layer
+		std::vector<float> overlaps; // area, first layer * count + second layer
 		std::map<int, int, std::greater<>> ranks; // BO3 draws the highest layer first (0x141CA0442)
 		std::vector<int> layer_keys;
 		std::unordered_map<std::string, int> named_keys;
@@ -118,7 +118,7 @@ namespace zonetool::t7::converter::h1::decal_order
 			cells.erase(std::unique(cells.begin() + first, cells.end()), cells.end());
 		}
 
-		void find_overlaps(std::vector<cell>& cells)
+		void find_overlaps(std::vector<cell>& cells, const float size)
 		{
 			std::ranges::sort(cells);
 			for (auto begin = cells.begin(); begin != cells.end();)
@@ -130,7 +130,7 @@ namespace zonetool::t7::converter::h1::decal_order
 					{
 						if (layers[lower->second].second != layers[upper->second].second)
 						{
-							overlaps[lower->second * layers.size() + upper->second] = true;
+							overlaps[lower->second * layers.size() + upper->second] += size * size;
 						}
 					}
 				}
@@ -277,7 +277,7 @@ namespace zonetool::t7::converter::h1::decal_order
 			{
 				for (std::size_t lower = 0; lower < upper; lower++)
 				{
-					if (overlaps[lower * count + upper])
+					if (overlaps[lower * count + upper] > 0.0f)
 					{
 						first[upper] = std::max(first[upper], first[lower] + 1);
 					}
@@ -295,7 +295,7 @@ namespace zonetool::t7::converter::h1::decal_order
 			{
 				for (auto upper = lower + 1; upper < count; upper++)
 				{
-					if (overlaps[lower * count + upper])
+					if (overlaps[lower * count + upper] > 0.0f)
 					{
 						last[lower] = std::min(last[lower], last[upper] - 1);
 					}
@@ -303,6 +303,64 @@ namespace zonetool::t7::converter::h1::decal_order
 			}
 
 			return last;
+		}
+
+		std::pair<std::size_t, float> drop_small_overlaps() // until no pile is higher than the keys, returns their number and the largest area
+		{
+			struct edge
+			{
+				std::size_t lower, upper;
+				float area;
+			};
+
+			const auto count = layers.size();
+			std::vector<edge> edges;
+			for (std::size_t lower = 0; lower < count; lower++)
+			{
+				for (auto upper = lower + 1; upper < count; upper++)
+				{
+					if (const auto area = overlaps[lower * count + upper]; area > 0.0f)
+					{
+						edges.push_back({lower, upper, area});
+					}
+				}
+			}
+
+			std::size_t dropped = 0;
+			auto largest = 0.0f;
+			for (;;)
+			{
+				std::vector<int> below(count, 0), above(count, 0);
+				for (const auto& [lower, upper, area] : edges) // sorted by the lower layer
+				{
+					below[upper] = std::max(below[upper], below[lower] + 1);
+				}
+
+				for (const auto& [lower, upper, area] : edges | std::views::reverse)
+				{
+					above[lower] = std::max(above[lower], above[upper] + 1);
+				}
+
+				auto smallest = edges.end();
+				for (auto entry = edges.begin(); entry != edges.end(); ++entry)
+				{
+					const auto is_too_high = below[entry->lower] + above[entry->upper] + 2 > static_cast<int>(keys.size());
+					if (is_too_high && (smallest == edges.end() || entry->area < smallest->area))
+					{
+						smallest = entry;
+					}
+				}
+
+				if (smallest == edges.end())
+				{
+					return {dropped, largest};
+				}
+
+				largest = std::max(largest, smallest->area);
+				overlaps[smallest->lower * count + smallest->upper] = 0.0f;
+				edges.erase(smallest);
+				dropped++;
+			}
 		}
 
 		std::unordered_map<const Material*, int> choose_keys(const std::vector<int>& first, const std::vector<int>& last) // that most surfaces of a material can have
@@ -343,7 +401,7 @@ namespace zonetool::t7::converter::h1::decal_order
 			return chosen;
 		}
 
-		std::size_t assign_keys()
+		void assign_keys()
 		{
 			const auto count = layers.size();
 			const auto last = find_last_keys();
@@ -353,7 +411,7 @@ namespace zonetool::t7::converter::h1::decal_order
 				auto key = std::min(chosen.at(layers[upper].first), last[upper]);
 				for (std::size_t lower = 0; lower < upper; lower++)
 				{
-					if (overlaps[lower * count + upper])
+					if (overlaps[lower * count + upper] > 0.0f)
 					{
 						key = std::max(key, layer_keys[lower] + 1);
 					}
@@ -361,10 +419,6 @@ namespace zonetool::t7::converter::h1::decal_order
 
 				layer_keys.push_back(key);
 			}
-
-			const auto lost = std::ranges::count_if(layer_keys, [](const int key) { return key < 0; });
-			std::ranges::transform(layer_keys, layer_keys.begin(), [](const int key) { return std::max(key, 0); });
-			return lost;
 		}
 
 		std::size_t name_materials(std::vector<gfxworld::world_surface>& surfaces)
@@ -401,7 +455,7 @@ namespace zonetool::t7::converter::h1::decal_order
 		clear();
 		const auto models = find_models(source);
 		find_layers(surfaces, models);
-		overlaps.assign(layers.size() * layers.size(), false);
+		overlaps.assign(layers.size() * layers.size(), 0.0f);
 
 		constexpr auto world_cell_size = 8.0f;
 		std::vector<cell> cells;
@@ -410,25 +464,27 @@ namespace zonetool::t7::converter::h1::decal_order
 			add_cells(get_triangles(surfaces[i]), world_cell_size, index, cells);
 		}
 		add_models_below(source.gfx_world, world_cell_size, cells);
-		find_overlaps(cells);
+		find_overlaps(cells, world_cell_size);
 
 		for (const auto* model : models)
 		{
 			constexpr float origin[3]{};
 			constexpr float axis[3][3]{{1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}};
+			constexpr auto model_cell_size = 1.0f;
 			cells.clear();
-			add_model_cells(model, origin, axis, 1.0f, 1.0f, cells);
-			find_overlaps(cells);
+			add_model_cells(model, origin, axis, 1.0f, model_cell_size, cells);
+			find_overlaps(cells, model_cell_size);
 		}
 
-		const auto lost = assign_keys();
+		const auto [dropped, largest] = drop_small_overlaps();
+		assign_keys();
 		const auto added = name_materials(surfaces);
 		ZONETOOL_INFO("Decals: %zu world surfaces and %zu model layers of %zu materials, %zi overlaps, %zu materials more for surfaces with another key",
 			surface_indices.size(), indices.size(), static_cast<std::size_t>(std::ranges::count(decals | std::views::values, true)),
-			std::ranges::count(overlaps, true), added);
-		if (lost)
+			std::ranges::count_if(overlaps, [](const float area) { return area > 0.0f; }), added);
+		if (dropped)
 		{
-			ZONETOOL_WARNING("Decals: %zu of %zu surfaces and model layers do not fit in the decal sort keys", lost, layers.size());
+			ZONETOOL_WARNING("Decals: %zu overlaps of up to %.0f square units keep no order, H1 has %zu decal sort keys", dropped, largest, keys.size());
 		}
 	}
 
