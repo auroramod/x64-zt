@@ -128,6 +128,14 @@ namespace zonetool::t7::converter::h1::xmodel::surface_split
 				}
 			}
 
+			for (auto& piece : states)
+			{
+				if (piece.size() > 1)
+				{
+					piece.erase(always_shown); // goes with the part that it hangs on
+				}
+			}
+
 			for (auto i = 0; i < surface.vertCount; i++)
 			{
 				states[i] = states[pieces[i]];

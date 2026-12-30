@@ -109,7 +109,7 @@ namespace zonetool::t7::converter::h1::xmodel
 				return {};
 			}
 
-			std::map<std::set<int>, int> states;
+			std::map<std::set<int>, int> states{{{}, surface_split::always_shown}};
 			std::vector<int> bone_states;
 			const auto count = bones.empty() ? static_cast<std::size_t>(asset->numBones) + asset->numCosmeticBones : bones.to_bo3.size();
 			for (auto i = 0u; i < count; i++)

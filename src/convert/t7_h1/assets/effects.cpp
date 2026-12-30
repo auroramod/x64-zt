@@ -382,6 +382,11 @@ namespace zonetool::t7::converter::h1::effects
 			}
 		}
 
+		int get_life(const FxEffectDef* asset) // its looped sound plays in each frame of it (0x1414F6080)
+		{
+			return asset->msecLoopingLife ? asset->msecLoopingLife : asset->msecNonLoopingLife;
+		}
+
 		const FxEffectDef* find_carried_loop(const FxEffectDef* asset, std::unordered_set<const FxEffectDef*>& seen) // of the effect or of one that it starts
 		{
 			if (!asset || !seen.insert(asset).second)
@@ -389,7 +394,7 @@ namespace zonetool::t7::converter::h1::effects
 				return nullptr;
 			}
 
-			if (asset->msecLoopingLife && iw7::probe::name(asset->loopedSound.sound))
+			if (get_life(asset) && iw7::probe::name(asset->loopedSound.sound))
 			{
 				return asset;
 			}
@@ -501,7 +506,7 @@ namespace zonetool::t7::converter::h1::effects
 
 		carried_loops.insert(asset->name);
 		const auto played = sound::use(asset->loopedSound.sound, true);
-		return {played ? played->name : "", asset->msecLoopingLife == endless ? 0.0f : static_cast<float>(asset->msecLoopingLife) * 0.001f};
+		return {played ? played->name : "", get_life(asset) == endless ? 0.0f : static_cast<float>(get_life(asset)) * 0.001f};
 	}
 
 	void dump(const map_source& source)
