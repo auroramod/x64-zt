@@ -25,12 +25,19 @@ namespace zonetool::t7::converter::h1::scripts::translate
 			{"::getdvarint", "get_dvar_int"}, {"::getdvarfloat", "get_dvar_float"}, {"::getdvarstring", "get_dvar_string"},
 			{"struct::get", "find_struct"}, {"struct::get_array", "find_structs"}, {"array::filter", "filter_array"}, {"array::random", "pick_random"},
 			{"array::randomize", "randomize_array"}, {"array::exclude", "exclude_values"}, {"array::thread_all", "thread_all"},
-			{"util::waittill_notify_or_timeout", "wait_for_notify"},
+			{"util::waittill_notify_or_timeout", "wait_for_notify"}, {"clientfield::set", "set_client_field"}, {"clientfield::register", "register_server_field"},
+		};
+
+		const std::unordered_map<std::string, std::string> client_calls{ // the first argument is the number of the local player
+			{"::playsound", "play_client_sound"}, {"::soundplaying", "is_client_sound_playing"}, {"::getknownlength", "get_client_sound_length"},
+			{"::getplaybacktime", "get_client_sound_time"}, {"::getlocalplayer", "get_local_player"}, {"::spawn", "spawn_client_place"},
+			{"::delete", "delete_client_place"}, {"struct::delete", "delete_client_place"}, {"array::get_all_closest", "sort_by_distance"},
+			{"clientfield::register", "register_client_field"},
 		};
 
 		const std::unordered_set<std::string> scene_calls{"play", "init"};
 		const std::unordered_set<std::string> changing_helpers{"remove_index", "remove_value", "insert_value"};
-		const std::unordered_set<std::string> sound_helpers{"play_alias", "loop_alias", "stop_alias", "play_alias_at"};
+		const std::unordered_set<std::string> sound_helpers{"play_alias", "loop_alias", "stop_alias", "play_alias_at", "play_client_sound"};
 
 		const std::map<std::string, std::string> helper_code{
 			{"play_alias", R"(
@@ -65,6 +72,108 @@ play_alias_at( alias, origin )
 {
     if ( isdefined( level.bo3_sounds[alias] ) )
         playsoundatpos( origin, level.bo3_sounds[alias] );
+}
+)"},
+			{"register_server_field", R"(
+register_server_field( scope, name, version, bits, type )
+{
+}
+)"},
+			{"register_client_field", R"(
+register_client_field( scope, name, version, bits, type, code, host_only, has_old_value )
+{
+    level.client_field_code[name] = code;
+}
+)"},
+			{"set_client_field", R"(
+set_client_field( name, value )
+{
+    old = 0;
+
+    if ( isdefined( level.client_fields[name] ) )
+        old = level.client_fields[name];
+
+    level.client_fields[name] = value;
+
+    if ( old != value && isdefined( level.client_field_code[name] ) )
+        self thread [[ level.client_field_code[name] ]]( 0, old, value, 0, 0, name, 0 );
+}
+)"},
+			{"play_client_sound", R"(
+play_client_sound( client, alias, origin )
+{
+    if ( !isdefined( level.bo3_sounds[alias] ) )
+        return 0;
+
+    if ( !isdefined( level.client_sounds ) )
+        level.client_sounds = [];
+
+    played = spawnstruct();
+    played.start = gettime();
+    played.length = lookupsoundlength( level.bo3_sounds[alias] );
+    playsoundatpos( origin, level.bo3_sounds[alias] );
+    number = level.client_sounds.size + 1;
+    level.client_sounds[number] = played;
+    return number;
+}
+)"},
+			{"is_client_sound_playing", R"(
+is_client_sound_playing( number )
+{
+    return number > 0 && gettime() - level.client_sounds[number].start < level.client_sounds[number].length;
+}
+)"},
+			{"get_client_sound_length", R"(
+get_client_sound_length( number )
+{
+    return level.client_sounds[number].length;
+}
+)"},
+			{"get_client_sound_time", R"(
+get_client_sound_time( number )
+{
+    return gettime() - level.client_sounds[number].start;
+}
+)"},
+			{"get_local_player", R"(
+get_local_player( client )
+{
+    if ( isdefined( level.players ) && level.players.size > 0 )
+        return level.players[0];
+
+    place = spawnstruct();
+    place.origin = ( 0, 0, 0 );
+    return place;
+}
+)"},
+			{"spawn_client_place", R"(
+spawn_client_place( client, origin )
+{
+    place = spawnstruct();
+    place.origin = origin;
+    return place;
+}
+)"},
+			{"delete_client_place", R"(
+delete_client_place()
+{
+    self notify( "death" );
+}
+)"},
+			{"sort_by_distance", R"(
+sort_by_distance( origin, list )
+{
+    for ( i = 1; i < list.size; i++ )
+    {
+        place = list[i];
+
+        for ( j = i; j > 0 && distancesquared( origin, place.origin ) < distancesquared( origin, list[j - 1].origin ); j-- )
+            list[j] = list[j - 1];
+
+        list[j] = place;
+    }
+
+    return list;
 }
 )"},
 			{"is_same", R"(
@@ -307,11 +416,17 @@ pass_notify( event, done )
 			return name.starts_with("_id_") ? "bo3_" + name.substr(4) : name;
 		}
 
+		bool is_client_script(const function& code)
+		{
+			return code.script.ends_with(".csc");
+		}
+
 		std::string make_name(const function& code)
 		{
 			std::string script = code.script.substr(code.script.find_last_of("/\\") + 1);
+			const auto is_client = is_client_script(code);
 			script.resize(script.find('.'));
-			return script + "_" + rename(code.name);
+			return script + (is_client ? "_client_" : "_") + rename(code.name);
 		}
 
 		const arc::node* get_parameter(const arc::expr& parameter)
@@ -526,7 +641,13 @@ pass_notify( event, done )
 				return std::format("{}{}::scene_{}{}", prefix, this->owner_.map_script_, found->name, this->write_arguments(*found->arguments));
 			}
 
-			if (found->space.empty() && (found->name == "playfx" || found->name == "playfxontag"))
+			if (const auto client = is_client_script(this->caller_) ? client_calls.find(found->space + "::" + found->name) : client_calls.end(); client != client_calls.end())
+			{
+				this->use_helper(client->second);
+				return prefix + client->second + this->write_arguments(*found->arguments);
+			}
+
+			if (found->space.empty() && !is_client_script(this->caller_) && (found->name == "playfx" || found->name == "playfxontag"))
 			{
 				return this->write_effect_call(*found, prefix);
 			}
@@ -685,6 +806,12 @@ pass_notify( event, done )
 			{
 				const auto target = script_source::get_call(expression);
 				const auto* code = this->owner_.library_.find(this->caller_, *target);
+				if (const auto client = is_client_script(this->caller_) ? client_calls.find(target->space + "::" + target->name) : client_calls.end(); !code && client != client_calls.end())
+				{
+					this->use_helper(client->second);
+					return "::" + client->second;
+				}
+
 				return code && this->functions_.contains(code) ? "::" + make_name(*code) : this->lose(target->name);
 			}
 			case arc::node::expr_gettime:
@@ -951,9 +1078,9 @@ pass_notify( event, done )
 		const auto plays_sounds = std::ranges::any_of(this->functions_ | std::views::values, &code::plays_sounds);
 		for (const auto& text : plays_sounds ? texts : std::vector<std::string>{})
 		{
-			for (auto i = -1; i < max_number; i++)
+			for (auto i = -1; i < max_number * 2; i++)
 			{
-				const auto alias = i < 0 ? text : std::format("{}{}", text, i);
+				const auto alias = i < 0 ? text : std::format("{}{}{}", text, i < max_number ? "" : "_", i % max_number);
 				if (const auto name = this->sounds_.contains(alias) || alias.empty() ? "" : this->assets_.sound(alias); !name.empty())
 				{
 					this->sounds_.emplace(alias, name);
@@ -975,6 +1102,11 @@ pass_notify( event, done )
 	{
 		std::string text = this->sounds_.empty() && !std::ranges::any_of(this->helpers_, [](const std::string& name) { return sound_helpers.contains(name); })
 			? "" : "    level.bo3_sounds = [];\n";
+		if (this->helpers_.contains("register_client_field") || this->helpers_.contains("set_client_field"))
+		{
+			text += "    level.client_fields = [];\n    level.client_field_code = [];\n";
+		}
+
 		for (const auto& [alias, name] : this->sounds_)
 		{
 			text += std::format("    level.bo3_sounds[{}] = {};\n", quote(alias), quote(name));

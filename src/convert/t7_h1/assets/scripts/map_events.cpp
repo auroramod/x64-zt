@@ -89,7 +89,7 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 			{
 				const auto entries = this->library_.entry_points();
 				auto reachable = this->find_reachable(replaced);
-				std::erase_if(reachable, [&](const function* code) { return std::ranges::contains(entries, code) || code->script.ends_with(".csc"); });
+				std::erase_if(reachable, [&](const function* code) { return std::ranges::contains(entries, code); });
 
 				std::set<const function*> result;
 				std::ranges::copy_if(reachable, std::inserter(result, result.end()), [&](const function* code) { return !this->find_lost_calls(*code).empty(); });
