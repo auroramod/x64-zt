@@ -49,6 +49,16 @@ namespace zonetool::h1
 
 	void glass_world::prepare(zone_buffer* buf, zone_memory* mem)
 	{
+		const auto* glass_data = this->asset_->g_glassData;
+		if (!glass_data || !glass_data->glassNames)
+		{
+			return;
+		}
+
+		for (unsigned int i = 0; i < glass_data->glassNameCount; i++)
+		{
+			glass_data->glassNames[i].name = static_cast<scr_string_t>(buf->write_scriptstring(nullptr)); // set by G_InitGlass
+		}
 	}
 
 	void glass_world::load_depending(zone_base* zone)
@@ -77,6 +87,7 @@ namespace zonetool::h1
 				for (unsigned int i = 0; i < glass_data->glassNameCount; i++)
 				{
 					reader.read_string(names[i].nameStr);
+					reader.read_script_string(names[i].name);
 					reader.read_array(names[i].pieceIndices, 1, names[i].pieceCount);
 				}
 			}
