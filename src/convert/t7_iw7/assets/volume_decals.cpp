@@ -456,6 +456,9 @@ namespace zonetool::t7
 						continue;
 					}
 
+					constexpr auto lift = 1.0 / 32.0; // a polygon offset is less than the rounding of a placed model
+					const auto side = front[0] * corners_of_triangles[t].normal[0] + front[1] * corners_of_triangles[t].normal[1] + front[2] * corners_of_triangles[t].normal[2];
+					const auto lift_scale = std::copysign(lift, side) / area;
 					whole = clip(whole, 3, 0.5, -1.0); // BO3 tests the normal of the pixel
 					for (auto axis = 0; axis < 3 && !whole.empty(); axis++)
 					{
@@ -499,7 +502,7 @@ namespace zonetool::t7
 								auto& v = b.out.verts.emplace_back();
 								for (auto k = 0; k < 3; k++)
 								{
-									v.xyz[k] = static_cast<float>(p.world[k]);
+									v.xyz[k] = static_cast<float>(p.world[k] + front[k] * lift_scale);
 								}
 								const auto& uv = decal.uvBaseAndScale;
 								v.uv[0] = static_cast<float>((p.local[1] * 0.5 + 0.5) * uv[2] + uv[0] - std::floor(uv[0]));
