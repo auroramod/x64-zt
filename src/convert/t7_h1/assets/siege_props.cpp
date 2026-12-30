@@ -315,11 +315,19 @@ namespace zonetool::t7::converter::h1::siege_props
 		std::size_t count_object_bones(const map_source& source) // scenes and script models
 		{
 			std::size_t count = 0;
+			std::unordered_set<const XModel*> unplaced;
 			for (const auto& ent : stage::map_entities::parse(source.map_ents ? source.map_ents->entityString : ""))
 			{
+				const auto is_unplaced = ent.is(mapents::scripted_scene_key, mapents::unplaced_scene); // its scenes share their models
+				std::unordered_map<std::string, const XModel*> objects;
 				for (const auto& spawn : scripts::scene_player::spawns(ent))
 				{
-					count += spawn.model ? xmodel::count_scene_bones(spawn.model) : 0;
+					objects.emplace(spawn.name, spawn.model);
+				}
+
+				for (const auto& [name, model] : objects)
+				{
+					count += model && (!is_unplaced || unplaced.insert(model).second) ? xmodel::count_scene_bones(model) : 0;
 				}
 
 				const auto* name = ent.is("classname", "script_model") ? ent.get("model") : nullptr;
