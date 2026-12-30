@@ -19,7 +19,7 @@ namespace zonetool::t7::converter::h1::decal_order
 			target::MTL_SORTKEY_DECAL_TOP_1, target::MTL_SORTKEY_DECAL_TOP_2, target::MTL_SORTKEY_DECAL_TOP_3,
 		};
 
-		using decal_layer = std::pair<const Material*, std::uint8_t>;
+		using decal_layer = std::pair<const Material*, int>;
 		using cell = std::pair<std::uint64_t, std::uint32_t>; // place, index of the layer
 
 		struct vector3
@@ -32,7 +32,7 @@ namespace zonetool::t7::converter::h1::decal_order
 		std::map<decal_layer, std::uint32_t> indices; // of the models
 		std::map<std::size_t, std::uint32_t> surface_indices;
 		std::vector<bool> overlaps; // first layer * count + second layer
-		std::map<std::uint8_t, int, std::greater<>> ranks; // BO3 draws the highest layer first (0x141CA0442)
+		std::map<int, int, std::greater<>> ranks; // BO3 draws the highest layer first (0x141CA0442)
 		std::vector<int> layer_keys;
 		std::unordered_map<std::string, int> named_keys;
 
@@ -50,6 +50,12 @@ namespace zonetool::t7::converter::h1::decal_order
 		decal_layer get_model_layer(const Material* material)
 		{
 			return {material, material->info.layerSortDecal};
+		}
+
+		int get_layer(const gfxworld::world_surface& surface)
+		{
+			constexpr auto projected_pass = 0x100; // after all other decals (0x141C68845)
+			return surface.is_projected ? surface.decal_layer - projected_pass : surface.decal_layer;
 		}
 
 		vector3 subtract(const vector3& a, const vector3& b)
@@ -164,6 +170,32 @@ namespace zonetool::t7::converter::h1::decal_order
 			}
 		}
 
+		void add_models_below(const GfxWorld* world, const float size, std::vector<cell>& cells) // the models that a projected decal covers
+		{
+			std::unordered_set<std::uint64_t> covered;
+			for (const auto& [place, layer] : cells)
+			{
+				if (layers[layer].second < 0)
+				{
+					covered.insert(place);
+				}
+			}
+
+			std::vector<cell> model_cells;
+			for (auto i = 0u; world && i < world->dpvs.smodelCount; i++)
+			{
+				const auto& instance = world->dpvs.smodelDrawInsts[i];
+				if (!instance.model || !instance.model->name)
+				{
+					continue;
+				}
+
+				model_cells.clear();
+				add_model_cells(instance.model, instance.placement.origin, instance.placement.axis, instance.placement.scale, size, model_cells);
+				std::ranges::copy_if(model_cells, std::back_inserter(cells), [&](const cell& entry) { return covered.contains(entry.first); });
+			}
+		}
+
 		std::vector<const XModel*> find_models(const map_source& source)
 		{
 			auto models = source.models;
@@ -185,7 +217,7 @@ namespace zonetool::t7::converter::h1::decal_order
 			{
 				if (is_decal(surfaces[i].source_material))
 				{
-					uses.emplace_back(decal_layer{surfaces[i].source_material, surfaces[i].decal_layer}, i);
+					uses.emplace_back(decal_layer{surfaces[i].source_material, get_layer(surfaces[i])}, i);
 				}
 			}
 
@@ -228,7 +260,7 @@ namespace zonetool::t7::converter::h1::decal_order
 			}
 		}
 
-		int get_first_key(const std::uint8_t layer)
+		int get_first_key(const int layer)
 		{
 			const auto count = static_cast<int>(keys.size());
 			const auto used = static_cast<int>(ranks.size());
@@ -377,6 +409,7 @@ namespace zonetool::t7::converter::h1::decal_order
 		{
 			add_cells(get_triangles(surfaces[i]), world_cell_size, index, cells);
 		}
+		add_models_below(source.gfx_world, world_cell_size, cells);
 		find_overlaps(cells);
 
 		for (const auto* model : models)

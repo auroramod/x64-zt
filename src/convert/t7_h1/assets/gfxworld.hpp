@@ -13,6 +13,7 @@ namespace zonetool::t7::converter::h1::gfxworld
 		std::optional<unsigned int> source_surface; // no value: volume decal, static model or sky
 		unsigned int brush_model{}; // 0: static world
 		std::uint8_t decal_layer{}; // of the surface, not of its material (0x141CF535D)
+		bool is_projected{};
 		std::vector<target::GfxWorldVertex> vertices;
 		std::vector<unsigned short> indices;
 		bool casts_sun_shadow{};

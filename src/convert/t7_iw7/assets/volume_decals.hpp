@@ -2,6 +2,9 @@
 
 #include <t7/zone/loader.hpp>
 
+#include "material_texture.hpp"
+#include "world_material_bake.hpp"
+
 namespace zonetool::t7
 {
 	namespace converter::iw7::volume_decals
@@ -29,8 +32,16 @@ namespace zonetool::t7
 		{
 			std::array<double, 3> world;
 			std::array<double, 4> local; // the last one is the cosine to the normal of the decal
+			std::array<double, 2> uv;
 		};
 		using polygon = std::vector<point>;
+
+		struct hole_mask
+		{
+			material_texture::texture texture;
+			std::uint32_t channel;
+			world_material::bake::sample_map map;
+		};
 
 		struct box
 		{

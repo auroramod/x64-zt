@@ -264,6 +264,7 @@ namespace zonetool::t7::converter::h1::gfxworld
 			surface.material = material->name;
 			surface.source_material = material;
 			surface.decal_layer = decal.sort;
+			surface.is_projected = true;
 			add_decal(surface, decal);
 		}
 

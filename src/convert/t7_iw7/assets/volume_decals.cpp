@@ -249,6 +249,10 @@ namespace zonetool::t7
 						{
 							p.local[k] = a.local[k] + (b.local[k] - a.local[k]) * f;
 						}
+						for (auto k = 0; k < 2; k++)
+						{
+							p.uv[k] = a.uv[k] + (b.uv[k] - a.uv[k]) * f;
+						}
 					}
 				}
 				if (out.size() < 3)
@@ -320,7 +324,100 @@ namespace zonetool::t7
 				return feather * texel[0];
 			}
 
-			void project(box& b, const std::vector<xmodel_mesh::placed_corner>& corners_of_triangles)
+			point middle(const point& a, const point& b)
+			{
+				point p;
+				for (auto k = 0; k < 3; k++)
+				{
+					p.world[k] = (a.world[k] + b.world[k]) * 0.5;
+				}
+				for (auto k = 0; k < 4; k++)
+				{
+					p.local[k] = (a.local[k] + b.local[k]) * 0.5;
+				}
+				for (auto k = 0; k < 2; k++)
+				{
+					p.uv[k] = (a.uv[k] + b.uv[k]) * 0.5;
+				}
+				return p;
+			}
+
+			double solid_share(const hole_mask& mask, const polygon& triangle)
+			{
+				constexpr auto steps = 6;
+				auto solid = 0, all = 0;
+				for (auto i = 0; i <= steps; i++)
+				{
+					for (auto j = 0; i + j <= steps; j++)
+					{
+						const auto place = [&](const int k)
+						{
+							return static_cast<float>((triangle[0].uv[k] * (steps - i - j) + triangle[1].uv[k] * i + triangle[2].uv[k] * j) / steps);
+						};
+						const auto s = place(0), t = place(1);
+						const auto& m = mask.map.m;
+						float texel[4];
+						mask.texture.sample(m[0] * s + m[1] * t + m[2], m[3] * s + m[4] * t + m[5], 0.0f, mask.map.offset[0], mask.map.offset[1], texel);
+						solid += texel[mask.channel] >= 0.5f;
+						all++;
+					}
+				}
+				return static_cast<double>(solid) / all;
+			}
+
+			void keep_solid(const hole_mask& mask, const polygon& triangle, std::vector<polygon>& out)
+			{
+				constexpr auto smallest_edge = 1.5;
+				auto longest = 0.0;
+				for (auto i = 0; i < 3; i++)
+				{
+					const auto& a = triangle[i].world;
+					const auto& b = triangle[(i + 1) % 3].world;
+					longest = std::max(longest, std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));
+				}
+				const auto share = solid_share(mask, triangle);
+				const auto is_small = longest < smallest_edge;
+				if (share >= (is_small ? 0.5 : 1.0))
+				{
+					out.push_back(triangle);
+					return;
+				}
+				if (is_small)
+				{
+					return;
+				}
+
+				const auto ab = middle(triangle[0], triangle[1]), bc = middle(triangle[1], triangle[2]), ca = middle(triangle[2], triangle[0]);
+				keep_solid(mask, { triangle[0], ab, ca }, out);
+				keep_solid(mask, { ab, triangle[1], bc }, out);
+				keep_solid(mask, { ca, bc, triangle[2] }, out);
+				keep_solid(mask, { ab, bc, ca }, out);
+			}
+
+			std::vector<polygon> cut_holes(const hole_mask& mask, const std::vector<polygon>& parts)
+			{
+				std::vector<polygon> out;
+				for (const auto& part : parts)
+				{
+					std::vector<polygon> triangles;
+					auto share = 0.0;
+					for (std::size_t i = 2; i < part.size(); i++)
+					{
+						triangles.push_back({ part[0], part[i - 1], part[i] });
+						share += solid_share(mask, triangles.back()) / static_cast<double>(part.size() - 2);
+					}
+					for (const auto& triangle : triangles)
+					{
+						if (share >= 0.5) // not on grates and leaves
+						{
+							keep_solid(mask, triangle, out);
+						}
+					}
+				}
+				return out;
+			}
+
+			void project(box& b, const std::vector<xmodel_mesh::placed_corner>& corners_of_triangles, const hole_mask* holes)
 			{
 				const auto& decal = *b.source;
 				std::map<std::array<int, 3>, unsigned short> known;
@@ -342,6 +439,7 @@ namespace zonetool::t7
 							whole[v].local[axis] = dot(decal.localToWld[axis], d) / decal.halfExtents[axis];
 						}
 						whole[v].local[3] = dot(decal.localToWld[0], normal);
+						whole[v].uv = { corner.uv[0], corner.uv[1] };
 					}
 
 					double e[2][3];
@@ -369,7 +467,12 @@ namespace zonetool::t7
 						continue;
 					}
 
-					for (const auto& part : split(whole, b.cuts))
+					auto parts = split(whole, b.cuts);
+					if (holes)
+					{
+						parts = cut_holes(*holes, parts);
+					}
+					for (const auto& part : parts)
 					{
 						std::vector<std::uint8_t> alphas;
 						for (const auto& p : part)
@@ -535,15 +638,29 @@ namespace zonetool::t7
 			{
 				return std::ranges::any_of(boxes, [&](const box& b) { return overlaps(b.mins, b.maxs, mins, maxs); });
 			};
-			const auto receive = [&](const std::vector<xmodel_mesh::placed_corner>& triangles, const float* mins, const float* maxs)
+			const auto receive = [&](const std::vector<xmodel_mesh::placed_corner>& triangles, const float* mins, const float* maxs, const hole_mask* holes = nullptr)
 			{
 				for (auto& b : boxes)
 				{
 					if (overlaps(b.mins, b.maxs, mins, maxs))
 					{
-						project(b, triangles);
+						project(b, triangles, holes);
 					}
 				}
+			};
+
+			std::unordered_map<const Material*, std::optional<hole_mask>> hole_masks;
+			const auto find_holes = [&](const Material* material) -> const hole_mask*
+			{
+				const auto [entry, is_new] = hole_masks.try_emplace(material);
+				if (is_new)
+				{
+					if (const auto mask = world_material::bake::alpha_mask_of(material))
+					{
+						entry->second = hole_mask{ material_texture::texture(mask->image, mask->u, mask->v), mask->channel, mask->map };
+					}
+				}
+				return entry->second ? &*entry->second : nullptr;
 			};
 
 			for (auto s = 0u; s < asset->dpvs.staticSurfaceCount; s++)
@@ -580,10 +697,15 @@ namespace zonetool::t7
 				const auto& [mesh, materials] = lods[0];
 				for (auto s = 0u; s < materials.size(); s++)
 				{
-					if (materials[s] && world_material::receives_decals(materials[s]))
+					if (!materials[s])
+					{
+						continue;
+					}
+					const auto* holes = world_material::receives_decals_with_holes(materials[s]) ? find_holes(materials[s]) : nullptr;
+					if (holes || world_material::receives_decals(materials[s]))
 					{
 						receive(xmodel_mesh::placed_corners(mesh, s, inst.placement.origin, inst.placement.axis, inst.placement.scale),
-							inst.mins, inst.maxs);
+							inst.mins, inst.maxs, holes);
 					}
 				}
 			}

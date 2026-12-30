@@ -77,6 +77,7 @@ namespace zonetool::t7
 			{
 				std::array<float, 3> position;
 				std::array<float, 3> normal;
+				std::array<float, 2> uv;
 			};
 
 			std::vector<placed_corner> placed_corners(XModelMesh* asset, unsigned int surface, const float* origin, const float (*axis)[3], float scale);

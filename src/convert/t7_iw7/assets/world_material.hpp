@@ -139,6 +139,7 @@ namespace zonetool::t7
 			bool receives_light(const Material* material);
 
 			bool receives_decals(const Material* material);
+			bool receives_decals_with_holes(const Material* material);
 
 			bool reveal_decal(const Material* material);
 

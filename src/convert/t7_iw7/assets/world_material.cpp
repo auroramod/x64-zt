@@ -629,6 +629,13 @@ namespace zonetool::t7
 				return receives_light(material) && (techset_flags(material) & opaque) == opaque;
 			}
 
+			bool receives_decals_with_holes(const Material* material) // no decal of BO3 tests the stencil, a cut-out surface takes them too
+			{
+				const auto flags = techset_flags(material);
+				return receives_light(material) && (flags & t7_techset_deferred) && !(flags & t7_techset_occluder)
+					&& bake::bo3_template(material).find("backlit") == std::string::npos;
+			}
+
 			bool reveal_decal(const Material* material)
 			{
 				return (techset_flags(material) & t7_techset_reveal) != 0;

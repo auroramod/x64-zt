@@ -754,6 +754,7 @@ namespace zonetool::t7
 								corner.position[k] = verts[index].xyz[k];
 								corner.normal[k] = static_cast<float>((verts[index].normal.packed >> (k * 10)) & 0x3FF) / 1023.0f * 2.0f - 1.0f;
 							}
+							corner.uv = { verts[index].texCoord[0], verts[index].texCoord[1] };
 						}
 					}
 				}
