@@ -82,7 +82,7 @@ namespace zonetool::t7::converter::h1::effects
 				add(elem.effectOnImpact.name, whole_size(variant));
 				add(elem.effectOnDeath.name, whole_size(variant));
 				add(elem.effectEmitted.name, child_variant(&elem, variant));
-				add(elem.effectAttached.name, child_variant(&elem, variant));
+				add(attached_effect(&elem), child_variant(&elem, variant));
 			}
 
 			return children;
@@ -302,7 +302,7 @@ namespace zonetool::t7::converter::h1::effects
 			for (const auto& elem : elements(asset))
 			{
 				const auto looping = &elem - asset->elemDefs < asset->elemDefCountLooping;
-				const auto parts = elem.elemType == FX_ELEM_TYPE_MODEL && iw7::probe::name(elem.effectAttached.name) ? 2 : 1;
+				const auto parts = elem.elemType == FX_ELEM_TYPE_MODEL && attached_effect(&elem) ? 2 : 1;
 				count += parts + (iw7::probe::name(elem.spawnSound.sound) ? 1 : 0) + (iw7::probe::name(elem.followSound.sound) ? 1 : 0);
 				bursts += looping && elem.spawn.looping.spawnCount.base > 1 ? parts : 0;
 			}

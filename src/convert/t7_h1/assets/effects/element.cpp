@@ -72,8 +72,8 @@ namespace zonetool::t7::converter::h1::effects
 				{"a rotation axis of a light or runner", (elem->elemType == FX_ELEM_TYPE_SPOT_LIGHT || elem->elemType == FX_ELEM_TYPE_RUNNER)
 					&& (elem->flags & FX_ELEM_USE_ROTATION_AXIS) && elem->rotationAxis != identity_rotation},
 				{"an attractor", (elem->flags & FX_ELEM_USE_ATTRACTOR) != 0},
-				{"an attached effect by density", probe::name(elem->effectAttached.name) && (elem->extraFlags & FX_ELEM_ATTACHED_BY_DENSITY)},
-				{"an attached and an emitted effect", probe::name(elem->effectAttached.name) && probe::name(elem->effectEmitted.name)},
+				{"an attached effect by density", attached_effect(elem) && (elem->extraFlags & FX_ELEM_ATTACHED_BY_DENSITY)},
+				{"an attached and an emitted effect", attached_effect(elem) && probe::name(elem->effectEmitted.name)},
 			};
 
 			for (const auto& [name, used] : features)
@@ -574,7 +574,7 @@ namespace zonetool::t7::converter::h1::effects
 		bool has_children(const FxElemDef* elem)
 		{
 			return probe::name(elem->effectOnImpact.name) || probe::name(elem->effectOnDeath.name) || probe::name(elem->effectEmitted.name)
-				|| probe::name(elem->effectAttached.name);
+				|| attached_effect(elem);
 		}
 
 		bool convert_visuals(const element_context& context, target::FxElemDef& result)
@@ -638,7 +638,7 @@ namespace zonetool::t7::converter::h1::effects
 			result.effectOnImpact.handle = convert(elem->effectOnImpact, whole_size(context.variant));
 			result.effectOnDeath.handle = convert(elem->effectOnDeath, whole_size(context.variant));
 			result.effectEmitted.handle = convert(elem->effectEmitted, inner);
-			if (!result.effectEmitted.handle && probe::name(elem->effectAttached.name))
+			if (!result.effectEmitted.handle && attached_effect(elem))
 			{
 				result.effectEmitted.handle = convert(elem->effectAttached, inner);
 				result.flags = static_cast<target::FxElemDefFlags>(result.flags | target::FX_ELEM_EMIT_BOLT | target::FX_ELEM_EMIT_ORIENT_BY_ELEM); // 0x1403063FC
@@ -696,6 +696,12 @@ namespace zonetool::t7::converter::h1::effects
 	bool is_always_there(const FxElemDef* elem)
 	{
 		return elem->spawn.looping.count == std::numeric_limits<int>::max() && elem->spawn.looping.intervalMsec <= elem->lifeSpanMsec.base;
+	}
+
+	const char* attached_effect(const FxElemDef* elem)
+	{
+		const auto is_updated = elem->lifeSpanMsec.base + elem->lifeSpanMsec.amplitude > 1;
+		return is_updated && probe::name(elem->effectAttached.name) ? elem->effectAttached.name : nullptr;
 	}
 
 	bool is_played(const FxElemDef* elem, const effect_variant& variant)

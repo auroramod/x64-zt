@@ -36,6 +36,7 @@ namespace zonetool::t7::converter::h1::effects
 	bool is_played(const FxElemDef* elem, const effect_variant& variant);
 	effect_variant whole_size(const effect_variant& variant);
 	effect_variant child_variant(const FxElemDef* elem, const effect_variant& variant); // of the emitted and the attached effect
+	const char* attached_effect(const FxElemDef* elem); // null when the element dies before its first update (0x1414F6CF6)
 	bool is_sprite(FxElemType type);
 	int extended_size(const target::FxElemDef& elem);
 }
