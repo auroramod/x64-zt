@@ -726,6 +726,12 @@ namespace zonetool::t7::converter::h1::material
 			return begin == globals->variables.end() ? std::nullopt : std::optional(begin->offset);
 		}
 
+		bool reads_script_pair(const source_shader& shader)
+		{
+			const auto* globals = shader.program->find_cbuffer("$Globals");
+			return globals && shader.program->find_input("TEXCOORD", 9) && std::ranges::contains(globals->variables, "scriptVectorOffset", &shader_eval::cbuffer_variable::name);
+		}
+
 		std::optional<std::uint32_t> find_scatter_color(const source_shader& shader) // of light through a scrolling layer
 		{
 			const auto* globals = shader.program->find_cbuffer("$Globals");
@@ -842,6 +848,7 @@ namespace zonetool::t7::converter::h1::material
 			result.fixed_constants = get_fixed_constants(shader);
 			result.falloff = get_falloff(shader).has_value();
 			result.layer_uv = find_scatter_color(shader).has_value();
+			result.script_pair = reads_script_pair(shader);
 			result.transmission = !draw.forward && (draw.targets == 4 || shader_join::has_transmission(shader.bytecode));
 			set_glow_blend(shader, asset->techniqueSet->techniques[draw.technique], result);
 			if (const auto* binding = shader.program->find_binding("floatZSampler", binding_texture))

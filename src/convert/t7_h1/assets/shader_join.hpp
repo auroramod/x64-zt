@@ -40,6 +40,7 @@ namespace zonetool::t7::converter::h1::shader_join
 		bool only_emission = false;
 		bool falloff = false;
 		bool layer_uv = false; // of a scrolling layer below the surface
+		bool script_pair = false; // two values that a script sets
 		bool blend = false;
 		bool scene_position = false; // the surface compares its depth with the scene
 		bool own_lobes = false; // target 3: squared roughness and weight of the two lobes that reflect a light

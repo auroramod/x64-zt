@@ -1271,6 +1271,7 @@ namespace zonetool::t7::converter::h1::shader_join
 				};
 
 				const auto scratch = this->work_;
+				const auto is_position = is_name(element.name, "OFFPOSITION") || (is_name(element.name, "TEXCOORD") && (element.index == 10 || (element.index == 9 && element.mask == 7)));
 				if (is_name(element.name, "COLOR"))
 				{
 					const auto color = this->light_input("COLOR", 0, element.index ? 8 : 15);
@@ -1329,7 +1330,7 @@ namespace zonetool::t7::converter::h1::shader_join
 				{
 					put_default({}); // frac(instance origin * 0.1), 0 for the world
 				}
-				else if ((is_name(element.name, "OFFPOSITION") || (is_name(element.name, "TEXCOORD") && element.index == 10)) && this->light_input("TEXCOORD", 5, 7)) // from the eye
+				else if (is_position && this->light_input("TEXCOORD", 5, 7)) // from the eye
 				{
 					put(input, *this->light_input("TEXCOORD", 5, 7), "xyz");
 				}
@@ -1337,11 +1338,11 @@ namespace zonetool::t7::converter::h1::shader_join
 				{
 					this->inputs_code_.mov(to, 3, this->last_constant("zwzz"));
 				}
-				else if (flat && !this->options_.zero_buffers.empty())
+				else if ((is_name(element.name, "TEXCOORD") && element.index == 9 && this->options_.script_pair) || (flat && !this->options_.zero_buffers.empty()))
 				{
-					put_default({}); // index into a zero buffer
+					put_default({}); // not set by a script, or an index into a zero buffer
 				}
-				else if (is_name(element.name, "OFFPOSITION") || (is_name(element.name, "TEXCOORD") && element.index == 10)) // straight on, like the default normal
+				else if (is_position) // straight on, like the default normal
 				{
 					put_default({0.0f, 0.0f, -1.0f, 0.0f});
 				}
