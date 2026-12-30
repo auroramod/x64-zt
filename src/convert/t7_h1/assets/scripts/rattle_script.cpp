@@ -105,7 +105,15 @@ add_sound( sound, origin )
 			{
 				for (const auto& def : std::span(clip_map->dynEntDefList[list], clip_map->dynEntCount[list]))
 				{
-					silent += def.rattleSound ? 1 : 0;
+					if (const auto sound = sound::use(def.rattleSound); !sound.empty())
+					{
+						calls += std::format("    add_sound( \"{}\", {} );\n", sound, write_vector({def.pose.origin[0], def.pose.origin[1], def.pose.origin[2]}));
+					}
+					else
+					{
+						silent += def.rattleSound ? 1 : 0;
+					}
+
 					if (!def.rattleFx)
 					{
 						continue;
@@ -134,7 +142,7 @@ add_sound( sound, origin )
 
 			if (silent)
 			{
-				ZONETOOL_WARNING("rattles: %u dynents rattle without their sound, the zone has only its hash", silent);
+				ZONETOOL_WARNING("rattles: %u dynents rattle without their sound, no loaded sound bank has it", silent);
 			}
 
 			return calls;

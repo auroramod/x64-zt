@@ -15,6 +15,7 @@ namespace zonetool::t7::converter::h1::sound
 	std::string use_foley(const std::string& alias);
 	std::string use(const std::string& alias); // "" when BO3 has no such sound or no audio
 	std::optional<played_sound> use(const std::string& alias, bool loop);
+	std::string use(std::uint32_t id); // hash of the alias
 	std::string use_once(const std::string& alias); // also when BO3 repeats it
 	std::vector<std::string> used();
 

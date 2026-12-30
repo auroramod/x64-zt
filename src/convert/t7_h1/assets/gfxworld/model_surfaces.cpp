@@ -60,6 +60,26 @@ namespace zonetool::t7::converter::h1::gfxworld
 			return is_complete ? pose : std::vector<skin_matrix>{};
 		}
 
+		std::vector<skin_matrix> get_rest_pose(XModelMesh* mesh) // empty: no surface is skinned
+		{
+			constexpr skin_matrix rest{1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+			if (std::ranges::none_of(std::span(mesh->surfs, mesh->numSurfs), [](const auto& surf) { return (surf.flags & XSURFACE_FLAG_SKINNED) != 0; }))
+			{
+				return {};
+			}
+
+			std::size_t count = 0;
+			stage::xmodel_mesh::for_each_vertex(mesh, [&](const float*, const stage::xmodel_mesh::vertex_bones& vertex)
+			{
+				for (const auto bone : std::span(vertex.bone).first(vertex.count))
+				{
+					count = std::max<std::size_t>(count, bone + 1u);
+				}
+			});
+
+			return std::vector<skin_matrix>(count, rest);
+		}
+
 		target::GfxWorldVertex convert_posed_vertex(const zonetool::iw7::GfxPackedVertex& source)
 		{
 			target::GfxWorldVertex vertex{};
@@ -131,12 +151,12 @@ namespace zonetool::t7::converter::h1::gfxworld
 
 			return count;
 		}
+	}
 
-		std::string get_world_material_name(const Material* material)
-		{
-			const std::string_view name = material->name;
-			return std::format("mopw/{}", name.substr(name.find('/') + 1));
-		}
+	std::string get_world_material_name(const Material* material)
+	{
+		const std::string_view name = material->name;
+		return std::format("mopw/{}", name.substr(name.find('/') + 1));
 	}
 
 	play_area::play_area(const NavMeshData* navmesh)
@@ -213,7 +233,7 @@ namespace zonetool::t7::converter::h1::gfxworld
 		const auto lods = stage::xmodel::lod_meshes(inst.model);
 
 		const auto& [mesh, materials] = find_nearest_lod(inst, lods, area);
-		const auto pose = inst.numPosedBones ? get_pose(inst, mesh) : std::vector<skin_matrix>{};
+		const auto pose = inst.numPosedBones ? get_pose(inst, mesh) : get_rest_pose(mesh);
 		if (inst.numPosedBones && pose.empty())
 		{
 			return false;

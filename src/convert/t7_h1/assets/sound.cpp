@@ -64,6 +64,11 @@ namespace zonetool::t7::converter::h1::sound
 		return played ? played->name : "";
 	}
 
+	std::string use(const std::uint32_t id)
+	{
+		return id ? use(rooms::find_alias(id)) : "";
+	}
+
 	std::vector<std::string> used()
 	{
 		std::vector<std::string> names;

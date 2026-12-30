@@ -7,6 +7,7 @@
 #include "world_light.hpp"
 #include "xmodel.hpp"
 #include "gfxworld/model_surfaces.hpp"
+#include "gfxworld/ropes.hpp"
 #include "gfxworld/runtime_data.hpp"
 #include "gfxworld/surfaces.hpp"
 #include "gfxworld/umbra_tome.hpp"
@@ -525,6 +526,7 @@ namespace zonetool::t7::converter::h1::gfxworld
 		world_build build{.source = source, .world = nullptr, .allocator = allocator};
 		add_surfaces(build);
 		add_volume_decals(build);
+		add_ropes(build);
 		return std::move(build.surfaces);
 	}
 

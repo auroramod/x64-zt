@@ -54,24 +54,6 @@ namespace zonetool::t7::converter::h1::sound::rooms
 			});
 		}
 
-		std::string find_loop(const std::uint32_t id)
-		{
-			std::string result;
-			visit_banks([&](const SndBank& bank)
-			{
-				for (auto i = 0; result.empty() && bank.alias && i < bank.aliasCount; i++)
-				{
-					const auto& list = bank.alias[i];
-					if (list.name && list.head && list.count > 0 && list.head->id == id)
-					{
-						result = list.name;
-					}
-				}
-			});
-
-			return result;
-		}
-
 		const SndReverb* find_reverb(const sound_zone& zone)
 		{
 			const auto search = [&](const SndBank& bank) -> const SndReverb*
@@ -146,6 +128,24 @@ namespace zonetool::t7::converter::h1::sound::rooms
 		}
 	}
 
+	std::string find_alias(const std::uint32_t id)
+	{
+		std::string result;
+		visit_banks([&](const SndBank& bank)
+		{
+			for (auto i = 0; result.empty() && bank.alias && i < bank.aliasCount; i++)
+			{
+				const auto& list = bank.alias[i];
+				if (list.name && list.head && list.count > 0 && list.head->id == id)
+				{
+					result = list.name;
+				}
+			}
+		});
+
+		return result;
+	}
+
 	std::optional<std::string> use(const map_source& source, const std::string& name)
 	{
 		const auto lower = utils::string::to_lower(name);
@@ -193,7 +193,7 @@ namespace zonetool::t7::converter::h1::sound::rooms
 		auto reverbs = make_row({"reverb_names", "roomtype", "drylevel", "wetlevel", "fade"});
 		for (const auto& zone : used_zones)
 		{
-			const auto loop = zone.room->loopId ? find_loop(zone.room->loopId) : "";
+			const auto loop = zone.room->loopId ? find_alias(zone.room->loopId) : "";
 			const auto stream = loop.empty() ? std::nullopt : sound::use(loop, true);
 			const auto reverb = "reverb_" + zone.name;
 			const auto preset = dump_reverb(zone);
