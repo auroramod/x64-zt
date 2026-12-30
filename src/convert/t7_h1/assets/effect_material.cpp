@@ -278,6 +278,12 @@ namespace zonetool::t7::converter::h1::material
 		probe_image.reset();
 	}
 
+	bool is_haze(const Material* asset)
+	{
+		const auto* source = get_loaded(asset);
+		return source && bake::bo3_template(source) == "effect_distortion";
+	}
+
 	effect_material use_effect(const Material* asset, const FxElemDef* elem, const float light)
 	{
 		effect_material result{};

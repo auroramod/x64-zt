@@ -31,6 +31,7 @@ namespace zonetool::t7::converter::h1::material
 
 	void set_effect_world(const std::string& map, const GfxWorld* world);
 	effect_material use_effect(const Material* asset, const FxElemDef* elem, float light); // light on its sprites in H1 units
+	bool is_haze(const Material* asset);
 	std::string use_flare(const GfxImage* image);
 	void clear_effects();
 	const MaterialTextureDef* find_texture(const Material* asset, const std::string& name);
