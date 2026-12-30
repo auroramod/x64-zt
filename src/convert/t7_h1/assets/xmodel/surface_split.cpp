@@ -68,19 +68,72 @@ namespace zonetool::t7::converter::h1::xmodel::surface_split
 			return vertices;
 		}
 
-		bool has_mixed_blends(const source::XSurface& surface, const std::vector<int>& bone_states)
+		std::vector<unsigned int> get_bones(const blend_vertex& vertex)
 		{
-			std::set<int> states;
-			for (const auto& vertex : get_blend_vertices(surface))
+			std::vector<unsigned int> bones{vertex.data[0]};
+			for (auto bone = 1u; bone + 1 < vertex.data.size(); bone += 2)
 			{
-				states.insert(bone_states.at(vertex.data[0]));
-				for (auto bone = 1u; bone + 1 < vertex.data.size(); bone += 2)
+				bones.push_back(vertex.data[bone]);
+			}
+
+			return bones;
+		}
+
+		std::vector<int> find_pieces(const source::XSurface& surface) // the first vertex of the connected piece of each vertex
+		{
+			std::vector<int> parents(surface.vertCount);
+			std::iota(parents.begin(), parents.end(), 0);
+			const auto find = [&](int vertex)
+			{
+				while (parents[vertex] != vertex)
 				{
-					states.insert(bone_states.at(vertex.data[bone]));
+					vertex = parents[vertex] = parents[parents[vertex]];
+				}
+
+				return vertex;
+			};
+
+			for (const auto& face : std::span(surface.triIndices, surface.triCount))
+			{
+				for (const auto vertex : {face.v2, face.v3})
+				{
+					const auto a = find(face.v1), b = find(vertex);
+					parents[std::max(a, b)] = std::min(a, b);
 				}
 			}
 
-			return states.size() > 1;
+			for (auto i = 0; i < surface.vertCount; i++)
+			{
+				parents[i] = find(i);
+			}
+
+			return parents;
+		}
+
+		std::vector<std::set<int>> get_piece_states(const source::XSurface& surface, const std::vector<int>& bone_states) // of each vertex
+		{
+			const auto vertices = get_blend_vertices(surface);
+			if (vertices.size() != surface.vertCount)
+			{
+				return {};
+			}
+
+			const auto pieces = find_pieces(surface);
+			std::vector<std::set<int>> states(surface.vertCount);
+			for (auto i = 0; i < surface.vertCount; i++)
+			{
+				for (const auto bone : get_bones(vertices[i]))
+				{
+					states[pieces[i]].insert(bone_states.at(bone));
+				}
+			}
+
+			for (auto i = 0; i < surface.vertCount; i++)
+			{
+				states[i] = states[pieces[i]];
+			}
+
+			return states;
 		}
 
 		void set_part_bit(int (&bits)[8], const unsigned int bone)
@@ -174,6 +227,85 @@ namespace zonetool::t7::converter::h1::xmodel::surface_split
 			part.blendVerts = blend_verts.empty() ? nullptr : copy(blend_verts, allocator);
 			return part;
 		}
+
+		source::XSurface get_skinned_part(const source::XSurface& surface, const std::vector<std::set<int>>& vertex_states, const std::set<int>& states, utils::memory::allocator& allocator)
+		{
+			std::vector<source::GfxPackedVertex> vertices;
+			std::vector<source::Face> faces;
+			std::vector<source::SHProbeSimplexData1> probes;
+			std::vector<source::XBlendInfo> blend_verts;
+			std::vector<unsigned short> indices(surface.vertCount);
+			const auto blend_vertices = get_blend_vertices(surface);
+
+			auto part = surface;
+			std::ranges::fill(part.blendVertCounts, static_cast<unsigned short>(0));
+			std::ranges::fill(part.partBits, 0);
+			for (auto i = 0; i < surface.vertCount; i++)
+			{
+				if (vertex_states[i] != states)
+				{
+					continue;
+				}
+
+				const auto& vertex = blend_vertices[i];
+				indices[i] = static_cast<unsigned short>(vertices.size());
+				vertices.push_back(surface.verts0.packedVerts0[i]);
+				part.blendVertCounts[vertex.level]++;
+				blend_verts.insert(blend_verts.end(), vertex.data.begin(), vertex.data.end());
+				if (const auto* data = surface.shProbeSimplexVertData.data1)
+				{
+					probes.push_back(data[i]);
+				}
+				for (const auto bone : get_bones(vertex))
+				{
+					set_part_bit(part.partBits, bone);
+				}
+			}
+
+			for (const auto& face : std::span(surface.triIndices, surface.triCount))
+			{
+				if (vertex_states[face.v1] == states)
+				{
+					faces.emplace_back(indices[face.v1], indices[face.v2], indices[face.v3]);
+				}
+			}
+
+			part.vertCount = static_cast<unsigned short>(vertices.size());
+			part.triCount = static_cast<unsigned short>(faces.size());
+			part.blendVertSize = static_cast<unsigned int>(blend_verts.size() * sizeof(source::XBlendInfo));
+			part.verts0.packedVerts0 = copy(vertices, allocator);
+			part.triIndices = copy(faces, allocator);
+			part.shProbeSimplexVertData.data1 = probes.empty() ? nullptr : copy(probes, allocator);
+			part.blendVerts = copy(blend_verts, allocator);
+			return part;
+		}
+
+		void split_skinned(const source::XSurface& surface, const char* name, const int index, const std::vector<int>& bone_states, std::vector<source::XSurface>& surfaces,
+			utils::memory::allocator& allocator)
+		{
+			const auto vertex_states = surface.rigidVertListCount ? std::vector<std::set<int>>{} : get_piece_states(surface, bone_states);
+			std::set<std::set<int>> parts;
+			for (const auto& face : std::span(surface.triIndices, vertex_states.empty() ? 0 : surface.triCount))
+			{
+				parts.insert(vertex_states[face.v1]);
+			}
+
+			if (std::ranges::any_of(parts, [](const std::set<int>& states) { return states.size() > 1; }))
+			{
+				ZONETOOL_WARNING("XModelSurfs \"%s\": a piece of skinned surface %d joins damage states, H1 hides it with each of them", name, index);
+			}
+
+			if (parts.size() < 2)
+			{
+				surfaces.push_back(surface);
+				return;
+			}
+
+			for (const auto& states : parts)
+			{
+				surfaces.push_back(get_skinned_part(surface, vertex_states, states, allocator));
+			}
+		}
 	}
 
 	split_surfaces split(const zonetool::iw7::XModelSurfs* asset, const std::vector<int>& bone_states, utils::memory::allocator& allocator)
@@ -186,12 +318,7 @@ namespace zonetool::t7::converter::h1::xmodel::surface_split
 			const auto states = get_states(surface, bone_states);
 			if (states.size() < 2)
 			{
-				if (!surface.rigidVertListCount && has_mixed_blends(surface, bone_states))
-				{
-					ZONETOOL_WARNING("XModelSurfs \"%s\": skinned surface %d joins damage states, H1 hides it with each of them", asset->name, i);
-				}
-
-				surfaces.emplace_back(surface);
+				split_skinned(surface, asset->name, i, bone_states, surfaces, allocator);
 			}
 			else if (!has_own_vertices(surface))
 			{
