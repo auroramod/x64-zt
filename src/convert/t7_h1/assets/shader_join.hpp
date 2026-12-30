@@ -39,6 +39,7 @@ namespace zonetool::t7::converter::h1::shader_join
 		bool emission = false; // target 3, added to the light
 		bool only_emission = false;
 		bool falloff = false;
+		bool layer_uv = false; // of a scrolling layer below the surface
 		bool blend = false;
 		bool scene_position = false; // the surface compares its depth with the scene
 		bool own_lobes = false; // target 3: squared roughness and weight of the two lobes that reflect a light

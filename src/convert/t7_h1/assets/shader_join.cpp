@@ -1289,7 +1289,7 @@ namespace zonetool::t7::converter::h1::shader_join
 						put(temp, scratch, "xyzw");
 					}
 				}
-				else if (is_name(element.name, "TEXCOORD") && element.index == 0)
+				else if (is_name(element.name, "TEXCOORD") && (element.index == 0 || (element.index == 9 && this->options_.layer_uv)))
 				{
 					if (const auto uv = this->light_input("TEXCOORD", 0, 3))
 					{

@@ -50,6 +50,7 @@ namespace zonetool::t7::converter::h1::techset
 		bool emission;
 		bool only_emission;
 		bool falloff;
+		bool layer_uv;
 		bool transmission;
 		std::optional<std::pair<std::uint32_t, char>> glow_scale; // hdrScale: row, component
 		bool alpha_scales_glow; // the blend state multiplies the color with alpha

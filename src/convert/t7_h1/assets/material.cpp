@@ -725,6 +725,33 @@ namespace zonetool::t7::converter::h1::material
 			return begin == globals->variables.end() ? std::nullopt : std::optional(begin->offset);
 		}
 
+		std::optional<std::uint32_t> find_scatter_color(const source_shader& shader) // of light through a scrolling layer
+		{
+			const auto* globals = shader.program->find_cbuffer("$Globals");
+			if (!globals || !shader.program->find_input("TEXCOORD", 9) || !std::ranges::contains(globals->variables, "scrollUVs", &shader_eval::cbuffer_variable::name))
+			{
+				return {};
+			}
+
+			const auto color = std::ranges::find(globals->variables, "backlightScatterColor", &shader_eval::cbuffer_variable::name);
+			return color == globals->variables.end() ? std::nullopt : std::optional(color->offset);
+		}
+
+		void report_still_layer(const Material* asset, const source_shader& shader, const std::string_view constants)
+		{
+			std::array<float, 3> color{};
+			const auto offset = find_scatter_color(shader);
+			if (offset && *offset + sizeof(color) <= constants.size())
+			{
+				std::memcpy(color.data(), constants.data() + *offset, sizeof(color));
+			}
+
+			if (std::ranges::any_of(color, [](const float value) { return value != 0.0f; }))
+			{
+				ZONETOOL_WARNING("Material \"%s\": the layer that scrolls below its surface stands still", asset->name);
+			}
+		}
+
 		std::optional<std::pair<std::uint32_t, char>> get_glow_scale(const source_shader& shader)
 		{
 			const auto* globals = shader.program->find_cbuffer("$Globals");
@@ -813,6 +840,7 @@ namespace zonetool::t7::converter::h1::material
 
 			result.fixed_constants = get_fixed_constants(shader);
 			result.falloff = get_falloff(shader).has_value();
+			result.layer_uv = find_scatter_color(shader).has_value();
 			result.transmission = !draw.forward && (draw.targets == 4 || shader_join::has_transmission(shader.bytecode));
 			set_glow_blend(shader, asset->techniqueSet->techniques[draw.technique], result);
 			if (const auto* binding = shader.program->find_binding("floatZSampler", binding_texture))
@@ -1135,6 +1163,7 @@ namespace zonetool::t7::converter::h1::material
 				std::memcpy(constants.data() + constants.size() - sizeof(weapon_values), shader_values->data(), sizeof(weapon_values));
 			}
 
+			report_still_layer(asset, shader, constants);
 			if (techset->extra_row)
 			{
 				const auto offset = get_falloff(shader);
