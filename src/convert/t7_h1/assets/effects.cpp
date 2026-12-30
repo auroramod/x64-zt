@@ -274,8 +274,9 @@ namespace zonetool::t7::converter::h1::effects
 			for (const auto& elem : elements(asset))
 			{
 				const auto looping = &elem - asset->elemDefs < asset->elemDefCountLooping;
-				count += 1 + (iw7::probe::name(elem.spawnSound.sound) ? 1 : 0) + (iw7::probe::name(elem.followSound.sound) ? 1 : 0);
-				bursts += looping && elem.spawn.looping.spawnCount.base > 1 ? 1 : 0;
+				const auto parts = elem.elemType == FX_ELEM_TYPE_MODEL && iw7::probe::name(elem.effectAttached.name) ? 2 : 1;
+				count += parts + (iw7::probe::name(elem.spawnSound.sound) ? 1 : 0) + (iw7::probe::name(elem.followSound.sound) ? 1 : 0);
+				bursts += looping && elem.spawn.looping.spawnCount.base > 1 ? parts : 0;
 			}
 
 			return bursts ? std::clamp((max_elements - count) / bursts, 1, most_copies) : 1;

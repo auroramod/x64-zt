@@ -655,6 +655,38 @@ namespace zonetool::t7::converter::h1::effects
 			}
 		}
 
+		void hide(target::FxElemDef& elem) // without visuals it moves and is not drawn (0x1402D7670)
+		{
+			elem.elemType = target::FX_ELEM_TYPE_SPRITE_BILLBOARD;
+			elem.visualCount = 0;
+			elem.visuals = {};
+			elem.extended = {};
+		}
+
+		std::optional<target::FxElemDef> split_carrier(const element_context& context, target::FxElemDef& model) // a model keeps its light handle where the attached effect is kept (0x3D8682)
+		{
+			constexpr auto attached = target::FX_ELEM_EMIT_BOLT | target::FX_ELEM_EMIT_ORIENT_BY_ELEM;
+			if (model.elemType != target::FX_ELEM_TYPE_MODEL || !(model.flags & target::FX_ELEM_EMIT_BOLT))
+			{
+				return {};
+			}
+
+			if (model.flags & target::FX_ELEM_USE_MODEL_PHYSICS)
+			{
+				ZONETOOL_WARNING("effect \"%s\": the effect on physics model %d follows its path without physics", context.effect->name, context.index);
+			}
+
+			auto carrier = model;
+			hide(carrier);
+			carrier.flags = static_cast<target::FxElemDefFlags>(carrier.flags & ~target::FX_ELEM_USE_MODEL_PHYSICS);
+			carrier.effectOnImpact = {};
+			carrier.effectOnDeath = {};
+			model.effectEmitted = {};
+			model.flags = static_cast<target::FxElemDefFlags>(model.flags & ~attached);
+			model.flags2 &= ~target::FX_ELEM2_EMIT_TRAILS;
+			return carrier;
+		}
+
 		void add_spawn_sound(const element_context& context, const std::string& name, const bool looping, std::vector<target::FxElemDef>& result)
 		{
 			std::vector<target::FxElemVisuals> converted;
@@ -747,21 +779,22 @@ namespace zonetool::t7::converter::h1::effects
 				return result;
 			}
 
-			converted.elemType = target::FX_ELEM_TYPE_SPRITE_BILLBOARD; // without visuals it moves and is not drawn (0x1402D7670)
-			converted.visualCount = 0;
-			converted.visuals = {};
-			converted.extended = {};
+			hide(converted);
 		}
 
 		set_cloud_particles(context, converted);
 		set_children(context, converted);
-		if (!looping)
+		std::vector parts{converted};
+		if (const auto carrier = split_carrier(context, parts.front()))
 		{
-			result.push_back(converted);
-			return result;
+			parts.push_back(*carrier);
 		}
 
-		std::ranges::move(spawn_together(context, converted), std::back_inserter(result));
+		for (const auto& part : parts)
+		{
+			std::ranges::move(looping ? spawn_together(context, part) : std::vector{part}, std::back_inserter(result));
+		}
+
 		return result;
 	}
 
