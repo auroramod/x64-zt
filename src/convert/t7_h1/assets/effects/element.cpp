@@ -337,7 +337,6 @@ namespace zonetool::t7::converter::h1::effects
 				result.hdrLightingFrac = context.light_scale;
 				break;
 			case material::effect_shading::distortion:
-				result.flags2 |= target::FX_ELEM2_USE_EMISSIVE_DRAW;
 				for (auto i = 0; i <= result.visStateIntervalCount; i++)
 				{
 					std::ranges::fill(result.visSamples[i].base.emissiveScale, 1.0f);
