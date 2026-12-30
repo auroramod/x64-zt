@@ -381,6 +381,29 @@ namespace zonetool::t7::converter::h1::effects
 			}
 		}
 
+		const FxEffectDef* find_carried_loop(const FxEffectDef* asset, std::unordered_set<const FxEffectDef*>& seen) // of the effect or of one that it starts
+		{
+			if (!asset || !seen.insert(asset).second)
+			{
+				return nullptr;
+			}
+
+			if (asset->msecLoopingLife && iw7::probe::name(asset->loopedSound.sound))
+			{
+				return asset;
+			}
+
+			for (const auto& child : find_children(asset, {}))
+			{
+				if (const auto* loop = find_carried_loop(find_effect(child.name.data()), seen))
+				{
+					return loop;
+				}
+			}
+
+			return nullptr;
+		}
+
 		std::vector<effect_name> placed_effects(const std::vector<placement>& placements)
 		{
 			std::set<effect_key> used;
@@ -444,10 +467,12 @@ namespace zonetool::t7::converter::h1::effects
 		return entry->second;
 	}
 
-	effect_loop use_loop(const FxEffectDef* asset)
+	effect_loop use_loop(const FxEffectDef* effect)
 	{
 		constexpr auto endless = std::numeric_limits<int>::max();
-		if (!asset || !asset->msecLoopingLife || !iw7::probe::name(asset->loopedSound.sound))
+		std::unordered_set<const FxEffectDef*> seen;
+		const auto* asset = find_carried_loop(effect, seen);
+		if (!asset)
 		{
 			return {};
 		}
