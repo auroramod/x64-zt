@@ -4,6 +4,8 @@
 #include "../xmodel.hpp"
 
 #include <t7_iw7/map_common.hpp>
+#include <t7_iw7/assets/xmodel.hpp>
+#include <t7_iw7/assets/xmodel_mesh.hpp>
 
 namespace zonetool::t7::converter::h1::mapents::destructibles
 {
@@ -60,6 +62,36 @@ namespace zonetool::t7::converter::h1::mapents::destructibles
 			return result;
 		}
 
+		std::set<std::string> get_soft_bones(const XModel* model, const piece_bones& pieces) // BO3 bends a tyre with them, H1 can only hide the whole wheel
+		{
+			const auto names = std::span(model->boneNames, static_cast<std::size_t>(model->numBones) + model->numCosmeticBones);
+			std::set<std::string> joined;
+			std::set<std::string> alone;
+			const auto lods = iw7::xmodel::lod_meshes(model);
+			if (lods.empty())
+			{
+				return {};
+			}
+
+			iw7::xmodel_mesh::for_each_vertex(lods.front().first, [&](const float*, const iw7::xmodel_mesh::vertex_bones& vertex)
+			{
+				std::set<std::string> staged;
+				for (const auto bone : std::span(vertex.bone).first(vertex.count))
+				{
+					const auto name = bone < names.size() ? to_string(names[bone]) : "";
+					if (pieces.first.contains(name) || pieces.damaged.contains(name) || pieces.last.contains(name))
+					{
+						staged.insert(name);
+					}
+				}
+
+				(staged.size() > 1 ? joined : alone).merge(staged);
+			});
+
+			std::erase_if(joined, [&](const std::string& bone) { return alone.contains(bone); });
+			return joined;
+		}
+
 		destructible make(const DestructibleDef* def, const XModel* model)
 		{
 			const auto pieces = get_piece_bones(def);
@@ -95,6 +127,13 @@ namespace zonetool::t7::converter::h1::mapents::destructibles
 				}
 			}
 
+			auto soft_bones = get_soft_bones(model, pieces);
+			for (const auto* submodel : result.damaged)
+			{
+				soft_bones.merge(get_soft_bones(get_loaded(submodel->model), pieces));
+			}
+
+			std::erase_if(result.bones, [&](const std::string& bone) { return soft_bones.contains(bone); });
 			std::ranges::copy_if(result.bones, std::inserter(result.hidden, result.hidden.end()), [&](const std::string& bone)
 			{
 				const auto is_state = pieces.damaged.contains(bone) || pieces.last.contains(bone);
@@ -133,7 +172,9 @@ namespace zonetool::t7::converter::h1::mapents::destructibles
 				}
 
 				std::vector models{model};
-				for (const auto* part : make(def, model).damaged)
+				const auto object = make(def, model);
+				std::erase_if(stages, [&](const auto& entry) { return !object.bones.contains(entry.first); });
+				for (const auto* part : object.damaged)
 				{
 					models.push_back(get_loaded(part->model));
 				}
