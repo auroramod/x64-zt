@@ -45,6 +45,9 @@ play_scene( moving )
 {
     delay = 0;
 
+    if ( isdefined( self.script_delay ) )
+        self wait_for_scene( float( self.script_delay ) );
+
     if ( isdefined( self.script_delay_min ) )
         delay = float( self.script_delay_min );
 
@@ -69,6 +72,17 @@ play_scene( moving )
     self show_submodels();
     self thread play_scene_sounds();
     self play_scene_effects();
+}
+
+wait_for_scene( seconds )
+{
+    self hide();
+    wait( seconds );
+
+    foreach ( placed in getentarray( self.target, "targetname" ) )
+        placed delete();
+
+    self show();
 }
 
 play_effect( effect, tag, time, period )

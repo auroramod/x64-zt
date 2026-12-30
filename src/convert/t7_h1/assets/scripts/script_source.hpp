@@ -11,6 +11,7 @@ namespace zonetool::t7::converter::h1::scripts::script_source
 
 	using vec3 = std::array<float, 3>;
 	using value = std::variant<std::monostate, float, std::string, vec3>;
+	using variables = std::map<std::string, value>;
 
 	struct function
 	{
@@ -52,7 +53,7 @@ namespace zonetool::t7::converter::h1::scripts::script_source
 		std::vector<std::unique_ptr<function>> functions_;
 	};
 
-	value evaluate(const arc::expr& expression);
+	value evaluate(const arc::expr& expression, const variables* known = nullptr);
 	std::optional<call> get_call(const arc::expr& expression);
 	std::string get_variable(const arc::expr& expression); // "name", "level.name", else empty
 	void walk(const arc::node& node, const std::function<void(const arc::node&)>& visit); // no /# #/ blocks

@@ -11,6 +11,7 @@
 #include "assets/mapents.hpp"
 #include "assets/pool_limits.hpp"
 #include "assets/scripts.hpp"
+#include "assets/scripts/script_entities.hpp"
 #include "assets/siege_props.hpp"
 #include "assets/sound.hpp"
 #include "assets/weapon.hpp"
@@ -350,6 +351,7 @@ namespace zonetool::convert::t7_h1
 			if (map.gfx_world)
 			{
 				stage::volume_decals::load_mesh_techsets(map.gfx_world);
+				target::scripts::script_entities::apply(map);
 				target::material::use_map_probes();
 				target::material::use_weather(map.gfx_world);
 				target::xmodel::merge_scene_bones(map.map_ents);

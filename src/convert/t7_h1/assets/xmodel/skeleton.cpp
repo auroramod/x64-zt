@@ -24,18 +24,6 @@ namespace zonetool::t7::converter::h1::xmodel::skeleton
 			return asset->numBones + asset->numCosmeticBones;
 		}
 
-		std::vector<int> get_parents(const XModel* asset)
-		{
-			std::vector<int> parents(get_bone_count(asset), -1);
-			for (auto i = static_cast<int>(asset->numRootBones); i < get_bone_count(asset); i++)
-			{
-				const auto value = static_cast<int>(asset->parentList[i - asset->numRootBones]);
-				parents[i] = i < asset->numBones ? i - value : value;
-			}
-
-			return parents;
-		}
-
 		template <typename F>
 		void for_each_vertex(const XModel* asset, F&& callback)
 		{
@@ -247,6 +235,18 @@ namespace zonetool::t7::converter::h1::xmodel::skeleton
 
 			return distance + 2.0f * std::sin(angle * 0.5f) * radius;
 		}
+	}
+
+	std::vector<int> get_parents(const XModel* asset)
+	{
+		std::vector<int> parents(get_bone_count(asset), -1);
+		for (auto i = static_cast<int>(asset->numRootBones); i < get_bone_count(asset); i++)
+		{
+			const auto value = static_cast<int>(asset->parentList[i - asset->numRootBones]);
+			parents[i] = i < asset->numBones ? i - value : value;
+		}
+
+		return parents;
 	}
 
 	bone_map map_bones(const XModel* asset)

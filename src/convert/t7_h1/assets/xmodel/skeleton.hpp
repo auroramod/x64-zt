@@ -34,6 +34,7 @@ namespace zonetool::t7::converter::h1::xmodel::skeleton
 		std::array<float, 3> angles; // pitch, yaw, roll
 	};
 
+	std::vector<int> get_parents(const XModel* asset); // -1 for a root
 	bone_map map_bones(const XModel* asset);
 	bone_map merge_still_bones(const XModel* asset, const std::vector<XAnimParts*>& anims); // bones that never move against their parent
 	void make_root(const XModel* asset, target::XModel* new_asset, utils::memory::allocator& allocator); // one bone at the origin

@@ -2227,6 +2227,10 @@ rotate_object()
 						const auto is_anim = kvps[i].type == SCRIPTBUNDLE_VALUE_XANIM || kvps[i].type == SCRIPTBUNDLE_VALUE_XANIM_2;
 						spawn.anim = is_anim && kvps[i].asset.anim ? kvps[i].asset.anim : find_asset<XAnimParts>(ASSET_TYPE_XANIMPARTS, value);
 					}
+					else if (value && std::strcmp(key, "name") == 0)
+					{
+						spawn.name = value;
+					}
 					else if (value && std::strcmp(key, "maindelaymin") == 0)
 					{
 						spawn.delay_min = std::strtof(value, nullptr);
@@ -2257,7 +2261,13 @@ rotate_object()
 			{
 				return {};
 			}
-			return resolve_scriptbundle_scene(*bundle);
+			auto spawns = resolve_scriptbundle_scene(*bundle);
+			const auto* start_time = ent.get(scene_time_key);
+			for (auto& spawn : spawns)
+			{
+				spawn.start_time = start_time ? std::strtof(start_time->data(), nullptr) : 0.0f;
+			}
+			return spawns;
 		}
 
 		int bone_index(const XModel* model, const std::string& name)

@@ -2,6 +2,7 @@
 #include "destructibles.hpp"
 #include "entities.hpp"
 #include "../xmodel.hpp"
+#include "../xmodel/skeleton.hpp"
 
 #include <t7_iw7/map_common.hpp>
 #include <t7_iw7/assets/xmodel.hpp>
@@ -62,34 +63,71 @@ namespace zonetool::t7::converter::h1::mapents::destructibles
 			return result;
 		}
 
-		std::set<std::string> get_soft_bones(const XModel* model, const piece_bones& pieces) // BO3 bends a tyre with them, H1 can only hide the whole wheel
+		bone_stages get_def_stages(const DestructibleDef* def, int& stage_index)
 		{
-			const auto names = std::span(model->boneNames, static_cast<std::size_t>(model->numBones) + model->numCosmeticBones);
-			std::set<std::string> joined;
-			std::set<std::string> alone;
-			const auto lods = iw7::xmodel::lod_meshes(model);
-			if (lods.empty())
+			bone_stages stages;
+			for (const auto& piece : std::span(def->pieces, def->pieceCount))
 			{
-				return {};
+				for (const auto& stage : piece.stages)
+				{
+					stage_index++;
+					for (const auto bone : stage.bones)
+					{
+						if (bone)
+						{
+							stages[to_string(bone)].insert(stage_index);
+						}
+					}
+				}
 			}
 
-			iw7::xmodel_mesh::for_each_vertex(lods.front().first, [&](const float*, const iw7::xmodel_mesh::vertex_bones& vertex)
+			return stages;
+		}
+
+		std::set<std::string> get_soft_bones(const XModel* model, const bone_stages& stages) // BO3 bends a tyre with them, H1 can only hide the whole wheel
+		{
+			const auto parents = xmodel::skeleton::get_parents(model);
+			const auto has_staged_parent = [&](int bone)
 			{
-				std::set<std::string> staged;
-				for (const auto bone : std::span(vertex.bone).first(vertex.count))
+				for (bone = parents[bone]; bone >= 0; bone = parents[bone])
 				{
-					const auto name = bone < names.size() ? to_string(names[bone]) : "";
-					if (pieces.first.contains(name) || pieces.damaged.contains(name) || pieces.last.contains(name))
+					if (stages.contains(to_string(model->boneNames[bone])))
 					{
-						staged.insert(name);
+						return true;
 					}
 				}
 
-				(staged.size() > 1 ? joined : alone).merge(staged);
-			});
+				return false;
+			};
 
-			std::erase_if(joined, [&](const std::string& bone) { return alone.contains(bone); });
-			return joined;
+			std::set<std::string> result;
+			for (const auto& mesh : iw7::xmodel::lod_meshes(model) | std::views::keys)
+			{
+				for (const auto& piece : iw7::xmodel_mesh::bones_of_pieces(mesh))
+				{
+					std::set<std::set<int>> joined;
+					std::set<std::string> soft;
+					for (const auto bone : piece)
+					{
+						const auto name = bone < parents.size() ? to_string(model->boneNames[bone]) : "";
+						if (const auto entry = stages.find(name); entry != stages.end())
+						{
+							joined.insert(entry->second);
+							if (has_staged_parent(bone))
+							{
+								soft.insert(name);
+							}
+						}
+					}
+
+					if (joined.size() > 1)
+					{
+						result.merge(soft);
+					}
+				}
+			}
+
+			return result;
 		}
 
 		destructible make(const DestructibleDef* def, const XModel* model)
@@ -127,10 +165,12 @@ namespace zonetool::t7::converter::h1::mapents::destructibles
 				}
 			}
 
-			auto soft_bones = get_soft_bones(model, pieces);
+			auto stage_index = 0;
+			const auto stages = get_def_stages(def, stage_index);
+			auto soft_bones = get_soft_bones(model, stages);
 			for (const auto* submodel : result.damaged)
 			{
-				soft_bones.merge(get_soft_bones(get_loaded(submodel->model), pieces));
+				soft_bones.merge(get_soft_bones(get_loaded(submodel->model), stages));
 			}
 
 			std::erase_if(result.bones, [&](const std::string& bone) { return soft_bones.contains(bone); });
@@ -155,22 +195,7 @@ namespace zonetool::t7::converter::h1::mapents::destructibles
 					return;
 				}
 
-				bone_stages stages;
-				for (const auto& piece : std::span(def->pieces, def->pieceCount))
-				{
-					for (const auto& stage : piece.stages)
-					{
-						stage_index++;
-						for (const auto bone : stage.bones)
-						{
-							if (bone)
-							{
-								stages[to_string(bone)].insert(stage_index);
-							}
-						}
-					}
-				}
-
+				auto stages = get_def_stages(def, stage_index);
 				std::vector models{model};
 				const auto object = make(def, model);
 				std::erase_if(stages, [&](const auto& entry) { return !object.bones.contains(entry.first); });

@@ -26,6 +26,12 @@ namespace zonetool::t7::converter::h1::scripts::scenes
 			return static_cast<float>(anim->numframes) / anim->framerate;
 		}
 
+		float period_of(const scene_spawn& spawn) // of the notes
+		{
+			constexpr auto never_again = 100000.0f;
+			return xanim::loops(spawn) ? length_of(spawn.anim) : never_again;
+		}
+
 		std::vector<scene_note> find_notes(const scene_spawn& spawn, const std::string& start_type, const std::string& stop_type)
 		{
 			std::vector<scene_note> result;
@@ -92,7 +98,7 @@ namespace zonetool::t7::converter::h1::scripts::scenes
 		{
 			std::string lines;
 			std::set<std::pair<std::string, std::string>> stopped;
-			const auto period = length_of(spawn.anim);
+			const auto period = period_of(spawn);
 			const auto notes = find_notes(spawn, "play fx", "stop fx");
 			for (const auto& effect : iw7::map::scene_effects(spawn))
 			{
@@ -127,7 +133,7 @@ namespace zonetool::t7::converter::h1::scripts::scenes
 		std::string find_exploders(const scene_spawn& spawn, const std::map<std::string, unsigned int>& ids)
 		{
 			std::string lines;
-			const auto period = length_of(spawn.anim);
+			const auto period = period_of(spawn);
 			for (const auto& note : find_notes(spawn, "play exploder", "stop exploder"))
 			{
 				const auto id = ids.find(note.key.first);
@@ -187,7 +193,7 @@ namespace zonetool::t7::converter::h1::scripts::scenes
 			}
 
 			return sound->loop ? std::format("            self thread play_loop_sound( \"{}\", \"{}\", {:.3f} );\n", sound->name, tag, time)
-				: std::format("            self thread play_sound( \"{}\", \"{}\", {:.3f}, {:.3f} );\n", sound->name, tag, time, length_of(spawn.anim));
+				: std::format("            self thread play_sound( \"{}\", \"{}\", {:.3f}, {:.3f} );\n", sound->name, tag, time, period_of(spawn));
 		}
 
 		std::string play_loop(const scene_spawn& spawn, const scene_note& loop)
@@ -205,7 +211,7 @@ namespace zonetool::t7::converter::h1::scripts::scenes
 			}
 
 			std::string lines;
-			const auto period = length_of(spawn.anim);
+			const auto period = period_of(spawn);
 			for (const auto& time : find_play_times(loop, period))
 			{
 				lines += std::format("            self thread play_loop_sound_for( \"{}\", \"{}\", {:.3f}, {:.3f}, {:.3f} );\n", sound->name, tag, time.start,
@@ -270,7 +276,7 @@ namespace zonetool::t7::converter::h1::scripts::scenes
 		{
 			for (const auto& spawn : iw7::map::auto_run_scene(ent))
 			{
-				const auto anim = seen.insert(spawn.anim).second ? xanim::use(spawn.anim, true) : "";
+				const auto anim = seen.insert(spawn.anim).second ? xanim::use(spawn.anim, xanim::loops(spawn)) : "";
 				if (!anim.empty())
 				{
 					result.anims.push_back(anim);

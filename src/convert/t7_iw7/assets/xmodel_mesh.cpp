@@ -538,6 +538,51 @@ namespace zonetool::t7
 				}
 			}
 
+			std::vector<std::set<std::uint16_t>> bones_of_pieces(XModelMesh* asset)
+			{
+				std::vector<std::set<std::uint16_t>> result;
+				xpak::shared_data streamed;
+				const auto* data = mesh_data(asset, streamed);
+				for (auto i = 0; data && i < asset->numSurfs; i++)
+				{
+					const auto* surf = &asset->surfs[i];
+					if (!surf->shared || !surf->shared->dataSize || (surf->flags & XSURFACE_FLAG_SKINNED) == 0)
+					{
+						continue;
+					}
+
+					std::vector<int> first(surf->vertCount);
+					std::iota(first.begin(), first.end(), 0);
+					const auto find = [&](int vertex)
+					{
+						while (first[vertex] != vertex)
+						{
+							vertex = first[vertex] = first[first[vertex]];
+						}
+						return vertex;
+					};
+
+					const auto* faces = reinterpret_cast<const GfxStreamFace*>(data + surf->shared->indicesOffset + surf->baseIndexOffset * 2);
+					for (auto t = 0; t < surf->triCount; t++)
+					{
+						first[find(faces[t].Index2)] = find(faces[t].Index1);
+						first[find(faces[t].Index3)] = find(faces[t].Index1);
+					}
+
+					const auto* weights = reinterpret_cast<const GfxStreamWeight*>(data + surf->shared->skinWeightsOffset + surf->baseVertOffset * sizeof(GfxStreamWeight));
+					std::map<int, std::set<std::uint16_t>> pieces;
+					for (auto j = 0; j < surf->vertCount; j++)
+					{
+						const auto bones = bones_of(weights[j]);
+						pieces[find(j)].insert(bones.bone.begin(), bones.bone.begin() + bones.count);
+					}
+
+					std::ranges::move(pieces | std::views::values, std::back_inserter(result));
+				}
+
+				return result;
+			}
+
 			bool rigid_with_data(XModelMesh* asset)
 			{
 				xpak::shared_data streamed;

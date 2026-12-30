@@ -80,7 +80,14 @@ namespace zonetool::t7::converter::h1::glass
 				}
 			}
 
-			ZONETOOL_WARNING("glass: a pane has no BO3 effect, it breaks with the stock effect \"%s\"", stock_name.data());
+			if (std::ranges::none_of(choices, [](const auto* effect) { return effect != nullptr; }))
+			{
+				constexpr auto no_effect = "vfx/code/no_effect";
+				add_csv_row("fx", no_effect, true);
+				return make_stub<target::FxEffectDef>(no_effect, allocator);
+			}
+
+			ZONETOOL_WARNING("glass: the BO3 effect of a pane is not loaded, it breaks with the stock effect \"%s\"", stock_name.data());
 			add_csv_row("fx", stock_name, true); // TODO: a null effect crashes (0x1402F9EE0)
 			return make_stub<target::FxEffectDef>(stock_name, allocator);
 		}

@@ -58,6 +58,8 @@ namespace zonetool::t7
 
 			void for_each_vertex(XModelMesh* asset, const std::function<void(const float* xyz, const vertex_bones& bones)>& fn);
 
+			std::vector<std::set<std::uint16_t>> bones_of_pieces(XModelMesh* asset); // of each connected piece of the skinned surfaces
+
 			bool rigid_with_data(XModelMesh* asset);
 			bool skinned(const XModelMesh* asset);
 

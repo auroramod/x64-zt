@@ -54,6 +54,14 @@ watch_sound_trigger( name, alias, seconds )
 }
 )";
 
+		constexpr auto timed_sound_functions = R"(
+play_timed_sound( alias, origin, seconds )
+{
+    wait( seconds );
+    playsoundatpos( origin, alias );
+}
+)";
+
 		constexpr auto exploder_functions = R"(
 start_exploder( id )
 {
@@ -83,6 +91,25 @@ start_exploder( id )
 				}
 
 				lines += std::format("    level thread watch_sound_trigger( \"{}\", \"{}\", {:g} );\n", sound.targetname, name, std::max(sound.wait, 0.05f));
+			}
+
+			return lines;
+		}
+
+		std::string make_timed_sounds(const std::vector<map_events::timed_sound>& sounds)
+		{
+			std::string lines;
+			for (const auto& sound : sounds)
+			{
+				const auto name = sound::use(sound.alias);
+				if (name.empty())
+				{
+					ZONETOOL_WARNING("map script: sound \"%s\" at %g s is left out", sound.alias.data(), sound.time);
+					continue;
+				}
+
+				lines += std::format("    level thread play_timed_sound( \"{}\", ( {:g}, {:g}, {:g} ), {:g} );\n", name, sound.origin[0], sound.origin[1], sound.origin[2],
+					std::max(sound.time, 0.05f));
 			}
 
 			return lines;
@@ -137,6 +164,7 @@ start_exploder( id )
 		}
 
 		const auto sounds = make_sounds(source, events.sounds);
+		const auto timed_sounds = make_timed_sounds(events.timed_sounds);
 		const auto exploders = make_exploders(source, events.exploders);
 		functions += events.kill_triggers.empty() ? "" : kill_functions;
 		if (!events.out_of_bounds.empty())
@@ -146,8 +174,9 @@ start_exploder( id )
 		}
 
 		functions += sounds.empty() ? "" : sound_functions;
+		functions += timed_sounds.empty() ? "" : timed_sound_functions;
 		functions += exploders.empty() ? "" : exploder_functions;
-		start += sounds + exploders + module.start;
+		start += sounds + timed_sounds + exploders + module.start;
 		return start.empty() ? "" : "main()\n{\n" + start + "}\n" + functions + module.functions;
 	}
 }

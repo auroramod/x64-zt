@@ -752,7 +752,7 @@ namespace zonetool::t7::converter::h1::xmodel
 				for (const auto& spawn : stage::map::auto_run_scene(entity))
 				{
 					use(spawn.model);
-					xanim::use(spawn.anim, true);
+					xanim::use(spawn.anim, xanim::loops(spawn));
 				}
 			}
 		}

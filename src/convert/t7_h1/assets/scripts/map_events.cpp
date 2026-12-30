@@ -18,7 +18,7 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 			"distancesquared", "floor", "get_array", "getaiarchetypearray", "getactorarray", "getdvarfloat", "getdvarint", "getdvarstring", "getent",
 			"getentarray", "getgametypesetting", "getnodearray", "getplayers", "getspawnerarray", "gettime", "getvehiclenode", "int", "isactor", "isalive",
 			"isarray", "isinarray", "isplayer", "issubstr", "istouching", "isvehicle", "randomfloat", "randomfloatrange", "randomint", "randomintrange",
-			"randomize", "sessionmodeisonlinegame", "sessionmodeisprivateonlinegame", "sin", "spawnstruct", "strtok", "tolower", "waitforclient",
+			"randomize", "get", "sessionmodeisonlinegame", "sessionmodeisprivateonlinegame", "sin", "spawnstruct", "strtok", "tolower", "waitforclient",
 		};
 
 		const std::unordered_set<std::string> bo3_calls // H1 or another part of the converter does it
@@ -63,6 +63,7 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 
 				for (const auto* entry : this->library_.entry_points())
 				{
+					this->time_ = 0.0f;
 					this->read_function(*entry);
 				}
 			}
@@ -116,6 +117,9 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 			std::set<const arc::node*> used_;
 			std::set<std::string> settings_;
 			std::map<std::string, spawned_object> objects_;
+			script_source::variables variables_;
+			std::map<std::string, std::string> places_; // variable to targetname
+			float time_{};
 
 			void read_function(const function& code)
 			{
@@ -125,6 +129,8 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 				}
 
 				auto outer = std::exchange(this->objects_, {});
+				auto outer_variables = std::exchange(this->variables_, {});
+				auto outer_places = std::exchange(this->places_, {});
 				this->read_statements(code, *code.code->body);
 				for (const auto& object : this->objects_ | std::views::values)
 				{
@@ -132,9 +138,11 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 				}
 
 				this->objects_ = std::move(outer);
+				this->variables_ = std::move(outer_variables);
+				this->places_ = std::move(outer_places);
 			}
 
-			bool read_statements(const function& code, const arc::node& node) // false after a wait
+			bool read_statements(const function& code, const arc::node& node) // false after a wait of unknown length
 			{
 				switch (node.kind())
 				{
@@ -167,6 +175,11 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 					return true;
 				}
 				case arc::node::stmt_wait:
+				{
+					const auto seconds = script_source::evaluate(*static_cast<const arc::stmt_wait&>(node).time, &this->variables_);
+					this->time_ += std::holds_alternative<float>(seconds) ? std::get<float>(seconds) : 0.0f;
+					return std::holds_alternative<float>(seconds);
+				}
 				case arc::node::stmt_waittill:
 				case arc::node::stmt_while:
 					return false;
@@ -192,12 +205,23 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 				const auto is_element = assignment.lvalue->kind() == arc::node::expr_array;
 				const auto& target = is_element ? *static_cast<const arc::expr_array&>(*assignment.lvalue).obj : *assignment.lvalue;
 				const auto name = script_source::get_variable(target);
+				const auto made = script_source::get_call(*assignment.rvalue);
+				this->variables_[name] = is_element ? value{} : script_source::evaluate(*assignment.rvalue, &this->variables_);
+				if (made && made->space == "struct" && made->name == "get" && made->argument(1) == value("targetname") && std::holds_alternative<std::string>(made->argument(0)))
+				{
+					this->places_[name] = std::get<std::string>(made->argument(0));
+				}
+
+				if (this->time_ > 0.0f)
+				{
+					return;
+				}
+
 				if (name.starts_with("level."))
 				{
 					this->settings_.insert(name);
 				}
 
-				const auto made = script_source::get_call(*assignment.rvalue);
 				if (made && made->name == "spawn")
 				{
 					const auto object = make_object(*made);
@@ -260,7 +284,7 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 
 			void read_call(const function& code, const call& call)
 			{
-				if (this->read_object_call(code, call) || this->read_fixed_call(call))
+				if (this->read_timed_call(call) || (this->time_ == 0.0f && (this->read_object_call(code, call) || this->read_fixed_call(call))))
 				{
 					this->used_.insert(call.node);
 					return;
@@ -279,7 +303,35 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 					return;
 				}
 
+				const auto time = this->time_;
 				this->read_function(*target);
+				this->time_ = call.thread ? time : this->time_;
+			}
+
+			bool read_timed_call(const call& call)
+			{
+				const auto name = call.argument(0);
+				const auto place = call.argument(1);
+				if (!std::holds_alternative<std::string>(name))
+				{
+					return false;
+				}
+
+				if (call.name == "playsoundatposition" && std::holds_alternative<vec3>(place))
+				{
+					this->events_.timed_sounds.push_back({std::get<std::string>(name), std::get<vec3>(place), this->time_});
+					return true;
+				}
+
+				const auto found = call.object && call.thread && call.space == "scene" && call.name == "play" ? this->places_.find(script_source::get_variable(*call.object))
+					: this->places_.end();
+				if (found == this->places_.end())
+				{
+					return false;
+				}
+
+				this->events_.scenes.push_back({std::get<std::string>(name), found->second, this->time_});
+				return true;
 			}
 
 			bool read_object_call(const function& code, const call& call)
@@ -329,6 +381,13 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 				if (call.name == "spawncollision" && std::holds_alternative<vec3>(origin) && std::holds_alternative<vec3>(angles))
 				{
 					this->events_.clips.push_back({std::get<std::string>(name), std::get<vec3>(origin), std::get<vec3>(angles)});
+					return true;
+				}
+
+				const auto from = call.argument(1);
+				if (call.name == "move_spawn_point" && std::holds_alternative<vec3>(from) && std::holds_alternative<vec3>(origin) && std::holds_alternative<vec3>(angles))
+				{
+					this->events_.moved_spawns.push_back({std::get<std::string>(name), std::get<vec3>(from), std::get<vec3>(origin), std::get<vec3>(angles)});
 					return true;
 				}
 

@@ -57,6 +57,8 @@ namespace zonetool::t7
 			XAnimParts* anim;
 			float delay_min;
 			float delay_max;
+			std::string name; // the targetname of a placed model that plays it
+			float start_time; // of a script, 0 for auto-run scenes
 		};
 
 		struct scene_effect
@@ -76,6 +78,7 @@ namespace zonetool::t7
 		};
 
 		std::vector<scene_spawn> resolve_scriptbundle_scene(const std::string& name);
+		inline constexpr auto scene_time_key = "scene_start_time"; // written by the converter
 		std::vector<scene_spawn> auto_run_scene(const map_entities::entity& ent);
 		std::vector<scene_effect> scene_effects(const scene_spawn& spawn);
 		std::vector<scene_sound> scene_sounds(const scene_spawn& spawn);

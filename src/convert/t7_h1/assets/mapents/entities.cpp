@@ -97,7 +97,7 @@ namespace zonetool::t7::converter::h1::mapents
 			for (const auto& spawn : iw7::map::auto_run_scene(scene))
 			{
 				const auto model = xmodel::use(spawn.model);
-				const auto anim = xanim::use(spawn.anim, true);
+				const auto anim = xanim::use(spawn.anim, xanim::loops(spawn));
 				if (model.empty() || anim.empty())
 				{
 					ZONETOOL_WARNING("mapents: scene model \"%s\" with \"%s\" is left out, its %s did not convert", spawn.model ? spawn.model->name : "",
@@ -112,6 +112,12 @@ namespace zonetool::t7::converter::h1::mapents
 				result.set("script_noteworthy", anim);
 				result.set("origin", scene.get("origin") ? *scene.get("origin") : "0 0 0");
 				result.set("angles", scene.get("angles") ? *scene.get("angles") : "0 0 0");
+				if (spawn.start_time > 0.0f)
+				{
+					result.set("script_delay", std::format("{:g}", spawn.start_time));
+					result.set("target", spawn.name);
+				}
+
 				if (spawn.delay_min > 0.0f)
 				{
 					result.set("script_delay_min", std::format("{:g}", spawn.delay_min));

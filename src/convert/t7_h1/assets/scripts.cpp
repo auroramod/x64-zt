@@ -7,6 +7,7 @@
 #include "scripts/event_script.hpp"
 #include "scripts/loadscreen.hpp"
 #include "scripts/map_events.hpp"
+#include "scripts/script_entities.hpp"
 #include "scripts/map_module.hpp"
 #include "scripts/map_script.hpp"
 #include "scripts/minimap.hpp"
@@ -140,6 +141,7 @@ namespace zonetool::t7::converter::h1::scripts
 	void clear()
 	{
 		map_events::clear();
+		script_entities::clear();
 		map_module::clear();
 	}
 }

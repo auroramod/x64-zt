@@ -66,10 +66,10 @@ namespace zonetool::t7::converter::h1::scripts::script_source
 			return {};
 		}
 
-		value evaluate_binary(const arc::expr_binary& binary)
+		value evaluate_binary(const arc::expr_binary& binary, const variables* known)
 		{
-			const auto left = evaluate(*binary.lvalue);
-			const auto right = evaluate(*binary.rvalue);
+			const auto left = evaluate(*binary.lvalue, known);
+			const auto right = evaluate(*binary.rvalue, known);
 			switch (binary.oper)
 			{
 			case arc::expr_binary::op::add:
@@ -84,13 +84,13 @@ namespace zonetool::t7::converter::h1::scripts::script_source
 			}
 		}
 
-		value make_vector(const arc::expr_vector& vector)
+		value make_vector(const arc::expr_vector& vector, const variables* known)
 		{
 			vec3 result{};
 			const std::array parts{vector.x.get(), vector.y.get(), vector.z.get()};
 			for (std::size_t axis = 0; axis < parts.size(); axis++)
 			{
-				const auto part = evaluate(*parts[axis]);
+				const auto part = evaluate(*parts[axis], known);
 				if (!std::holds_alternative<float>(part))
 				{
 					return {};
@@ -275,12 +275,17 @@ namespace zonetool::t7::converter::h1::scripts::script_source
 		return count > 0;
 	}
 
-	value evaluate(const arc::expr& expression)
+	value evaluate(const arc::expr& expression, const variables* known)
 	{
 		switch (expression.kind())
 		{
 		case arc::node::expr_paren:
-			return evaluate(*get<arc::expr_paren>(expression).value);
+			return evaluate(*get<arc::expr_paren>(expression).value, known);
+		case arc::node::expr_identifier:
+		{
+			const auto name = to_text(&expression);
+			return known && known->contains(name) ? known->at(name) : value{};
+		}
 		case arc::node::expr_true:
 			return 1.0f;
 		case arc::node::expr_false:
@@ -293,16 +298,16 @@ namespace zonetool::t7::converter::h1::scripts::script_source
 		case arc::node::expr_hash:
 			return to_text(&expression);
 		case arc::node::expr_vector:
-			return make_vector(get<arc::expr_vector>(expression));
+			return make_vector(get<arc::expr_vector>(expression), known);
 		case arc::node::expr_negate:
-			return scale(evaluate(*get<arc::expr_negate>(expression).rvalue), -1.0f);
+			return scale(evaluate(*get<arc::expr_negate>(expression).rvalue, known), -1.0f);
 		case arc::node::expr_binary:
-			return evaluate_binary(get<arc::expr_binary>(expression));
+			return evaluate_binary(get<arc::expr_binary>(expression), known);
 		case arc::node::expr_vectorscale:
 		{
 			const auto& scaled = get<arc::expr_vectorscale>(expression);
-			const auto factor = evaluate(*scaled.arg2);
-			return std::holds_alternative<float>(factor) ? scale(evaluate(*scaled.arg1), std::get<float>(factor)) : value{};
+			const auto factor = evaluate(*scaled.arg2, known);
+			return std::holds_alternative<float>(factor) ? scale(evaluate(*scaled.arg1, known), std::get<float>(factor)) : value{};
 		}
 		default:
 			return {};
