@@ -98,8 +98,8 @@ namespace zonetool::t7::converter::h1::scripts::script_entities
 
 		scene_player::start find_start(const entity& ent)
 		{
-			const auto* text = ent.get("spawnflags");
-			const auto flags = text ? std::strtoul(text->data(), nullptr, 10) : 0;
+			const auto* value = ent.get("spawnflags");
+			const auto flags = value ? std::strtoul(value->data(), nullptr, 10) : 0;
 			if ((flags & 2) || ent.is("auto-run", "play"))
 			{
 				return scene_player::start::plays;
