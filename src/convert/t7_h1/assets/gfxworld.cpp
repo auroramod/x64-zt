@@ -7,6 +7,7 @@
 #include "world_light.hpp"
 #include "xmodel.hpp"
 #include "gfxworld/model_surfaces.hpp"
+#include "gfxworld/glass_shadows.hpp"
 #include "gfxworld/ropes.hpp"
 #include "gfxworld/runtime_data.hpp"
 #include "gfxworld/surfaces.hpp"
@@ -527,6 +528,7 @@ namespace zonetool::t7::converter::h1::gfxworld
 		add_surfaces(build);
 		add_volume_decals(build);
 		add_ropes(build);
+		glass_shadows::add_surfaces(build);
 		return std::move(build.surfaces);
 	}
 

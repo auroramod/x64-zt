@@ -2,13 +2,15 @@
 #include "light_scene.hpp"
 
 #include "../comworld.hpp"
+#include "../gfxworld/glass_shadows.hpp"
 
 #include <t7_iw7/map_common.hpp>
 
 namespace zonetool::t7::converter::h1::world_light
 {
 	light_scene::light_scene(const map_source& source)
-		: lighting_(source.gfx_world, iw7::map::lighting_state())
+		: source_(source)
+		, lighting_(source.gfx_world, iw7::map::lighting_state())
 		, blockers_(source.gfx_world)
 	{
 		for (auto i = 0u; i < this->lighting_.volume_count(); i++)
@@ -73,7 +75,9 @@ namespace zonetool::t7::converter::h1::world_light
 	bool light_scene::sees_sun(const vector3& position, const vector3& normal) const
 	{
 		const auto start = position + normal + this->sun_direction_;
-		return this->has_sun_ && !this->is_blocked(start, start + this->sun_direction_ * 131072.0f);
+		const auto& sun = this->sun_direction_;
+		return this->has_sun_ && !this->is_blocked(start, start + sun * 131072.0f)
+			&& !gfxworld::glass_shadows::is_blocked(this->source_, {start.x, start.y, start.z}, {sun.x, sun.y, sun.z});
 	}
 
 	bool light_scene::is_blocked(const vector3& from, const vector3& to) const

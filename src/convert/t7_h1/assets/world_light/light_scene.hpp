@@ -33,6 +33,7 @@ namespace zonetool::t7::converter::h1::world_light
 		std::optional<float> find_roof(const vector3& ground, float sky) const; // the highest solid surface
 
 	private:
+		const map_source& source_;
 		iw7::probe_lighting::evaluator lighting_;
 		iw7::world_lightmap::sun_blockers blockers_;
 		vector3 sun_direction_;
