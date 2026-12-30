@@ -12,6 +12,7 @@
 #include "scripts/map_script.hpp"
 #include "scripts/minimap.hpp"
 #include "scripts/rattle_script.hpp"
+#include "scripts/scene_player.hpp"
 #include "scripts/submodels.hpp"
 #include "sound.hpp"
 
@@ -86,7 +87,7 @@ namespace zonetool::t7::converter::h1::scripts
 			{
 				.compass = minimap::dump(source),
 				.compass_range = map_events::get(source).compass_range,
-				.scripted_scenes = map_events::translated(source).plays_scenes(),
+				.scripted_scenes = scene_player::make(source),
 				.scenes = scenes::read(source),
 				.submodels = submodels::make(source),
 				.emitters = map_script::make_emitters(source),

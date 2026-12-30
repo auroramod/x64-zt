@@ -35,7 +35,7 @@ namespace zonetool::t7::converter::h1::scripts::translate
 			{"clientfield::register", "register_client_field"},
 		};
 
-		const std::unordered_set<std::string> scene_calls{"play", "init"};
+		const std::unordered_set<std::string> scene_calls{"add_scene_func", "init", "play"};
 		const std::unordered_set<std::string> changing_helpers{"remove_index", "remove_value", "insert_value"};
 		const std::unordered_set<std::string> sound_helpers{"play_alias", "loop_alias", "stop_alias", "play_alias_at", "play_client_sound"};
 
@@ -439,6 +439,28 @@ pass_notify( event, done )
 			return parameter.kind() == arc::node::expr_reference ? get<arc::expr_reference>(parameter).name.get() : &parameter;
 		}
 
+		std::set<std::string> find_switch_variables(const function& code)
+		{
+			std::set<std::string> result;
+			script_source::walk(*code.code->body, [&](const arc::node& node)
+			{
+				if (node.kind() != arc::node::stmt_switch)
+				{
+					return;
+				}
+
+				script_source::walk(*get<arc::stmt_switch>(node).body, [&](const arc::node& entry)
+				{
+					const auto* target = entry.kind() == arc::node::expr_assign ? get<arc::expr_assign>(entry).lvalue.get() : nullptr;
+					if (target && target->kind() == arc::node::expr_identifier)
+					{
+						result.insert(script_source::get_variable(*target));
+					}
+				});
+			});
+			return result;
+		}
+
 		bool changes(const function& code, const std::string& parameter)
 		{
 			auto result = false;
@@ -494,6 +516,11 @@ pass_notify( event, done )
 				}
 
 				parameters += (parameters.empty() ? " " : ", ") + name;
+			}
+
+			for (const auto& name : find_switch_variables(this->caller_))
+			{
+				defaults += parameters.contains(rename(name)) ? "" : std::format("    {} = undefined;\n", rename(name)); // H1 forgets it after the switch
 			}
 
 			const auto body = this->write_list(*this->caller_.code->body->block, 1);
@@ -638,7 +665,7 @@ pass_notify( event, done )
 			if (found->space == "scene" && scene_calls.contains(found->name))
 			{
 				this->result.plays_scenes = true;
-				return std::format("{}{}::scene_{}{}", prefix, this->owner_.map_script_, found->name, this->write_arguments(*found->arguments));
+				return std::format("{}{}::{}{}{}", prefix, this->owner_.map_script_, found->name == "add_scene_func" ? "" : "scene_", found->name, this->write_arguments(*found->arguments));
 			}
 
 			if (const auto client = is_client_script(this->caller_) ? client_calls.find(found->space + "::" + found->name) : client_calls.end(); client != client_calls.end())
@@ -665,6 +692,16 @@ pass_notify( event, done )
 			if (found->space.empty() && found->name == "array")
 			{
 				return this->write_array(*found->arguments);
+			}
+
+			if (found->space.empty() && found->object && found->name == "isplayer")
+			{
+				return std::format("isplayer( {} )", this->write(*found->object));
+			}
+
+			if (found->space.empty() && is_client_script(this->caller_) && (found->name == "getent" || found->name == "getentarray") && found->arguments->size() == 3)
+			{
+				return std::format("{}( {}, {} )", found->name, this->write(*(*found->arguments)[1]), this->write(*(*found->arguments)[2])); // without the local player
 			}
 
 			if (found->space.empty() && same_calls.contains(found->name))
@@ -852,6 +889,11 @@ pass_notify( event, done )
 			{
 				constexpr std::array operators{"=", "+=", "-=", "*=", "/=", "%=", "<<=", ">>=", "|=", "&=", "^="};
 				const auto& assignment = get<arc::expr_assign>(expression);
+				if (assignment.lvalue->kind() == arc::node::expr_field && get<arc::expr_field>(*assignment.lvalue).field->value == "takedamage")
+				{
+					return std::format("{} setcandamage( {} )", this->write(*get<arc::expr_field>(*assignment.lvalue).obj), this->write(*assignment.rvalue));
+				}
+
 				return std::format("{} {} {}", this->write(*assignment.lvalue), operators[static_cast<std::size_t>(assignment.oper)], this->write(*assignment.rvalue));
 			}
 			case arc::node::expr_increment:

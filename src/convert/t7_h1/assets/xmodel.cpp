@@ -9,6 +9,7 @@
 #include "xmodel/surfaces.hpp"
 #include "xmodel/surface_split.hpp"
 #include "mapents/destructibles.hpp"
+#include "scripts/scene_player.hpp"
 #include "xmodel/surface_states.hpp"
 
 #include <h1/assets/xmodel.hpp>
@@ -749,7 +750,7 @@ namespace zonetool::t7::converter::h1::xmodel
 			const std::string text(map_ents->entityString, strnlen(map_ents->entityString, map_ents->numEntityChars));
 			for (const auto& entity : stage::map_entities::parse(text))
 			{
-				for (const auto& spawn : stage::map::auto_run_scene(entity))
+				for (const auto& spawn : scripts::scene_player::spawns(entity))
 				{
 					use(spawn.model);
 					xanim::use(spawn.anim, xanim::loops(spawn));
@@ -763,7 +764,7 @@ namespace zonetool::t7::converter::h1::xmodel
 		std::unordered_map<const XModel*, std::vector<XAnimParts*>> anims;
 		for (const auto& entity : stage::map_entities::parse(map_ents ? map_ents->entityString : ""))
 		{
-			for (const auto& spawn : stage::map::auto_run_scene(entity))
+			for (const auto& spawn : scripts::scene_player::spawns(entity))
 			{
 				const auto* model = spawn.model ? find_model(spawn.model) : nullptr;
 				if (model && spawn.anim && model->numBones + model->numCosmeticBones > 64 && !model->numSubmodels)

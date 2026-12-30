@@ -65,7 +65,6 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 	};
 
 	const events& get(const map_source& source); // read once
-	bool starts_scenes(const map_source& source);
 	const translate::translator& translated(const map_source& source);
 	void report(const map_source& source); // warns about each event without a conversion
 	void clear();

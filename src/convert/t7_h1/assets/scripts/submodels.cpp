@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 #include "submodels.hpp"
+#include "scene_player.hpp"
 #include "../mapents.hpp"
 #include "../xmodel.hpp"
 #include "../mapents/destructibles.hpp"
@@ -62,13 +63,7 @@ show_submodels()
 
 			for (const auto& ent : mapents::read_source(source))
 			{
-				for (const auto& spawn : iw7::map::auto_run_scene(ent))
-				{
-					add(spawn.model);
-				}
-
-				const auto* bundle = ent.is("auto-run", "init") ? ent.get("scriptbundlename") : nullptr;
-				for (const auto& spawn : bundle ? iw7::map::resolve_scriptbundle_scene(*bundle) : std::vector<iw7::map::scene_spawn>{})
+				for (const auto& spawn : scene_player::spawns(ent))
 				{
 					add(spawn.model);
 				}

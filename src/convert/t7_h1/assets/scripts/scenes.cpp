@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 #include "scenes.hpp"
+#include "scene_player.hpp"
 #include "../effects/createfx.hpp"
 #include "../mapents.hpp"
 #include "../siege_props.hpp"
@@ -303,7 +304,7 @@ namespace zonetool::t7::converter::h1::scripts::scenes
 		const auto exploders = effects::exploder_ids(effects::read_placements(source));
 		for (const auto& ent : mapents::read_source(source))
 		{
-			for (const auto& spawn : iw7::map::auto_run_scene(ent))
+			for (const auto& spawn : scene_player::spawns(ent))
 			{
 				const auto anim = seen.insert(spawn.anim).second ? xanim::use(spawn.anim, xanim::loops(spawn)) : "";
 				if (!anim.empty())

@@ -6,8 +6,8 @@ namespace zonetool::t7::converter::h1::mapents
 {
 	constexpr auto scene_name = "t7_scene";
 	constexpr auto moving_scene_name = "t7_scene_moving";
-	constexpr auto scripted_scene_name = "t7_scene_scripted"; // waits for a function of the BO3 map script
-	constexpr auto scripted_scene_key = "scripted_scene"; // written by the converter, its number and 1 when it is shown before
+		constexpr auto scripted_scene_key = "scripted_scene"; // written by the converter, how it starts
+	constexpr auto unplaced_scene = "unplaced"; // a script of BO3 gives it a place
 	constexpr auto out_of_bounds_name = "OutOfBounds";
 	constexpr auto water_name = "t7_water";
 	constexpr auto waterfall_name = "waterfall";

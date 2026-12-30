@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "siege_props.hpp"
 #include "xmodel.hpp"
+#include "scripts/scene_player.hpp"
 
 #include <h1/assets/xanim.hpp>
 #include <t7_iw7/map_common.hpp>
@@ -332,7 +333,7 @@ namespace zonetool::t7::converter::h1::siege_props
 			std::size_t count = 0;
 			for (const auto& ent : stage::map_entities::parse(source.map_ents ? source.map_ents->entityString : ""))
 			{
-				for (const auto& spawn : stage::map::auto_run_scene(ent))
+				for (const auto& spawn : scripts::scene_player::spawns(ent))
 				{
 					count += spawn.model ? xmodel::count_scene_bones(spawn.model) : 0;
 				}

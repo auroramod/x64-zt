@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 #include "placement.hpp"
+#include "../scripts/scene_player.hpp"
 
 #include <t7_iw7/map_common.hpp>
 #include <t7_iw7/map_entities.hpp>
@@ -168,7 +169,7 @@ namespace zonetool::t7::converter::h1::effects
 		for (const auto& ent : iw7::map_entities::parse(source.map_ents->entityString))
 		{
 			const auto scene = make_transform(read_vector(ent, "origin"), read_vector(ent, "angles"));
-			for (const auto& spawn : iw7::map::auto_run_scene(ent))
+			for (const auto& spawn : scripts::scene_player::spawns(ent))
 			{
 				for (const auto& effect : iw7::map::scene_effects(spawn))
 				{

@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 #include "map_script.hpp"
+#include "scene_player.hpp"
 #include "submodels.hpp"
 #include "../mapents.hpp"
 #include "../mapents/entities.hpp"
@@ -70,6 +71,10 @@ play_scene( moving )
         self scriptmodelplayanim( self.script_noteworthy );
 
     self show_submodels();
+
+    if ( isdefined( self.script_delay ) && isdefined( self.script_duration ) )
+        self thread remove_after_scene( float( self.script_duration ) );
+
     self thread play_scene_sounds();
     self play_scene_effects();
 }
@@ -85,9 +90,23 @@ wait_for_scene( seconds )
     self show();
 }
 
+remove_after_scene( seconds )
+{
+    wait( seconds );
+
+    if ( isdefined( self.submodels ) )
+    {
+        foreach ( part in self.submodels )
+            part delete();
+    }
+
+    self delete();
+}
+
 play_effect( effect, tag, time, period )
 {
     self endon( "scene_state" );
+    self endon( "death" );
 
     for ( next = gettime() + time * 1000; ; next += period * 1000 )
     {
@@ -99,6 +118,7 @@ play_effect( effect, tag, time, period )
 play_effect_for_time( effect, tag, time, seconds, period )
 {
     self endon( "scene_state" );
+    self endon( "death" );
 
     for ( next = gettime() + time * 1000; ; next += period * 1000 )
     {
@@ -112,6 +132,7 @@ play_effect_for_time( effect, tag, time, seconds, period )
 hide_bones( tags, is_root, has_parts, time, period )
 {
     self endon( "scene_state" );
+    self endon( "death" );
     tags = strtok( tags, " " );
 
     for ( next = gettime() + time * 1000; ; next += period * 1000 )
@@ -173,6 +194,7 @@ play_exploder_for( id, time, seconds, period )
 
 play_endless_effect( effect, tag )
 {
+    self endon( "death" );
     if ( isdefined( level.players ) )
     {
         foreach ( player in level.players )
@@ -188,6 +210,7 @@ play_endless_effect( effect, tag )
 
 play_effect_for( effect, tag, player )
 {
+    self endon( "death" );
     player endon( "disconnect" );
     player waittill( "spawned_player" );
     playfxontagforclients( level._effect[effect], self, tag, player );
@@ -204,6 +227,9 @@ sound_origin( tag )
     ent = spawn( "script_origin", self.origin );
     self.sound_origins["tag " + tag] = ent;
 
+    if ( isdefined( self.scene_parts ) )
+        self.scene_parts.ents[self.scene_parts.ents.size] = ent;
+
     if ( tag == "" )
         ent linkto( self );
     else
@@ -214,6 +240,7 @@ sound_origin( tag )
 
 play_loop_sound( alias, tag, time )
 {
+    self endon( "death" );
     ent = self sound_origin( tag );
 
     if ( time > 0 )
@@ -225,6 +252,7 @@ play_loop_sound( alias, tag, time )
 play_loop_sound_for( alias, tag, time, seconds, period )
 {
     self endon( "scene_state" );
+    self endon( "death" );
     ent = self sound_origin( tag );
 
     for ( next = gettime() + time * 1000; ; next += period * 1000 )
@@ -239,6 +267,7 @@ play_loop_sound_for( alias, tag, time, seconds, period )
 play_sound( alias, tag, time, period )
 {
     self endon( "scene_state" );
+    self endon( "death" );
     ent = self sound_origin( tag );
 
     for ( next = gettime() + time * 1000; ; next += period * 1000 )
@@ -257,228 +286,6 @@ play_script_sound( alias, origin, time, seconds )
     ent stoploopsound();
     wait( 0.05 );
     ent delete();
-}
-)";
-
-		constexpr auto scripted_scene_functions = R"(
-setup_scripted_scenes()
-{
-    level.active_scenes = [];
-    level.scripted_scenes = [];
-
-    foreach ( ent in getentarray( "t7_scene_scripted", "targetname" ) )
-    {
-        parts = strtok( ent.script_parameters, "|" );
-        id = parts[0];
-
-        if ( !isdefined( level.scripted_scenes[id] ) )
-        {
-            scene = spawnstruct();
-            scene.origin = ent.origin;
-            scene.angles = ent.angles;
-            scene.shown = int( parts[1] );
-            scene.scriptbundlename = parts[2];
-            scene.seconds = 0;
-            scene.models = [];
-
-            if ( parts[3] != "-" )
-                scene.targetname = parts[3];
-
-            level.scripted_scenes[id] = scene;
-        }
-
-        scene = level.scripted_scenes[id];
-        scene.models[scene.models.size] = ent;
-        scene.seconds = max( scene.seconds, float( parts[4] ) );
-        ent.scene_moves = int( parts[5] );
-        ent.scene_delay_min = float( parts[6] );
-        ent.scene_delay_max = float( parts[7] );
-        ent.scene_origin = ent.origin;
-        ent.scene_angles = ent.angles;
-        ent notsolid();
-        ent hide();
-    }
-
-    foreach ( scene in level.scripted_scenes )
-    {
-        if ( scene.shown )
-            scene show_scene();
-    }
-}
-
-find_scenes( value, key )
-{
-    result = [];
-
-    foreach ( scene in level.scripted_scenes )
-    {
-        name = scene.targetname;
-
-        if ( key == "scriptbundlename" )
-            name = scene.scriptbundlename;
-
-        if ( isdefined( name ) && name == value )
-            result[result.size] = scene;
-    }
-
-    return result;
-}
-
-find_structs( value, key )
-{
-    if ( !isdefined( key ) )
-        key = "targetname";
-
-    result = find_scenes( value, key );
-
-    if ( result.size == 0 && key != "scriptbundlename" )
-        result = common_scripts\utility::getstructarray( value, key );
-
-    return result;
-}
-
-find_struct( value, key )
-{
-    found = find_structs( value, key );
-
-    if ( found.size > 0 )
-        return found[0];
-
-    return undefined;
-}
-
-list_scenes( value, key )
-{
-    if ( isdefined( self.models ) )
-        return [ self ];
-
-    if ( isdefined( key ) && isstring( key ) )
-        return find_scenes( value, key );
-
-    result = find_scenes( value, "targetname" );
-
-    if ( result.size == 0 )
-        result = find_scenes( value, "scriptbundlename" );
-
-    if ( self != level && isdefined( self.origin ) )
-    {
-        foreach ( scene in result )
-        {
-            if ( distancesquared( scene.origin, self.origin ) < 1 )
-                return [ scene ];
-        }
-
-        return [];
-    }
-
-    return result;
-}
-
-scene_init( value, key, ents, again )
-{
-    foreach ( scene in self list_scenes( value, key ) )
-        scene show_scene();
-}
-
-scene_play( value, key, ents, again, state, mode )
-{
-    tracker = spawnstruct();
-    tracker.left = 0;
-
-    foreach ( scene in self list_scenes( value, key ) )
-    {
-        tracker.left++;
-        scene thread run_scene( tracker, isdefined( again ) && again );
-    }
-
-    while ( tracker.left > 0 )
-        tracker waittill( "scene_done" );
-}
-
-run_scene( tracker, again )
-{
-    if ( again || !isdefined( self.scene_played ) )
-    {
-        self.scene_played = 1;
-        self set_scene_active( 1 );
-
-        foreach ( model in self.models )
-            model thread play_scripted_scene();
-
-        wait( max( 0.05, self.seconds ) );
-        self set_scene_active( 0 );
-        self notify( "scene_done" );
-    }
-
-    waittillframeend;
-    tracker.left--;
-    tracker notify( "scene_done" );
-}
-
-show_scene()
-{
-    self set_scene_active( 1 );
-
-    foreach ( model in self.models )
-    {
-        model notify( "scene_state" );
-        model show();
-        model scriptmodelplayanim( model.script_noteworthy );
-        model scriptmodelpauseanim( 1 );
-    }
-}
-
-set_scene_active( active )
-{
-    scenes = [];
-
-    if ( isdefined( level.active_scenes[self.scriptbundlename] ) )
-    {
-        foreach ( scene in level.active_scenes[self.scriptbundlename] )
-        {
-            if ( scene != self )
-                scenes[scenes.size] = scene;
-        }
-    }
-
-    if ( active )
-        scenes[scenes.size] = self;
-
-    if ( scenes.size == 0 )
-        scenes = undefined;
-
-    level.active_scenes[self.scriptbundlename] = scenes;
-}
-
-play_scripted_scene()
-{
-    self notify( "scene_state" );
-    self endon( "scene_state" );
-    delay = self.scene_delay_min + randomfloat( max( 0.001, self.scene_delay_max - self.scene_delay_min ) );
-
-    if ( delay > 0.05 )
-        wait( delay );
-
-    self show();
-    self scriptmodelclearanim();
-
-    if ( self.scene_moves )
-    {
-        self.origin = self.scene_origin;
-        self.angles = self.scene_angles;
-        self scriptmodelplayanimdeltamotion( self.script_noteworthy );
-    }
-    else
-        self scriptmodelplayanim( self.script_noteworthy );
-
-    if ( !isdefined( self.has_submodels ) )
-    {
-        self.has_submodels = 1;
-        self show_submodels();
-    }
-
-    self thread play_scene_sounds();
-    self play_scene_effects();
 }
 )";
 
@@ -984,12 +791,13 @@ push_in_undertow( volume, direction, speed )
 			functions += scene_functions + make_switch("play_scene_effects", scenes.effect_cases) + make_switch("play_scene_sounds", scenes.sound_cases);
 		}
 
-		if (features.scripted_scenes)
+		if (!features.scripted_scenes.empty())
 		{
-			script += "    setup_scripted_scenes();\n";
-			functions += scripted_scene_functions;
+			script += features.scripted_scenes;
+			functions += scene_player::functions();
 			if (scenes.anims.empty())
 			{
+				script += features.submodels.empty() ? "    level.submodels = [];\n" : "";
 				functions += submodels::functions() + scene_functions + make_switch("play_scene_effects", "") + make_switch("play_scene_sounds", "");
 			}
 		}

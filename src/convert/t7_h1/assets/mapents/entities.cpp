@@ -10,6 +10,7 @@
 #include "../xmodel.hpp"
 #include "../scripts/map_events.hpp"
 #include "../scripts/minimap.hpp"
+#include "../scripts/scene_player.hpp"
 
 #include <t7_iw7/map_common.hpp>
 #include <t7_iw7/assets/xanim.hpp>
@@ -112,20 +113,15 @@ namespace zonetool::t7::converter::h1::mapents
 				result.set("script_noteworthy", anim);
 				result.set("origin", scene.get("origin") ? *scene.get("origin") : "0 0 0");
 				result.set("angles", scene.get("angles") ? *scene.get("angles") : "0 0 0");
-				if (const auto* scripted = scene.get(scripted_scene_key))
-				{
-					constexpr auto endless = 100000.0f;
-					const auto seconds = spawn.anim->bLoop ? endless : static_cast<float>(spawn.anim->numframes) / spawn.anim->framerate + spawn.delay_max;
-					result.set("targetname", scripted_scene_name);
-					result.set("script_parameters", std::format("{}|{}|{}|{:.3f}|{}|{:g}|{:g}", *scripted, *scene.get("scriptbundlename"), scene.get("targetname") ? *scene.get("targetname") : "-",
-						seconds, iw7::xanim::has_root_motion(spawn.anim) ? 1 : 0, spawn.delay_min, spawn.delay_max));
-					continue;
-				}
-
 				if (spawn.start_time > 0.0f)
 				{
 					result.set("script_delay", std::format("{:g}", spawn.start_time));
 					result.set("target", spawn.name);
+					if (std::ranges::any_of(scripts::scene_player::read(*scene.get("scriptbundlename")).objects,
+						[&](const auto& object) { return object.deletes_at_end && object.name == spawn.name; }))
+					{
+						result.set("script_duration", std::format("{:.3f}", static_cast<float>(spawn.anim->numframes) / spawn.anim->framerate));
+					}
 				}
 
 				if (spawn.delay_min > 0.0f)
@@ -136,39 +132,6 @@ namespace zonetool::t7::converter::h1::mapents
 				if (spawn.delay_max > spawn.delay_min)
 				{
 					result.set("script_delay_max", std::format("{:g}", spawn.delay_max));
-				}
-			}
-
-			return models;
-		}
-
-		std::vector<entity> make_waiting_scene_models(const entity& scene, const map_source& source) // the scripts of BO3 start them later
-		{
-			std::vector<entity> models;
-			const auto* bundle = scene.get("scriptbundlename");
-			if (!bundle || !scene.is("auto-run", "init") || !iw7::map::auto_run_scene(scene).empty())
-			{
-				return models;
-			}
-
-			for (const auto& spawn : iw7::map::resolve_scriptbundle_scene(*bundle))
-			{
-				if (const auto model = xmodel::use(spawn.model); !model.empty())
-				{
-					if (scene.get("targetname") || scripts::map_events::starts_scenes(source))
-					{
-						ZONETOOL_WARNING("mapents: scene \"%s\" waits for a script of BO3, its model stays still", bundle->data());
-					}
-					else
-					{
-						ZONETOOL_INFO("mapents: scene \"%s\" stands still, no script of BO3 starts it", bundle->data());
-					}
-
-					auto& result = models.emplace_back();
-					result.set("classname", "script_model");
-					result.set("model", model);
-					result.set("origin", scene.get("origin") ? *scene.get("origin") : "0 0 0");
-					result.set("angles", scene.get("angles") ? *scene.get("angles") : "0 0 0");
 				}
 			}
 
@@ -436,8 +399,10 @@ namespace zonetool::t7::converter::h1::mapents
 		{
 			if (ent.is("classname", "scriptbundle_scene"))
 			{
-				std::ranges::move(make_scene_models(ent), std::back_inserter(added));
-				std::ranges::move(make_waiting_scene_models(ent, source), std::back_inserter(added));
+				if (!ent.get(scripted_scene_key))
+				{
+					std::ranges::move(make_scene_models(ent), std::back_inserter(added));
+				}
 			}
 			else if (convert_class(ent, volumes, unknown) && convert_model(ent, added))
 			{

@@ -80,11 +80,6 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 				return this->events_;
 			}
 
-			bool starts_scenes() const
-			{
-				return this->library_.calls("scene");
-			}
-
 			std::set<const function*> find_lost_functions(const std::unordered_set<std::string>& replaced) const // with the functions that they need
 			{
 				const auto entries = this->library_.entry_points();
@@ -677,11 +672,6 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 	const events& get(const map_source& source)
 	{
 		return get_reader(source).found();
-	}
-
-	bool starts_scenes(const map_source& source)
-	{
-		return get_reader(source).starts_scenes();
 	}
 
 	const translate::translator& translated(const map_source& source)

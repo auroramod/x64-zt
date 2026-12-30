@@ -21,7 +21,7 @@ namespace zonetool::t7::converter::h1::scripts::map_script
 	{
 		std::string compass;
 		std::string compass_range;
-		bool scripted_scenes;
+		std::string scripted_scenes;
 		scenes::scene_script scenes;
 		std::string submodels;
 		std::string emitters;
