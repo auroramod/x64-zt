@@ -81,6 +81,11 @@ namespace zonetool::t7::converter::h1::effect_shader
 			return instruction;
 		}
 
+		bool is_saturated(const instruction_t& instruction)
+		{
+			return instruction.opcode.controls & (1u << (13 - 11));
+		}
+
 		bool is_declaration(const instruction_t& instruction)
 		{
 			const auto opcode = instruction.opcode.type;
@@ -158,6 +163,26 @@ namespace zonetool::t7::converter::h1::effect_shader
 				}
 
 				throw std::runtime_error("the stock effect vertex shader has no world position");
+			}
+
+			std::uint32_t find_angle_fade() const
+			{
+				const auto is_parm = [](const operand_t& operand, const std::uint8_t component)
+				{
+					return operand.type == D3D10_SB_OPERAND_TYPE_CONSTANT_BUFFER && operand.indices[0].value.uint32 == material_buffer
+						&& operand.components.names[0] == component;
+				};
+				for (auto i = 0u; i < this->list_.size(); i++)
+				{
+					const auto& instruction = this->list_[i];
+					if (instruction.opcode.type == D3D10_SB_OPCODE_MAD && is_saturated(instruction) && is_parm(instruction.operands[2], 2)
+						&& is_parm(instruction.operands[3], 3))
+					{
+						return i;
+					}
+				}
+
+				throw std::runtime_error("the stock effect vertex shader has no fade by angle");
 			}
 
 			void cut(const std::uint32_t index)
@@ -457,6 +482,31 @@ namespace zonetool::t7::converter::h1::effect_shader
 			return result;
 		}
 
+		void fade_by_angle(writer& code, const std::uint32_t row, const std::uint32_t position, const std::uint32_t fade)
+		{
+			const auto along_x = code.temp(1), along_y = code.temp(3), normal = code.temp(4), view = code.temp(5);
+			code.op(D3D11_SB_OPCODE_DERIV_RTX_COARSE, {dest(along_x, mask_xyz), vertex(position, "xyzx")});
+			code.op(D3D11_SB_OPCODE_DERIV_RTY_COARSE, {dest(along_y, mask_xyz), vertex(position, "xyzx")});
+			code.mul(dest(normal, mask_xyz), reg(along_x, "zxyz"), reg(along_y, "yzxy"));
+			code.mad(dest(normal, mask_xyz), reg(along_x, "yzxy"), reg(along_y, "zxyz"), negate(reg(normal, "xyzx")));
+			code.mov(dest(view, mask_xyz), vertex(position, "xyzx"));
+			normalize(code, normal);
+			normalize(code, view);
+			code.op(D3D10_SB_OPCODE_DP3, {dest(view, mask_x), reg(normal, "xyzx"), reg(view, "xyzx")});
+			code.mul(dest(view, mask_x), reg(view, "xxxx"), reg(view, "xxxx"));
+			code.mad(dest(view, mask_x), reg(view, "xxxx"), constant(material_buffer, row, "zzzz"), constant(material_buffer, row, "wwww"), true);
+			code.mul(dest(fade, mask_x), reg(fade, "xxxx"), reg(view, "xxxx"));
+		}
+
+		void return_position(writer& code)
+		{
+			const auto slot = code.add_element(alys::shader::chunk_osgn, position_semantic);
+			const auto placed = code.find_placed_position();
+			const auto position = code.at(placed).operands.at(0).indices[0].value.uint32;
+			code.insert(placed + 1, {make(D3D10_SB_OPCODE_MOV, {detail::create_operand(D3D10_SB_OPERAND_TYPE_OUTPUT, mask_xyz, {slot}), reg(position, "xyzx")})});
+			code.insert(code.find_opcode(D3D10_SB_OPCODE_DCL_TEMPS), {make(D3D10_SB_OPCODE_DCL_OUTPUT, {detail::create_operand(D3D10_SB_OPERAND_TYPE_OUTPUT, mask_xyz, {slot})})});
+		}
+
 		// PS f3b3722f8a, a Schlick fresnel for gEnvBRDFGlass
 		void reflect(writer& code, const reflection_options& options, const reflection_samples& samples, const std::uint32_t uv, const std::uint32_t position)
 		{
@@ -541,7 +591,7 @@ namespace zonetool::t7::converter::h1::effect_shader
 		const auto adds_reflection = options.reflection && options.reflection->example;
 		const auto next_frame = (options.reflection && !adds_reflection) || options.trail_fade ? std::nullopt : position_or_frame;
 
-		code.use_rows(material_buffer, adds_reflection ? std::max<std::uint32_t>(row_count, options.reflection->row + 1) : row_count);
+		code.use_rows(material_buffer, std::max({static_cast<std::uint32_t>(row_count), adds_reflection ? options.reflection->row + 1 : 0u, options.angle_row ? *options.angle_row + 1 : 0u}));
 		if (options.mask_slot)
 		{
 			code.copy_texture(options.color_slot, *options.mask_slot);
@@ -551,11 +601,16 @@ namespace zonetool::t7::converter::h1::effect_shader
 		if (adds_reflection)
 		{
 			reflection = add_reflection(code, *options.reflection, options.color_slot);
-			position_or_frame = code.add_input(position_semantic);
 		}
 		else if (options.reflection)
 		{
 			reflection = take_reflection(code, *options.reflection);
+		}
+
+		const auto position = adds_reflection || options.angle_row ? std::optional(code.add_input(position_semantic)) : std::nullopt;
+		if (adds_reflection)
+		{
+			position_or_frame = position;
 		}
 
 		const auto first = code.find_sample(options.color_slot);
@@ -593,6 +648,11 @@ namespace zonetool::t7::converter::h1::effect_shader
 				throw std::runtime_error("the stock effect shader has no depth feather before its color");
 			}
 			code.mov(dest(work, mask_x), reg(result.indices[0].value.uint32, std::string(4, "xyzw"[std::countr_zero(result.components.mask)])));
+		}
+
+		if (options.angle_row)
+		{
+			fade_by_angle(code, *options.angle_row, *position, work);
 		}
 
 		if (options.trail_fade)
@@ -806,11 +866,16 @@ namespace zonetool::t7::converter::h1::effect_shader
 	std::string make_reflecting_vertex(const std::string& stock)
 	{
 		writer code(stock);
-		const auto slot = code.add_element(alys::shader::chunk_osgn, position_semantic);
-		const auto placed = code.find_placed_position();
-		const auto position = code.at(placed).operands.at(0).indices[0].value.uint32;
-		code.insert(placed + 1, {make(D3D10_SB_OPCODE_MOV, {detail::create_operand(D3D10_SB_OPERAND_TYPE_OUTPUT, mask_xyz, {slot}), reg(position, "xyzx")})});
-		code.insert(code.find_opcode(D3D10_SB_OPCODE_DCL_TEMPS), {make(D3D10_SB_OPCODE_DCL_OUTPUT, {detail::create_operand(D3D10_SB_OPERAND_TYPE_OUTPUT, mask_xyz, {slot})})});
+		return_position(code);
+		return code.serialize();
+	}
+
+	std::string make_frame_blend_vertex(const std::string& stock)
+	{
+		writer code(stock);
+		auto& fade = code.at(code.find_angle_fade());
+		fade = make(D3D10_SB_OPCODE_MOV, {fade.operands.at(0), literal(1.0f)});
+		return_position(code);
 		return code.serialize();
 	}
 }

@@ -106,6 +106,11 @@ namespace zonetool::t7::converter::h1::effect_techset
 			return look.reflection && look.stock.contains("_tab");
 		}
 
+		bool has_no_normal(const look& look)
+		{
+			return look.type == kind::sprite && look.stock.contains("_falloff") && look.stock.contains("_tab");
+		}
+
 		std::uint32_t find_free_texture(const target::MaterialPass& pass)
 		{
 			std::uint32_t slot = 0;
@@ -191,7 +196,7 @@ namespace zonetool::t7::converter::h1::effect_techset
 			const std::pair<bool, char> flags[]
 			{
 				{look.srgb_color, 's'}, {look.mask, 'e'}, {look.mask && look.srgb_mask, 'm'}, {look.levels, 'l'}, {look.dissolve, 'd'}, {look.additive, 'a'},
-				{look.reflection, 'r'}, {look.trail_fade, 't'},
+				{look.reflection, 'r'}, {look.trail_fade, 't'}, {has_no_normal(look), 'n'},
 			};
 
 			std::string result = look.type == kind::flare ? "_t7f" : "_t7";
@@ -231,13 +236,24 @@ namespace zonetool::t7::converter::h1::effect_techset
 				added.push_back(make_arg(target::MTL_ARG_MATERIAL_TEXTURE, options.reflection->normal_slot, normal_map));
 				added.push_back(make_arg(target::MTL_ARG_MATERIAL_TEXTURE, options.reflection->cube_slot, reflection_probe));
 				added.push_back(make_arg(target::MTL_ARG_MATERIAL_CONST, options.reflection->row, reflection_parms));
-				const auto vertex = effect_shader::make_reflecting_vertex(read_shader(target::ASSET_TYPE_VERTEXSHADER, pass.vertexShader->name));
-				pass.vertexShader = dump_shader<target::MaterialVertexShader>(make_name(pass.vertexShader->name, "_t7r"), vertex, target::vertex_shader::dump);
+				if (!has_no_normal(look))
+				{
+					const auto vertex = effect_shader::make_reflecting_vertex(read_shader(target::ASSET_TYPE_VERTEXSHADER, pass.vertexShader->name));
+					pass.vertexShader = dump_shader<target::MaterialVertexShader>(make_name(pass.vertexShader->name, "_t7r"), vertex, target::vertex_shader::dump);
+				}
 			}
 			else if (look.reflection)
 			{
 				options.reflection = effect_shader::reflection_options{need_slot(pass, target::MTL_ARG_MATERIAL_TEXTURE, normal_map),
 					need_slot(pass, target::MTL_ARG_MATERIAL_TEXTURE, reflection_probe), need_material_row(pass, reflection_parms)};
+			}
+
+			if (has_no_normal(look))
+			{
+				options.angle_row = effect_shader::row_count + (options.reflection ? 1u : 0u);
+				added.push_back(make_arg(target::MTL_ARG_MATERIAL_CONST, *options.angle_row, falloff_parms));
+				const auto vertex = effect_shader::make_frame_blend_vertex(read_shader(target::ASSET_TYPE_VERTEXSHADER, pass.vertexShader->name));
+				pass.vertexShader = dump_shader<target::MaterialVertexShader>(make_name(pass.vertexShader->name, "_t7n"), vertex, target::vertex_shader::dump);
 			}
 
 			if (look.mask)

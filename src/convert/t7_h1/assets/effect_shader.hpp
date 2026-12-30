@@ -35,6 +35,7 @@ namespace zonetool::t7::converter::h1::effect_shader
 		bool dissolve;
 		bool additive;
 		bool trail_fade; // the vertex shader gives the fades of both ends
+		std::optional<std::uint32_t> angle_row; // falloff parms, when the vertices have no normal
 		std::optional<reflection_options> reflection;
 	};
 
@@ -53,4 +54,5 @@ namespace zonetool::t7::converter::h1::effect_shader
 	std::string make_distortion_vertex(const std::string& stock);
 	std::string make_cloud_vertex(const std::string& stock, float share); // hides the other particles
 	std::string make_reflecting_vertex(const std::string& stock); // also returns the position from the eye
+	std::string make_frame_blend_vertex(const std::string& stock); // no fade by angle, the next frame lies in place of the normal (0x1402DADD0)
 }
