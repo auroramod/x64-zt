@@ -2117,7 +2117,12 @@ namespace zonetool::t7::converter::h1::shader_join
 					c.mul(work, 12, reg(work, "xxxy"), reg(work, "xxxy"));
 					c.mul(work, 12, reg(work, "xxzw"), reg(work, "xxzw"));
 					c.mul(work, 3, reg(work, "xyxx"), reg(work, "zwzz"));
-					c.add(work, 4, reg(this->color_, "wwww"), literal(-0.02f)); // H1 multiplies its Fresnel with alpha
+					c.mul(work, 4, reg(this->color_, "wwww"), reg(this->color_, "wwww")); // edge of the H1 Fresnel: m + a * (m + 1)
+					c.op(D3D10_SB_OPCODE_DIV, {dest(work, 4), literal(0.6f), reg(work, "zzzz")});
+					c.op(D3D10_SB_OPCODE_MIN, {dest(work, 4), reg(work, "zzzz"), literal(1.0f)});
+					c.add(work, 8, reg(this->color_, "wwww"), literal(1.0f));
+					c.mad(work, 4, reg(work, "zzzz"), reg(work, "wwww"), reg(this->color_, "wwww"));
+					c.mad(work, 4, reg(work, "zzzz"), reg(this->color_, "wwww"), literal(-0.02f));
 					c.mad(work, 1, reg(work, "xxxx"), reg(work, "zzzz"), literal(0.02f));
 					c.mad(work, 2, reg(work, "yyyy"), literal(0.98f), literal(0.02f));
 					c.op(D3D10_SB_OPCODE_DIV, {dest(dots, 8), reg(work, "yyyy"), reg(work, "xxxx")});
