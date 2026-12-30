@@ -62,7 +62,7 @@ namespace zonetool::t7::converter::h1::xanim
 
 	bool loops(const iw7::map::scene_spawn& spawn)
 	{
-		return spawn.start_time <= 0.0f || spawn.anim->bLoop;
+		return spawn.anim->bLoop;
 	}
 
 	std::string use(const XAnimParts* asset, const bool loop)

@@ -2,6 +2,11 @@
 #include "map_events.hpp"
 #include "map_module.hpp"
 #include "script_source.hpp"
+#include "../effects.hpp"
+#include "../sound.hpp"
+#include "../xmodel.hpp"
+
+#include <t7_iw7/assets/sound.hpp>
 
 namespace zonetool::t7::converter::h1::scripts::map_events
 {
@@ -50,12 +55,13 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 			std::string model;
 			float radius{};
 			float height{};
+			float scale{1.0f};
 		};
 
 		class reader
 		{
 		public:
-			explicit reader(const map_source& source) : library_(source)
+			reader(const map_source& source, const script_source::library& library, translate::translator* translator) : library_(library), translator_(translator)
 			{
 				if (source.map_ents && source.map_ents->entityString)
 				{
@@ -77,6 +83,43 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 			bool starts_scenes() const
 			{
 				return this->library_.calls("scene");
+			}
+
+			std::set<const function*> find_lost_functions(const std::unordered_set<std::string>& replaced) const // with the functions that they need
+			{
+				const auto entries = this->library_.entry_points();
+				auto reachable = this->find_reachable(replaced);
+				std::erase_if(reachable, [&](const function* code) { return std::ranges::contains(entries, code) || code->script.ends_with(".csc"); });
+
+				std::set<const function*> result;
+				std::ranges::copy_if(reachable, std::inserter(result, result.end()), [&](const function* code) { return !this->find_lost_calls(*code).empty(); });
+				for (std::size_t count = 0; count != result.size();)
+				{
+					count = result.size();
+					std::set<std::pair<std::string, std::string>> variables;
+					std::set<const function*> called;
+					for (const auto* code : result)
+					{
+						for (const auto& name : find_level_variables(*code, false))
+						{
+							variables.emplace(code->script, name);
+						}
+
+						called.merge(this->find_called(*code));
+					}
+
+					for (const auto* code : reachable)
+					{
+						const auto is_caller = std::ranges::any_of(this->find_called(*code), [&](const function* target) { return result.contains(target); });
+						const auto is_writer = std::ranges::any_of(find_level_variables(*code, true), [&](const std::string& name) { return variables.contains({code->script, name}); });
+						if (is_caller || is_writer || called.contains(code))
+						{
+							result.insert(code);
+						}
+					}
+				}
+
+				return result;
 			}
 
 			void report(const std::unordered_set<std::string>& replaced) const
@@ -110,11 +153,13 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 			}
 
 		private:
-			script_source::library library_;
+			const script_source::library& library_;
+			translate::translator* translator_;
 			std::string_view entity_text_;
 			events events_;
 			std::set<const function*> read_;
 			std::set<const function*> converted_;
+			std::set<const function*> started_;
 			std::set<const arc::node*> used_;
 			std::set<std::string> settings_;
 			std::map<std::string, spawned_object> objects_;
@@ -296,7 +341,7 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 			{
 				if (!object.model.empty())
 				{
-					this->events_.models.push_back({object.model, object.origin, object.angles});
+					this->events_.models.push_back({object.model, object.origin, object.angles, object.scale});
 				}
 			}
 
@@ -309,6 +354,13 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 				}
 
 				const auto* target = this->library_.find(code, call);
+				if (target && this->translator_ && this->translator_->contains(target) && this->time_ == 0.0f)
+				{
+					this->translator_->start(code, call);
+					this->started_.insert(target);
+					return;
+				}
+
 				if (!target || !target->code->params->list.empty())
 				{
 					return;
@@ -365,6 +417,12 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 				if (call.name == "setmodel" && std::holds_alternative<std::string>(argument))
 				{
 					object.model = std::get<std::string>(argument);
+					return true;
+				}
+
+				if (call.name == "setscale" && std::holds_alternative<float>(argument) && std::get<float>(argument) > 0.0f)
+				{
+					object.scale = std::get<float>(argument);
 					return true;
 				}
 
@@ -486,7 +544,7 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 				{
 					const auto* entry = waiting.back();
 					waiting.pop_back();
-					if (replaced.contains(entry->label()) || this->converted_.contains(entry) || !seen.insert(entry).second)
+					if (replaced.contains(entry->label()) || this->converted_.contains(entry) || this->started_.contains(entry) || !seen.insert(entry).second)
 					{
 						continue;
 					}
@@ -511,6 +569,46 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 					&& this->entity_text_.find(std::get<std::string>(name)) == std::string_view::npos;
 			}
 
+			std::set<const function*> find_called(const function& code) const
+			{
+				std::set<const function*> result;
+				for (const auto& call : script_source::find_calls(*code.code->body))
+				{
+					if (const auto* target = this->library_.find(code, call))
+					{
+						result.insert(target);
+					}
+				}
+
+				return result;
+			}
+
+			static std::set<std::string> find_level_variables(const function& code, const bool written)
+			{
+				std::set<std::string> result;
+				const auto add = [&](const arc::node& node)
+				{
+					const auto name = node.kind() == arc::node::expr_field ? script_source::get_variable(static_cast<const arc::expr&>(node)) : "";
+					if (name.starts_with("level."))
+					{
+						result.insert(name);
+					}
+				};
+
+				script_source::walk(*code.code->body, [&](const arc::node& node)
+				{
+					if (!written)
+					{
+						add(node);
+					}
+					else if (node.kind() == arc::node::expr_assign)
+					{
+						script_source::walk(*static_cast<const arc::expr_assign&>(node).lvalue, add);
+					}
+				});
+				return result;
+			}
+
 			std::string find_lost_calls(const function& code) const
 			{
 				std::set<std::string> names;
@@ -533,16 +631,46 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 			}
 		};
 
-		std::unique_ptr<reader> current;
+		struct map_scripts
+		{
+			std::unique_ptr<script_source::library> library;
+			std::unique_ptr<translate::translator> translator;
+			std::unique_ptr<reader> events;
+		};
+
+		map_scripts current;
+
+		std::unordered_set<std::string> get_replaced(const map_source& source)
+		{
+			const auto* module = map_module::find(source);
+			return module ? module->replaced : std::unordered_set<std::string>{};
+		}
+
+		const map_scripts& get_scripts(const map_source& source)
+		{
+			if (current.events)
+			{
+				return current;
+			}
+
+			const translate::assets assets
+			{
+				.model = [](const std::string& name) { return xmodel::use(iw7::find_asset<XModel>(ASSET_TYPE_XMODEL, name.data())); },
+				.effect = [](const std::string& name) { return effects::use(name.data()); },
+				.sound = [](const std::string& name) { return iw7::sound::find(name) ? sound::use(name) : ""; },
+			};
+
+			current.library = std::make_unique<script_source::library>(source);
+			const reader first(source, *current.library, nullptr);
+			current.translator = std::make_unique<translate::translator>(*current.library, first.find_lost_functions(get_replaced(source)), assets,
+				std::format("maps\\mp\\{}", source.map));
+			current.events = std::make_unique<reader>(source, *current.library, current.translator.get());
+			return current;
+		}
 
 		const reader& get_reader(const map_source& source)
 		{
-			if (!current)
-			{
-				current = std::make_unique<reader>(source);
-			}
-
-			return *current;
+			return *get_scripts(source).events;
 		}
 	}
 
@@ -556,14 +684,18 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 		return get_reader(source).starts_scenes();
 	}
 
+	const translate::translator& translated(const map_source& source)
+	{
+		return *get_scripts(source).translator;
+	}
+
 	void report(const map_source& source)
 	{
-		const auto* module = map_module::find(source);
-		get_reader(source).report(module ? module->replaced : std::unordered_set<std::string>{});
+		get_reader(source).report(get_replaced(source));
 	}
 
 	void clear()
 	{
-		current.reset();
+		current = {};
 	}
 }

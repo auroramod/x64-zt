@@ -1228,7 +1228,7 @@ namespace zonetool::t7::converter::h1::material
 		{
 			const std::string_view techset = asset->techniqueSet && asset->techniqueSet->name ? asset->techniqueSet->name : "";
 			const auto name = techset.substr(techset.find('/') + 1);
-			return name.starts_with("ui_3d") || name.starts_with("extracam");
+			return name.starts_with("ui_3d") || name.starts_with("extracam") || name.contains("_emissive_mp4");
 		}
 
 		bool convert(const Material* asset, const std::string& name, const bool model, const int digit)
@@ -1241,7 +1241,7 @@ namespace zonetool::t7::converter::h1::material
 
 			if (shows_live_picture(asset))
 			{
-				ZONETOOL_WARNING("Material \"%s\" shows a menu or a camera of BO3, H1 has no such surface", asset->name);
+				ZONETOOL_WARNING("Material \"%s\" shows a menu, a camera or a video of BO3, H1 has no such surface", asset->name);
 				write_invisible(name, model);
 				return true;
 			}

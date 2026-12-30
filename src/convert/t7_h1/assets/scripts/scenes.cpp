@@ -242,9 +242,38 @@ namespace zonetool::t7::converter::h1::scripts::scenes
 			return lines;
 		}
 
+		std::string hide_bones(const scene_spawn& spawn)
+		{
+			std::string lines;
+			const auto* model = spawn.model;
+			const auto count = model->numBones + model->numCosmeticBones;
+			for (const auto& note : std::span(spawn.anim->notify, spawn.anim->notifyCount))
+			{
+				const auto first = to_string(note.type) == "hide bone" ? iw7::map::bone_index(model, to_string(note.param1)) : -1;
+				if (first < 0)
+				{
+					continue;
+				}
+
+				std::string tags = to_string(model->boneNames[first]);
+				std::vector<bool> hidden(count);
+				hidden[first] = true;
+				for (auto i = std::max(first + 1, static_cast<int>(model->numRootBones)); to_string(note.param2) == "1" && i < count; i++) // with its children (0x14024DF00)
+				{
+					hidden[i] = hidden[i - model->parentList[i - model->numRootBones]];
+					tags += hidden[i] ? " " + to_string(model->boneNames[i]) : "";
+				}
+
+				lines += std::format("            self thread hide_bones( \"{}\", {}, {}, {:.3f}, {:.3f} );\n", tags, first == 0 ? 1 : 0, first && !model->numSubmodels ? 1 : 0,
+					note.time * length_of(spawn.anim), period_of(spawn));
+			}
+
+			return lines;
+		}
+
 		void report_unused_notes(const XAnimParts* anim)
 		{
-			static const std::unordered_set<std::string> used{"end", "level notify", "play exploder", "play fx", "play unmanaged fx", "self notify", "sound",
+			static const std::unordered_set<std::string> used{"end", "hide bone", "level notify", "play exploder", "play fx", "play unmanaged fx", "self notify", "sound",
 				"start looping sound", "stop exploder", "stop fx", "stop looping sound"};
 			std::map<std::string, unsigned int> unused;
 			for (const auto& note : std::span(anim->notify, anim->notifyCount))
@@ -280,7 +309,7 @@ namespace zonetool::t7::converter::h1::scripts::scenes
 				if (!anim.empty())
 				{
 					result.anims.push_back(anim);
-					result.effect_cases += make_case(anim, find_effects(spawn, result.effects) + find_exploders(spawn, exploders));
+					result.effect_cases += make_case(anim, find_effects(spawn, result.effects) + find_exploders(spawn, exploders) + hide_bones(spawn));
 					result.sound_cases += make_case(anim, find_sounds(spawn));
 					report_unused_notes(spawn.anim);
 				}

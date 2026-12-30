@@ -797,7 +797,8 @@ namespace zonetool::t7::converter::h1::xmodel
 
 	std::string use(const XModel* asset, const float mesh_scale, const int digit)
 	{
-		return asset && asset->name ? dump(stage::xmodel::iw7_name(asset->name) + digit_suffix(digit), asset, "", {}, mesh_scale, digit) : "";
+		const auto scale_suffix = mesh_scale == 1.0f ? "" : std::format("_s{:.0f}", mesh_scale * 1000.0f);
+		return asset && asset->name ? dump(stage::xmodel::iw7_name(asset->name) + digit_suffix(digit) + scale_suffix, asset, "", {}, mesh_scale, digit) : "";
 	}
 
 	std::string use_with_root(const XModel* asset, const float mesh_scale)

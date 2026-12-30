@@ -29,6 +29,8 @@ show_submodels()
     if ( !isdefined( level.submodels[self.model] ) )
         return;
 
+    self.submodels = [];
+
     foreach ( part in level.submodels[self.model] )
     {
         if ( part.tag == "" )
@@ -41,6 +43,8 @@ show_submodels()
         ent setmodel( part.model );
         ent.script_gameobjectname = self.script_gameobjectname;
         ent linkto( self, part.tag, part.offset, part.angles );
+        ent.submodel_tag = part.tag;
+        self.submodels[self.submodels.size] = ent;
     }
 }
 )";

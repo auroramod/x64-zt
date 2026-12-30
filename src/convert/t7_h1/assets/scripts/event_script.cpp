@@ -176,7 +176,19 @@ start_exploder( id )
 		functions += sounds.empty() ? "" : sound_functions;
 		functions += timed_sounds.empty() ? "" : timed_sound_functions;
 		functions += exploders.empty() ? "" : exploder_functions;
-		start += sounds + timed_sounds + exploders + module.start;
+		const auto& translated = map_events::translated(source);
+		for (const auto& name : translated.models())
+		{
+			start += name == "tag_origin" ? "" : std::format("    precachemodel( \"{}\" );\n", name);
+		}
+
+		for (const auto& name : translated.effects())
+		{
+			start += std::format("    level._effect[\"{0}\"] = loadfx( \"{0}\" );\n", name);
+		}
+
+		start += sounds + timed_sounds + exploders + module.start + translated.make_start();
+		functions += translated.make_functions();
 		return start.empty() ? "" : "main()\n{\n" + start + "}\n" + functions + module.functions;
 	}
 }

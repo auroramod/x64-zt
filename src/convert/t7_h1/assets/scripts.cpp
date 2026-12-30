@@ -86,6 +86,7 @@ namespace zonetool::t7::converter::h1::scripts
 			{
 				.compass = minimap::dump(source),
 				.compass_range = map_events::get(source).compass_range,
+				.scripted_scenes = map_events::translated(source).plays_scenes(),
 				.scenes = scenes::read(source),
 				.submodels = submodels::make(source),
 				.emitters = map_script::make_emitters(source),

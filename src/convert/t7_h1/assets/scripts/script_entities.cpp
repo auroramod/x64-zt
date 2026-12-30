@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "script_entities.hpp"
 #include "map_events.hpp"
+#include "../mapents/entities.hpp"
 
 #include <t7_iw7/map_common.hpp>
 
@@ -47,7 +48,7 @@ namespace zonetool::t7::converter::h1::scripts::script_entities
 
 				if (!count)
 				{
-					ZONETOOL_WARNING("map script: no spawn \"%s\" at %s to move", move.targetname.data(), write_vector(move.from).data());
+					ZONETOOL_INFO("map script: no spawn \"%s\" at %s to move, BO3 finds none either", move.targetname.data(), write_vector(move.from).data());
 				}
 			}
 		}
@@ -93,12 +94,38 @@ namespace zonetool::t7::converter::h1::scripts::script_entities
 				entities.push_back(std::move(result));
 			}
 		}
+
+		void mark_scripted_scenes(std::vector<entity>& entities, const translate::translator& scripts)
+		{
+			auto count = 0u;
+			for (auto& ent : entities)
+			{
+				const auto* bundle = ent.get("scriptbundlename");
+				const auto* targetname = ent.get("targetname");
+				if (!bundle || !ent.is("classname", "scriptbundle_scene") || !iw7::map::auto_run_scene(ent).empty()
+					|| !(scripts.starts(*bundle) || (targetname && scripts.starts(*targetname))))
+				{
+					continue;
+				}
+
+				const auto* flags = ent.get("spawnflags");
+				const auto is_shown = ent.is("auto-run", "init") || (flags && (std::strtoul(flags->data(), nullptr, 10) & 1));
+				ent.set(mapents::scripted_scene_key, std::format("scene{}|{}", count++, is_shown ? 1 : 0));
+				ent.set("auto-run", "play");
+				ent.set(iw7::map::scene_time_key, "0.05"); // plays once
+			}
+
+			if (count)
+			{
+				ZONETOOL_INFO("map script: %u scenes wait for the map script", count);
+			}
+		}
 	}
 
 	void apply(map_source& source)
 	{
 		const auto& events = map_events::get(source);
-		if (!source.map_ents || !source.map_ents->entityString || (events.scenes.empty() && events.moved_spawns.empty()))
+		if (!source.map_ents || !source.map_ents->entityString || (events.scenes.empty() && events.moved_spawns.empty() && !map_events::translated(source).plays_scenes()))
 		{
 			return;
 		}
@@ -107,6 +134,7 @@ namespace zonetool::t7::converter::h1::scripts::script_entities
 		auto entities = iw7::map_entities::parse(old_text);
 		move_spawns(entities, events.moved_spawns);
 		add_scenes(entities, events.scenes);
+		mark_scripted_scenes(entities, map_events::translated(source));
 
 		text = iw7::map_entities::write(entities);
 		changed_ents = *source.map_ents;

@@ -112,6 +112,16 @@ namespace zonetool::t7::converter::h1::mapents
 				result.set("script_noteworthy", anim);
 				result.set("origin", scene.get("origin") ? *scene.get("origin") : "0 0 0");
 				result.set("angles", scene.get("angles") ? *scene.get("angles") : "0 0 0");
+				if (const auto* scripted = scene.get(scripted_scene_key))
+				{
+					constexpr auto endless = 100000.0f;
+					const auto seconds = spawn.anim->bLoop ? endless : static_cast<float>(spawn.anim->numframes) / spawn.anim->framerate + spawn.delay_max;
+					result.set("targetname", scripted_scene_name);
+					result.set("script_parameters", std::format("{}|{}|{}|{:.3f}|{}|{:g}|{:g}", *scripted, *scene.get("scriptbundlename"), scene.get("targetname") ? *scene.get("targetname") : "-",
+						seconds, iw7::xanim::has_root_motion(spawn.anim) ? 1 : 0, spawn.delay_min, spawn.delay_max));
+					continue;
+				}
+
 				if (spawn.start_time > 0.0f)
 				{
 					result.set("script_delay", std::format("{:g}", spawn.start_time));
@@ -349,7 +359,7 @@ namespace zonetool::t7::converter::h1::mapents
 		{
 			for (const auto& placed : scripts::map_events::get(source).models)
 			{
-				const auto model = xmodel::use(iw7::find_asset<XModel>(ASSET_TYPE_XMODEL, placed.name.data()));
+				const auto model = xmodel::use(iw7::find_asset<XModel>(ASSET_TYPE_XMODEL, placed.name.data()), placed.scale);
 				if (model.empty())
 				{
 					ZONETOOL_WARNING("mapents: model \"%s\" of the BO3 map script is left out, it is not loaded", placed.name.data());
