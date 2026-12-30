@@ -79,6 +79,11 @@ namespace utils::compression
 					stream.next_out = dest;
 
 					ret = inflate(&stream, Z_NO_FLUSH);
+					if (ret == Z_BUF_ERROR && offset < data.size()) // needs the next chunk
+					{
+						break;
+					}
+
 					if (ret != Z_OK && ret != Z_STREAM_END)
 					{
 						return {};
