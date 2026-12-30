@@ -160,7 +160,7 @@ namespace zonetool::t7::converter::h1::comworld::light_shape
 		shape get_source_shape(const GfxConfig_Light& source, const light_fit::light_receivers& receivers, const double offset, const double depth)
 		{
 			const auto range = std::max(static_cast<double>(source.cut_off) - source.cut_on, 0.001);
-			const auto full_distance = std::max(static_cast<double>(source.dAttenuation), 1.0);
+			const auto full_distance = std::max(static_cast<double>(source.dAttenuation), 1e-3);
 			shape result{};
 			result.offset = offset;
 			result.radius = source.cut_off;

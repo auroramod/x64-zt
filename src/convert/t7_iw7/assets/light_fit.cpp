@@ -220,7 +220,7 @@ namespace zonetool::t7
 					const auto cut_off = static_cast<double>(light.config->cut_off);
 					if (!light.spot)
 					{
-						return cut_off * 1.4 + 16.0;
+						return cut_off * 1.4 + 16.0 + length(light.half_tube);
 					}
 					const auto corner = std::hypot(light.slope[0] * light.outer[0], light.slope[1] * light.outer[1]) * (cut_off + light.ortho);
 					return std::max(cut_off * 2.0, std::hypot(cut_off, corner)) + 16.0;
