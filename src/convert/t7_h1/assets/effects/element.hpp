@@ -13,6 +13,8 @@ namespace zonetool::t7::converter::h1::effects
 		float light_level; // 0 when the effect has no place
 		effect_variant variant;
 		int max_copies; // of an element that spawns several at a time
+		int same_lights;
+		float light_reach; // in radii, 0 without a limit
 		utils::memory::allocator& allocator;
 	};
 

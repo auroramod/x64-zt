@@ -2,6 +2,8 @@
 #include "effects.hpp"
 #include "effects/createfx.hpp"
 #include "effects/element.hpp"
+#include "effects/light_budget.hpp"
+#include "effects/light_element.hpp"
 #include "effects/sprite_light.hpp"
 #include "material.hpp"
 #include "sound.hpp"
@@ -22,6 +24,7 @@ namespace zonetool::t7::converter::h1::effects
 		std::map<effect_key, std::vector<placement>> places; // children included
 		std::unordered_set<std::string> carried_loops;
 		std::unique_ptr<sprite_light> lighting;
+		float light_reach = 0.0f;
 
 		std::string make_name(const std::string& effect, const effect_variant& variant) // start and hash of a long name
 		{
@@ -152,6 +155,31 @@ namespace zonetool::t7::converter::h1::effects
 				std::set<effect_key> seen;
 				add_place(place, {place.effect, place.variant}, seen);
 			}
+		}
+
+		std::vector<placed_light> collect_lights()
+		{
+			std::vector<placed_light> result;
+			for (const auto& [key, placed] : places)
+			{
+				const auto* asset = find_effect(key.name.data());
+				const auto looping = asset ? elements(asset).first(asset->elemDefs ? asset->elemDefCountLooping : 0) : std::span<const FxElemDef>{};
+				for (const auto& elem : looping)
+				{
+					const auto radius = elem.elemType == FX_ELEM_TYPE_OMNI_LIGHT ? find_light_radius(&elem) : 0.0f;
+					if (radius <= 0.0f || !is_always_there(&elem) || !is_played(&elem, key.variant) || !count_same_lights(looping, &elem))
+					{
+						continue;
+					}
+
+					for (const auto& place : placed)
+					{
+						result.push_back({place.origin, radius});
+					}
+				}
+			}
+
+			return result;
 		}
 
 		int effect_size(const target::FxEffectDef* effect, const std::vector<target::FxElemDef>& elems)
@@ -300,6 +328,12 @@ namespace zonetool::t7::converter::h1::effects
 						continue;
 					}
 
+					const auto same_lights = is_light(static_cast<FxElemType>(elem->elemType)) ? count_same_lights(elements(asset).subspan(index - i, source_counts[kind]), elem) : 1;
+					if (!same_lights)
+					{
+						continue;
+					}
+
 					const auto light = find_light(asset, variant, elem);
 					if (light.worst > 2.0f)
 					{
@@ -307,7 +341,7 @@ namespace zonetool::t7::converter::h1::effects
 							light.worst, light.worst_level, light.worst_place[0], light.worst_place[1], light.worst_place[2], light.scale, places.at({asset->name, variant}).size());
 					}
 
-					const auto converted = convert_element({asset, elem, index, light.scale, light.level, variant, copies, allocator}, kind == 0);
+					const auto converted = convert_element({asset, elem, index, light.scale, light.level, variant, copies, same_lights, light_reach, allocator}, kind == 0);
 					counts[kind] += static_cast<int>(converted.size());
 					elems.insert(elems.end(), converted.begin(), converted.end());
 				}
@@ -506,6 +540,13 @@ namespace zonetool::t7::converter::h1::effects
 		collect_places(placements);
 		collect_places(read_scene_placements(source));
 
+		const auto lights = collect_lights();
+		light_reach = find_light_reach(lights);
+		if (light_reach > 0.0f)
+		{
+			ZONETOOL_INFO("effects: %zu lights, H1 draws 32 at a time, each one is seen up to %.1f times its radius away", lights.size(), light_reach);
+		}
+
 		write_createfx(source, placements, placed_effects(placements));
 		finish();
 	}
@@ -531,5 +572,6 @@ namespace zonetool::t7::converter::h1::effects
 		places.clear();
 		carried_loops.clear();
 		lighting.reset();
+		light_reach = 0.0f;
 	}
 }

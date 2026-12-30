@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 #include "light_element.hpp"
+#include "light_budget.hpp"
 
 #include <t7_iw7/map_common.hpp>
 
@@ -71,7 +72,7 @@ namespace zonetool::t7::converter::h1::effects
 		}
 
 		const auto spot = config->type != LIGHT_TYPE_OMNI;
-		const auto unit = config->dAttenuation * config->dAttenuation * candela_to_square_inch * iw7::map::bo3_light_scale;
+		const auto unit = config->dAttenuation * config->dAttenuation * candela_to_square_inch * iw7::map::bo3_light_scale * static_cast<float>(context.same_lights);
 		result.elemType = spot ? target::FX_ELEM_TYPE_SPOT_LIGHT : target::FX_ELEM_TYPE_OMNI_LIGHT;
 		result.visualCount = 1; // 0 is never drawn (0x1402D7670)
 		result.visStateIntervalCount = elem->visStateIntervalCount;
@@ -104,6 +105,7 @@ namespace zonetool::t7::converter::h1::effects
 		else
 		{
 			result.extended.omniLightDef = make_omni_light(context.allocator);
+			limit_light_reach(context, result);
 		}
 
 		return true;
