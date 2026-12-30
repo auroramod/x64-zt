@@ -84,6 +84,17 @@ namespace zonetool::t7::converter::h1::atmosphere::color_grading
 			return color <= 0.018f ? color * 4.5f : 1.099f * std::pow(color, 0.45f) - 0.099f;
 		}
 
+		float encode_srgb(const float value)
+		{
+			const auto color = std::clamp(value, 0.0f, 1.0f);
+			return color <= 0.0031308f ? color * 12.92f : 1.055f * std::pow(color, 1.0f / 2.4f) - 0.055f;
+		}
+
+		vec3 decode(const vec3& color)
+		{
+			return {decode_rec709(color[0]), decode_rec709(color[1]), decode_rec709(color[2])};
+		}
+
 		float smoothstep(const float value)
 		{
 			const auto t = std::clamp(value, 0.0f, 1.0f);
@@ -218,7 +229,7 @@ namespace zonetool::t7::converter::h1::atmosphere::color_grading
 				}
 			}
 
-			const vec3 linear{decode_rec709(color[0]), decode_rec709(color[1]), decode_rec709(color[2])};
+			const auto linear = decode(color);
 			const vec4_t* shadow[]{&volume.vMtxSR, &volume.vMtxSG, &volume.vMtxSB};
 			const vec4_t* middle[]{&volume.vMtxMR, &volume.vMtxMG, &volume.vMtxMB};
 			const vec4_t* light[]{&volume.vMtxHR, &volume.vMtxHG, &volume.vMtxHB};
@@ -237,7 +248,7 @@ namespace zonetool::t7::converter::h1::atmosphere::color_grading
 			{
 				const auto& row = *mix[i];
 				const auto mixed = std::clamp(graded[0] * row[0] + graded[1] * row[1] + graded[2] * row[2], 0.0f, 1.0f);
-				result[i] = encode_rec709(std::lerp(linear[i], mixed, volume.vLumaM[3]));
+				result[i] = std::lerp(linear[i], mixed, volume.vLumaM[3]);
 			}
 
 			return result;
@@ -329,12 +340,10 @@ namespace zonetool::t7::converter::h1::atmosphere::color_grading
 
 		color_table convert(const GfxWorld* world, color_table grading)
 		{
-			if (const auto volume = find_color_volume(world))
+			const auto volume = find_color_volume(world);
+			for (auto& texel : grading.texels) // create_lut2dv writes linear colors, resample_final_bm encodes them
 			{
-				for (auto& texel : grading.texels)
-				{
-					texel = apply_color_volume(texel, *volume);
-				}
+				texel = volume ? apply_color_volume(texel, *volume) : decode(texel);
 			}
 
 			std::array<float, table_size> exposed{};
@@ -354,7 +363,9 @@ namespace zonetool::t7::converter::h1::atmosphere::color_grading
 					display[i] = value + glow[i] - value * glow[i];
 				}
 
-				return grading.sample(display);
+				auto result = grading.sample(display);
+				std::ranges::transform(result, result.begin(), encode_srgb);
+				return result;
 			});
 		}
 	}
