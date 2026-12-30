@@ -1366,6 +1366,12 @@ namespace zonetool::t7::converter::h1::material
 			ZONETOOL_WARNING("Material \"%s\" (%s): %s", asset->name, techset.data(), e.what());
 			failures[e.what()]++;
 			remove_incomplete_shaders();
+			if (asset->techniqueSet && asset->techniqueSet->renderFlags & TECHSET_FLAG_DECAL)
+			{
+				write_invisible(name, model);
+				entry->second = true;
+				return true;
+			}
 		}
 
 		return false;

@@ -27,6 +27,7 @@ Remove a row when its fix is seen in the game. "Reported" rows come from the 25 
 | No ripples in the water below a waterfall | Banzai | MWR has no ripple simulation. The waves of BO3 are less than one unit high |
 | Areas that do not count for Hardpoint count | Shrine, Banzai | The mode script of MWR has no such areas |
 | A layer inside a liquid does not drift | Miniature | MWR has no scrolling layer below a surface |
+| No glitter on some snow | Rise, `lit_decal_sparkle_add` | Not converted yet. BO3 stores the glitter for its own light pass. The snow itself is there |
 | One place of blowing sand is hidden below a roof | Cryogen | BO3 leaves the roof test out for that place. The converter decides by the material |
 
 ## Not a converter fault
