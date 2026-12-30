@@ -8,7 +8,7 @@ namespace zonetool::t7
 		{
 			float mins[3];
 			float maxs[3];
-			int level; // half EV steps, plus level_stride for each set of limits
+			int level; // quarter EV steps, plus level_stride for each set of limits
 		};
 
 		struct map_exposure
@@ -117,6 +117,6 @@ namespace zonetool::t7
 		float ev_at(const GfxWorld* world, const float point[3]);
 
 		std::string vision_name(const std::string& map, int level);
-		std::string vision_keys(int level);
+		std::string vision_keys(int level, float metering_offset = 0.0f);
 	}
 }

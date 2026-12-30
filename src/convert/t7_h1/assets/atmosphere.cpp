@@ -19,6 +19,7 @@ namespace zonetool::t7::converter::h1::atmosphere
 		std::optional<light_settings> map_settings;
 
 		constexpr auto exposure_blend_time = 0.5f;
+		constexpr auto metering_offset = 1.15f; // H1 meters pixels, BO3 its blurred bloom picture
 
 		constexpr std::pair<std::string_view, float> common_settings[]
 		{
@@ -114,7 +115,7 @@ namespace zonetool::t7::converter::h1::atmosphere
 			const auto& exposure = get_exposure(source);
 			const auto read_tonemap = [](const int level)
 			{
-				return stage::vision::parse(exposure_zones::vision_keys(level)).tonemap;
+				return stage::vision::parse(exposure_zones::vision_keys(level, metering_offset)).tonemap;
 			};
 
 			std::vector<lightset> lightsets{{source.map, exposure.base_level ? read_tonemap(*exposure.base_level) : stage::vision::tonemap_set{}}};

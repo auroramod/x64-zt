@@ -190,13 +190,13 @@ namespace zonetool::t7
 
 			int to_level(const float value, const std::uint32_t limits = 0)
 			{
-				return static_cast<int>(std::lround(std::log2(std::max(value, 1e-3f)) * 2.0f)) + static_cast<int>(limits) * level_stride;
+				return static_cast<int>(std::lround(std::log2(std::max(value, 1e-3f)) * 4.0f)) + static_cast<int>(limits) * level_stride;
 			}
 
 			float to_value(const int level)
 			{
 				const auto limits = (level + level_stride / 2) / level_stride;
-				return std::exp2(static_cast<float>(level - limits * level_stride) / 2.0f);
+				return std::exp2(static_cast<float>(level - limits * level_stride) / 4.0f);
 			}
 
 			bool detailed(const GfxExposureProbe& probe)
@@ -486,14 +486,14 @@ namespace zonetool::t7
 			return std::format("{}_exp{}", map, level);
 		}
 
-		std::string vision_keys(const int level)
+		std::string vision_keys(const int level, const float metering_offset)
 		{
 			const auto to_iw7_ev = [](const float ev)
 			{
 				return 2.84f + std::log2(1000.0f * map::bo3_light_scale) + ev;
 			};
 			const auto& limits = get_limits(level);
-			const auto compensation = to_ev(limits.compensation);
+			const auto compensation = to_ev(limits.compensation) + metering_offset;
 			const auto value = to_ev(std::clamp(to_value(level), limits.low, limits.high));
 			const auto high = std::min(value + 1.0f, to_ev(limits.high));
 			auto low = std::max(value - 1.0f, to_ev(limits.low));
