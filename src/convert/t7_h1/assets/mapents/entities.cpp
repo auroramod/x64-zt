@@ -386,6 +386,23 @@ namespace zonetool::t7::converter::h1::mapents
 		return std::format("{:g} {:g} {:g}", values[0], values[1], values[2]);
 	}
 
+	std::vector<std::array<float, 3>> find_spawns(const map_source& source)
+	{
+		std::vector<std::array<float, 3>> spawns;
+		for (const auto& ent : iw7::map_entities::parse(source.map_ents ? source.map_ents->entityString : ""))
+		{
+			const auto* name = ent.get("classname");
+			std::array<float, 3> origin{};
+			if (name && name->starts_with("mp_") && name->contains("spawn") && ent.get("origin")
+				&& std::sscanf(ent.get("origin")->data(), "%f %f %f", &origin[0], &origin[1], &origin[2]) == 3)
+			{
+				spawns.emplace_back(origin);
+			}
+		}
+
+		return spawns;
+	}
+
 	std::vector<entity> convert_entities(const map_source& source, const target::MapTriggers& triggers)
 	{
 		auto entities = read_source(source);

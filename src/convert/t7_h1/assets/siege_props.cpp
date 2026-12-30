@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "siege_props.hpp"
 #include "xmodel.hpp"
+#include "mapents/entities.hpp"
 #include "scripts/scene_player.hpp"
 
 #include <h1/assets/xanim.hpp>
@@ -311,23 +312,6 @@ namespace zonetool::t7::converter::h1::siege_props
 			return nearest;
 		}
 
-		std::vector<vec3> find_spawns(const map_source& source)
-		{
-			std::vector<vec3> spawns;
-			for (const auto& ent : stage::map_entities::parse(source.map_ents ? source.map_ents->entityString : ""))
-			{
-				const auto* name = ent.get("classname");
-				vec3 origin{};
-				if (name && name->starts_with("mp_") && name->contains("spawn") && ent.get("origin")
-					&& std::sscanf(ent.get("origin")->data(), "%f %f %f", &origin[0], &origin[1], &origin[2]) == 3)
-				{
-					spawns.emplace_back(origin);
-				}
-			}
-
-			return spawns;
-		}
-
 		std::size_t count_object_bones(const map_source& source) // scenes and script models
 		{
 			std::size_t count = 0;
@@ -376,7 +360,7 @@ namespace zonetool::t7::converter::h1::siege_props
 			const auto total_bones = std::transform_reduce(entries.begin(), entries.end(), std::size_t{}, std::plus{}, count_bones);
 			if (entries.size() > max_props || total_bones > max_bones)
 			{
-				const auto spawns = find_spawns(source);
+				const auto spawns = mapents::find_spawns(source);
 				std::ranges::stable_sort(entries, {}, [&](const auto& entry)
 				{
 					const auto inst = instances.find(entry.smid);

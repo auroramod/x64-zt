@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "material.hpp"
 #include "decal_order.hpp"
+#include "mapents/entities.hpp"
 #include "techset.hpp"
 #include "shader_join/unlit_surface.hpp"
 #include "shader_join/uv_motion.hpp"
@@ -1401,21 +1402,38 @@ namespace zonetool::t7::converter::h1::material
 		has_map_probes = true;
 	}
 
-	void use_weather(const GfxWorld* world)
+	void use_weather(const map_source& source)
 	{
-		const std::span volumes(world->weatherGrimeVolumes, world->weatherGrimeVolumeCount);
-		const auto count = std::ranges::count_if(volumes, &GfxWeatherGrimeVolume::enabled);
-		if (!count)
+		const auto* world = source.gfx_world;
+		std::vector<const GfxWeatherGrimeVolume*> volumes;
+		for (const auto& volume : std::span(world->weatherGrimeVolumes, world->weatherGrimeVolumeCount))
+		{
+			if (volume.enabled)
+			{
+				volumes.push_back(&volume);
+			}
+		}
+
+		if (volumes.empty())
 		{
 			return;
 		}
 
-		if (count > 1)
+		const auto places = mapents::find_spawns(source);
+		const auto count_places = [&](const GfxWeatherGrimeVolume* volume) // BO3 takes the one around the camera (0x141CEAA90)
 		{
-			ZONETOOL_WARNING("GfxWorld \"%s\" has %zu places with their own weather, H1 materials get the first one", world->name, static_cast<std::size_t>(count));
+			const std::span planes(world->weatherGrimeVolumePlanes + volume->planeStart, static_cast<std::size_t>(volume->planeCount));
+			return std::ranges::count_if(places, [&](const std::array<float, 3>& place)
+			{
+				return std::ranges::all_of(planes, [&](const auto& plane) { return plane[0] * place[0] + plane[1] * place[1] + plane[2] * place[2] + plane[3] <= 0.0f; });
+			});
+		};
+		const auto& volume = **std::ranges::max_element(volumes, {}, count_places);
+		if (volumes.size() > 1)
+		{
+			ZONETOOL_INFO("GfxWorld \"%s\": the materials get the weather of the volume with %zu of %zu spawn points", world->name, static_cast<std::size_t>(count_places(&volume)), places.size());
 		}
 
-		const auto& volume = *std::ranges::find_if(volumes, &GfxWeatherGrimeVolume::enabled);
 		const auto get_direction = [](const float pitch, const float yaw)
 		{
 			const auto up = DirectX::XMConvertToRadians(pitch);
