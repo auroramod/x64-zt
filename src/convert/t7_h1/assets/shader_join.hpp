@@ -27,6 +27,7 @@ namespace zonetool::t7::converter::h1::shader_join
 		std::uint32_t targets = 7;
 		bool decal = false;
 		bool multiplies = false; // the decal darkens the color below it
+		bool writes_normal = true;
 		bool writes_gloss = true;
 		bool writes_specular = true;
 		bool bends_normal = false; // the decal scales the light below it

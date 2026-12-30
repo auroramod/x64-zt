@@ -1396,7 +1396,7 @@ namespace zonetool::t7::converter::h1::shader_join
 
 			bool uses_resolved_normal() const
 			{
-				return this->options_.resolved_normal || !(this->options_.targets & 2);
+				return this->options_.resolved_normal || !(this->options_.targets & 2) || !this->options_.writes_normal;
 			}
 
 			void write_missing_targets() // of a color only decal
@@ -1675,6 +1675,11 @@ namespace zonetool::t7::converter::h1::shader_join
 			void replace_unwritten(const std::uint32_t normal, const std::uint32_t specular) // the write mask of BO3 keeps them out
 			{
 				auto& c = this->decode_code_;
+				if (!this->options_.writes_normal)
+				{
+					c.mov(normal, 3, reg(this->resolved_, "xyxx"));
+				}
+
 				if (!this->options_.writes_gloss)
 				{
 					c.mov(normal, 4, literal(unknown_gloss));

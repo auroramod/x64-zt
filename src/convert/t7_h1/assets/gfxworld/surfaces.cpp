@@ -33,18 +33,13 @@ namespace zonetool::t7::converter::h1::gfxworld
 			}
 		}
 
-		target::GfxWorldVertex convert_vertex(const world_vertex_position& position, const world_vertex_attributes& attributes, const float lift)
+		target::GfxWorldVertex convert_vertex(const world_vertex_position& position, const world_vertex_attributes& attributes)
 		{
 			float normal[3], tangent[3];
 			unpack_unit_vector(attributes.normal, normal);
 			unpack_unit_vector(attributes.tangent, tangent);
 			auto vertex = make_vertex(position.xyz, attributes.uv, normal, tangent, (attributes.tangent >> 30) > 1 ? 1.0f : -1.0f);
 			std::memcpy(vertex.color.array, attributes.color, sizeof(attributes.color));
-			for (auto axis = 0; axis < 3; axis++)
-			{
-				vertex.xyz[axis] += normal[axis] * lift;
-			}
-
 			return vertex;
 		}
 
@@ -53,7 +48,6 @@ namespace zonetool::t7::converter::h1::gfxworld
 			const auto* positions = reinterpret_cast<const world_vertex_position*>(world->draw.vd0.data + tris.vertexDataOffset0);
 			const auto* attributes = reinterpret_cast<const world_vertex_attributes*>(world->draw.vd1.data + tris.vertexDataOffset1);
 			const auto first_vertex = static_cast<unsigned int>(tris.vertexDataOffset0) / static_cast<unsigned int>(sizeof(world_vertex_position));
-			const auto lift = material::is_decal(surface.source_material) ? 1.0f / 32.0f : 0.0f; // as projected decals
 			std::unordered_map<unsigned short, unsigned short> new_index;
 			surface.indices.reserve(tris.triCount * 3u);
 			for (const auto index : std::span(world->draw.indices + tris.baseIndex, tris.triCount * 3u))
@@ -67,7 +61,7 @@ namespace zonetool::t7::converter::h1::gfxworld
 				const auto [entry, added] = new_index.try_emplace(index, static_cast<unsigned short>(surface.vertices.size()));
 				if (added)
 				{
-					surface.vertices.emplace_back(convert_vertex(positions[index], attributes[index], lift));
+					surface.vertices.emplace_back(convert_vertex(positions[index], attributes[index]));
 				}
 
 				surface.indices.emplace_back(entry->second);

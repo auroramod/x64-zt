@@ -40,6 +40,7 @@ namespace zonetool::t7::converter::h1::techset
 		std::uint32_t targets;
 		bool decal;
 		bool multiplies;
+		bool writes_normal = true;
 		bool writes_gloss = true;
 		bool writes_specular = true;
 		bool bends_normal;

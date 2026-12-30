@@ -828,6 +828,7 @@ namespace zonetool::t7::converter::h1::material
 			result.decal = draw.decal;
 			result.multiplies = draw.multiplies;
 			const auto* state = asset->techniqueSet->techniques[draw.technique]->stateMap;
+			result.writes_normal = !draw.decal || writes(state, 1, D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN);
 			result.writes_gloss = !draw.decal || writes(state, 1, D3D11_COLOR_WRITE_ENABLE_BLUE);
 			result.writes_specular = !draw.decal || writes(state, 2, D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN);
 			result.writes_occlusion = writes(state, 2, D3D11_COLOR_WRITE_ENABLE_BLUE);
@@ -915,6 +916,7 @@ namespace zonetool::t7::converter::h1::material
 			key += result.adds_glow ? "a" : "";
 			key += result.multiplies ? "x" : "";
 			key += result.writes_occlusion ? "" : "k";
+			key += result.writes_normal ? "" : "v";
 			key += result.writes_gloss ? "" : "g";
 			key += result.writes_specular ? "" : "r";
 			key += result.map_probes ? "p" : "";
