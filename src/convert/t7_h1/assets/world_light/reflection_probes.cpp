@@ -127,24 +127,34 @@ namespace zonetool::t7::converter::h1::world_light
 				+ light[direction.z < 0.0f ? 5 : 4] * (direction.z * direction.z);
 		}
 
-		bool has_box(const GfxConfig_Probe& config)
+		std::vector<probe_plane> get_box(const GfxConfig_Probe& config) // 0x141D415B0
 		{
-			return std::ranges::any_of(config.wldClipPlanes, [](const auto& plane) { return length(to_vector(plane)) > 0.0f; });
-		}
-
-		float get_box_reach(const GfxConfig_Probe& config, const vector3& direction) // 1 / distance from the probe to its box (546f6b1eda)
-		{
-			if (!has_box(config))
+			std::vector<probe_plane> result;
+			for (auto i = 0u; i < std::min<unsigned int>(config.planeCount, std::size(config.wldClipPlanes)); i++)
 			{
-				return -1.0f; // no box
+				result.push_back({to_vector(config.wldClipPlanes[i]), config.wldClipPlanes[i][3]});
 			}
 
-			auto reach = 0.0f;
-			for (const auto& plane : config.wldClipPlanes)
+			for (auto axis = 0u; axis < 3 && !config.planeCount; axis++)
 			{
-				const auto normal = to_vector(plane);
-				const auto height = std::abs(dot(normal, to_vector(config.origin)) - plane[3]);
-				reach = std::max(reach, -dot(normal, direction) / std::max(height, 1.0f));
+				const auto half_size = (config.size_min[axis] + config.size_max[axis]) * 0.5f;
+				for (const auto side : {1.0f, -1.0f})
+				{
+					const auto normal = to_vector(config.rotation[axis]) * side;
+					result.push_back({normal, dot(normal, to_vector(config.cullOrigin)) - half_size});
+				}
+			}
+
+			return result;
+		}
+
+		float get_box_reach(const std::vector<probe_plane>& box, const vector3& origin, const vector3& direction) // 1 / distance from the probe to its box (546f6b1eda)
+		{
+			auto reach = 0.0f;
+			for (const auto& plane : box)
+			{
+				const auto height = std::abs(dot(plane.normal, origin) - plane.distance);
+				reach = std::max(reach, -dot(plane.normal, direction) / std::max(height, 1.0f));
 			}
 
 			return reach;
@@ -208,6 +218,7 @@ namespace zonetool::t7::converter::h1::world_light
 			const auto* rotation = is_local ? source.probe->config.rotation : nullptr;
 			const auto exposure = source.probe->exposure;
 			const auto axis_light = get_axis_light(scene, position, mean_light);
+			const auto box = get_box(source.probe->config);
 			for (auto level = 0u; level < cube_levels - 1; level++)
 			{
 				const auto gloss = std::clamp((1.0f - static_cast<float>(level) / 6.0f) * 16.0f / 17.0f, 0.0f, 1.0f); // H1 level 6 - 6 * gloss
@@ -232,7 +243,7 @@ namespace zonetool::t7::converter::h1::world_light
 						pixel[0] = std::clamp(color.x / light.x, 0.0f, 65024.0f); // H1 multiplies the cube with the baked light of this direction
 						pixel[1] = std::clamp(color.y / light.y, 0.0f, 65024.0f);
 						pixel[2] = std::clamp(color.z / light.z, 0.0f, 65024.0f);
-						pixel[3] = is_local ? get_box_reach(source.probe->config, direction) : 0.0f;
+						pixel[3] = is_local ? get_box_reach(box, position, direction) : 0.0f;
 					}
 				}
 			}
@@ -242,22 +253,11 @@ namespace zonetool::t7::converter::h1::world_light
 			return image;
 		}
 
-		float get_box_distance(const GfxConfig_Probe& config, const vector3& position, const vector3& direction)
-		{
-			auto distance = 1e6f;
-			for (const auto& plane : config.wldClipPlanes)
-			{
-				const auto normal = to_vector(plane);
-				distance = std::min(distance, std::abs(dot(normal, position) - plane[3]) / std::max(-dot(normal, direction), 1e-7f));
-			}
-
-			return std::max(distance, 1.0f);
-		}
-
 		struct mixed_probe
 		{
 			const GfxReflectionProbe* probe;
 			iw7::probe_lighting::probe_cube cube;
+			std::vector<probe_plane> box;
 			float share;
 		};
 
@@ -289,7 +289,7 @@ namespace zonetool::t7::converter::h1::world_light
 						for (const auto& source : probes)
 						{
 							const auto& config = source.probe->config;
-							const auto distance = get_box_distance(config, position, direction);
+							const auto distance = 1.0f / std::max(get_box_reach(source.box, position, direction), 1e-6f);
 							const auto from_probe = normalize(position + direction * distance - to_vector(config.origin));
 							const vector3 local{dot(from_probe, to_vector(config.rotation[0])), dot(from_probe, to_vector(config.rotation[1])), dot(from_probe, to_vector(config.rotation[2]))};
 							vector3 color;
@@ -824,7 +824,7 @@ namespace zonetool::t7::converter::h1::world_light
 		for (auto itr = this->index_of_.lower_bound({volume, 1}); itr != this->index_of_.end() && itr->first.first == volume; ++itr)
 		{
 			const auto& probe = array.configs[itr->first.second];
-			if (const auto weight = get_probe_weight(array, probe, position); weight > 0.0f && has_box(probe.config))
+			if (const auto weight = get_probe_weight(array, probe, position); weight > 0.0f)
 			{
 				auto& value = weights[itr->second];
 				value = std::max(value, weight);
@@ -897,7 +897,7 @@ namespace zonetool::t7::converter::h1::world_light
 
 				const auto get = [&](const unsigned char probe, const float share)
 				{
-					return mixed_probe{probes[probe].probe, iw7::probe_lighting::decode_probe_cube(array.probeImages, data.data(), data.size(), probes[probe].index), share};
+					return mixed_probe{probes[probe].probe, iw7::probe_lighting::decode_probe_cube(array.probeImages, data.data(), data.size(), probes[probe].index), get_box(probes[probe].probe->config), share};
 				};
 				write(static_cast<std::uint32_t>(probes.size()) + index, convert_mix({get(mix.first, 1.0f - mix.share), get(mix.second, mix.share)}, mix.position, scene));
 			});
