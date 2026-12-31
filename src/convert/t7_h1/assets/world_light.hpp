@@ -4,6 +4,7 @@
 
 namespace zonetool::t7::converter::h1::world_light
 {
+	std::vector<float> measure_model_errors(const gfxworld::world_build& build, std::span<const unsigned int> instances); // share of the light that one sample for the whole model gets wrong
 	void bake_lightmaps(gfxworld::world_build& build); // splits vertices and surfaces
 	void build_reflection_probes(gfxworld::world_build& build);
 	void build_light_grid(gfxworld::world_build& build);

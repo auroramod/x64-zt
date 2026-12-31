@@ -4,6 +4,7 @@
 #include "surfaces.hpp"
 #include "../material.hpp"
 #include "../wind.hpp"
+#include "../world_light.hpp"
 
 #include <t7_iw7/assets/navmesh.hpp>
 #include <t7_iw7/assets/world_material.hpp>
@@ -245,25 +246,75 @@ namespace zonetool::t7::converter::h1::gfxworld
 		return result;
 	}
 
-	bool draws_as_surfaces(const GfxStaticModelDrawInst& inst)
+	std::unordered_set<unsigned int> find_unevenly_lit(const world_build& build, const play_area& area, const std::unordered_set<const XModel*>& foliage)
 	{
-		if (inst.targetname || inst.sanim)
+		constexpr auto min_radius = 32.0f;
+		constexpr auto min_error = 0.25f;
+		constexpr std::size_t max_triangles = 300'000;
+		constexpr std::size_t max_surfaces = 3'000;
+		const std::span placed(build.source.gfx_world->dpvs.smodelDrawInsts, build.source.gfx_world->dpvs.smodelCount);
+		std::vector<unsigned int> candidates;
+		for (auto i = 0u; i < placed.size(); i++)
 		{
-			return false;
+			const auto& inst = placed[i];
+			const auto is_static = inst.model && inst.model->name && inst.model->name[0] != '*' && !inst.hidden && !inst.targetname && !inst.sanim && !inst.numPosedBones;
+			if (!is_static || foliage.contains(inst.model) || inst.model->radius * inst.placement.scale < min_radius || area.distance(inst.center) > 0.0f)
+			{
+				continue;
+			}
+
+			const auto lods = stage::xmodel::lod_meshes(inst.model);
+			if (!lods.empty() && !needs_surfaces(inst, lods) && count_triangles(lods.front(), true) * 2 <= count_triangles(lods.front(), false))
+			{
+				candidates.emplace_back(i);
+			}
 		}
 
-		const auto lods = stage::xmodel::lod_meshes(inst.model);
-		return !lods.empty() && (inst.numPosedBones || needs_surfaces(inst, lods));
+		const auto errors = world_light::measure_model_errors(build, candidates);
+		std::vector<std::size_t> order(candidates.size());
+		std::iota(order.begin(), order.end(), std::size_t{});
+		const auto get_weight = [&](const std::size_t i)
+		{
+			const auto& inst = placed[candidates[i]];
+			const auto radius = inst.model->radius * inst.placement.scale;
+			const auto triangles = count_triangles(stage::xmodel::lod_meshes(inst.model).front(), false);
+			return errors[i] * radius * radius / static_cast<float>(std::max<std::size_t>(triangles, 1));
+		};
+		std::vector<float> weights(candidates.size());
+		std::ranges::transform(order, weights.begin(), get_weight);
+		std::ranges::stable_sort(order, std::ranges::greater{}, [&](const std::size_t i) { return weights[i]; });
+
+		std::unordered_set<unsigned int> result;
+		std::size_t triangles = 0, surfaces = 0, uneven = 0;
+		for (const auto i : order)
+		{
+			if (errors[i] < min_error)
+			{
+				continue;
+			}
+
+			uneven++;
+			const auto lods = stage::xmodel::lod_meshes(placed[candidates[i]].model);
+			const auto added = count_triangles(lods.front(), false);
+			if (triangles + added <= max_triangles && surfaces + lods.front().second.size() <= max_surfaces)
+			{
+				triangles += added;
+				surfaces += lods.front().second.size();
+				result.insert(candidates[i]);
+			}
+		}
+
+		ZONETOOL_INFO("GfxWorld static models: %zu of %zu have uneven light, %zu get a lightmap (%zu triangles)", uneven, candidates.size(), result.size(), triangles);
+		return result;
 	}
 
-	bool add_model_surfaces(world_build& build, const GfxStaticModelDrawInst& inst, const play_area& area)
+	bool add_model_surfaces(world_build& build, const GfxStaticModelDrawInst& inst, const play_area& area, const bool is_unevenly_lit)
 	{
-		if (!draws_as_surfaces(inst))
+		const auto lods = inst.targetname || inst.sanim ? std::vector<lod_mesh>{} : stage::xmodel::lod_meshes(inst.model);
+		if (lods.empty() || (!inst.numPosedBones && !is_unevenly_lit && !needs_surfaces(inst, lods)))
 		{
 			return false;
 		}
-
-		const auto lods = stage::xmodel::lod_meshes(inst.model);
 
 		const auto& [mesh, materials] = find_nearest_lod(inst, lods, area);
 		const auto pose = inst.numPosedBones ? get_pose(inst, mesh) : get_rest_pose(mesh);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../include.hpp"
+#include "shader_join/vertex_wind.hpp"
 
 namespace zonetool::t7::converter::h1::siege_props
 {
@@ -28,6 +29,7 @@ namespace zonetool::t7::converter::h1::siege_props
 	const std::vector<placed_sway>& find(const map_source& source); // static models that BO3 moves with a baked animation
 	std::size_t count_viewed_object_bones(const map_source& source); // of scenes and script models, in the fullest view
 	bool is_animated(const map_source& source, const GfxStaticModelDrawInst& inst);
+	const shader_join::vertex_wind* find_sway(const XModel* model); // of the ones that the bones of H1 have no room for
 	std::vector<std::string> anims(const map_source& source);
 	void clear();
 }

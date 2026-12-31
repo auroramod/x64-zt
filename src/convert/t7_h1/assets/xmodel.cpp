@@ -126,6 +126,40 @@ namespace zonetool::t7::converter::h1::xmodel
 			return bone_states;
 		}
 
+		skeleton::bone_map get_own_bones(const XModel* asset, XModelMesh* mesh) // the mesh of a baked animation has the bones of the animation
+		{
+			const auto count = static_cast<std::size_t>(asset->numBones) + asset->numCosmeticBones;
+			std::size_t used = 0;
+			stage::xmodel_mesh::for_each_vertex(mesh, [&](const float*, const stage::xmodel_mesh::vertex_bones& vertex)
+			{
+				for (const auto bone : std::span(vertex.bone).first(vertex.count))
+				{
+					used = std::max<std::size_t>(used, bone + 1u);
+				}
+			});
+
+			for (const auto& surface : std::span(mesh->surfs, mesh->numSurfs))
+			{
+				for (const auto& list : std::span(surface.vertList, surface.vertListCount))
+				{
+					used = std::max<std::size_t>(used, list.boneOffset + 1u);
+				}
+			}
+
+			skeleton::bone_map result;
+			for (std::size_t i = 0; used > count && i < used; i++)
+			{
+				const auto bone = static_cast<std::uint16_t>(i < count ? i : 0u);
+				result.to_iw7.emplace_back(bone);
+				if (i < count)
+				{
+					result.to_bo3.emplace_back(bone);
+				}
+			}
+
+			return result;
+		}
+
 		std::vector<model_lod> get_lods(const XModel* asset, const float mesh_scale, const skeleton::bone_map& bones, const std::vector<int>& bone_states,
 			utils::memory::allocator& allocator)
 		{
@@ -154,7 +188,7 @@ namespace zonetool::t7::converter::h1::xmodel
 					break;
 				}
 
-				auto* surfs = stage::xmodel_mesh::convert(mesh, allocator, {}, bones);
+				auto* surfs = stage::xmodel_mesh::convert(mesh, allocator, {}, bones.empty() ? get_own_bones(asset, mesh) : bones);
 				if (!is_loaded(surfs))
 				{
 					throw std::runtime_error(std::format("the mesh of LOD {} is not loaded", i));
@@ -202,7 +236,7 @@ namespace zonetool::t7::converter::h1::xmodel
 			return static_cast<int>(lod == lods.end() ? lods.size() - 1 : std::distance(lods.begin(), lod));
 		}
 
-		void convert_surfaces(const std::vector<model_lod>& lods, const std::string& suffix, const int digit, target::XModel* new_asset, utils::memory::allocator& allocator)
+		void convert_surfaces(const std::vector<model_lod>& lods, const std::string& suffix, const int digit, const shader_join::vertex_wind* sway, target::XModel* new_asset, utils::memory::allocator& allocator)
 		{
 			std::vector<target::Material*> materials;
 			std::vector<unsigned short> mip_radii;
@@ -236,9 +270,15 @@ namespace zonetool::t7::converter::h1::xmodel
 						material_name += digit_suffix(digit);
 					}
 
+					if (sway && j < first_overlay)
+					{
+						const auto key = shader_join::get_key(*sway);
+						material_name += std::format("_{:08x}", utils::cryptography::crc32::compute(reinterpret_cast<const std::uint8_t*>(key.data()), key.size()));
+					}
+
 					if (!material_name.empty() && j < first_overlay && has_module("materials"))
 					{
-						material::use(lod.materials[j], material_name, true, digit);
+						material::use(lod.materials[j], material_name, true, digit, sway);
 					}
 
 					materials.emplace_back(make_stub<target::Material>(material_name.empty() ? "$default" : material_name, allocator));
@@ -626,7 +666,7 @@ namespace zonetool::t7::converter::h1::xmodel
 
 			limit_surfaces(name, lods);
 
-			convert_surfaces(lods, is_own_mesh ? "_" + name : "", digit, new_asset, allocator);
+			convert_surfaces(lods, is_own_mesh ? "_" + name : "", digit, base ? siege_props::find_sway(base) : nullptr, new_asset, allocator);
 
 			const auto is_skinned = std::ranges::any_of(lods, [](const model_lod& lod)
 			{
@@ -740,7 +780,7 @@ namespace zonetool::t7::converter::h1::xmodel
 			new_asset->collLod = -1;
 			new_asset->lodRampType = target::XMODEL_LOD_RAMP_RIGID;
 			skeleton::make_root(asset, new_asset, allocator);
-			convert_surfaces(lods, "_" + name, 0, new_asset, allocator);
+			convert_surfaces(lods, "_" + name, 0, nullptr, new_asset, allocator);
 			new_asset->bounds = collision::get_bounds(*lods.front().surfs);
 			new_asset->radius = std::hypot(std::abs(new_asset->bounds.midPoint[0]) + new_asset->bounds.halfSize[0],
 				std::abs(new_asset->bounds.midPoint[1]) + new_asset->bounds.halfSize[1], std::abs(new_asset->bounds.midPoint[2]) + new_asset->bounds.halfSize[2]);

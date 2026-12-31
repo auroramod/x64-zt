@@ -2,6 +2,7 @@
 
 #include "../include.hpp"
 #include "shader_join.hpp"
+#include "shader_join/vertex_wind.hpp"
 
 namespace zonetool::t7::converter::h1::material
 {
@@ -41,9 +42,9 @@ namespace zonetool::t7::converter::h1::material
 	std::uint8_t find_sampler_state(const Material* asset, const std::string& sampler);
 	bool is_srgb_image(const MaterialTextureDef* def);
 	std::uint32_t count_digits(const Material* asset); // of the number that a BO3 script shows with it
-	std::string use(const Material* asset, const std::string& name, bool model, int digit = 0);
+	std::string use(const Material* asset, const std::string& name, bool model, int digit = 0, const shader_join::vertex_wind* sway = nullptr);
 	bool is_decal(const Material* asset); // that H1 draws
-	bool dump(const Material* asset, const std::string& name, bool model, int digit = 0);
+	bool dump(const Material* asset, const std::string& name, bool model, int digit = 0, const shader_join::vertex_wind* sway = nullptr);
 	void use_map_probes(); // the shaders know that the cubes are made by this converter
 	void use_cloud_shadows();
 	void use_weather(const map_source& source); // the snow or sand that BO3 puts on its materials
