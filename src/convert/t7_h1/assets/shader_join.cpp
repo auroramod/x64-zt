@@ -1114,14 +1114,14 @@ namespace zonetool::t7::converter::h1::shader_join
 					this->remove_fog_light(c, color, brightness);
 					c.mov(color, 8, literal(0.0f));
 				}
-				if (this->depth_fog_)
+				if (this->depth_fog_ && !this->options_.no_fog)
 				{
 					c.op(D3D10_SB_OPCODE_MOV, {dest(brightness, 1), source(input, this->depth_fog_->second, "wwww")}, true);
 					c.mul(emission, 7, reg(emission, "xyzx"), reg(brightness, "xxxx"));
 				}
 				for (const auto semantic : {16u, 25u})
 				{
-					if (const auto fog = this->light_inputs_.find({"TEXCOORD", semantic}); fog != this->light_inputs_.end() && !this->depth_fog_)
+					if (const auto fog = this->light_inputs_.find({"TEXCOORD", semantic}); fog != this->light_inputs_.end() && !this->depth_fog_ && !this->options_.no_fog)
 					{
 						c.mul(emission, 7, reg(emission, "xyzx"), source(input, fog->second, "xyzx"));
 					}

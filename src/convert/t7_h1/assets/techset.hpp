@@ -53,6 +53,7 @@ namespace zonetool::t7::converter::h1::techset
 		bool forward;
 		bool emission;
 		bool only_emission;
+		bool no_fog;
 		bool falloff;
 		bool layer_uv;
 		bool script_pair;

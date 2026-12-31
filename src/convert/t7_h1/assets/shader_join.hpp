@@ -40,6 +40,7 @@ namespace zonetool::t7::converter::h1::shader_join
 		bool forward = false; // albedo and alpha, normal and gloss, specular and occlusion
 		bool emission = false; // target 3, added to the light
 		bool only_emission = false;
+		bool no_fog = false;
 		bool falloff = false;
 		bool layer_uv = false; // of a scrolling layer below the surface
 		bool script_pair = false; // two values that a script sets
