@@ -369,7 +369,33 @@ namespace zonetool::t7::converter::h1::world_light
 		lit_triangle make_triangle(const unsigned int index, const vector3& a, const vector3& b, const vector3& c, const probe_lookup& lookup)
 		{
 			const auto center = (a + b + c) * (1.0f / 3.0f);
-			return {index, center, length(cross(b - a, c - a)), lookup.find(center)};
+			lit_triangle result{index, center, length(cross(b - a, c - a)), lookup.find(center)};
+			if (lookup.probes()[result.probe].index)
+			{
+				return result;
+			}
+
+			const std::array corners{a, b, c};
+			std::map<unsigned char, std::vector<vector3>> places;
+			for (auto i = 0u; i < 3; i++) // the center can be inside another wall
+			{
+				for (const auto& place : {corners[i] * 0.8f + center * 0.2f, (corners[i] + corners[(i + 1) % 3]) * 0.4f + center * 0.2f})
+				{
+					if (const auto probe = lookup.find(place); lookup.probes()[probe].index)
+					{
+						places[probe].push_back(place);
+					}
+				}
+			}
+
+			const auto most = std::ranges::max_element(places, {}, [](const auto& entry) { return entry.second.size(); });
+			if (most != places.end() && most->second.size() > 1)
+			{
+				result.probe = most->first;
+				result.center = most->second.front();
+			}
+
+			return result;
 		}
 
 		std::map<unsigned char, std::vector<unsigned int>> group_triangles(const gfxworld::world_surface& surface, const probe_lookup& lookup)
