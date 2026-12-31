@@ -33,6 +33,7 @@ namespace zonetool::t7::converter::h1::techset
 		std::optional<std::uint32_t> resolved_normal;
 		std::optional<std::uint32_t> scene_depth;
 		std::optional<std::uint32_t> water_depth; // image slot of the H1 scene depth
+		std::optional<std::uint32_t> screen_color; // image slot of the H1 screen reflections
 		std::map<std::pair<std::uint32_t, std::uint32_t>, std::array<float, 4>> fixed_constants;
 		std::set<std::uint32_t> zero_buffers;
 		std::optional<std::pair<std::uint32_t, float>> script_value;
