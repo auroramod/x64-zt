@@ -521,6 +521,7 @@ namespace utils::umbra
 			DeleteFileA(tome_path.c_str());
 			DeleteFileA(log_path.c_str());
 			DeleteFileA(output_path.c_str());
+			RemoveDirectoryA(work_directory.c_str());
 		}
 
 		return true;

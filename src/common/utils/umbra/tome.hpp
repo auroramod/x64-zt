@@ -53,7 +53,7 @@ namespace utils::umbra
 
 		std::string work_directory;
 		bool verify = true;
-		bool keep_files = true;
+		bool keep_files = false;
 
 		static scene_params default_params();
 		std::uint32_t add_box_model(const float* mins, const float* maxs);

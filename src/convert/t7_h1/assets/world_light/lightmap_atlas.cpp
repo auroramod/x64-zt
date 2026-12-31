@@ -499,10 +499,59 @@ namespace zonetool::t7::converter::h1::world_light
 				{
 					ZONETOOL_INFO("lightmap: %zu triangles in %zu charts, %u pages of %ux%u, %.2f texels per probe", this->triangles_.size(),
 						this->charts_.size(), page_count, width, this->height_, 4.0f / scale);
+					this->refine_charts(page_count);
 					return;
 				}
 			}
 		}
+	}
+
+	void lightmap_atlas::refine_charts(const unsigned int page_count) // the largest charts of one texel take the room that is left
+	{
+		const auto get_extent = [&](const unsigned int index)
+		{
+			const auto& chart = this->charts_[index];
+			return std::max(chart.maxs[0] - chart.mins[0], chart.maxs[1] - chart.mins[1]);
+		};
+
+		constexpr auto smallest = 16.0f;
+		std::vector<unsigned int> order;
+		std::uint64_t used{};
+		for (auto i = 0u; i < this->charts_.size(); i++)
+		{
+			used += static_cast<std::uint64_t>(this->charts_[i].width) * this->charts_[i].height;
+			if (this->charts_[i].is_single_texel() && get_extent(i) >= smallest)
+			{
+				order.emplace_back(i);
+			}
+		}
+
+		std::ranges::stable_sort(order, std::greater{}, get_extent);
+		constexpr auto side = 2 + 2 * margin;
+		const auto room = static_cast<std::uint64_t>(width) * max_height * page_count;
+		const auto resize = [&](const std::size_t count)
+		{
+			for (std::size_t i = 0; i < order.size(); i++)
+			{
+				auto& chart = this->charts_[order[i]];
+				chart.texel_size = get_extent(order[i]);
+				chart.width = chart.height = i < count ? side : 1;
+			}
+		};
+
+		auto count = std::min<std::size_t>(order.size(), room > used ? (room - used) / (side * side - 1) : 0);
+		for (; count; count = count * 9 / 10)
+		{
+			resize(count);
+			if (this->pack_charts(page_count))
+			{
+				ZONETOOL_INFO("lightmap: %zu of %zu charts with one texel get %ux%u, the pages have %u rows", count, order.size(), side, side, this->height_);
+				return;
+			}
+		}
+
+		resize(0);
+		this->pack_charts(page_count);
 	}
 
 	void lightmap_atlas::assign_pages(const unsigned int page_count)
@@ -608,6 +657,34 @@ namespace zonetool::t7::converter::h1::world_light
 		return used_height;
 	}
 
+	std::vector<chart_sample> lightmap_atlas::spread(const lightmap_chart& chart, const unsigned int count) const
+	{
+		std::vector<float> areas;
+		auto total = 0.0f;
+		for (const auto triangle : chart.triangles)
+		{
+			areas.emplace_back(total += std::max(this->triangles_[triangle].area, 1e-6f));
+		}
+
+		std::vector<chart_sample> samples;
+		for (auto i = 0u; i < count; i++)
+		{
+			const auto wanted = (static_cast<float>(i) + 0.5f) / static_cast<float>(count) * total;
+			const auto found = std::min<std::size_t>(std::ranges::lower_bound(areas, wanted) - areas.begin(), areas.size() - 1);
+			auto u = std::fmod(0.5f + static_cast<float>(i) * 0.7548777f, 1.0f);
+			auto v = std::fmod(0.5f + static_cast<float>(i) * 0.5698403f, 1.0f);
+			if (u + v > 1.0f)
+			{
+				u = 1.0f - u;
+				v = 1.0f - v;
+			}
+
+			samples.push_back({chart.x, chart.y, chart.triangles[found], {1.0f - u - v, u, v}});
+		}
+
+		return samples;
+	}
+
 	std::vector<chart_sample> lightmap_atlas::rasterize(const lightmap_chart& chart, const unsigned int resolution) const
 	{
 		const auto chart_width = chart.width * resolution;
@@ -616,10 +693,11 @@ namespace zonetool::t7::converter::h1::world_light
 		std::vector<chart_sample> samples(distances.size());
 		if (chart.is_single_texel())
 		{
+			samples = this->spread(chart, static_cast<unsigned int>(samples.size()));
 			for (auto i = 0u; i < samples.size(); i++)
 			{
-				const auto triangle = chart.triangles[i * chart.triangles.size() / samples.size()];
-				samples[i] = {chart.x * resolution + i % resolution, chart.y * resolution + i / resolution, triangle, {1.0f / 3.0f, 1.0f / 3.0f, 1.0f / 3.0f}};
+				samples[i].x = chart.x * resolution + i % resolution;
+				samples[i].y = chart.y * resolution + i / resolution;
 			}
 
 			return samples;
