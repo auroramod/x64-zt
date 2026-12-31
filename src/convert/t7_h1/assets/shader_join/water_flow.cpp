@@ -105,10 +105,16 @@ namespace zonetool::t7::converter::h1::shader_join
 				this->body_.back().opcode.controls |= 1u << (18 - 11);
 			}
 
-			void sample(const std::uint32_t to, const std::uint32_t mask, const operand_t& uv, const char* texture, const std::string& components, const char* sampler)
+			void sample(const std::uint32_t to, const std::uint32_t mask, const operand_t& uv, const char* texture, const std::string& components, const char* sampler,
+				const std::optional<float> level = {})
 			{
-				this->op(D3D10_SB_OPCODE_SAMPLE, {write(to, mask), uv, detail::create_operand(D3D10_SB_OPERAND_TYPE_RESOURCE, components, {this->find_slot(texture, binding_texture)}),
+				this->op(level ? D3D10_SB_OPCODE_SAMPLE_L : D3D10_SB_OPCODE_SAMPLE, {write(to, mask), uv,
+					detail::create_operand(D3D10_SB_OPERAND_TYPE_RESOURCE, components, {this->find_slot(texture, binding_texture)}),
 					detail::create_operand(D3D10_SB_OPERAND_TYPE_SAMPLER, 0u, {this->find_slot(sampler, binding_sampler)})});
+				if (level)
+				{
+					this->body_.back().operands.push_back(literal(*level));
+				}
 			}
 
 			operand_t texture(const char* name) const
@@ -116,7 +122,7 @@ namespace zonetool::t7::converter::h1::shader_join
 				return detail::create_operand(D3D10_SB_OPERAND_TYPE_RESOURCE, "xyzw", {this->find_slot(name, binding_texture)});
 			}
 
-			operand_t constant(const char* name, std::string components, const char* buffer = "$Globals") const
+			operand_t constant(const char* name, std::string components, const char* buffer = "$Globals", const std::uint32_t row = 0) const
 			{
 				const auto* desc = this->source_->find_cbuffer(buffer);
 				for (auto i = 0u; desc && i < desc->variables.size(); i++)
@@ -132,15 +138,15 @@ namespace zonetool::t7::converter::h1::shader_join
 						component = "xyzw"[std::string_view("xyzw").find(component) + variable.offset % 16 / 4];
 					}
 					return detail::create_operand(D3D10_SB_OPERAND_TYPE_CONSTANT_BUFFER, components,
-						{this->find_slot(buffer, binding_buffer), variable.offset / 16});
+						{this->find_slot(buffer, binding_buffer), variable.offset / 16 + row});
 				}
 
 				throw std::runtime_error(std::format("the water shader has no constant \"{}\"", name));
 			}
 
-			operand_t scene(const char* name, const std::string& components) const
+			operand_t scene(const char* name, const std::string& components, const std::uint32_t row = 0) const
 			{
-				return this->constant(name, components, "PerSceneConsts");
+				return this->constant(name, components, "PerSceneConsts", row);
 			}
 
 			operand_t input(const char* semantic, const std::uint32_t index, std::string components) const
@@ -238,7 +244,7 @@ namespace zonetool::t7::converter::h1::shader_join
 						continue;
 					}
 
-					for (auto i = 0u; i < 4; i++)
+					for (auto i = 0u; i < 5; i++)
 					{
 						result.push_back(detail::create_instruction(D3D10_SB_OPCODE_DCL_OUTPUT));
 						result.back().operands = {target(i, 15)};
@@ -296,10 +302,10 @@ namespace zonetool::t7::converter::h1::shader_join
 			return result;
 		}
 
-		std::uint32_t add_scene_depth(water_shader& s, const char* image) // H1 view depth behind the pixel in x
+		std::uint32_t add_scene_depth(water_shader& s, const char* image, const operand_t& place) // H1 view depth behind the pixel in x
 		{
 			const auto depth = s.add_temp(), pixel = s.add_temp();
-			s.op(D3D10_SB_OPCODE_FTOI, {write(pixel, 3), s.input("SV_POSITION", 0, "xyxx")});
+			s.op(D3D10_SB_OPCODE_FTOI, {write(pixel, 3), place});
 			s.op(D3D10_SB_OPCODE_MOV, {write(pixel, 12), literal(0.0f)});
 			s.op(D3D10_SB_OPCODE_LD, {write(depth, 1), read(pixel, "xyzw"), s.texture(image)});
 			s.op(D3D10_SB_OPCODE_LT, {write(depth, 2), literal(0.984375f), read(depth, "xxxx")}); // view model range
@@ -351,6 +357,43 @@ namespace zonetool::t7::converter::h1::shader_join
 		}
 	}
 
+	namespace
+	{
+		std::uint32_t add_screen_reflection(water_shader& s, const view& view, const std::uint32_t normal, const std::uint32_t thickness) // w: 1 where the screen has it
+		{
+			const auto result = s.add_temp(), ray = s.add_temp(), place = s.add_temp();
+			s.op(D3D10_SB_OPCODE_MOV, {write(result, 15), literal(0.0f)});
+			s.op(D3D10_SB_OPCODE_MOVC, {write(ray, 1), s.constant("useLoopedSSR", "xxxx"), literal(0.0f), s.constant("useSSR", "xxxx")});
+			s.if_nonzero(read(ray, "xxxx"));
+			s.op(D3D10_SB_OPCODE_DP3, {write(ray, 8), read(view.direction, "xyzx"), read(normal, "xyzx")});
+			s.op(D3D10_SB_OPCODE_ADD, {write(ray, 8), read(ray, "wwww"), read(ray, "wwww")});
+			s.op(D3D10_SB_OPCODE_MAD, {write(ray, 7), read(normal, "xyzx"), negate(read(ray, "wwww")), read(view.direction, "xyzx")});
+			s.op(D3D10_SB_OPCODE_MUL, {write(ray, 8), read(thickness, "xxxx"), s.constant("ssrParams", "yyyy")});
+			s.op(D3D10_SB_OPCODE_MAD, {write(ray, 7), read(ray, "xyzx"), read(ray, "wwww"), s.input("OFFPOSITION", 0, "xyzx")});
+			s.op(D3D10_SB_OPCODE_ADD, {write(ray, 7), read(ray, "xyzx"), s.scene(screen_eye_constant, "xyzx")});
+
+			s.op(D3D10_SB_OPCODE_MUL, {write(place, 7), read(ray, "yyyy"), s.scene(screen_matrix_constant, "xywx", 1)});
+			s.op(D3D10_SB_OPCODE_MAD, {write(place, 7), read(ray, "xxxx"), s.scene(screen_matrix_constant, "xywx"), read(place, "xyzx")});
+			s.op(D3D10_SB_OPCODE_MAD, {write(place, 7), read(ray, "zzzz"), s.scene(screen_matrix_constant, "xywx", 2), read(place, "xyzx")});
+			s.op(D3D10_SB_OPCODE_ADD, {write(place, 7), read(place, "xyzx"), s.scene(screen_matrix_constant, "xywx", 3)});
+			s.op(D3D10_SB_OPCODE_DIV, {write(place, 3), read(place, "xyxx"), read(place, "zzzz")});
+			s.op(D3D10_SB_OPCODE_MAX, {write(ray, 3), read(place, "xyxx"), negate(read(place, "xyxx"))});
+			s.op(D3D10_SB_OPCODE_MAX, {write(ray, 1), read(ray, "xxxx"), read(ray, "yyyy")});
+			s.op(D3D10_SB_OPCODE_LT, {write(ray, 1), read(ray, "xxxx"), literal(1.0f)});
+			s.op(D3D10_SB_OPCODE_MAD, {write(place, 3), read(place, "xyxx"), literal(0.5f, -0.5f, 0.0f, 0.0f), literal(0.5f)});
+			s.op(D3D10_SB_OPCODE_MUL, {write(place, 12), read(place, "xxxy"), s.scene("renderTargetSize", "xxxy")});
+			const auto depth = add_scene_depth(s, "ifloatZScene", read(place, "zwzz"));
+			s.op(D3D10_SB_OPCODE_GE, {write(ray, 2), read(depth, "xxxx"), s.input("SV_POSITION", 0, "wwww")});
+			s.op(D3D10_SB_OPCODE_LT, {write(ray, 4), literal(0.0f), s.scene(screen_strength_constant, "xxxx")});
+			s.op(D3D10_SB_OPCODE_AND, {write(ray, 1), read(ray, "xxxx"), read(ray, "yyyy")});
+			s.op(D3D10_SB_OPCODE_AND, {write(ray, 1), read(ray, "xxxx"), read(ray, "zzzz")});
+			s.sample(result, 7, read(place, "xyxx"), "iResolveScene", "xyzw", "bilinearClamp", 0.0f);
+			s.op(D3D10_SB_OPCODE_AND, {write(result, 8), read(ray, "xxxx"), literal(1.0f)});
+			s.op(D3D10_SB_OPCODE_ENDIF, {});
+			return result;
+		}
+	}
+
 	bool reads_world_position(const std::string& vertex_program) // the foam coordinate
 	{
 		const auto vertex = shader_eval::program::parse(reinterpret_cast<const std::uint8_t*>(vertex_program.data()), vertex_program.size());
@@ -381,7 +424,7 @@ namespace zonetool::t7::converter::h1::shader_join
 		const auto view = add_view(s, normal);
 		const auto face = s.input("SV_IsFrontFace", 0, "xxxx");
 
-		const auto thickness = add_scene_depth(s, "ifloatZScene"); // y: opacity
+		const auto thickness = add_scene_depth(s, "ifloatZScene", s.input("SV_POSITION", 0, "xyxx")); // y: opacity
 		s.op(D3D10_SB_OPCODE_ADD, {write(thickness, 1), read(thickness, "xxxx"), negate(s.input("SV_POSITION", 0, "wwww"))});
 		s.op(D3D10_SB_OPCODE_MAX, {write(thickness, 1), read(thickness, "xxxx"), literal(0.0f)});
 		s.op(D3D10_SB_OPCODE_MIN, {write(thickness, 1), read(thickness, "xxxx"), s.constant("ssrParams", "xxxx")});
@@ -427,6 +470,7 @@ namespace zonetool::t7::converter::h1::shader_join
 		s.op(D3D10_SB_OPCODE_MOV, {target(2, 8), literal(1.0f)});
 		s.op(D3D10_SB_OPCODE_MOV, {target(3, 3), s.constant("specularLobeRoughnessControl", "ywyy")});
 		s.op(D3D10_SB_OPCODE_MOV, {target(3, 12), s.constant("lobeWeightingThicknessRefraction", "xxxy")});
+		s.op(D3D10_SB_OPCODE_MOV, {target(4, 15), read(add_screen_reflection(s, view, normal, thickness), "xyzw")});
 		return s.finish();
 	}
 }

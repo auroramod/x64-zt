@@ -47,6 +47,7 @@ namespace zonetool::t7::converter::h1::shader_join
 		bool blend = false;
 		bool scene_position = false; // the surface compares its depth with the scene
 		bool own_lobes = false; // target 3: squared roughness and weight of the two lobes that reflect a light
+		bool screen_reflection = false; // target 4
 		bool transmission = false; // specular target holds the light color that passes through
 		std::optional<std::pair<std::uint32_t, char>> glow_scale; // hdrScale: row, component
 		bool alpha_scales_glow = false;

@@ -488,6 +488,12 @@ namespace zonetool::t7::converter::h1::shader_join
 				}
 
 				this->op(D3D10_SB_OPCODE_MUL, {to, source(work, placed), source(limit, "zzzz")});
+				if (const auto screen = this->registers_.screen)
+				{
+					this->op(D3D10_SB_OPCODE_MUL, {dest(work, 7), source(*screen, "xyzx"), source(this->registers_.brdf, "wwww")});
+					this->op(D3D10_SB_OPCODE_MOVC, {to, source(*screen, "wwww"), source(work, placed), source(slot_of(to), "xyzw")});
+				}
+
 				this->reflection_count_++;
 			}
 

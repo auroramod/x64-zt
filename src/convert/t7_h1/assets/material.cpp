@@ -747,6 +747,29 @@ namespace zonetool::t7::converter::h1::material
 			return result;
 		}
 
+		void add_screen_constants(const source_shader& shader, std::vector<techset::code_constant>& constants) // of the water
+		{
+			const auto slot = shader.program->find_binding("PerSceneConsts", binding_buffer)->bind_point;
+			const auto& variables = shader.program->find_cbuffer("PerSceneConsts")->variables;
+			const auto add = [&](const char* name, const std::uint32_t row, const std::uint32_t index)
+			{
+				const auto variable = std::ranges::find(variables, name, &shader_eval::cbuffer_variable::name);
+				if (variable == variables.end())
+				{
+					throw std::runtime_error(std::format("the water shader has no \"{}\"", name));
+				}
+
+				constants.emplace_back(slot, variable->offset / static_cast<std::uint32_t>(sizeof(vec4_t)) + row, static_cast<std::uint16_t>(index));
+			};
+			for (auto row = 0u; row < 4; row++)
+			{
+				add(shader_join::screen_matrix_constant, row, target::CONST_SRC_CODE_SSR_PREV_FRAME_VIEWPROJECTION_MATRIX_R0 + row);
+			}
+
+			add(shader_join::screen_eye_constant, 0, target::CONST_SRC_CODE_PREV_EYEPOSITION_TRANSFORM);
+			add(shader_join::screen_strength_constant, 0, target::CONST_SRC_CODE_SCREEN_SPACE_REFLECTION_PARAMETERS);
+		}
+
 		std::optional<std::uint32_t> get_falloff(const source_shader& shader)
 		{
 			const auto* globals = shader.program->find_cbuffer("$Globals");
@@ -897,6 +920,11 @@ namespace zonetool::t7::converter::h1::material
 				result.water_depth = binding->bind_point;
 			}
 			result.code_constants = get_code_constants(shader);
+			if (const auto* binding = result.water_depth ? shader.program->find_binding("iResolveScene", binding_texture) : nullptr)
+			{
+				result.screen_color = binding->bind_point;
+				add_screen_constants(shader, result.code_constants);
+			}
 			result.exposed_glow = writes_exposed_glow(shader);
 			result.scene_glow = scene_glow && shader.emission;
 			if (result.scene_glow)

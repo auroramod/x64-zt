@@ -183,6 +183,13 @@ namespace zonetool::t7::converter::h1::techset
 				stable.push_back(arg);
 			}
 
+			if (const auto slot = source.screen_color ? shader.textures.find(*source.screen_color) : shader.textures.end(); slot != shader.textures.end())
+			{
+				auto arg = make_arg(target::MTL_ARG_CODE_TEXTURE, slot->second, 0);
+				arg.u.codeSampler = target::TEXTURE_SRC_CODE_SSR_BUFFER;
+				stable.push_back(arg);
+			}
+
 			for (const auto& texture : source.textures)
 			{
 				if (const auto slot = shader.textures.find(texture.slot); slot != shader.textures.end())
@@ -287,6 +294,7 @@ namespace zonetool::t7::converter::h1::techset
 				this->options_.scene_depth = this->source_.scene_depth;
 				this->options_.scene_position = this->source_.water_depth.has_value();
 				this->options_.own_lobes = this->source_.water_depth.has_value();
+				this->options_.screen_reflection = this->source_.screen_color.has_value();
 				this->options_.fixed_constants = this->source_.fixed_constants;
 				this->options_.zero_buffers = this->source_.zero_buffers;
 				this->options_.script_value = this->source_.script_value;
@@ -565,7 +573,7 @@ namespace zonetool::t7::converter::h1::techset
 				auto result = shader_join::join(this->source_.program, light, slots, this->options_);
 				for (const auto& slot : result.textures | std::views::keys)
 				{
-					if (slot != this->source_.water_depth && std::ranges::find(this->source_.textures, slot, &surface_texture::slot) == this->source_.textures.end())
+					if (slot != this->source_.water_depth && slot != this->source_.screen_color && std::ranges::find(this->source_.textures, slot, &surface_texture::slot) == this->source_.textures.end())
 					{
 						throw std::runtime_error(std::format("the surface shader reads the engine texture t{}", slot));
 					}
