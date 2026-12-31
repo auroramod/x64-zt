@@ -134,9 +134,11 @@ namespace zonetool::t7::converter::h1::shader_join
 			{
 				value cube;
 				operand_t color; // with the light
+				std::string placed; // its parts in the components of the color
 			};
 
 			std::optional<reflection> reflection_;
+			std::optional<instruction_t> screen_reflection_;
 
 			void op(const std::uint32_t opcode, std::vector<operand_t> operands)
 			{
@@ -457,35 +459,53 @@ namespace zonetool::t7::converter::h1::shader_join
 
 				this->op(D3D10_SB_OPCODE_MUL, {to, source(work, placed), source(limit, "zzzz")});
 				this->reflection_count_++;
-				this->reflection_ = reflection{this->value_of(cube), to};
+				this->reflection_ = reflection{this->value_of(cube), to, placed};
+				if (this->screen_reflection_)
+				{
+					this->write_screen_reflection();
+				}
 			}
 
-			bool write_screen_reflection(const instruction_t& instruction) // screen - cube * light, H1 adds it by its place on the screen
+			bool find_screen_reflection(const instruction_t& instruction) // screen - cube * light, H1 adds it by its place on the screen
 			{
-				if (!this->reflection_ || !this->registers_.normal || instruction.opcode.type != D3D10_SB_OPCODE_MAD || std::popcount(instruction.operands[0].components.mask) != 3)
+				const auto cube_color = this->reflection_ ? std::optional(this->reflection_->cube) : this->cube_color_;
+				if (!this->registers_.normal || !cube_color || instruction.opcode.type != D3D10_SB_OPCODE_MAD
+					|| std::popcount(instruction.operands[0].components.mask) != 3)
 				{
 					return false;
 				}
 
 				const auto& cube = instruction.operands[1];
-				const auto& screen = instruction.operands[3];
-				const auto& [cube_color, color] = *this->reflection_;
-				if (!is_temp(cube) || cube.extensions.empty() || slot_of(cube) != cube_color.first.first || !is_temp(screen) || color.components.mask != 7)
+				if (!is_temp(cube) || cube.extensions.empty() || slot_of(cube) != cube_color->first.first || this->last_write(cube) != cube_color->second
+					|| !is_temp(instruction.operands[3]))
 				{
 					return false;
 				}
 
-				constexpr auto least_slope = 0.7f; // stock uses it on floors
-				const auto scratch = this->registers_.scratch;
-				const auto& to = instruction.operands[0];
-				std::string names;
-				for (auto i = 0u; i < 4; i++)
+				this->screen_reflection_ = instruction;
+				if (this->reflection_)
 				{
-					names += "xyzw"[cube.components.names[i]];
+					this->write_screen_reflection();
 				}
 
-				auto difference = detail::create_operand(D3D10_SB_OPERAND_TYPE_TEMP, "xyzw", {slot_of(to)});
-				this->op(D3D10_SB_OPCODE_MUL, {to, screen, source(this->registers_.brdf, "wwww")});
+				return true;
+			}
+
+			void write_screen_reflection()
+			{
+				const auto& [cube, color, placed] = *this->reflection_;
+				constexpr auto least_slope = 0.7f; // stock uses it on floors
+				const auto& to = this->screen_reflection_->operands[0];
+				const auto scratch = this->registers_.scratch;
+				std::string names;
+				for (auto i = 0u, next = 0u; i < 4; i++)
+				{
+					const auto part = (to.components.mask & (1u << i)) && next < 3 ? next++ : 0;
+					names += "xyzw"[placed.find("xyz"[part], std::countr_zero(static_cast<unsigned int>(color.components.mask)))];
+				}
+
+				const auto difference = detail::create_operand(D3D10_SB_OPERAND_TYPE_TEMP, "xyzw", {slot_of(to)});
+				this->op(D3D10_SB_OPCODE_MUL, {to, this->screen_reflection_->operands[3], source(this->registers_.brdf, "wwww")});
 				this->op(D3D10_SB_OPCODE_ADD, {to, difference, negated(source(slot_of(color), names))});
 				auto slope = detail::create_instruction(D3D10_SB_OPCODE_MAD);
 				slope.opcode.controls |= saturate_bit;
@@ -493,8 +513,7 @@ namespace zonetool::t7::converter::h1::shader_join
 					literal(1.0f / (1.0f - least_slope) * 1.5f), literal(-least_slope / (1.0f - least_slope) * 1.5f)};
 				this->out_.push_back(std::move(slope));
 				this->op(D3D10_SB_OPCODE_MUL, {to, difference, source(scratch, "xxxx")});
-				this->reflection_.reset();
-				return true;
+				this->screen_reflection_.reset();
 			}
 
 			std::optional<operand_t> find_cube_factor(const instruction_t& instruction) const
@@ -564,7 +583,7 @@ namespace zonetool::t7::converter::h1::shader_join
 					return;
 				}
 
-				if (this->write_screen_reflection(instruction))
+				if (this->registers_.map_probes && this->find_screen_reflection(instruction))
 				{
 					this->remember(instruction);
 					return;

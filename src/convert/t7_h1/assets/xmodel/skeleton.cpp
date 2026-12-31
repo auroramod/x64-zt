@@ -260,12 +260,13 @@ namespace zonetool::t7::converter::h1::xmodel::skeleton
 			return poses;
 		}
 
-		float get_error(const XModel* asset, const std::vector<std::vector<bone_rig::transform>>& poses, const float radius, const int bone, const int leader) // units, when the mesh of a bone follows another one
+		float get_error(const XModel* asset, const std::vector<std::vector<bone_rig::transform>>& poses, const float radius, const int bone, const int leader,
+			const float limit) // units, when the mesh of a bone follows another one
 		{
 			auto error = 0.0f;
 			const auto rest = get_world(asset, bone);
 			const auto from_leader = bone_rig::compose(bone_rig::invert(get_world(asset, leader)), rest);
-			for (auto corner = 0; corner < 7; corner++)
+			for (auto corner = 0; corner < 7 && error <= limit; corner++)
 			{
 				cast::vec3_t offset{};
 				if (corner)
@@ -274,7 +275,7 @@ namespace zonetool::t7::converter::h1::xmodel::skeleton
 				}
 
 				const auto led_offset = bone_rig::to_world(from_leader, offset);
-				for (auto pose = 0u; pose < poses[bone].size(); pose++)
+				for (auto pose = 0u; pose < poses[bone].size() && error <= limit; pose++)
 				{
 					const auto own = bone_rig::to_world(poses[bone][pose], offset);
 					const auto led = bone_rig::to_world(poses[leader][pose], led_offset);
@@ -352,41 +353,75 @@ namespace zonetool::t7::converter::h1::xmodel::skeleton
 		const auto parents = get_parents(asset);
 		const auto radii = get_radii(asset);
 		const auto poses = get_poses(asset, parents, anims);
-		std::vector<std::vector<int>> children(count);
-		for (auto i = 0; i < count; i++)
+		if (std::ranges::any_of(std::views::iota(0, count), [&](const int bone) { return parents[bone] >= bone; }))
 		{
-			if (parents[i] >= i)
-			{
-				return map_bones(asset);
-			}
-
-			if (parents[i] >= 0)
-			{
-				children[parents[i]].emplace_back(i);
-			}
+			return map_bones(asset);
 		}
 
 		std::vector<int> merged(count, -1);
+		std::vector<int> child_counts(count);
+		std::vector<std::vector<int>> meshes(count); // the bones whose mesh a bone moves
 		for (auto i = 0; i < count; i++)
 		{
-			if (parents[i] < 0 || merged[i] >= 0)
+			if (parents[i] >= 0)
 			{
-				continue;
+				child_counts[parents[i]]++;
 			}
 
-			std::vector branch{i};
-			auto can_merge = true;
-			for (std::size_t next = 0; next < branch.size() && can_merge; next++)
+			if (radii[i] >= 0.0f)
 			{
-				const auto bone = branch[next];
-				branch.insert(branch.end(), children[bone].begin(), children[bone].end());
-				can_merge = !std::string_view(SL_ConvertToString(asset->boneNames[bone])).starts_with("tag_")
-					&& (radii[bone] < 0.0f || get_error(asset, poses, radii[bone], bone, parents[i]) <= max_error);
+				meshes[i].emplace_back(i);
+			}
+		}
+
+		const auto find_leader = [&](const int bone)
+		{
+			auto leader = -1;
+			auto least = max_error;
+			for (auto i = 0; i < count; i++)
+			{
+				if (i == bone || merged[i] >= 0)
+				{
+					continue;
+				}
+
+				auto error = 0.0f;
+				for (auto mesh = meshes[bone].begin(); mesh != meshes[bone].end() && error <= least; ++mesh)
+				{
+					error = std::max(error, get_error(asset, poses, radii[*mesh], *mesh, i, least));
+				}
+
+				if (error <= least)
+				{
+					least = error;
+					leader = i;
+				}
 			}
 
-			for (const auto bone : can_merge ? branch : std::vector<int>{})
+			return leader;
+		};
+
+		for (auto is_done = false; !std::exchange(is_done, true);)
+		{
+			for (auto i = count - 1; i >= 0; i--)
 			{
-				merged[bone] = parents[bone];
+				const std::string_view name = SL_ConvertToString(asset->boneNames[i]);
+				const auto is_tag = name.starts_with("tag_") && !name.ends_with("_end"); // the ends of a rig are no tags
+				if (parents[i] < 0 || merged[i] >= 0 || child_counts[i] || is_tag)
+				{
+					continue;
+				}
+
+				const auto leader = meshes[i].empty() ? parents[i] : find_leader(i);
+				if (leader < 0)
+				{
+					continue;
+				}
+
+				merged[i] = leader;
+				child_counts[parents[i]]--;
+				meshes[leader].insert(meshes[leader].end(), meshes[i].begin(), meshes[i].end());
+				is_done = false;
 			}
 		}
 
