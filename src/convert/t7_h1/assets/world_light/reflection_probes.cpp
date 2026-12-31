@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 #include "reflection_probes.hpp"
+#include "../gfxworld/model_surfaces.hpp"
 #include "probe_volumes.hpp"
 #include "../gfxworld/surfaces.hpp"
 
@@ -699,8 +700,10 @@ namespace zonetool::t7::converter::h1::world_light
 				auto sum = 0.0f;
 				for (auto i = 0u; i < directions.size(); i++)
 				{
-					const auto first = get_luminance(this->colors_[a][i]), second = get_luminance(this->colors_[b][i]);
-					sum += std::abs(first - second) / std::max(first + second, 1e-6f);
+					const auto& first = this->colors_[a][i];
+					const auto& second = this->colors_[b][i];
+					const auto compare = [](const float x, const float y) { return std::abs(x - y) / std::max(x + y, 1e-6f); };
+					sum += std::max({compare(first.x, second.x), compare(first.y, second.y), compare(first.z, second.z)});
 				}
 
 				return sum / static_cast<float>(directions.size());
@@ -708,9 +711,19 @@ namespace zonetool::t7::converter::h1::world_light
 
 		private:
 			static constexpr auto level = 3.0f;
-			static constexpr std::array<vector3, 6> directions{vector3{1.0f, 0.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, -1.0f}};
+			static inline const auto directions = []
+			{
+				std::array<vector3, 26> result{};
+				for (auto i = 0u; i < result.size(); i++)
+				{
+					const auto cell = static_cast<int>(i < 13 ? i : i + 1); // without the center
+					result[i] = normalize(vector3{static_cast<float>(cell % 3 - 1), static_cast<float>(cell / 3 % 3 - 1), static_cast<float>(cell / 9 - 1)});
+				}
 
-			std::vector<std::array<vector3, directions.size()>> colors_;
+				return result;
+			}();
+
+			std::vector<std::array<vector3, 26>> colors_;
 		};
 
 		float get_fade_slope(const probe_lookup& lookup, const probe_mix& mix, const vector3& position, const std::array<vector3, 2>& axes) // share per unit on the surface
@@ -738,7 +751,7 @@ namespace zonetool::t7::converter::h1::world_light
 			return std::sqrt(sum);
 		}
 
-		std::vector<probe_mix> add_mixes(const gfxworld::world_build& build, const light_scene& scene, const probe_lookup& lookup, probe_groups& groups) // the clearest fades where players go get the free probes
+		std::vector<probe_mix> add_mixes(const gfxworld::world_build& build, const probe_lookup& lookup, probe_groups& groups) // the clearest fades where players go get the free probes
 		{
 			constexpr auto cell_size = 512.0f;
 			struct member
@@ -811,18 +824,14 @@ namespace zonetool::t7::converter::h1::world_light
 			}
 
 			const contrast_meter contrasts(build.source.gfx_world, lookup);
-			const auto boxes = scene.get_detailed_boxes();
-			std::vector<std::pair<float, fade*>> order; // by the squared steps that a cube takes away: 1, 2 / 4, 3 / 9
+			const gfxworld::play_area area(build.source.navmesh);
+			std::vector<std::pair<float, fade*>> order; // by the length on the screen and the contrast, squared steps 1, 2 / 4, 3 / 9
 			for (auto& value : fades | std::views::values)
 			{
 				const auto center = value.center * (1.0f / value.area);
-				const auto is_near = boxes.empty() || std::ranges::any_of(boxes, [&](const auto& bounds)
-				{
-					return center.x >= bounds.mins.x && center.y >= bounds.mins.y && center.z >= bounds.mins.z
-						&& center.x <= bounds.maxs.x && center.y <= bounds.maxs.y && center.z <= bounds.maxs.z;
-				});
-				const auto contrast = contrasts.measure(value.first, value.second);
-				const auto rank = value.edge * contrast * contrast * (is_near ? 1.0f : 0.01f);
+				constexpr auto eye_height = 60.0f, least_distance = 64.0f;
+				const auto distance = std::max(area.nearest({center.x, center.y, center.z - eye_height}), least_distance);
+				const auto rank = value.edge * contrasts.measure(value.first, value.second) / distance;
 				order.emplace_back(rank / 2.0f, &value);
 				order.emplace_back(rank / 6.0f, &value);
 			}
@@ -878,7 +887,7 @@ namespace zonetool::t7::converter::h1::world_light
 			return mixes;
 		}
 
-		std::vector<probe_mix> select_surface_probes(gfxworld::world_build& build, const light_scene& scene, const probe_lookup& lookup) // BO3 picks a probe per pixel, H1 per surface
+		std::vector<probe_mix> select_surface_probes(gfxworld::world_build& build, const probe_lookup& lookup) // BO3 picks a probe per pixel, H1 per surface
 		{
 			const auto surface_count = build.surfaces.size();
 			probe_groups groups(surface_count);
@@ -890,7 +899,7 @@ namespace zonetool::t7::converter::h1::world_light
 				}
 			});
 
-			auto mixes = add_mixes(build, scene, lookup, groups);
+			auto mixes = add_mixes(build, lookup, groups);
 			for (auto i = 0u; i < surface_count; i++)
 			{
 				if (groups[i].empty())
@@ -1132,7 +1141,7 @@ namespace zonetool::t7::converter::h1::world_light
 	void reflection_probes::build(gfxworld::world_build& build, const light_scene& scene, const probe_lookup& lookup)
 	{
 		const auto& probes = lookup.probes();
-		const auto mixes = select_surface_probes(build, scene, lookup);
+		const auto mixes = select_surface_probes(build, lookup);
 		const auto count = probes.size() + mixes.size();
 		auto& draw = build.world->draw;
 		draw.reflectionProbeCount = static_cast<unsigned int>(count);
