@@ -104,7 +104,7 @@ namespace zonetool::t7::converter::h1::effects
 			return peak;
 		}
 
-		screen_fit fit_screen(const NewLensflareElement& layer, const float peak)
+		screen_fit fit_screen(const NewLensflareElement& layer, const float position, const float peak)
 		{
 			screen_fit result;
 			screen_quarter light{};
@@ -113,7 +113,7 @@ namespace zonetool::t7::converter::h1::effects
 			{
 				for (auto x = 0; x <= screen_steps; x++)
 				{
-					const auto distance = std::hypot(static_cast<float>(x), static_cast<float>(y)) / screen_steps;
+					const auto distance = std::hypot(static_cast<float>(x), static_cast<float>(y)) / screen_steps / std::max(std::abs(position), 0.05f); // of the light
 					const auto size = evaluate_gradient(layer.scaleGradient, distance);
 					light[y][x] = iw7::map::flare_fade(std::max(0.0f, evaluate_gradient(layer.colorGradient, distance)) / peak);
 					weight += light[y][x];
@@ -178,11 +178,11 @@ namespace zonetool::t7::converter::h1::effects
 			}
 		}
 
-		target::FxFlareDef* make_flare(const FxElemDef* elem, const NewLensflareDef* source, const NewLensflareElement& layer, const screen_fit& screen,
+		target::FxFlareDef* make_flare(const FxElemDef* elem, const NewLensflareDef* source, const NewLensflareElement& layer, const float position, const screen_fit& screen,
 			utils::memory::allocator& allocator)
 		{
 			const auto flare = allocator.allocate<target::FxFlareDef>();
-			flare->position = 1.0f;
+			flare->position = position;
 			if (layer.scaleType == LENSFLARE_SCREEN_SCALE) // grows with the depth (0x1402D5F0F)
 			{
 				flare->depthScaleRange = {0.0f, 1.0f};
@@ -209,7 +209,22 @@ namespace zonetool::t7::converter::h1::effects
 			return flare;
 		}
 
-		void set_samples(const FxElemDef* elem, const NewLensflareElement& layer, const float peak, target::FxElemDef& result,
+		std::vector<NewLensflareQuad> get_quads(const NewLensflareElement& layer)
+		{
+			const auto* quads = reinterpret_cast<const NewLensflareQuad*>(layer.buffer.data);
+			if (quads && layer.buffer.stride == sizeof(NewLensflareQuad) && layer.buffer.count >= layer.count)
+			{
+				return {quads, quads + layer.count};
+			}
+
+			NewLensflareQuad quad{};
+			quad.size[0] = layer.scaleX;
+			quad.size[1] = layer.scaleY;
+			std::ranges::transform(layer.color, quad.color, [&](const float value) { return value * layer.intensity; });
+			return {quad};
+		}
+
+		void set_samples(const FxElemDef* elem, const NewLensflareElement& layer, const NewLensflareQuad& quad, const float peak, target::FxElemDef& result,
 			utils::memory::allocator& allocator)
 		{
 			constexpr auto world_half_size = 25.0f;
@@ -222,15 +237,15 @@ namespace zonetool::t7::converter::h1::effects
 				auto& sample = result.visSamples[i];
 				for (auto channel = 0; channel < 3; channel++)
 				{
-					const auto light = iw7::map::flare_light(std::max(0.0f, layer.color[channel]) * layer.colorIntensity * peak);
+					const auto light = iw7::map::flare_light(std::max(0.0f, quad.color[channel]) * layer.colorIntensity * peak);
 					sample.base.color[channel] = sample.amplitude.color[channel] = 1.0f;
 					sample.base.emissiveScale[channel] = sample.amplitude.emissiveScale[channel] = light;
 				}
 
 				sample.base.color[3] = iw7::map::flare_fade(std::clamp(source.base.intensity, 0.0f, 1.0f));
 				sample.amplitude.color[3] = iw7::map::flare_fade(std::clamp(source.base.intensity + source.amplitude.intensity, 0.0f, 1.0f));
-				sample.base.size[0] = layer.scaleX * half_size;
-				sample.base.size[1] = layer.scaleY * half_size;
+				sample.base.size[0] = quad.size[0] * half_size;
+				sample.base.size[1] = quad.size[1] * half_size;
 			}
 		}
 
@@ -262,13 +277,6 @@ namespace zonetool::t7::converter::h1::effects
 				return false;
 			}
 
-			if (layer.count != 1)
-			{
-				ZONETOOL_WARNING("effect \"%s\": lens flare layer %u of element %d is repeated, it is not converted", context.effect->name,
-					index, context.index);
-				return false;
-			}
-
 			return true;
 		}
 	}
@@ -293,23 +301,27 @@ namespace zonetool::t7::converter::h1::effects
 				continue;
 			}
 
-			auto converted = base;
-			const auto peak = gradient_peak(layer.colorGradient);
-			converted.elemType = target::FX_ELEM_TYPE_FLARE;
-			converted.visualCount = 1;
-			converted.visuals.instance.material = name_reference<target::Material>(name, context.allocator);
-			converted.collBounds = {};
-			converted.flags = static_cast<target::FxElemDefFlags>((converted.flags & ~target::FX_ELEM_USE_COLLISION) | target::FX_ELEM_NONUNIFORM_SCALE);
-			converted.flags2 |= target::FX_ELEM2_USE_EMISSIVE_DRAW;
-			if (elem->extraFlags & FX_ELEM_LENSFLARE_OCCLUDED_BY_GEOMETRY)
+			for (const auto& quad : get_quads(layer))
 			{
-				converted.flags = static_cast<target::FxElemDefFlags>(converted.flags | target::FX_ELEM_USE_OCCLUSION_QUERY);
-			}
+				const auto position = 1.0f - quad.position[0]; // BO3 counts from the light to the middle of the screen, H1 from the middle (1.4 0x1402D5D9C)
+				auto converted = base;
+				const auto peak = gradient_peak(layer.colorGradient);
+				converted.elemType = target::FX_ELEM_TYPE_FLARE;
+				converted.visualCount = 1;
+				converted.visuals.instance.material = name_reference<target::Material>(name, context.allocator);
+				converted.collBounds = {};
+				converted.flags = static_cast<target::FxElemDefFlags>((converted.flags & ~target::FX_ELEM_USE_COLLISION) | target::FX_ELEM_NONUNIFORM_SCALE);
+				converted.flags2 |= target::FX_ELEM2_USE_EMISSIVE_DRAW;
+				if (elem->extraFlags & FX_ELEM_LENSFLARE_OCCLUDED_BY_GEOMETRY)
+				{
+					converted.flags = static_cast<target::FxElemDefFlags>(converted.flags | target::FX_ELEM_USE_OCCLUSION_QUERY);
+				}
 
-			set_samples(elem, layer, peak, converted, context.allocator);
-			set_distance_fade(layer, converted);
-			converted.extended.flareDef = make_flare(elem, source, layer, fit_screen(layer, peak), context.allocator);
-			result.push_back(converted);
+				set_samples(elem, layer, quad, peak, converted, context.allocator);
+				set_distance_fade(layer, converted);
+				converted.extended.flareDef = make_flare(elem, source, layer, position, fit_screen(layer, position, peak), context.allocator);
+				result.push_back(converted);
+			}
 		}
 
 		return result;
