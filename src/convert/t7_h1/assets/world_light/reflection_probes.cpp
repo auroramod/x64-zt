@@ -129,6 +129,11 @@ namespace zonetool::t7::converter::h1::world_light
 
 		float get_box_reach(const GfxConfig_Probe& config, const vector3& direction) // 1 / distance from the probe to its box (546f6b1eda)
 		{
+			if (std::ranges::all_of(config.wldClipPlanes, [](const auto& plane) { return length(to_vector(plane)) == 0.0f; }))
+			{
+				return -1.0f; // no box
+			}
+
 			auto reach = 0.0f;
 			for (const auto& plane : config.wldClipPlanes)
 			{
