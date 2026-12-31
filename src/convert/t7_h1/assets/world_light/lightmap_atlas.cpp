@@ -462,7 +462,7 @@ namespace zonetool::t7::converter::h1::world_light
 			const std::array size{chart.maxs[0] - chart.mins[0], chart.maxs[1] - chart.mins[1]};
 			const auto extent = std::max(size[0], size[1]);
 			const auto texel_size = chart.probe_spacing < 65536.0f ? chart.probe_spacing * 0.25f * scale : extent;
-			chart.texel_size = std::max({texel_size, 4.0f * scale, extent / static_cast<float>(width / 2 - 1 - 2 * margin)});
+			chart.texel_size = std::max({texel_size, 4.0f * scale, extent / static_cast<float>(width / 2 - 2 - 2 * margin)});
 			chart.width = static_cast<unsigned int>(std::ceil(size[0] / chart.texel_size)) + 1 + 2 * margin;
 			chart.height = static_cast<unsigned int>(std::ceil(size[1] / chart.texel_size)) + 1 + 2 * margin;
 			if (extent < chart.texel_size)
