@@ -9,7 +9,6 @@ namespace zonetool::t7::converter::h1::world_light
 	{
 		constexpr auto margin = 1u;
 		constexpr auto unassigned = std::numeric_limits<unsigned int>::max();
-		constexpr auto no_probes = 65536.0f;
 
 		std::uint64_t get_edge(const unsigned int a, const unsigned int b)
 		{
@@ -62,23 +61,6 @@ namespace zonetool::t7::converter::h1::world_light
 		{
 			return a.maxs[0] > b.mins[0] && b.maxs[0] > a.mins[0] && a.maxs[1] > b.mins[1] && b.maxs[1] > a.mins[1]
 				&& !has_separating_edge(a, b) && !has_separating_edge(b, a);
-		}
-
-		float find_probe_spacing(const light_scene& scene, const std::array<vector3, 3>& corners) // the middle of an ocean can lie outside the map
-		{
-			const auto spacing = scene.get_probe_spacing((corners[0] + corners[1] + corners[2]) * (1.0f / 3.0f));
-			const std::array edges{length(corners[1] - corners[0]), length(corners[2] - corners[1]), length(corners[0] - corners[2])};
-			const auto longest = static_cast<unsigned int>(std::ranges::max_element(edges) - edges.begin());
-			if (spacing < no_probes || edges[longest] < 1024.0f)
-			{
-				return spacing;
-			}
-
-			const auto& a = corners[longest];
-			const auto& b = corners[(longest + 1) % 3];
-			const auto& c = corners[(longest + 2) % 3];
-			const auto middle = (a + b) * 0.5f;
-			return std::min(find_probe_spacing(scene, {a, middle, c}), find_probe_spacing(scene, {middle, b, c}));
 		}
 
 		void set_projection(lightmap_chart& chart, const vector3& normal)
@@ -433,7 +415,8 @@ namespace zonetool::t7::converter::h1::world_light
 					chart.maxs[axis] = std::max(chart.maxs[axis], flat.maxs[axis]);
 				}
 
-				chart.probe_spacing = std::min(chart.probe_spacing, find_probe_spacing(scene, this->triangles_[triangle].corners));
+				const auto& corners = this->triangles_[triangle].corners;
+				chart.probe_spacing = std::min(chart.probe_spacing, scene.get_probe_spacing((corners[0] + corners[1] + corners[2]) * (1.0f / 3.0f)));
 			}
 		});
 	}
@@ -445,7 +428,7 @@ namespace zonetool::t7::converter::h1::world_light
 		{
 			const std::array size{chart.maxs[0] - chart.mins[0], chart.maxs[1] - chart.mins[1]};
 			const auto extent = std::max(size[0], size[1]);
-			const auto texel_size = chart.probe_spacing < no_probes ? chart.probe_spacing * 0.25f * scale : extent;
+			const auto texel_size = chart.probe_spacing < 65536.0f ? chart.probe_spacing * 0.25f * scale : extent;
 			chart.texel_size = std::max({texel_size, 4.0f * scale, extent / 1024.0f});
 			chart.width = static_cast<unsigned int>(std::ceil(size[0] / chart.texel_size)) + 1 + 2 * margin;
 			chart.height = static_cast<unsigned int>(std::ceil(size[1] / chart.texel_size)) + 1 + 2 * margin;
