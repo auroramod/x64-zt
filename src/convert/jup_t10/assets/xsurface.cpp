@@ -3,7 +3,7 @@
 #include "../include.hpp"
 #include "xsurface.hpp"
 
-#include <formats/xpak.hpp>
+#include <formats/archives/xpak.hpp>
 #include <jup/xpak.hpp>
 #include <utils/io.hpp>
 
@@ -216,7 +216,7 @@ namespace zonetool::jup::converter::t10::xsurface
 
 		unsigned short convert_flags(const unsigned short flags)
 		{
-			auto result = static_cast<unsigned short>(flags & ~SURF_FLAG_MAYHEM_SELFVIS);
+			auto result = static_cast<unsigned short>(flags & ~(SURF_FLAG_MAYHEM_SELFVIS | SURF_FLAG_SUBDIV));
 			if (flags & SURF_FLAG_MAYHEM_SELFVIS)
 			{
 				result |= target::SURF_FLAG_UNKNOWN400;
@@ -285,10 +285,15 @@ namespace zonetool::jup::converter::t10::xsurface
 		bool convert_surface(const std::string& name, const XSurface& surface, std::string& data, target::XSurface* result,
 			utils::memory::allocator& allocator)
 		{
-			if (surface.subdivLevelCount || surface.unknownC8)
+			if (surface.unknownC8 || surface.vertCount > std::numeric_limits<unsigned short>::max())
 			{
-				ZONETOOL_ERROR("xmodelsurfs \"%s\": subdivision and unknownC8 surfaces have no T10 conversion", name.data());
+				ZONETOOL_ERROR("xmodelsurfs \"%s\": unknownC8 surfaces and surfaces with %u vertices have no T10 conversion", name.data(), surface.vertCount);
 				return false;
+			}
+
+			if (surface.subdivLevelCount)
+			{
+				ZONETOOL_WARNING("xmodelsurfs \"%s\": subdivision data is not converted, the surface uses its base triangles", name.data());
 			}
 
 			const auto clusters = data_at<XSurfaceTriCluster>(data, surface.sharedTriClusterDataOffset, surface.triClusterCount);

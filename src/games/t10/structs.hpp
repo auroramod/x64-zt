@@ -410,6 +410,10 @@ namespace zonetool::t10
 
 	enum ScriptBundleValueType : std::uint8_t
 	{
+		SCRIPT_BUNDLE_VALUE_INT_1 = 1,
+		SCRIPT_BUNDLE_VALUE_INT_2 = 2,
+		SCRIPT_BUNDLE_VALUE_FLOAT = 3,
+		SCRIPT_BUNDLE_VALUE_LOCALIZED = 4,
 		SCRIPT_BUNDLE_VALUE_STRING = 5,
 		SCRIPT_BUNDLE_VALUE_OBJECT = 6,
 		SCRIPT_BUNDLE_VALUE_ARRAY = 7,
@@ -698,7 +702,7 @@ namespace zonetool::t10
 	enum KeyValuePairKey : unsigned int
 	{
 		KVP_XPAK_READ = 0xADDD53F,
-		KVP_XPAK_SHARED_READ = 0xEFE024B9,
+		KVP_XPAK_SHARED_READ = 0xEFE0FFB9,
 	};
 
 	struct KeyValuePair
@@ -1197,6 +1201,8 @@ namespace zonetool::t10
 	enum MapEntsEntityKey : std::uint64_t
 	{
 		MAPENTS_ENTITY_KEY_CLASSNAME = 0x85D9EDA284F364CD,
+		MAPENTS_ENTITY_KEY_VOLUME_MINS = 0x442EDCBE425AA54C,
+		MAPENTS_ENTITY_KEY_VOLUME_MAXS = 0x440BEABE42347C5E,
 	};
 
 	struct MapEntsEntityTable
@@ -1222,7 +1228,7 @@ namespace zonetool::t10
 		vec3_t halfSize;
 		MapEntsGuid guid;
 		unsigned int navObstacleIdx;
-		unsigned int unknown7C;
+		unsigned int subModelIndex;
 	}; assert_sizeof(ScriptBrushModelDef, 0x80);
 
 	struct RagdollAsset
@@ -1484,10 +1490,75 @@ namespace zonetool::t10
 	struct XAnimTypedNotify
 	{
 		scr_string_t name;
-		char unknown4[0xB];
+		float time;
+		char unknown8[0x7];
 		unsigned char paramCount;
 		XAnimTypedNotifyParam* params;
 	}; assert_sizeof(XAnimTypedNotify, 0x18);
+
+	struct XAnimStreamNotify
+	{
+		unsigned short nameIndex;
+		unsigned short firstParam;
+		float time;
+		unsigned int unknown8;
+		unsigned short unknownC;
+		unsigned char flags;
+		unsigned char paramCount;
+	}; assert_sizeof(XAnimStreamNotify, 0x10);
+
+	enum XAnimStreamNotifyFlags : unsigned char
+	{
+		XANIM_STREAM_NOTIFY_CUSTOM_PARAMS = 0x4,
+		XANIM_STREAM_NOTIFY_DEFAULT = 0x40,
+	};
+
+	enum XAnimStreamNotifyParamType : unsigned int
+	{
+		XANIM_STREAM_NOTIFY_PARAM_STRING = 1,
+		XANIM_STREAM_NOTIFY_PARAM_FLOAT = 2,
+		XANIM_STREAM_NOTIFY_PARAM_INT = 4,
+		XANIM_STREAM_NOTIFY_PARAM_BONE = 5,
+	};
+
+	struct XAnimStreamNotifyParam
+	{
+		XAnimStreamNotifyParamType type;
+		unsigned int unknown4;
+		union
+		{
+			unsigned __int64 value;
+			float number;
+		};
+	}; assert_sizeof(XAnimStreamNotifyParam, 0x10);
+
+	enum XAnimStreamOffset
+	{
+		XANIM_STREAM_DATA_BYTE = 0,
+		XANIM_STREAM_DATA_SHORT = 1,
+		XANIM_STREAM_DATA_INT = 2,
+		XANIM_STREAM_RANDOM_DATA_SHORT = 3,
+		XANIM_STREAM_RANDOM_DATA_BYTE = 7,
+		XANIM_STREAM_BONE_NAMES = 13,
+		XANIM_STREAM_INDICES = 15,
+		XANIM_STREAM_NOTIFY = 16,
+		XANIM_STREAM_NOTIFY_PARAMS = 20,
+		XANIM_STREAM_NOTIFY_COUNTS = 22,
+		XANIM_STREAM_DELTA_PART = 24,
+		XANIM_STREAM_DELTA_TRANS = 25,
+		XANIM_STREAM_DELTA_TRANS_BYTE_FRAMES = 26,
+		XANIM_STREAM_DELTA_TRANS_SHORT_FRAMES = 27,
+		XANIM_STREAM_DELTA_QUAT = 28,
+		XANIM_STREAM_DELTA_QUAT2 = 29,
+		XANIM_STREAM_DELTA_QUAT_FRAMES = 30,
+		XANIM_STREAM_DELTA_QUAT2_FRAMES = 31,
+		XANIM_STREAM_UNKNOWN30 = 32,
+		XANIM_STREAM_UNKNOWN30_UNKNOWN0 = 33,
+		XANIM_STREAM_UNKNOWN30_UNKNOWN8 = 34,
+		XANIM_STREAM_UNKNOWN30_UNKNOWN10 = 35,
+		XANIM_STREAM_BLEND_SHAPE_NAMES = 37,
+		XANIM_STREAM_BLEND_SHAPE_WEIGHTS = 38,
+	};
 
 	struct XAnimStreamHeader
 	{
@@ -1498,20 +1569,41 @@ namespace zonetool::t10
 	struct XAnimParts
 	{
 		XHash name;
-		char unknown8[0x24];
-		unsigned char unknown2C;
+		unsigned int randomDataShortCount;
+		unsigned int randomDataByteCount;
+		unsigned int indexCount;
+		float framerate;
+		float frequency;
+		unsigned int dataByteCount;
+		unsigned short dataShortCount;
+		unsigned short dataIntCount;
+		unsigned short randomDataIntCount;
+		unsigned short numframes;
+		char unknown28[0x4];
+		unsigned char flags;
 		unsigned short boneCounts[10];
-		unsigned char unknown42[2];
-		char unknown44[0xC];
+		unsigned char streamNotifyCount;
+		unsigned char assetType;
+		unsigned char ikType;
+		char unknown45;
+		unsigned char fingerPoseType;
+		char unknown47;
+		unsigned short blendShapeWeightCount;
+		char unknown4A[0x6];
 		scr_string_t* names;
 		unsigned short nameCount;
 		unsigned char streamCount;
-		char unknown5B[0x9];
+		char unknown5B;
+		unsigned short unknown5C;
+		char unknown5E[0x2];
+		unsigned int streamSize;
 		unsigned char notifyCount;
 		char unknown65[0x3];
 		XAnimNotify* notify;
 		XAnimStream* streams;
 	}; assert_sizeof(XAnimParts, 0x78);
+	assert_offsetof(XAnimParts, numframes, 0x26);
+	assert_offsetof(XAnimParts, streamNotifyCount, 0x42);
 	assert_offsetof(XAnimParts, notifyCount, 0x64);
 
 	struct ID3D12Resource;
@@ -1821,7 +1913,7 @@ namespace zonetool::t10
 
 	struct XSurfaceUnknownC8
 	{
-		unsigned char* unknown0;
+		unsigned short* unknown0;
 		std::uint64_t unknown8;
 		unsigned short unknown0Size;
 		char unknown12[0xE];
@@ -2547,10 +2639,23 @@ namespace zonetool::t10
 		};
 	}
 
+#pragma pack(push, 4)
 	struct tacpoint_t
 	{
-		char unknown0[0x34];
+		vec3_t m_Pos;
+		short m_VerticalClearance;
+		unsigned short m_GraphIdx;
+		unsigned char m_Type;
+		unsigned char m_ZoneIdx;
+		unsigned char m_Flags;
+		char unknown13[0x9];
+		bfx::AreaHandle m_hArea;
+		int m_SearchNext;
+		int m_SearchPrev;
 	}; assert_sizeof(tacpoint_t, 0x34);
+#pragma pack(pop)
+	assert_offsetof(tacpoint_t, m_hArea, 0x1C);
+	assert_offsetof(tacpoint_t, m_SearchNext, 0x2C);
 
 	struct TacVisGraphRowChunk
 	{
@@ -2601,7 +2706,10 @@ namespace zonetool::t10
 
 	struct tacpoint_search_node_t
 	{
-		char unknown0[0x20];
+		vec3_t m_MidPoint;
+		vec3_t m_HalfSize;
+		int m_PointListRoot;
+		int m_FirstChildIndex;
 	}; assert_sizeof(tacpoint_search_node_t, 0x20);
 
 	struct TacExposure
@@ -2633,7 +2741,10 @@ namespace zonetool::t10
 		tacpoint_search_node_t* m_SearchNodes;
 		unsigned int m_NumSearchNodes;
 		scr_string_t name;
-		char unknown30[0xC];
+		unsigned int unknown30;
+		int entNum;
+		bool disabled;
+		char unknown39[3];
 		unsigned int unknown40Size;
 		char* unknown40;
 		unsigned int m_NumExposureLists;
@@ -2642,6 +2753,7 @@ namespace zonetool::t10
 		char unknown58[8];
 	}; assert_sizeof(TacticalGraph, 0x60);
 	assert_offsetof(TacticalGraph, name, 0x2C);
+	assert_offsetof(TacticalGraph, entNum, 0x34);
 	assert_offsetof(TacticalGraph, m_ExposureLists, 0x50);
 
 	struct TacticalGraphData
@@ -2781,6 +2893,7 @@ namespace zonetool::t10
 	{
 		GFX_LIGHT_GRID_TYPE_NONE = 0x0,
 		GFX_LIGHT_GRID_TYPE_GPU = 0x1,
+		GFX_LIGHT_GRID_TYPE_GPU_CHUNKS = 0x2,
 	};
 
 	enum GfxLightmapType : std::uint32_t
@@ -3101,7 +3214,10 @@ namespace zonetool::t10
 	struct DataBlobPage
 	{
 		unsigned int size;
-		char unknown4[7];
+		unsigned short width;
+		unsigned short height;
+		unsigned short depth;
+		unsigned char levelCount;
 		unsigned char format;
 		unsigned int offset;
 	}; assert_sizeof(DataBlobPage, 0x10);
@@ -3280,6 +3396,27 @@ namespace zonetool::t10
 		unsigned short flags;
 	}; assert_sizeof(GfxLightGridAtlasTransform, 0x20);
 
+	struct GfxLightGridTopLevelNode
+	{
+		int minLayer;
+		int maxLayer;
+		unsigned int firstRoot;
+		unsigned int unknownC;
+	}; assert_sizeof(GfxLightGridTopLevelNode, 0x10);
+
+	struct GfxLightGridInternalNode
+	{
+		unsigned int childMask[2];
+		unsigned int firstChild[2];
+	}; assert_sizeof(GfxLightGridInternalNode, 0x10);
+
+	struct GfxLightGridProbe
+	{
+		unsigned int l0; // R11G11B10F
+		unsigned char shRatios[3][8];
+		unsigned int network;
+	}; assert_sizeof(GfxLightGridProbe, 0x20);
+
 	struct GfxLightGridChunk
 	{
 		DataBlob blob;
@@ -3294,14 +3431,15 @@ namespace zonetool::t10
 		unsigned int leafCount;
 		unsigned int probeCount;
 		unsigned int brickCount;
-		char unknown70[0x8];
+		unsigned int unknown70[2];
 		GfxTransientProbeData* probeData;
 	}; assert_sizeof(GfxLightGridChunk, 0x80);
 	assert_offsetof(GfxLightGridChunk, probeData, 0x78);
 
 	struct GfxLightGridChunkList
 	{
-		char unknown0[0x80];
+		char unknown0[0x10];
+		vec4_t boundingSlabs[7];
 		unsigned int chunkCount;
 		char unknown84[4];
 		GfxLightGridChunk** chunks;
@@ -3656,42 +3794,70 @@ namespace zonetool::t10
 		std::uint64_t* unknown10;
 	}; assert_sizeof(StringTable, 0x28);
 
-	struct KeybindEntry
-	{
-		const char* name;
-		char unknown8[0x40];
-	}; assert_sizeof(KeybindEntry, 0x48);
 
-	struct KeybindCommand
+
+	struct KeybindsUnknown10
 	{
-		const char* name;
-		const char* unknown8;
-		const char* unknown10;
-		char unknown18[0x68];
-	}; assert_sizeof(KeybindCommand, 0x80);
+		const char* unknown0;
+		char unknown8[0x70];
+	}; assert_sizeof(KeybindsUnknown10, 0x78);
+
+	struct KeybindsUnknown20
+	{
+		const char* unknown0;
+		char unknown8[0x10];
+		const char* unknown18;
+		char unknown20[0x98];
+	}; assert_sizeof(KeybindsUnknown20, 0xB8);
 
 	struct Keybinds
 	{
 		XHash name;
-		std::uint64_t entryCount;
-		KeybindEntry* entries;
-		std::uint64_t commandCount;
-		KeybindCommand* commands;
-		std::uint64_t unknown28Count;
-		unsigned char* unknown30;
-		std::uint64_t unknown38;
-		const char* unknown40[8];
-		char unknown80[0x3978];
-	}; assert_sizeof(Keybinds, 0x39F8);
+		unsigned long long unknown8;
+		KeybindsUnknown10* unknown10;
+		unsigned long long unknown18;
+		KeybindsUnknown20* unknown20;
+		unsigned long long unknown28;
+		unsigned short* unknown30;
+		char unknown38[0x8];
+		const char* unknown40;
+		const char* unknown48;
+		const char* unknown50;
+		const char* unknown58;
+		const char* unknown60;
+		const char* unknown68;
+		const char* unknown70;
+		const char* unknown78;
+		char unknown80[0x6270];
+	}; assert_sizeof(Keybinds, 0x62F0);
+
+	enum HwConfigKind : std::uint32_t
+	{
+		HW_CONFIG_KIND_BASE = 0,
+		HW_CONFIG_KIND_MAP = 4,
+		HW_CONFIG_KIND_TRIGGER = 5,
+	};
+
+	enum HwConfigDvarType : std::uint32_t
+	{
+		HW_CONFIG_DVAR_BOOL = 0,
+		HW_CONFIG_DVAR_INT = 1,
+		HW_CONFIG_DVAR_UNKNOWN2 = 2,
+		HW_CONFIG_DVAR_FLOAT = 3,
+		HW_CONFIG_DVAR_STRING = 4,
+		HW_CONFIG_DVAR_VEC2 = 5,
+		HW_CONFIG_DVAR_VEC3 = 6,
+		HW_CONFIG_DVAR_VEC4 = 7,
+	};
 
 	struct HwConfigValueString
 	{
-		char unknown0[0x8];
-		const char* unknown8;
+		std::uint64_t dvar;
+		const char* value;
 		const char* unknown10;
 		const char* unknown18;
-		char unknown20[4];
-		bool hasUnknown8;
+		HwConfigDvarType dvarType;
+		bool hasValue;
 		bool hasUnknown10;
 		bool hasUnknown18;
 		char unknown27;
@@ -3743,8 +3909,9 @@ namespace zonetool::t10
 
 	struct HwConfigNodeString
 	{
-		char unknown0[0x8];
-		const char* unknown8;
+		unsigned int property;
+		unsigned int comparison;
+		const char* value;
 		const char* unknown10;
 		char unknown18[0x8];
 	}; assert_sizeof(HwConfigNodeString, 0x20);
@@ -3754,11 +3921,12 @@ namespace zonetool::t10
 		HwConfigVarData* data;
 		HwConfigNodeString* strings;
 		HwConfigNode* children;
-		char unknown18[4];
+		unsigned int unknown18;
 		unsigned int dataCount;
 		unsigned int stringCount;
 		unsigned int childCount;
-		char unknown28[8];
+		unsigned int unknown28;
+		unsigned int unknown2C;
 	}; assert_sizeof(HwConfigNode, 0x30);
 
 	struct HwConfig
@@ -3766,7 +3934,8 @@ namespace zonetool::t10
 		XHash name;
 		HwConfigGroup* groups;
 		HwConfigNode* nodes;
-		std::uint64_t unknown18;
+		HwConfigKind kind;
+		unsigned int gameModes;
 		unsigned int groupCount;
 		unsigned int nodeCount;
 	}; assert_sizeof(HwConfig, 0x28);
@@ -3789,14 +3958,17 @@ namespace zonetool::t10
 	struct HwConfigVarGroup
 	{
 		XHash name;
-		unsigned int valueCount;
+		HwConfigNode* nodes;
 		HwConfigValue* values;
-	}; assert_sizeof(HwConfigVarGroup, 0x18);
+		unsigned int nodeCount;
+		unsigned int valueCount;
+	}; assert_sizeof(HwConfigVarGroup, 0x20);
 
 	struct HwConfigTieredGroup
 	{
 		XHash name;
 		std::uint64_t unknown8;
+		unsigned int unknown10;
 		unsigned int valueCount;
 		std::uint64_t* values;
 	}; assert_sizeof(HwConfigTieredGroup, 0x20);
@@ -3878,6 +4050,8 @@ namespace zonetool::t10
 		char unknown70[0x10];
 	}; assert_sizeof(Character, 0x80);
 
+	struct ParticleSystemDef;
+
 	struct GameProps
 	{
 		XHash name;
@@ -3886,8 +4060,8 @@ namespace zonetool::t10
 		char unknown18[0x8];
 		ParticleSystemDef* unknown20;
 		const char* unknown28;
-		char unknown30[0xF8];
-	}; assert_sizeof(GameProps, 0x128);
+		char unknown30[0x1F0];
+	}; assert_sizeof(GameProps, 0x220);
 
 	struct SightConfigEntry;
 
@@ -3952,8 +4126,32 @@ namespace zonetool::t10
 	{
 		XHash name;
 		GfxImage* images[3];
-		char unknown20[0xA0];
+		vec3_t mins;
+		vec3_t maxs;
+		vec3_t color;
+		float colorIntensity;
+		float density;
+		float unknown4C;
+		float unknown50;
+		float unknown54;
+		float unknown58;
+		float unknown5C;
+		float scrollSpeed;
+		vec2_t scrollDirection;
+		vec3_t noiseSize;
+		float phaseG;
+		vec3_t noiseDirection;
+		float noiseSpeed;
+		float unknown8C;
+		bool unknown90;
+		bool unknown91;
+		bool scroll;
+		bool noise;
+		char unknown94[0x2C];
 	}; assert_sizeof(VolumetricHeightmap, 0xC0);
+	assert_offsetof(VolumetricHeightmap, density, 0x48);
+	assert_offsetof(VolumetricHeightmap, noiseSize, 0x6C);
+	assert_offsetof(VolumetricHeightmap, unknown90, 0x90);
 
 	struct AIMarkupGeneratedTriangle
 	{
@@ -4143,11 +4341,14 @@ namespace zonetool::t10
 		char unknown68[0x2C8];
 	}; assert_sizeof(CameraDef, 0x330);
 
+	struct ParticleSystemDef;
+
 	struct HudOutlineDef
 	{
 		XHash name;
-		char unknown8[0x88];
-	}; assert_sizeof(HudOutlineDef, 0x90);
+		ParticleSystemDef* unknown8;
+		char unknown10[0xD0];
+	}; assert_sizeof(HudOutlineDef, 0xE0);
 
 	enum XAnimUpVectorType : std::int32_t
 	{
@@ -4494,22 +4695,22 @@ namespace zonetool::t10
 	struct BlendSpace2DDef
 	{
 		XHash name;
-		scr_string_t unknown8;
-		scr_string_t unknownC;
+		BlendSpace2DAnimEntry* animEntries;
+		unsigned int* triangleCoords;
+		scr_string_t unknown18;
+		scr_string_t unknown1C;
 		vec2_t rangeX;
 		vec2_t rangeY;
-		BlendSpace2DAnimEntry* animEntries;
 		unsigned int numAnimEntries;
-		unsigned int* triangleCoords;
 		unsigned int numTriangleCoords;
-		scr_string_t unknown3C;
-		char unknown40[0xC];
+		scr_string_t unknown38;
+		char unknown3C[0xC];
 		unsigned char flags;
-		char unknown4D[3];
+		char unknown49[7];
 		scr_string_t unknown50;
-		char unknown54[0xC];
-	}; assert_sizeof(BlendSpace2DDef, 0x60);
-	assert_offsetof(BlendSpace2DDef, flags, 0x4C);
+		char unknown54[4];
+	}; assert_sizeof(BlendSpace2DDef, 0x58);
+	assert_offsetof(BlendSpace2DDef, flags, 0x48);
 
 	enum weapAnimFiles_t
 	{
@@ -4639,9 +4840,35 @@ namespace zonetool::t10
 		DataBlob* unknown8;
 	}; assert_sizeof(VtmDataBlobPair, 0x10);
 
+	struct TerrainTileHeader
+	{
+		vec3_t center;
+		vec2_t halfSize;
+		unsigned int unknown14;
+		unsigned int resolution[2];
+		unsigned int tileResolution;
+		float heightOffset;
+		float heightScale;
+	}; assert_sizeof(TerrainTileHeader, 0x2C);
+
+	struct TerrainTileInfo
+	{
+		unsigned int unknown0;
+		unsigned char unknown4;
+		unsigned char levelCount;
+		unsigned short unknown6;
+		vec2_t size;
+	}; assert_sizeof(TerrainTileInfo, 0x10);
+
+	struct VtmDataHeader
+	{
+		TerrainTileHeader tiles;
+		unsigned int unknown2C;
+	}; assert_sizeof(VtmDataHeader, 0x30);
+
 	struct VtmDataTile
 	{
-		char unknown0[0x10];
+		TerrainTileInfo info;
 		unsigned int pairCount;
 		char unknown14[4];
 		VtmDataBlobPair* pairs;
@@ -4650,17 +4877,20 @@ namespace zonetool::t10
 	struct VtmData
 	{
 		XHash name;
-		char unknown8[0x30];
+		VtmDataHeader header;
 		unsigned int unknown38;
 		unsigned int tileCount;
 		VtmDataTile* tiles;
-		char unknown48[0x10];
-		unsigned int unknown60Count;
+		unsigned int cutoutTileResolution;
+		unsigned int unknown4C;
+		unsigned int cutoutTilesPerSide;
+		unsigned int cutoutTileCount;
+		unsigned int cutoutTileIndexCount;
 		char unknown5C[4];
-		unsigned short* unknown60;
-		unsigned int unknown70Count;
+		unsigned short* cutoutTileIndices;
+		unsigned int cutoutBitsCount;
 		char unknown6C[4];
-		unsigned int* unknown70;
+		unsigned int* cutoutBits;
 	}; assert_sizeof(VtmData, 0x78);
 
 	enum StreamKeyFlags : std::uint8_t
@@ -4936,7 +5166,7 @@ namespace zonetool::t10
 	{
 		XHash name;
 		char unknown8[0x8];
-		SndCurve curve;
+		KeyedCurve curve;
 	}; assert_sizeof(SndCurveAsset, 0x20);
 
 	struct SndModifierSet
@@ -5272,7 +5502,15 @@ namespace zonetool::t10
 		SndOcclusionSetting* occlusionSetting;
 		char unknown28[8];
 		SndModifier* modifier;
-		char unknown38[0xC6];
+		char unknown38[0xA0];
+		float priority;
+		float priorityMin;
+		float priorityMax;
+		float priorityThresholdMin;
+		float priorityThresholdMax;
+		char unknownEC[0xE];
+		unsigned short unknownFA;
+		char unknownFC[0x2];
 		unsigned short volModIndex : 7;
 		unsigned short unknownFE : 9;
 		unsigned char unknown100;
@@ -5305,9 +5543,17 @@ namespace zonetool::t10
 		char unknown20[0xC];
 		unsigned short count;
 		char unknown2E[0xB];
-		char unknown39[7];
+		unsigned char playFlags;
+		unsigned char flags;
+		char unknown3B[5];
 	}; assert_sizeof(SndAliasList, 0x40);
 	assert_offsetof(SndAliasList, count, 0x2C);
+	assert_offsetof(SndAliasList, flags, 0x3A);
+
+	enum SndAliasListFlags
+	{
+		SND_ALIAS_LIST_SERVER = 0x2,
+	};
 
 	struct SndBankEntry10
 	{
@@ -5465,19 +5711,19 @@ namespace zonetool::t10
 
 	struct VHMTile
 	{
-		char unknown0[0x10];
+		TerrainTileInfo info;
 		unsigned int blobCount;
 		char unknown14[4];
 		DataBlob** blobs;
 		DataBlob* unknown20;
-		unsigned short* unknown28;
-		unsigned short* unknown30;
+		unsigned short* minHeights;
+		unsigned short* maxHeights;
 	}; assert_sizeof(VHMTile, 0x38);
 
 	struct VHMData
 	{
 		XHash name;
-		char unknown8[0x2C];
+		TerrainTileHeader header;
 		unsigned int tileCount;
 		VHMTile* tiles;
 	}; assert_sizeof(VHMData, 0x40);
@@ -6174,10 +6420,20 @@ namespace zonetool::t10
 		GfxShaderLoadDefFlags flags;
 	}; assert_sizeof(GfxShaderLoadDef, 0x10);
 
+	struct GfxShaderProgramHeader
+	{
+		std::uint64_t unknown0;
+		std::uint64_t program; // -4: data follows
+		unsigned int programSize;
+		unsigned int unknown14;
+	}; assert_sizeof(GfxShaderProgramHeader, 0x18);
+
 	struct MaterialShaderProgram
 	{
 		void* shader;
-		char unknown8[0x10];
+		std::uint64_t unknown8;
+		unsigned int bytecodeSize;
+		unsigned int unknown14;
 		GfxShaderLoadDef loadDef;
 		char unknown28[0x20];
 	}; assert_sizeof(MaterialShaderProgram, 0x48);
@@ -6310,6 +6566,15 @@ namespace zonetool::t10
 		GFX_RASTERIZER_CULL_BACK = 0x1,
 		GFX_RASTERIZER_CULL_FRONT = 0x2,
 		GFX_RASTERIZER_CULL_MASK = 0x3,
+		GFX_RASTERIZER_OFFSET_DECAL = 0x10,
+		GFX_RASTERIZER_OFFSET_SHADOW = 0x20,
+		GFX_RASTERIZER_OFFSET_MASK = 0x30,
+	};
+
+	enum GfxBlendBits : std::uint64_t
+	{
+		GFX_BLEND_PREMULTIPLIED = 0x28050,
+		GFX_BLEND_NO_COLOR_WRITE = 0xFFFFFFFF00000000,
 	};
 
 	struct GfxStateBits
@@ -6381,10 +6646,24 @@ namespace zonetool::t10
 		XHash name;
 		std::uint64_t unknown8;
 		void* shader;
-		char unknown18[0x10];
+		std::uint64_t unknown18;
+		unsigned int bytecodeSize;
+		unsigned int unknown24;
 		GfxShaderLoadDef loadDef;
-		char unknown38[0x58];
+		char unknown38[0x38];
+		unsigned int programHash;
+		unsigned int unknown74;
+		std::uint64_t constantBufferMask;
+		std::uint64_t resourceMask;
+		std::uint64_t unorderedAccessMask;
 	}; assert_sizeof(MaterialShader, 0x90);
+	assert_offsetof(MaterialShader, programHash, 0x70);
+
+	enum MaterialShaderStage
+	{
+		MATERIAL_SHADER_VERTEX,
+		MATERIAL_SHADER_PIXEL,
+	};
 
 	struct MaterialTechnique
 	{
@@ -6399,10 +6678,12 @@ namespace zonetool::t10
 		unsigned char renderTargetFormatCount;
 		char unknown7E[2];
 		MaterialRenderTargetFormat* renderTargetFormats;
-		char unknown88[0x18];
+		char unknown88[8];
+		GfxStateBits stateBits;
 		MaterialShaderArgument* args;
 		char unknownA8[0x28];
 	}; assert_sizeof(MaterialTechnique, 0xD0);
+	assert_offsetof(MaterialTechnique, stateBits, 0x90);
 	assert_offsetof(MaterialTechnique, shaders, 0x48);
 	assert_offsetof(MaterialTechnique, renderTargetFormatCount, 0x7D);
 
@@ -6411,10 +6692,35 @@ namespace zonetool::t10
 		unsigned __int64 mask[7];
 	};
 
+	enum MaterialTechniqueSlot : std::uint32_t
+	{
+		TECHNIQUE_SLOT_LIT = 24,
+		TECHNIQUE_SLOT_LIT_1 = 25,
+		TECHNIQUE_SLOT_LIT_BLEND = 29,
+		TECHNIQUE_SLOT_LIT_2 = 165,
+		TECHNIQUE_SLOT_LIT_3 = 166,
+		TECHNIQUE_SLOT_LIT_4 = 306,
+		TECHNIQUE_SLOT_LIT_5 = 307,
+	};
+
 	enum MaterialTechniqueSetFlags : std::uint64_t
 	{
+		TECHSET_FLAG_UNKNOWN_0 = 0x1,
 		TECHSET_FLAG_WIND = 0x2,
 		TECHSET_FLAG_ALPHA_TEST = 0x20,
+		TECHSET_FLAG_UNKNOWN_13 = 0x2000,
+		TECHSET_FLAG_UNKNOWN_38 = 0x4000000000,
+		TECHSET_FLAG_UNKNOWN_46 = 0x400000000000,
+		TECHSET_FLAG_SKINNED = 0x1000000000000,
+	};
+
+	enum MaterialVertexType : std::uint64_t
+	{
+		MATERIAL_VERTEX_TYPE_2 = 2,
+		MATERIAL_VERTEX_TYPE_5 = 5,
+		MATERIAL_VERTEX_TYPE_9 = 9, // JUP 8
+		MATERIAL_VERTEX_TYPE_16 = 16, // JUP 10
+		MATERIAL_VERTEX_TYPE_17 = 17, // JUP 11
 	};
 
 	struct MaterialTechniqueSet
@@ -6422,7 +6728,7 @@ namespace zonetool::t10
 		XHash name;
 		std::uint64_t unknown8;
 		std::uint64_t unknown10;
-		std::uint64_t unknown18;
+		std::uint64_t vertexType;
 		TechniqueMask techniqueMask;
 		MaterialTechnique** maskedTechniques;
 	}; assert_sizeof(MaterialTechniqueSet, 0x60);
@@ -6622,22 +6928,33 @@ namespace zonetool::t10
 		MATERIAL_UNKNOWN10_VERTEX_BLEND = 0x2,
 		MATERIAL_UNKNOWN10_GPU_PARTICLE = 0x2000,
 		MATERIAL_UNKNOWN10_LIT = 0x4000,
+		MATERIAL_UNKNOWN10_SPLINE = 0x8000,
 		MATERIAL_UNKNOWN10_MODEL = 0x20000,
 		MATERIAL_UNKNOWN10_WORLD = 0x100000,
 		MATERIAL_UNKNOWN10_EFFECT = 0x200000,
 		MATERIAL_UNKNOWN10_DECAL_VOLUME = 0x800000,
 	};
 
+	enum MaterialSlot : std::uint8_t
+	{
+		MATERIAL_SLOT_LAYER_TEXTURE = 0x52,
+		MATERIAL_SLOT_LAYER_CONSTANT = 0x67,
+		MATERIAL_SLOT_LAYER_TYPE = MATERIAL_SLOT_LAYER_CONSTANT + 7,
+	};
+
+	enum MaterialLayerLimit : std::uint8_t
+	{
+		MATERIAL_LAYER_COUNT = 4,
+		MATERIAL_LAYER_CONSTANT_COUNT = 0x0A,
+		MATERIAL_LAYER_TEXTURE_COUNT = 0x0E,
+	};
+
 	struct MaterialBufferLayout
 	{
-		unsigned int unknown0;
-		unsigned int unknown4;
-		unsigned int unknown8[2];
-		unsigned int unknown10;
-		unsigned int unknown14;
-		unsigned int unknown18;
-		unsigned int unknown1C;
-		unsigned int unknown20;
+		unsigned int constantMask[4];
+		unsigned int textureMask[3];
+		unsigned int layerConstantMask;
+		unsigned int layerTextureMask;
 		unsigned int layerCount;
 		unsigned int bufferSize;
 		unsigned int unknown2C;
@@ -6868,8 +7185,27 @@ namespace zonetool::t10
 
 	enum StTerrainLayerFlags : std::uint32_t
 	{
+		ST_TERRAIN_LAYER_UNKNOWN1 = 0x1,
+		ST_TERRAIN_LAYER_IMAGE2 = 0x2,
+		ST_TERRAIN_LAYER_IMAGE3 = 0x8,
+		ST_TERRAIN_LAYER_IMAGE4 = 0x10,
+		ST_TERRAIN_LAYER_UNKNOWN40 = 0x40,
+		ST_TERRAIN_LAYER_UNKNOWN100 = 0x100,
 		ST_TERRAIN_LAYER_UNKNOWN200 = 0x200,
 	};
+
+	struct StTerrainLayerTransform
+	{
+		float stFromXYZ[8];
+		float himipInvSqRadius;
+		unsigned int layerIndex;
+	}; assert_sizeof(StTerrainLayerTransform, 0x28);
+
+	struct StTerrainLayerTextureTransform
+	{
+		unsigned int unknown0;
+		float transform[8];
+	}; assert_sizeof(StTerrainLayerTextureTransform, 0x24);
 
 	struct StTerrainLayerMaterial
 	{
@@ -6879,13 +7215,13 @@ namespace zonetool::t10
 			unsigned char* unknown8;
 			unsigned short* imageIndices;
 		};
-		char unknown10[0x28];
+		StTerrainLayerTransform unknown10;
 		unsigned char unknown38;
 		unsigned char unknown39[3];
-		char unknown3C[0x24];
+		StTerrainLayerTextureTransform unknown3C;
 		StTerrainLayerFlags flags;
 		vec2_t uvScale;
-		char unknown6C[0x1C];
+		float unknown6C[7];
 		char unknown88[0x48];
 		float unknownD0[4];
 		char unknownE0[0x120];
@@ -6906,12 +7242,15 @@ namespace zonetool::t10
 
 	struct StTerrainClutterLayer9
 	{
-		char unknown0[0x74];
+		char unknown0[0x68];
+		char unknown68[8];
+		unsigned int unknown70;
 	}; assert_sizeof(StTerrainClutterLayer9, 0x74);
 
 	struct StTerrainSurfaceClutterLayer
 	{
-		char unknown0[0x1C];
+		float unknown0[4];
+		vec3_t center;
 		unsigned int entryCount;
 		StTerrainClutterLayer9* entries;
 		char unknown28[8];
@@ -6919,13 +7258,39 @@ namespace zonetool::t10
 		unsigned int unknown58;
 		unsigned int unknown60Count;
 		unsigned short* unknown60;
-		char unknown68[8];
+		unsigned int unknown68;
+		unsigned int unknown6C;
 	}; assert_sizeof(StTerrainSurfaceClutterLayer, 0x70);
 
-	struct StTerrainSurfaceUnknown18
+	struct StTerrainMeshNode
 	{
-		char unknown0[0x20];
-	}; assert_sizeof(StTerrainSurfaceUnknown18, 0x20);
+		unsigned int id;
+		unsigned int triangleCount : 12;
+		unsigned int firstIndex : 19;
+		unsigned int isGrid : 1;
+		unsigned int cutoutTriangleCount : 12;
+		unsigned int firstVertex : 18;
+		unsigned int hasNoVertices : 1;
+		unsigned int hasIndices : 1;
+		vec2_t center;
+		vec2_t halfSize;
+		unsigned short vertexCount;
+		unsigned short unknown1E;
+	}; assert_sizeof(StTerrainMeshNode, 0x20);
+
+	struct StTerrainSurfaceInfo
+	{
+		unsigned int unknown0;
+		unsigned int levelCount;
+		vec2_t center;
+		Bounds bounds[2];
+		unsigned int layerCount;
+		unsigned int unknown44;
+		vec2_t origin;
+		unsigned int resolution[4];
+		float texelSize[4];
+		float halfWidth;
+	}; assert_sizeof(StTerrainSurfaceInfo, 0x74);
 
 	struct StTerrainSurfaceUnknown180Entry
 	{
@@ -6952,7 +7317,7 @@ namespace zonetool::t10
 		DataBlob* blobs1;
 		unsigned int blob0Count;
 		unsigned int blob1Count;
-		StTerrainSurfaceUnknown18* unknown18;
+		StTerrainMeshNode* unknown18;
 		std::uint64_t* unknown20;
 		unsigned int unknown18Count;
 		unsigned int unknown20Count;
@@ -6960,25 +7325,29 @@ namespace zonetool::t10
 		unsigned int* unknown38;
 		unsigned int unknown30Count;
 		unsigned int unknown38Count;
-		char unknown48[0xC];
+		unsigned int nodesPerBlob;
+		unsigned int highLODVariantCount;
+		unsigned int unknown50;
 		unsigned int highLODIndexCount;
-		char unknown58[8];
+		unsigned int unknown58;
+		unsigned int gridVertexCount;
 		unsigned short* highLODIndices;
-		char unknown68[0x74];
+		StTerrainSurfaceInfo unknown68;
 		unsigned int layerMaterialCount;
 		StTerrainLayerMaterial* layerMaterials;
 		unsigned int clutterMaterialCount;
 		char unknownEC[4];
 		StTerrainClutterMaterial* clutterMaterials;
 		char unknownF8[8];
-		char unknown100[0x4C];
+		char unknown100[0x48];
+		unsigned int layerSetLevelCount;
 		unsigned int unknown150Count;
 		unsigned short* unknown150;
-		char unknown158[4];
+		unsigned int heightLevelCount;
 		unsigned int unknown160Count;
 		unsigned short* unknown160;
 		unsigned short* unknown168;
-		char unknown170[4];
+		unsigned int unknown170;
 		unsigned int unknown178BitCount;
 		unsigned int* unknown178;
 		StTerrainSurfaceUnknown180 unknown180;
@@ -7058,16 +7427,31 @@ namespace zonetool::t10
 		char unknown0[0x1C];
 	}; assert_sizeof(StTerrainUnknown1C, 0x1C);
 
+	struct StTerrainHeader
+	{
+		unsigned int unknown0[2];
+		unsigned int resolution[4];
+		float texelSize[8];
+		float heightOffset;
+		float heightScale;
+		vec2_t size;
+		vec2_t negativeCenter;
+		vec2_t unknown50;
+		unsigned int unknown58;
+	}; assert_sizeof(StTerrainHeader, 0x5C);
+
 	struct StTerrain
 	{
 		XHash name;
-		char unknown8[8];
+		bool hasSurface;
+		char unknown9[7];
 		StTerrainSurface surface;
 		StTerrainMaterials materials;
 		unsigned int imageGroupCount;
 		char unknown1E4[4];
 		StTerrainImageGroup* imageGroups;
-		char unknown1F0[8];
+		unsigned int unknown1F0;
+		unsigned int unknown1F4;
 		unsigned short* unknown1F8;
 		unsigned int unknown1F8Count;
 		unsigned int unknown208Count;
@@ -7080,7 +7464,7 @@ namespace zonetool::t10
 		unsigned int unknown270Count;
 		char unknown26C[4];
 		StTerrainUnknownB0* unknown270;
-		char unknown278[0x5C];
+		StTerrainHeader unknown278;
 		float minHeight;
 		float maxHeight;
 		unsigned int unknown2E0Count;
@@ -7423,25 +7807,31 @@ namespace zonetool::t10
 	};
 
 	struct RagdollAsset;
-	struct PhysicsBoneGraphUnknown20
+
+	struct PhysicsBoneGraphUnknown8
 	{
-		unsigned int* unknown0;
-		unsigned short unknown0Count;
-		char unknownA[0xE];
-	}; assert_sizeof(PhysicsBoneGraphUnknown20, 0x18);
+		char unknown0[0x18];
+	}; assert_sizeof(PhysicsBoneGraphUnknown8, 0x18);
+
+	struct PhysicsBoneGraphUnknown18
+	{
+		unsigned long long* unknown0;
+		char unknown8[0x8];
+		unsigned short unknown10;
+		char unknown12[0x6];
+	}; assert_sizeof(PhysicsBoneGraphUnknown18, 0x18);
 
 	struct PhysicsBoneGraph
 	{
 		XHash name;
-		char (*unknown8)[16];
+		PhysicsBoneGraphUnknown8* unknown8;
 		unsigned short* unknown10;
-		unsigned short unknown8Count;
-		unsigned short unknown10Count;
-		char unknown1C[4];
-		PhysicsBoneGraphUnknown20* unknown20;
-		unsigned short unknown20Count;
-		char unknown2A[6];
-	}; assert_sizeof(PhysicsBoneGraph, 0x30);
+		PhysicsBoneGraphUnknown18* unknown18;
+		unsigned short unknown20;
+		unsigned short unknown22;
+		char unknown24[0x2];
+		unsigned short unknown26;
+	}; assert_sizeof(PhysicsBoneGraph, 0x28);
 
 	struct MaterialAnimation;
 
@@ -8185,7 +8575,7 @@ namespace zonetool::t10
 		ParticlePhysicsFXData physicsFXData;
 		FxParticleSimAnimation* particleSim;
 		ParticleMarkVisuals decal;
-		const char* sound;
+		std::uint64_t soundAliasHash;
 		VectorField* vectorField;
 		GfxLightDef* lightDef;
 		char pad[32];
@@ -8360,8 +8750,9 @@ namespace zonetool::t10
 	{
 		XHash name;
 		std::uint64_t* soundBankNames;
+		std::uint64_t unknown10;
 		unsigned short soundBankCount;
-		char unknown12[0xE];
+		char unknown1A[0x6];
 	}; assert_sizeof(SoundBankListDef, 0x20);
 
 	struct FootstepVFX;
@@ -8428,6 +8819,8 @@ namespace zonetool::t10
 	};
 
 	struct ScriptableEventDef;
+	struct ScriptableMaterialPair;
+	struct RumbleInfo;
 	struct CalloutMarkerPing;
 	struct XAnim_s;
 
@@ -8444,19 +8837,29 @@ namespace zonetool::t10
 	{
 		SCRIPTABLE_EVENT_CONDITION = 0x4,
 		SCRIPTABLE_EVENT_RANDOM = 0x5,
+		SCRIPTABLE_EVENT_SCRIPT = 0x6,
 		SCRIPTABLE_EVENT_COLLISION = 0x8,
 		SCRIPTABLE_EVENT_UNKNOWN_9 = 0x9,
 		SCRIPTABLE_EVENT_SPAWN_MODEL = 0xA,
 		SCRIPTABLE_EVENT_ANIMATION = 0xB,
+		SCRIPTABLE_EVENT_HIDE_SHOW_BONE = 0xC,
 		SCRIPTABLE_EVENT_UNKNOWN_E = 0xE,
 		SCRIPTABLE_EVENT_NOTETRACK = 0xF,
+		SCRIPTABLE_EVENT_SPAWN_DYNENT = 0x10,
 		SCRIPTABLE_EVENT_PFX = 0x11,
 		SCRIPTABLE_EVENT_SOUND = 0x12,
 		SCRIPTABLE_EVENT_EXPLOSION = 0x13,
+		SCRIPTABLE_EVENT_LIGHT = 0x15,
+		SCRIPTABLE_EVENT_RUMBLE = 0x17,
+		SCRIPTABLE_EVENT_SCREENSHAKE = 0x18,
+		SCRIPTABLE_EVENT_PART_DAMAGE = 0x19,
 		SCRIPTABLE_EVENT_CLIENT_VIEW_SELECTOR = 0x1E,
+		SCRIPTABLE_EVENT_UNKNOWN_1F = 0x1F,
 		SCRIPTABLE_EVENT_APPLY_FORCE = 0x23,
 		SCRIPTABLE_EVENT_APPLY_ANGULAR_FORCE = 0x24,
 		SCRIPTABLE_EVENT_UNKNOWN_28 = 0x28,
+		SCRIPTABLE_EVENT_UNKNOWN_2E = 0x2E,
+		SCRIPTABLE_EVENT_MATERIAL_SWAP = 0x38,
 	};
 
 	enum ScriptableEventParamType : std::uint32_t
@@ -8507,6 +8910,14 @@ namespace zonetool::t10
 		char unknown30[8];
 	}; assert_sizeof(ScriptableEventConditionDef, 0x38);
 
+	struct ScriptableEventScriptDef
+	{
+		const char* notification;
+		scr_string_t scrNotification;
+		int param;
+		bool doNotifyCallback;
+	}; assert_sizeof(ScriptableEventScriptDef, 0x18);
+
 	struct ScriptableEventRandomDef
 	{
 		float threshold;
@@ -8522,10 +8933,21 @@ namespace zonetool::t10
 	{
 		XAnimParts* animation;
 		scr_string_t unknown8;
-		char unknownC[0x1C];
+		bool stateful;
+		bool overrideAnimation;
+		bool pauseOnExit;
+		bool clientOnlyInMP;
+		float startTimeMin;
+		float startTimeMax;
+		bool startTimeNormalized;
+		float playbackRateMin;
+		float playbackRateMax;
+		float blendTime;
 		unsigned int eventAtEndCount;
 		ScriptableEventDef* eventsAtEnd;
-		char unknown38[0x10];
+		unsigned short eventStreamBufferOffsetClient;
+		unsigned short eventStreamBufferOffsetServer;
+		char unknown3C[0xC];
 	}; assert_sizeof(ScriptableEventAnimationDef, 0x48);
 
 	struct ScriptableEventNoteTrackDef
@@ -8542,6 +8964,16 @@ namespace zonetool::t10
 		ScriptableEventDef* events3p;
 		char unknown20[8];
 	}; assert_sizeof(ScriptableEventClientViewSelectorDef, 0x28);
+
+	struct ScriptableEventData1F
+	{
+		char unknown0[0x8];
+		unsigned int eventACount;
+		ScriptableEventDef* eventsA;
+		unsigned int eventBCount;
+		ScriptableEventDef* eventsB;
+		char unknown28[0x8];
+	}; assert_sizeof(ScriptableEventData1F, 0x30);
 
 	struct ScriptableEventCollisionDef
 	{
@@ -8597,6 +9029,126 @@ namespace zonetool::t10
 		char unknownA8[0xC];
 		char unknownB4[0x1C];
 	}; assert_sizeof(ScriptableEventPFXDef, 0xD0);
+
+	struct ScriptableEventLightDef
+	{
+		float intensityScaleMin;
+		float intensityScaleMax;
+		Curve* intensityCurve;
+		unsigned short intensityCurveStreamOffset;
+		float radiusMin;
+		float radiusMax;
+		Curve* radiusCurve;
+		unsigned short radiusCurveStreamOffset;
+		bool useColor;
+		unsigned char numLightValues;
+		vec4_t colorLinearSrgb;
+		Curve* colorCurve;
+		unsigned short colorCurveStreamOffset;
+		bool useStateTransitionTime;
+		float transitionMin;
+		float transitionMax;
+		Curve* transitionCurve;
+		unsigned short transitionCurveStreamOffset;
+		unsigned short eventStreamBufferOffsetClient;
+	}; assert_sizeof(ScriptableEventLightDef, 0x68);
+
+	struct ScriptableEventRumbleDef
+	{
+		char unknown0[0x8];
+		const char* tagName;
+		std::uint64_t tagNameHash;
+		const char* unknown18;
+		RumbleInfo* rumble;
+		char unknown28[0x8];
+	}; assert_sizeof(ScriptableEventRumbleDef, 0x30);
+
+	struct ScriptableEventScreenshakeDef
+	{
+		bool stateful;
+		bool isEarthquake;
+		bool isScreenShake;
+		const char* tagName;
+		std::uint64_t tagNameHash;
+		float duration;
+		float durationFadeUp;
+		float durationFadeDown;
+		int radius;
+		float scaleEarthquake;
+		int scalePitch;
+		int scaleYaw;
+		int scaleRoll;
+		int frequencyPitch;
+		int frequencyYaw;
+		int frequencyRoll;
+		bool allowMissingTag;
+		bool useRootOnMissingTag;
+	}; assert_sizeof(ScriptableEventScreenshakeDef, 0x48);
+
+	struct ScriptableEventPartDamageDef
+	{
+		std::uint64_t partReference;
+		float amount;
+		bool destroy;
+		float amountDoT;
+		float intervalDoT;
+		unsigned short eventStreamBufferOffsetServer;
+		unsigned short eventStreamBufferOffsetClient;
+		char unknown20[0x8];
+	}; assert_sizeof(ScriptableEventPartDamageDef, 0x28);
+
+	struct ScriptableEventSpawnDynentDef
+	{
+		bool stateful;
+		bool unknown1;
+		char unknown2[0x6];
+		XModel* model;
+		std::uint64_t unknown10;
+		const char* tagName;
+		std::uint64_t tagNameHash;
+		const char* unknown28;
+		std::uint64_t unknown30;
+		char unknown38[0x18];
+		bool allowCauseVelocity;
+		bool allowNearestVehicleVelocity;
+		bool worldSpaceLinVel;
+		bool worldSpaceAngVel;
+		bool randomRangeLinVel;
+		bool randomRangeAngVel;
+		char unknown56[0x2];
+		vec3_t launchLinVel;
+		vec3_t launchAngVel;
+		vec3_t launchLinVel2;
+		vec3_t launchAngVel2;
+		unsigned short eventStreamBufferOffsetClient;
+		bool allowMissingTag;
+		bool useRootOnMissingTag;
+		const char* effectAlias;
+		ParticleSystemDef* effect;
+	}; assert_sizeof(ScriptableEventSpawnDynentDef, 0xA0);
+
+	struct ScriptableEventMaterialSwapDef
+	{
+		ScriptableMaterialPair* pairs;
+		unsigned int numPairs;
+		char unknownC[0x4];
+		std::uint64_t unknown10;
+	}; assert_sizeof(ScriptableEventMaterialSwapDef, 0x18);
+
+	struct ScriptableEventHideShowBoneDef
+	{
+		const char* tagName;
+		XHash tagNameHash;
+		const char* unknown10;
+		XHash unknown18;
+		bool hide;
+		bool allowMissingTag;
+		bool hideShowChildren;
+		char unknown23;
+		float unknown24;
+		unsigned int unknown28;
+		char unknown2C[0x4];
+	}; assert_sizeof(ScriptableEventHideShowBoneDef, 0x30);
 
 	struct ScriptableEventSoundDef
 	{
@@ -8727,26 +9279,63 @@ namespace zonetool::t10
 
 	struct ScriptableStateUsableDef
 	{
-		char unknown0[8];
-		scr_string_t unknown8;
-		char unknownC[0x5C];
-		const char* unknown68;
-		const char* unknown70;
-		const char* unknown78;
-		GfxImage* image;
+		XHash scriptId;
+		scr_string_t scrScriptId;
+		char unknownC[0x4];
+		float faceFOV;
+		float useFOV;
+		float useRadius;
+		float useRadiusAuto;
+		float unknown20;
+		float unknown24;
+		unsigned int unknown28;
+		float useRadiusDisplay;
+		float unknown30;
+		float unknown34;
+		bool useRadiusMinimized;
+		bool gotoNextStateOnUse;
+		bool allowMissingTag;
+		bool usableWhenObstructed;
+		vec3_t useOffset;
+		vec3_t angleOffset;
+		unsigned int hintHoldMs;
+		char unknown58[0x10];
+		const char* hintString;
+		const char* hintStringDisabled;
+		const char* hintIcon;
+		GfxImage* hintIconImage;
 		char unknown88[0x30];
 		scr_string_t unknownB8;
-		char unknownBC[4];
+		unsigned int unknownBC;
 	}; assert_sizeof(ScriptableStateUsableDef, 0xC0);
+	assert_offsetof(ScriptableStateUsableDef, useOffset, 0x3C);
+	assert_offsetof(ScriptableStateUsableDef, hintHoldMs, 0x54);
+	assert_offsetof(ScriptableStateUsableDef, hintString, 0x68);
+	assert_offsetof(ScriptableStateUsableDef, unknownB8, 0xB8);
+
+	struct ScriptableEventData2E
+	{
+		float unknown0;
+		float unknown4;
+		unsigned short eventStreamBufferOffset;
+		char unknownA[0x2];
+	}; assert_sizeof(ScriptableEventData2E, 0xC);
+
+	struct ScriptableStateData4
+	{
+		float unknown0;
+		unsigned int unknown4;
+	}; assert_sizeof(ScriptableStateData4, 0x8);
 
 	struct ScriptableStateDef
 	{
 		std::uint64_t unknown0;
 		unsigned int unknown8;
 		char unknownC[4];
-		unsigned int unknown10;
+		unsigned short numServerEvents;
+		unsigned short numClientEvents;
 		unsigned int numEvents;
-		ScriptableEventDef* events;
+		ScriptableEventDef* events; // server events first
 		ScriptableStateType type;
 		char unknown24[4];
 		union
@@ -8754,7 +9343,7 @@ namespace zonetool::t10
 			ScriptableStateHealthDef* health;
 			ScriptableStateScriptedDef* scripted;
 			ScriptableStateUsableDef* usable;
-			std::uint64_t* unknown4;
+			ScriptableStateData4* unknown4;
 		};
 	}; assert_sizeof(ScriptableStateDef, 0x30);
 
@@ -8770,7 +9359,7 @@ namespace zonetool::t10
 		scr_string_t scrName;
 		char unknownC[0x14];
 		const char* tagName;
-		char unknown28[8];
+		std::uint64_t tagNameHash;
 		unsigned int numStates;
 		char unknown34[4];
 		ScriptableStateDef* states;
@@ -9374,15 +9963,17 @@ namespace zonetool::t10
 		CARRYOBJECTTYPE_COUNT = 0x2,
 	};
 
+	struct Gesture;
+	struct XModel;
+
 	struct CarryObjectDef
 	{
 		XHash name;
-		CarryObjectType type;
-		XModel* carryViewModel;
-		XModel* carryWorldModel;
-		Gesture* gesture;
-		char unknown28[0x10];
-	}; assert_sizeof(CarryObjectDef, 0x38);
+		XModel* unknown8;
+		XModel* unknown10;
+		Gesture* unknown18;
+		char unknown20[0x10];
+	}; assert_sizeof(CarryObjectDef, 0x30);
 
 	struct CarryAnimOverride
 	{
@@ -9844,6 +10435,7 @@ namespace zonetool::t10
 
 	enum TransientInfoFlags : std::uint32_t
 	{
+		TRANSIENT_INFO_SINGLE_FASTFILE = 0x8, // sub_226EE30
 		TRANSIENT_INFO_DEV_ERROR_12904 = 0x40,
 	};
 
@@ -10000,27 +10592,6 @@ namespace zonetool::t10
 	struct CinematicMotionDef;
 	struct MovingPlatform;
 
-	struct VehicleModelSlot
-	{
-		unsigned char type;
-		char unknown1[0x7];
-		union { XModel* model; XCompositeModelDef* compositeModel; };
-	}; assert_sizeof(VehicleModelSlot, 0x10);
-
-	struct VehicleScriptablePart
-	{
-		scr_string_t unknown0;
-		char unknown4[0x4];
-		XCompositeModelDef* compositeModel;
-		ScriptableVariant* scriptableVariant;
-	}; assert_sizeof(VehicleScriptablePart, 0x18);
-
-	struct VehicleCurveEntry
-	{
-		char unknown0[0x8];
-		Curve* curve;
-	}; assert_sizeof(VehicleCurveEntry, 0x10);
-
 	struct SkeletonConstraint
 	{
 		char unknown0[0x6C];
@@ -10050,67 +10621,16 @@ namespace zonetool::t10
 	struct VehicleTrick
 	{
 		XHash name;
-		scr_string_t unknown8;
-		char unknownC[0x4];
-		VehicleTrickCurves curves;
-		char unknownA8[0x30];
-		ParticleSystemDef* fx;
-		char unknownE0[0x8];
-	}; assert_sizeof(VehicleTrick, 0xE8);
-
-	struct VehicleUnknownC
-	{
-		char unknown0[0xC];
-	}; assert_sizeof(VehicleUnknownC, 0xC);
-
-	struct VehicleFxSet
-	{
-		ParticleSystemDef* fx[3];
+		char unknown8[0x8];
+		Curve* unknown10;
 		char unknown18[0x8];
-	}; assert_sizeof(VehicleFxSet, 0x20);
-
-	struct VehicleFxSlot
-	{
-		char unknown0[0x8];
+		Curve* unknown20;
+		char unknown28[0x8];
 		ParticleSystemDef* fx;
-	}; assert_sizeof(VehicleFxSlot, 0x10);
-
-	struct VehicleFootstepSlot
-	{
-		FootstepVFX* footstep;
-		char unknown8[0x10];
-	}; assert_sizeof(VehicleFootstepSlot, 0x18);
-
-	struct VehicleSeat
-	{
-		const char* unknown0;
-		WeaponCompleteDef* weapon;
-		CameraDef* camera;
-		char unknown18[0x20];
-	}; assert_sizeof(VehicleSeat, 0x38);
-
-	struct VehicleCurveGroup
-	{
-		char unknown0[0x18];
-		VehicleCurveEntry curves[4];
-	}; assert_sizeof(VehicleCurveGroup, 0x58);
-
-	struct VehicleDataListEntry
-	{
-		unsigned char unknown0Count;
-		char unknown1[0x7];
-		std::uint64_t* unknown0;
-		unsigned int unknown18Size;
-		char unknown14[0x4];
-		unsigned char* unknown18;
-	}; assert_sizeof(VehicleDataListEntry, 0x20);
-
-	struct VehicleDataList
-	{
-		VehicleDataListEntry* entries;
-		unsigned char entryCount;
-		char unknown9[0x7];
-	}; assert_sizeof(VehicleDataList, 0x10);
+		VehicleTrickCurves curves;
+		scr_string_t unknownD0;
+		char unknownD4[0x24];
+	}; assert_sizeof(VehicleTrick, 0xF8);
 
 	struct TriggerEffect
 	{
@@ -10126,8 +10646,8 @@ namespace zonetool::t10
 
 	struct FootstepSfxTableSet
 	{
-		MaterialSfxTable* tables[15];
-	}; assert_sizeof(FootstepSfxTableSet, 0x78);
+		MaterialSfxTable* tables[20];
+	}; assert_sizeof(FootstepSfxTableSet, 0xA0);
 
 	struct FootstepSfxTableEntry
 	{
@@ -10148,17 +10668,17 @@ namespace zonetool::t10
 
 	struct AIImpactVfxTableEntry
 	{
-		char unknown0[0x8];
 		ParticleSystemDef* effects[6];
+		char unknown30[0x8];
 	}; assert_sizeof(AIImpactVfxTableEntry, 0x38);
 
 	struct AIImpactVfxTable
 	{
 		XHash name;
 		ParticleSystemDef* effects[6];
-		unsigned int numEntries;
-		char unknown3C[0x4];
 		AIImpactVfxTableEntry* entries;
+		unsigned int numEntries;
+		char unknown44[0x4];
 	}; assert_sizeof(AIImpactVfxTable, 0x48);
 
 	struct XAnimNode
@@ -10169,129 +10689,233 @@ namespace zonetool::t10
 		std::uint8_t data[0x180];
 	}; assert_sizeof(XAnimNode, 0x198);
 
-	struct VehiclePhysicsDef
+	struct VehLeanOutAnimCurveSet;
+	struct VehicleBlueprint;
+	struct VehicleTunables;
+	struct WeatherPrecipitationSfxPackage;
+	struct VehicleDef;
+
+	struct VehicleCurveSet
 	{
-		char unknown0[0x330];
-		Curve* curve330;
-		Curve* curve338;
-		char unknown340[0x30];
-		Curve* curve370;
-		Curve* curve378;
-		Curve* curve380;
-		char unknown388[0xA0];
-		Curve* curve428;
-		Curve* curve430;
-		Curve* curve438;
-		Curve* curve440;
-		char unknown448[0x8];
-		Curve* curve450;
-		char unknown458[0x10];
-		Curve* curve468;
-		char unknown470[0xB8];
-		VehicleTrick* tricks[13];
-		char unknown590[0x1D0];
-		VehicleUnknownC* unknown760;
-		unsigned int unknown760Count;
-		char unknown76C[0x74];
-		VehicleDataList dataLists[5];
-		char unknown830[0xA8];
-		ParticleSystemDef* fx8D8;
-		char unknown8E0[0x260];
-		SkeletonConstraints* skeletonConstraints;
-		SkeletonConstraints* skeletonConstraintsList[14];
-		char unknownBB8[0x690];
-		const char* unknown1248;
-		const char* unknown1250;
-		char unknown1258[0x170];
-		VehicleFootstepSlot footsteps[12];
-		VehicleFxSet fxSet14E8;
-		VehicleFxSet fxSet1508;
-		char unknown1528[0x8];
-		VehicleFxSet fxSet1530;
-		VehicleFxSet fxSet1550;
-		VehicleFxSet fxSet1570;
-		VehicleFxSet fxSet1590;
-		VehicleFxSet fxSet15B0;
-		VehicleFxSet fxSet15D0;
-		char unknown15F0[0x18];
-		VehicleFxSet fxSet1608;
-		VehicleFxSet fxSet1628;
-		char unknown1648[0x8];
-		VehicleFxSet fxSet1650;
-		VehicleFxSet fxSet1670;
-		char unknown1690[0x10];
-		ParticleSystemDef* fx16A0;
-		char unknown16A8[0x8];
-	}; assert_sizeof(VehiclePhysicsDef, 0x16B0);
+		Curve* unknown0;
+		char unknown8[0x8];
+		Curve* unknown10;
+		char unknown18[0x8];
+		Curve* unknown20;
+		char unknown28[0x8];
+		Curve* unknown30;
+		VehLeanOutAnimCurveSet* leanOutAnimCurveSet;
+		char unknown40[0x20];
+	}; assert_sizeof(VehicleCurveSet, 0x60);
+
+	struct VehicleLeanDef
+	{
+		char unknown0[0x120];
+		VehicleCurveSet curveSets[13];
+		char unknown600[0x180];
+		CinematicMotionDef* unknown780;
+		CinematicMotionDef* unknown788[13];
+		char unknown7F0[0x10];
+	}; assert_sizeof(VehicleLeanDef, 0x800);
+
+	struct VehicleBlueprintSlot
+	{
+		scr_string_t unknown0;
+		char unknown4[0x4];
+		XCompositeModelDef* compositeModel;
+		ScriptableVariant* scriptableVariant;
+		VehicleBlueprint* blueprint;
+	}; assert_sizeof(VehicleBlueprintSlot, 0x20);
+
+	struct VehicleBlueprintList
+	{
+		VehicleBlueprintSlot* slots;
+		unsigned int* unknown8;
+		ScriptableVariant* scriptableVariant;
+		unsigned int slotCount;
+		char unknown1C[0x4];
+	}; assert_sizeof(VehicleBlueprintList, 0x20);
+
+	struct VehicleSurfaceCurves
+	{
+		char unknown0[0x8];
+		const char* unknown8;
+		Curve* curves[9];
+		char unknown58[0x8];
+		Curve* unknown60;
+		char unknown68[0x10];
+		Curve* unknown78;
+		char unknown80[0x5F8];
+	}; assert_sizeof(VehicleSurfaceCurves, 0x678);
+
+	struct VehicleHandlingDef
+	{
+		char unknown0[0xF8];
+		KeyedCurve unknownF8;
+		char unknown108[0x10];
+		KeyedCurve unknown118;
+		char unknown128[0x100];
+		KeyedCurve unknown228;
+		char unknown238[0x38];
+		VehicleTrick* tricks[14];
+		char unknown2E0[0x88];
+		KeyedCurve unknown368;
+		char unknown378[0x48];
+		KeyedCurve unknown3C0[5];
+		char unknown410[0x2C0];
+		KeyedCurve unknown6D0[2];
+		char unknown6F0[0x180];
+		KeyedCurve unknown870[6];
+		char unknown8D0[0x348];
+	}; assert_sizeof(VehicleHandlingDef, 0xC18);
+
+	struct VehicleSeat
+	{
+		const char* unknown0;
+		WeaponCompleteDef* weapon;
+		CameraDef* camera;
+		char unknown18[0x88];
+	}; assert_sizeof(VehicleSeat, 0xA0);
+
+	struct VehicleSeatList
+	{
+		char unknown0[0x8];
+		VehicleSeat seats[4];
+		char unknown288[0x10];
+	}; assert_sizeof(VehicleSeatList, 0x298);
+
+	struct VehicleFxSet
+	{
+		ParticleSystemDef* fx[3];
+		char unknown18[0x8];
+	}; assert_sizeof(VehicleFxSet, 0x20);
+
+	struct VehicleFxSlot
+	{
+		char unknown0[0x8];
+		ParticleSystemDef* fx;
+	}; assert_sizeof(VehicleFxSlot, 0x10);
+
+	struct VehicleFootstepSlot
+	{
+		FootstepVFX* footstep;
+		char unknown8[0x10];
+	}; assert_sizeof(VehicleFootstepSlot, 0x18);
+
+	struct VehicleEffects
+	{
+		ParticleSystemDef* unknown0;
+		ParticleSystemDef* unknown8;
+		const char* unknown10;
+		const char* unknown18;
+		VehicleFxSlot fxSlots[10];
+		VehicleFootstepSlot footsteps[16];
+		char unknown240[0x8];
+		VehicleFxSet fxSets[12];
+		ParticleSystemDef* unknown3C8;
+		ParticleSystemDef* unknown3D0;
+		char unknown3D8[0xB8];
+		VectorField* vectorField;
+		KeyedCurve unknown498;
+		KeyedCurve unknown4A8;
+	}; assert_sizeof(VehicleEffects, 0x4B8);
+
+	struct VehicleUnknownC
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(VehicleUnknownC, 0xC);
+
+	struct VehicleSoundBankListEntry
+	{
+		SndBankTransient* soundBank;
+		char unknown8[0x8];
+	}; assert_sizeof(VehicleSoundBankListEntry, 0x10);
+
+	struct VehicleSoundBankList
+	{
+		VehicleSoundBankListEntry* entries;
+		unsigned int entryCount;
+		char unknownC[0x4];
+	}; assert_sizeof(VehicleSoundBankList, 0x10);
+
+	struct VehicleAudio
+	{
+		char unknown0[0xC0];
+		VehicleUnknownC* unknownC0;
+		char unknownC8[0x4C];
+		unsigned int unknownC0Count;
+		char unknown118[0x7D0];
+		const char* unknown8E8;
+		const char* unknown8F0;
+		MaterialSfxTable* materialSfxTable;
+		SndBankTransient* soundBanks[2];
+		VehicleSoundBankList* soundBankList;
+		SoundBankPackage* soundBankPackage;
+		char unknown920[0x68];
+		FoliageSfxTable* foliageSfxTable;
+		WeatherPrecipitationSfxPackage* weatherPrecipitationSfxPackages[2];
+		char unknown9A0[0x180];
+	}; assert_sizeof(VehicleAudio, 0xB20);
+
+	struct VehicleImages
+	{
+		GfxImage* images[6];
+		char unknown30[0x8];
+		const char* unknown38;
+		char unknown40[0x8];
+		const char* unknown48;
+		char unknown50[0x10];
+	}; assert_sizeof(VehicleImages, 0x60);
+
+	struct VehicleShortList
+	{
+		unsigned short* entries;
+		unsigned int entryCount;
+		char unknownC[0x4];
+	}; assert_sizeof(VehicleShortList, 0x10);
 
 	struct VehicleDef
 	{
 		XHash name;
-		char unknown8[0x8];
+		const char* unknown8;
 		const char* unknown10;
-		char unknown18[0xC];
-		scr_string_t unknown24;
-		char unknown28[0x68];
-		const char* unknown90;
-		char unknown98[0x10];
-		VehicleModelSlot model;
-		VehicleScriptablePart* scriptableParts;
-		unsigned int* unknownC0;
-		unsigned int scriptablePartCount;
-		char unknownCC[0x4];
-		ScriptableVariant* scriptableVariant;
-		CameraDef* cameraD8;
-		CameraDef* cameraE0;
-		ScriptBundle* scriptBundle;
-		char unknownF0[0x18];
-		VehicleDataList dataList108;
-		char unknown118[0x88];
-		const char* unknown1A0;
-		VehiclePhysicsDef physics;
+		char unknown18[0x20];
+		scr_string_t unknown38;
+		char unknown3C[0x34];
+		const char* unknown70;
 		TriggerEffect* triggerEffect;
-		char unknown1860[0x80];
-		VehicleDataList dataList18E0;
-		char unknown18F0[0x40];
-		ParticleSystemDef* fx1930;
-		ParticleSystemDef* fx1938;
-		char unknown1940[0x1D0];
-		const char* unknown1B10;
-		const char* unknown1B18;
-		const char* unknown1B20;
-		const char* unknown1B28;
-		char unknown1B30[0x30];
-		VehicleSeat seats[5];
-		char unknown1C78[0x28];
-		ParticleSystemDef* fx1CA0;
-		ParticleSystemDef* fx1CA8;
-		char unknown1CB0[0x98];
-		VehicleCurveGroup curveGroups[14];
-		CinematicMotionDef* cinematicMotion;
-		CinematicMotionDef* cinematicMotions[14];
-		Material* material2290;
-		Material* material2298;
-		Material* material22A0;
-		Material* material22A8;
-		Material* material22B0;
-		Material* material22B8;
-		char unknown22C0[0x10];
-		SndBankTransient* soundBank22D0;
-		SndBankTransient* soundBank22D8;
-		SndBankTransient* soundBank22E0;
-		char unknown22E8[0x128];
-		VehicleUnknownC* unknown2410;
-		unsigned int unknown2410Count;
-		char unknown241C[0xF4];
-		MaterialSfxTable* materialSfxTable;
-		char unknown2518[0x28];
-		const char* unknown2540;
-		const char* unknown2548;
-		const char* unknown2550;
-		char unknown2558[0x20];
+		char unknown80[0xB8];
+		SkeletonConstraints* skeletonConstraints;
+		SkeletonConstraints* skeletonConstraintsList[13];
+		char unknown1A8[0x50];
+		VehicleLeanDef lean;
+		unsigned char modelType;
+		char unknown9F9[0x7];
+		union { XModel* model; XCompositeModelDef* compositeModel; };
+		VehicleTunables* tunables;
+		PhysicsAsset* physicsAsset;
 		MovingPlatform* movingPlatform;
-		VehicleFxSlot fxSlots[10];
-		FoliageSfxTable* foliageSfxTable;
-	}; assert_sizeof(VehicleDef, 0x2628);
+		VehicleBlueprintList blueprints;
+		VehicleSurfaceCurves surfaceCurves;
+		char unknown10B8[0x28];
+		VehicleHandlingDef handling;
+		KeyedCurve unknown1CF8;
+		CameraDef* cameras[3];
+		char unknown1D20[0xD8];
+		VehicleSeatList seats;
+		VehicleEffects effects;
+		VehicleAudio audio;
+		char unknown3068[0x38];
+		ParticleSystemDef* unknown30A0;
+		ParticleSystemDef* unknown30A8;
+		VehicleImages images;
+		AIObstacle* aiObstacle;
+		char unknown3118[0x10];
+		VehicleShortList unknown3128;
+		VehicleDef* unknown3138[2];
+		char unknown3148[0xC8];
+		ScriptBundleData scriptBundleData;
+	}; assert_sizeof(VehicleDef, 0x3230);
 
 	struct FxImpactTable
 	{
@@ -10610,8 +11234,9 @@ namespace zonetool::t10
 	{
 		unsigned int maxInstanceCount;
 		unsigned short smodelCollectionIndex;
-		unsigned short transientZone;
-		unsigned int zoneClutterIndex;
+		unsigned short clutterLayerIndex;
+		unsigned short clutterEntryIndex;
+		unsigned short pad;
 	}; assert_sizeof(GfxClutterCollection, 0xC);
 
 	struct GfxStaticModelCollection
@@ -11230,7 +11855,7 @@ namespace zonetool::t10
 		STATIC_MODEL_COLLECTION_FLAG_CLUTTER = 0x20,
 		STATIC_MODEL_COLLECTION_FLAG_SPLINED = 0x40,
 		STATIC_MODEL_COLLECTION_FLAG_UNKNOWN_40 = 0x40,
-		STATIC_MODEL_COLLECTION_FLAG_UNKNOWN_80 = 0x80,
+		STATIC_MODEL_COLLECTION_FLAG_SUN_SHADOW = 0x80, // 0x657160A
 	};
 
 	struct StreamMtlImgInfo
@@ -11460,6 +12085,16 @@ namespace zonetool::t10
 		unsigned int unknown90;
 	}; assert_sizeof(GfxWorldStaticModelExpansion, 0x94);
 
+	enum GfxStaticModelSurfEmitType : std::uint32_t
+	{
+		SMODEL_SURF_EMIT_VIEWS = 0x7,
+		SMODEL_SURF_EMIT_WIND = 0x800,
+		SMODEL_SURF_EMIT_UNKNOWN_1000 = 0x1000,
+		SMODEL_SURF_EMIT_UNKNOWN_2000 = 0x2000,
+		SMODEL_SURF_EMIT_UNKNOWN_4000 = 0x4000,
+		SMODEL_SURF_EMIT_UNKNOWN_8000 = 0x8000,
+	};
+
 	struct GfxWorldStaticModelSurfMaterial
 	{
 		unsigned short smodelMaterialIndex;
@@ -11495,8 +12130,9 @@ namespace zonetool::t10
 	struct GfxWorldStaticModelLodInstance
 	{
 		unsigned int instanceIndex;
-		unsigned int unknown4;
-		unsigned int unknown8;
+		unsigned int surfaceIndex;
+		unsigned int vertCount : 31;
+		unsigned int hasTension : 1;
 	}; assert_sizeof(GfxWorldStaticModelLodInstance, 0xC);
 
 	struct GfxWorldStaticModelWind
@@ -11577,6 +12213,22 @@ namespace zonetool::t10
 		unsigned int unknown40[6];
 	}; assert_sizeof(GfxSplineTransform, 0x58);
 
+	enum GfxStaticModelMaterialRangeType
+	{
+		GFX_STATIC_MODEL_MATERIAL_RANGE_OPAQUE,
+		GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_1, // follows opaque
+		GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_2, // empty in stock maps
+		GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_3, // follows range 1
+		GFX_STATIC_MODEL_MATERIAL_RANGE_UNKNOWN_4, // empty in stock maps
+		GFX_STATIC_MODEL_MATERIAL_RANGE_COUNT,
+	};
+
+	struct GfxStaticModelMaterialRange
+	{
+		unsigned int first; // material count when empty
+		unsigned int count;
+	}; assert_sizeof(GfxStaticModelMaterialRange, 0x8);
+
 	struct GfxWorldStaticModels
 	{
 		unsigned int surfaceCount;
@@ -11596,16 +12248,7 @@ namespace zonetool::t10
 		unsigned int unknown38Count;
 		unsigned int unknown3CCount;
 		unsigned int unknown40;
-		unsigned int unknown44;
-		unsigned int unknown48;
-		unsigned int unknown4C;
-		unsigned int unknown50;
-		unsigned int unknown54;
-		unsigned int unknown58;
-		unsigned int unknown5C;
-		unsigned int unknown60;
-		unsigned int unknown64;
-		unsigned int unknown68;
+		GfxStaticModelMaterialRange materialRanges[GFX_STATIC_MODEL_MATERIAL_RANGE_COUNT];
 		unsigned int unknown6C;
 		unsigned int* surfaces;
 		GfxWorldStaticModel* models;
@@ -11740,6 +12383,13 @@ namespace zonetool::t10
 		DataBlob blob;
 	}; assert_sizeof(GfxWorldImageBlob, 0x88);
 
+	struct GfxWorldFallbackProbe
+	{
+		unsigned short sh[3][9];
+		unsigned short unknown36[2];
+		unsigned short unknown3A[3];
+	}; assert_sizeof(GfxWorldFallbackProbe, 0x40);
+
 	struct GfxWorldImages
 	{
 		GfxImage* unknown0[5];
@@ -11809,8 +12459,9 @@ namespace zonetool::t10
 		float unknown5C;
 		float unknown60;
 		float unknown64;
-		unsigned int unknown68;
-		char unknown6C[0x4];
+		bool transientImages; // sub_68470A0
+		bool unknown69; // sub_69CA270
+		char unknown6A[0x6];
 	}; assert_sizeof(GfxWorldReflectionProbes, 0x70);
 
 	struct GfxWorldHeightfield
@@ -11854,25 +12505,34 @@ namespace zonetool::t10
 		char unknown46[0x2];
 	}; assert_sizeof(GfxWorldUmbraGates, 0x48);
 
+	struct GfxWorldUmbraIndexList
+	{
+		unsigned short count;
+		char unknown2[0x6];
+		unsigned short* indices;
+	}; assert_sizeof(GfxWorldUmbraIndexList, 0x10);
+
 	struct GfxWorldUmbraData
 	{
-		unsigned int* unknown0;
-		unsigned short* unknown8;
-		unsigned char* unknown10;
+		unsigned int* objects; // type << 28 | index, sorted (sub_699D2B0)
+		unsigned short* objectBounds;
+		Bounds* bounds;
 		GfxWorldUmbraGates* gates;
-		unsigned int* unknown20;
-		unsigned int unknown28Count;
-		char unknown2C[0x4];
-		std::uint64_t unknown30Count;
-		unsigned char* unknown38;
-		unsigned short unknown40Count;
-		char unknown42[0x6];
-		unsigned short* unknown48;
-		char unknown50[0x1088];
-		unsigned short unknown10D8Count;
-		unsigned short unknown10DACount;
+		unsigned int* objectBits;
+		unsigned int objectBitsCount;
+		unsigned int objectBitCount; // sub_29DD010
+		std::uint64_t tileCount;
+		Bounds* tileBounds;
+		GfxWorldUmbraIndexList tileObjects[264];
+		unsigned short typeEnds[9];
+		char unknown10D2[0x2];
+		unsigned int tileSize;
+		unsigned short objectCount;
+		unsigned short boundsCount;
 		char unknown10DC[0x4];
 	}; assert_sizeof(GfxWorldUmbraData, 0x10E0);
+	assert_offsetof(GfxWorldUmbraData, typeEnds, 0x10C0);
+	assert_offsetof(GfxWorldUmbraData, objectCount, 0x10D8);
 
 	struct GfxWorldUmbra
 	{
@@ -12081,7 +12741,8 @@ namespace zonetool::t10
 		char unknown0[0x8];
 		WeatherStateDef* state;
 		unsigned int weatherCount;
-		char unknown14[0x4];
+		unsigned short defaultWeather; // 0xFFF: none
+		char unknown16[0x2];
 		WeatherDef** weathers;
 		unsigned int count;
 		char unknown24[0x4];
@@ -12109,6 +12770,30 @@ namespace zonetool::t10
 		char unknown218[0x8];
 	}; assert_sizeof(GfxWorldWeather, 0x220);
 
+	enum GfxCompressedSunShadowFlags : std::uint8_t
+	{
+		COMPRESSED_SUN_SHADOW_ENABLED = 0x1,
+		COMPRESSED_SUN_SHADOW_STREAMED = 0x2,
+		COMPRESSED_SUN_SHADOW_UNKNOWN_8 = 0x8,
+	};
+
+	struct GfxCompressedSunShadowInfo
+	{
+		unsigned int buffer;
+		Bounds bounds;
+		float unknown1C;
+		unsigned char flags;
+		char unknown21[0x3];
+		vec3_t sunDirection;
+		unsigned int resolution;
+		unsigned int tileCountPerSide;
+		float texelSize;
+		vec2_t origin;
+		unsigned char streamPoolSizeMb;
+		unsigned char streamPoolOffsetMb;
+		char unknown46[0xA];
+	}; assert_sizeof(GfxCompressedSunShadowInfo, 0x50);
+
 	struct GfxWorldUnknownAD90
 	{
 		unsigned int unknown10Size;
@@ -12116,7 +12801,7 @@ namespace zonetool::t10
 		unsigned int unknown8Count;
 		unsigned int unknownCCount;
 		unsigned char* unknown10;
-		char unknown18[0x50];
+		GfxCompressedSunShadowInfo unknown18;
 		unsigned int* unknown68;
 		unsigned int* unknown70;
 		unsigned char* unknown78;
@@ -12206,7 +12891,7 @@ namespace zonetool::t10
 	enum GfxPbgFlags : unsigned short
 	{
 		PBG_FLAG_EXPOSURE = 0x1,
-		PBG_FLAG_GRADING = 0x2,
+		PBG_FLAG_BLOOM = 0x2,
 		PBG_FLAG_EFFECTS = 0x4,
 		PBG_FLAG_ATMOSPHERIC_FOG = 0x8,
 		PBG_FLAG_VOLUMETRIC_FOG = 0x10,
@@ -12363,12 +13048,12 @@ namespace zonetool::t10
 		unsigned int* lightmapTransientIndex;
 		GfxWorldLightset lightset;
 		GfxWorldImages images;
-		int outdoorLookupMatrixCount;
+		int fallbackProbeCount;
 		char unknown5ADC[0x4];
-		unsigned char* outdoorLookupMatrices;
-		int outdoorLookupMatrixCount2;
+		GfxWorldFallbackProbe* fallbackProbes;
+		int fallbackProbeCount2;
 		char unknown5AEC[0x4];
-		unsigned char* outdoorLookupMatrices2;
+		GfxWorldFallbackProbe* fallbackProbes2;
 		GfxWorldReflectionProbes reflectionProbes;
 		int lightingZoneCount;
 		char unknown5B6C[0x4];
@@ -12429,7 +13114,9 @@ namespace zonetool::t10
 		char unknownAB28[0x4];
 		unsigned int unknownAB30Count;
 		GfxWorldUnknownAB30* unknownAB30;
-		char unknownAB38[0x30];
+		vec3_t volumetricHeightmapMins;
+		vec3_t volumetricHeightmapMaxs;
+		char unknownAB50[0x18];
 		GfxWorldWeather weather;
 		GroundDeformationVis* groundDeformationVis;
 		GfxWorldUnknownAD90 unknownAD90;
@@ -12451,8 +13138,32 @@ namespace zonetool::t10
 	{
 		XHash name;
 		GfxImage* images[3];
-		char unknown20[0x80];
+		vec3_t unknown20;
+		vec3_t scrollVelocity;
+		vec3_t boxMin;
+		vec3_t boxSize;
+		vec3_t unknown50;
+		vec3_t unknown5C;
+		float unknown68;
+		float unknown6C;
+		float scrollScale;
+		float unknown74;
+		float unknown78;
+		vec2_t unknown7C;
+		float density;
+		float unknown88;
+		float unknown8C;
+		bool unknown90;
+		bool bounded;
+		char unknown92[0x2];
+		float unknown94;
+		float unknown98;
+		char unknown9C[0x4];
 	}; assert_sizeof(VolumetricCloud, 0xA0);
+	assert_offsetof(VolumetricCloud, scrollScale, 0x70);
+	assert_offsetof(VolumetricCloud, density, 0x84);
+	assert_offsetof(VolumetricCloud, bounded, 0x91);
+	assert_offsetof(VolumetricCloud, unknown94, 0x94);
 
 	struct GroundDeformationVis
 	{
@@ -12507,14 +13218,16 @@ namespace zonetool::t10
 		unsigned short transientIndexStored;
 		unsigned char scriptableMaxPartCount;
 		bool spawnActive;
-		char unknown44[0x3];
+		bool noPhysics;
+		bool distantShadows; // 0x2ABE8EF
+		bool noSpotShadows; // 0x2ABE8FC
 		char collisionFlags;
 		bool isTransient;
 		bool transientZoneLoaded;
 		char unknown4A;
 		unsigned char unknown4B;
 		char clientActiveMask;
-		unsigned char unknown4D;
+		unsigned char basis;
 		DynEntityType type;
 		unsigned char priority;
 	}; assert_sizeof(DynEntityDef, 0x50);
@@ -12540,7 +13253,7 @@ namespace zonetool::t10
 
 	struct FxGlassDef
 	{
-		char unknown0[0x18];
+		std::uint64_t unknown0[3];
 		Material* material;
 		Material* materialShattered;
 		PhysicsAsset* physicsAsset;
@@ -12550,8 +13263,23 @@ namespace zonetool::t10
 		FxCombinedDef shatterEffect;
 		FxCombinedDef shatterSmallEffect;
 		FxCombinedDef crackDecalEffect;
-		char unknown60[0x40];
+		float halfThickness; // 0x2B56F4A
+		vec2_t texVecs[2];
+		unsigned int color;
+		float unknown78;
+		float unknown7C;
+		unsigned int unknown80;
+		unsigned int unknown84;
+		float unknown88;
+		float unknown8C;
+		float unknown90;
+		float unknown94;
+		unsigned char unknown98;
+		unsigned char unknown99;
+		char unknown9A[6];
 	}; assert_sizeof(FxGlassDef, 0xA0);
+	assert_offsetof(FxGlassDef, halfThickness, 0x60);
+	assert_offsetof(FxGlassDef, unknown88, 0x88);
 
 	struct FxGlassTransientLookup
 	{
@@ -12566,7 +13294,10 @@ namespace zonetool::t10
 		float* distances;
 		unsigned int defCount;
 		unsigned int glassTransientLookupCount;
-		char unknown20[0x10];
+		unsigned char useGlassNG; // 0x2B54B00
+		float unknown24;
+		float unknown28;
+		unsigned int gpuBufferSizeMB; // 0x3C33D11
 	}; assert_sizeof(FxGlassGlobals, 0x30);
 
 	struct FxSpatialFrame
@@ -12655,6 +13386,11 @@ namespace zonetool::t10
 		char unknown33[5];
 	}; assert_sizeof(FxGlassInitPieceState, 0x38);
 
+	struct FxGlassGridCells
+	{
+		unsigned short cells[4];
+	}; assert_sizeof(FxGlassGridCells, 0x8);
+
 	struct FxGlassPieceSubEntry
 	{
 		char* unknown0;
@@ -12678,7 +13414,7 @@ namespace zonetool::t10
 	struct FxGlassSystem
 	{
 		FxGlassInitPieceState* initPieceStates;
-		std::uint64_t* unknown8;
+		FxGlassGridCells* initPieceGridCells;
 		char* unknown10;
 		char* unknown18;
 		char* unknown20;
@@ -12718,9 +13454,16 @@ namespace zonetool::t10
 		FxWorldTransientZone* transientZones[2016];
 		FxGlassGlobals glassGlob;
 		FxGlassSystem glassSys;
-		char unknown3FD0[0x118];
+		unsigned int unknown3FD0;
+		char unknown3FD4[0xC];
+		unsigned int glassInitPieceCount; // 0x2B56DEB
+		unsigned int transientZoneCount;
+		unsigned int loadedTransientZones[63];
+		unsigned int glassPieceLimit;
 	}; assert_sizeof(FxWorld, 0x40E8);
 	assert_offsetof(FxWorld, glassGlob, 0x3F08);
+	assert_offsetof(FxWorld, glassInitPieceCount, 0x3FE0);
+	assert_offsetof(FxWorld, glassPieceLimit, 0x40E4);
 
 	enum EdgeQueryType : std::uint8_t
 	{
@@ -12808,7 +13551,7 @@ namespace zonetool::t10
 		unsigned int numEdgeIndices;
 		unsigned int numEdgeAdjacencyMetadata;
 		unsigned int numEdgeAdjacency;
-		char unknown84[4];
+		bool valid;
 	}; assert_sizeof(MapEdgeList, 0x88);
 	assert_offsetof(MapEdgeList, numEdges, 0x6C);
 	assert_offsetof(MapEdgeList, numEdgeAdjacency, 0x80);
@@ -13353,7 +14096,10 @@ namespace zonetool::t10
 		scr_string_t script_linkto;
 		scr_string_t script_noteworthy;
 		scr_string_t unknown48;
-		char unknown4C[0x8];
+		unsigned short unknown4C;
+		unsigned short unknown4E;
+		unsigned short relationIndex;
+		unsigned short decalListIndex;
 		unsigned int unknown54;
 		MapEntsKeyedRecordList* unknown58;
 	}; assert_sizeof(MapEntsScriptableInstance, 0x60);
@@ -13364,42 +14110,67 @@ namespace zonetool::t10
 		char* unknown10;
 		unsigned short* unknown18;
 		unsigned int unknown20;
+		unsigned int unknown24;
 	}; assert_sizeof(MapEntsUnknown3C0Record28, 0x28);
 
-	struct MapEntsScriptStringRecord0C
+	struct MapEntsScriptableRelation
+	{
+		unsigned int linksPerGroup;
+		unsigned short firstLink;
+		unsigned short linkGroupCount;
+		unsigned short firstNode;
+		unsigned short nodeCount;
+		short lightSetIndex;
+		unsigned short unknownE;
+	}; assert_sizeof(MapEntsScriptableRelation, 0x10);
+
+	struct MapEntsScriptableLink
+	{
+		unsigned int instanceIndex;
+		unsigned char partIndex;
+		unsigned char stateIndex;
+		char pad[0x2];
+	}; assert_sizeof(MapEntsScriptableLink, 0x8);
+
+	struct MapEntsScriptableNode
 	{
 		scr_string_t name;
-		char unknown4[0x8];
-	}; assert_sizeof(MapEntsScriptStringRecord0C, 0xC);
+		unsigned int nodeIndex; // MapEnts::unknown78
+		unsigned char nodeBit;
+		char pad[0x3];
+	}; assert_sizeof(MapEntsScriptableNode, 0xC);
 
-	struct MapEntsScriptStringRecord14
+	struct MapEntsScriptableLightSet
 	{
 		scr_string_t name;
-		char unknown4[0x10];
-	}; assert_sizeof(MapEntsScriptStringRecord14, 0x14);
+		float unknown4;
+		unsigned short primaryLightIndices[5];
+		unsigned short unknown12;
+	}; assert_sizeof(MapEntsScriptableLightSet, 0x14);
 
-	struct MapEntsScriptableNames
+	struct MapEntsScriptableRelations
 	{
-		unsigned int unknown0;
-		char* unknown8;
-		unsigned int unknown10;
-		char* unknown18;
-		unsigned int unknown20;
-		MapEntsScriptStringRecord0C* unknown28;
-		short unknown30;
-		MapEntsScriptStringRecord14* unknown38;
+		unsigned int relationCount;
+		MapEntsScriptableRelation* relations;
+		unsigned int linkCount;
+		MapEntsScriptableLink* links;
+		unsigned int nodeCount;
+		MapEntsScriptableNode* nodes;
+		short lightSetCount;
+		MapEntsScriptableLightSet* lightSets;
 		unsigned int unknown40;
 		MapEntsScriptStringRecord* unknown48;
 		unsigned int unknown50;
 		MapEntsScriptStringRecord* unknown58;
 		char unknown60[0x8];
-	}; assert_sizeof(MapEntsScriptableNames, 0x68);
+	}; assert_sizeof(MapEntsScriptableRelations, 0x68);
 
 	struct MapEntsScriptablePartition
 	{
 		MapEntsUnknown3C0Record28* records;
 		SpatialPartition_Tree* tree;
 		unsigned int count;
+		unsigned int unknown14;
 	}; assert_sizeof(MapEntsScriptablePartition, 0x18);
 
 	struct MapEntsScriptableLimits
@@ -13426,7 +14197,7 @@ namespace zonetool::t10
 		char* unknown58;
 		MapEntsWordListForest unknown60;
 		char unknown70[0x8];
-		MapEntsScriptableNames names;
+		MapEntsScriptableRelations relations;
 		MapEntsScriptablePartition partition;
 		MapEntsScriptableLimits* unknownF8;
 		unsigned char unknown100;
@@ -13992,26 +14763,31 @@ namespace zonetool::t10
 		ScriptBrushModelDef** scriptBrushModels;
 	}; assert_sizeof(MapGameEntities, 0x60);
 
-	struct MapGamePhysicsRecord
+	struct MapGameTriggerModel
 	{
-		char unknown0[0x10];
+		int contents;
+		unsigned short hullCount;
+		unsigned short firstHull;
+		unsigned short windingCount;
+		unsigned short firstWinding;
+		unsigned int flags;
 		PhysicsAsset* physicsAsset;
-	}; assert_sizeof(MapGamePhysicsRecord, 0x18);
+	}; assert_sizeof(MapGameTriggerModel, 0x18);
 
-	struct MapGamePhysics
+	struct MapGameTriggers
 	{
-		MapGamePhysicsRecord* records;
-		char* unknown8;
-		char* unknown10;
-		char* unknown18;
-		char* unknown20;
-		char* unknown28;
-		unsigned int recordCount;
-		unsigned int unknown34;
-		unsigned int unknown38;
-		unsigned int unknown3C;
-		unsigned int unknown40;
-	}; assert_sizeof(MapGamePhysics, 0x48);
+		MapGameTriggerModel* models;
+		TriggerHull* hulls;
+		TriggerSlab* slabs;
+		TriggerWinding* windings;
+		TriggerWindingPoint* windingPoints;
+		unsigned short* unknown28;
+		unsigned int count;
+		unsigned int hullCount;
+		unsigned int slabCount;
+		unsigned int windingCount;
+		unsigned int windingPointCount;
+	}; assert_sizeof(MapGameTriggers, 0x48);
 
 	struct MapGameObjects
 	{
@@ -14022,7 +14798,7 @@ namespace zonetool::t10
 		MapEntsUnknown438* unknown20;
 		MapEntsUnknown488* unknown28;
 		MapEntsDynEnts* dynEnts;
-		MapGamePhysics physics;
+		MapGameTriggers triggers;
 		char unknown80[0x8];
 	}; assert_sizeof(MapGameObjects, 0x88);
 
@@ -14494,13 +15270,14 @@ namespace zonetool::t10
 		char unknownE0[0x60];
 	}; assert_sizeof(TracerDef, 0x140);
 
+	struct ScriptableDef;
+
 	struct ClientCharacter
 	{
 		XHash name;
-		ScriptableDef* scriptableDef;
-		const char* animFileName;
-		const char* animTreeName;
-	}; assert_sizeof(ClientCharacter, 0x20);
+		ScriptableDef* unknown8;
+		char unknown10[0x8];
+	}; assert_sizeof(ClientCharacter, 0x18);
 
 	struct Movie
 	{
@@ -14522,58 +15299,80 @@ namespace zonetool::t10
 	}; assert_sizeof(Movie, 0x68);
 	assert_offsetof(Movie, image, 0x58);
 
-	struct ScenarioUnknown18
-	{
-		XHash name;
-		const char* unknown8;
-		char unknown10[0x8];
-		const char* unknown18;
-		std::uint64_t unknown28Count;
-		unsigned int* unknown28;
-		const char* unknown30;
-		const char* unknown38;
-		char unknown40[0xE0];
-	}; assert_sizeof(ScenarioUnknown18, 0x120);
+
+
+
 
 	struct ScenarioUnknown20
 	{
-		XHash name;
+		char unknown0[0x8];
 		const char* unknown8;
-		const char* unknown10;
-		unsigned int unknown20Count;
-		std::uint64_t* unknown20;
-		const char* unknown28;
-		unsigned int unknown38Count;
-		std::uint64_t* unknown38;
-		char unknown40[0x8];
-	}; assert_sizeof(ScenarioUnknown20, 0x48);
-	assert_offsetof(ScenarioUnknown20, unknown38, 0x38);
+		char unknown10[0x10];
+		const char* unknown20;
+		unsigned long long unknown28;
+		unsigned int* unknown30;
+		const char* unknown38;
+		const char* unknown40;
+		char unknown48[0xE0];
+	}; assert_sizeof(ScenarioUnknown20, 0x128);
 
 	struct ScenarioUnknown28
 	{
-		char unknown[0x10];
-	};
+		char unknown0[0x8];
+		const char* unknown8;
+		const char* unknown10;
+		unsigned int unknown18;
+		char unknown1C[0x4];
+		unsigned long long* unknown20;
+		const char* unknown28;
+		unsigned long long unknown30;
+		unsigned long long* unknown38;
+		char unknown40[0x8];
+	}; assert_sizeof(ScenarioUnknown28, 0x48);
 
 	struct ScenarioUnknown30
 	{
-		XHash name;
+		char unknown0[0x10];
+	}; assert_sizeof(ScenarioUnknown30, 0x10);
+
+	struct ScenarioUnknown38
+	{
+		char unknown0[0x8];
 		const char* unknown8;
-		const char* unknown10;
-		char unknown18[0x18];
-	}; assert_sizeof(ScenarioUnknown30, 0x30);
+		char unknown10[0x8];
+		const char* unknown18;
+		char unknown20[0x18];
+	}; assert_sizeof(ScenarioUnknown38, 0x38);
+
+	struct ScenarioUnknown40Unknown10
+	{
+		const char* unknown0;
+		const char* unknown8;
+	}; assert_sizeof(ScenarioUnknown40Unknown10, 0x10);
+
+	struct ScenarioUnknown40
+	{
+		char unknown0[0x8];
+		unsigned int unknown8;
+		char unknownC[0x4];
+		ScenarioUnknown40Unknown10* unknown10;
+	}; assert_sizeof(ScenarioUnknown40, 0x18);
 
 	struct Scenario
 	{
 		XHash name;
-		unsigned int unknown18Count;
-		unsigned int unknown20Count;
-		unsigned int unknown28Count;
-		unsigned int unknown30Count;
-		ScenarioUnknown18* unknown18;
+		unsigned int unknown8;
+		unsigned int unknownC;
+		unsigned int unknown10;
+		unsigned int unknown14;
+		unsigned int unknown18;
+		char unknown1C[0x4];
 		ScenarioUnknown20* unknown20;
 		ScenarioUnknown28* unknown28;
 		ScenarioUnknown30* unknown30;
-	}; assert_sizeof(Scenario, 0x38);
+		ScenarioUnknown38* unknown38;
+		ScenarioUnknown40* unknown40;
+	}; assert_sizeof(Scenario, 0x48);
 
 	struct CoverSelector
 	{
@@ -14767,22 +15566,21 @@ namespace zonetool::t10
 		char* havokData;
 	}; assert_sizeof(PhysicsLibrary, 0x18);
 
+	struct GfxImage;
+	struct MaterialAnimation;
+	struct ParticleSystemDef;
+
 	struct Camo
 	{
 		XHash name;
-		scr_string_t internalName;
-		char unknownC[0x4];
-		GfxImage* unknown10[3];
-		GfxImage* unknown28[3];
-		GfxImage* unknown40[3];
-		GfxImage* unknown58[3];
-		GfxImage* unknown70;
-		char unknown78[0x128];
-		FxCombinedDef unknown1A0;
-		char unknown1A8[0x18];
-		FxCombinedDef unknown1C0;
-		MaterialAnimation* unknown1C8;
-	}; assert_sizeof(Camo, 0x1D0);
+		char unknown8[0x118];
+		GfxImage* unknown120;
+		MaterialAnimation* unknown128;
+		ParticleSystemDef* unknown130;
+		ParticleSystemDef* unknown138;
+		scr_string_t unknown140;
+		char unknown144[0x39C];
+	}; assert_sizeof(Camo, 0x4E0);
 
 	struct StaticModelCollisionCompressedInstance
 	{
@@ -15055,8 +15853,8 @@ namespace zonetool::t10
 
 	struct AIEvent
 	{
-		char unknown[0x40];
-	}; assert_sizeof(AIEvent, 0x40);
+		char unknown[0x48];
+	}; assert_sizeof(AIEvent, 0x48);
 
 	struct AIEventList
 	{
@@ -15713,13 +16511,12 @@ namespace zonetool::t10
 
 	struct DLogEndpoint
 	{
-		std::uint64_t unknown0;
 		const char* name;
 		DLogEndpointParam* params;
+		std::uint64_t unknown10;
 		int paramCount;
 		int unknown1C;
-		std::uint64_t unknown20;
-	}; assert_sizeof(DLogEndpoint, 0x28);
+	}; assert_sizeof(DLogEndpoint, 0x20);
 
 	struct DLogChannel
 	{
@@ -16553,14 +17350,18 @@ namespace zonetool::t10
 		char unknown20[0x10];
 	}; assert_sizeof(WeaponAttachmentLasers, 0x30);
 
+	struct WeaponAttachmentNotify
+	{
+		scr_string_t name;
+		char unknown4[0x1C];
+	}; assert_sizeof(WeaponAttachmentNotify, 0x20);
+
 	struct WeaponAttachmentNames
 	{
-		scr_string_t unknown0;
-		char unknown4[0x3BC];
-		scr_string_t unknown3C0;
-		char unknown3C4[0x3BC];
-		scr_string_t unknown780;
-		char unknown784[0x3D0];
+		WeaponAttachmentNotify unknown0[30];
+		WeaponAttachmentNotify unknown3C0[30];
+		WeaponAttachmentNotify unknown780[30];
+		char unknownB40[0x14];
 	}; assert_sizeof(WeaponAttachmentNames, 0xB54);
 
 	struct WeaponAttachmentOverlayVisual
@@ -16642,12 +17443,6 @@ namespace zonetool::t10
 		RumbleGraph* graphs1[2];
 		char unknownA8[0x130];
 	}; assert_sizeof(WeaponAttachmentRumbleGraphs2, 0x1D8);
-
-	struct WeaponAttachmentNotify
-	{
-		scr_string_t name;
-		char unknown4[0x1C];
-	}; assert_sizeof(WeaponAttachmentNotify, 0x20);
 
 	struct WeaponAttachmentTimeLists
 	{
@@ -17219,36 +18014,25 @@ namespace zonetool::t10
 		CinematicShakeModifierCombineType modifierCombineType;
 	}; assert_sizeof(CinematicShakeDef, 0xB0);
 
-	struct CinematicImpactShakeDef
-	{
-		vec3_t frequency;
-		vec3_t amplitude;
-		vec3_t persistence;
-	};
+
+	struct ImpulseMotion;
+	struct RumbleGraph;
 
 	struct CinematicMotionDef
 	{
 		XHash name;
-		vec3_t camera_spring_velocitySmoothingSec;
-		vec3_t camera_spring_velocityScale;
-		vec3_t camera_spring_springConstant;
-		vec3_t camera_spring_damperConstant;
-		vec3_t camera_spring_maxOffset;
-		vec3_t viewmodel_spring_velocitySmoothingSec;
-		vec3_t viewmodel_spring_velocityScale;
-		vec3_t viewmodel_spring_springConstant;
-		vec3_t viewmodel_spring_damperConstant;
-		vec3_t viewmodel_spring_maxOffset;
-		vec3_t viewmodel_spring_offsetToAnglesX;
-		vec3_t viewmodel_spring_offsetToAnglesY;
-		vec3_t viewmodel_spring_offsetToAnglesZ;
-		CinematicShakeDef camera_shake_rotation;
-		CinematicShakeDef camera_shake_translation;
-		CinematicImpactShakeDef camera_shake_impact_rotation;
-		CinematicImpactShakeDef camera_shake_impact_translation;
-		char unknown250[0x138];
-	}; assert_sizeof(CinematicMotionDef, 0x388);
-	assert_offsetof(CinematicMotionDef, camera_shake_translation, 0x158);
+		RumbleGraph* unknown8;
+		char unknown10[0x38];
+		RumbleGraph* unknown48;
+		char unknown50[0x68];
+		RumbleGraph* unknownB8;
+		char unknownC0[0x38];
+		RumbleGraph* unknownF8;
+		char unknown100[0x278];
+		KeyedCurve unknown378;
+		char unknown388[0x10];
+		ImpulseMotion* unknown398;
+	}; assert_sizeof(CinematicMotionDef, 0x3A0);
 
 	struct AccessoryDef
 	{
@@ -17581,19 +18365,19 @@ namespace zonetool::t10
 	struct SuitAnimPerWeapClass
 	{
 		SuitAnimEntry* anims;
-		unsigned int numAnims;
-		int weapClasses;
 		Gesture** gestures;
 		unsigned char* gestureAnimTypes;
-		unsigned int numGestures;
-		char unknown24[0x4];
 		CinematicMotionDef* cinematicMotion;
-		AnimTimePair unknown30[13];
-		AnimTimeList unknown168[11];
-		AnimTimeList unknown218[11];
-		AnimTimePair unknown2C8[11];
-		char unknown3D0[0x10];
-	}; assert_sizeof(SuitAnimPerWeapClass, 0x3E0);
+		ExecutionDef* execution;
+		AnimTimePair unknown28[14];
+		AnimTimeList unknown178[11];
+		AnimTimeList unknown228[11];
+		AnimTimePair unknown2D8[11];
+		unsigned int numAnims;
+		int weapClasses;
+		unsigned int numGestures;
+		char unknown3EC[0x14];
+	}; assert_sizeof(SuitAnimPerWeapClass, 0x400);
 
 	struct SuitAnimPackage
 	{
@@ -17653,11 +18437,15 @@ namespace zonetool::t10
 		COUNT_XCAM_APERTURE = 0x2,
 	};
 
+	struct BulletPenetrationSet;
+
 	struct BulletPenetration
 	{
 		XHash name;
-		float depthTable[6][64];
-	}; assert_sizeof(BulletPenetration, 0x608);
+		char unknown8[0xC00];
+		BulletPenetrationSet* unknownC08;
+		char unknownC10[0x1F8];
+	}; assert_sizeof(BulletPenetration, 0xE08);
 
 	struct XCamTargetModel
 	{
@@ -17795,8 +18583,8 @@ namespace zonetool::t10
 	struct DDLMember
 	{
 		const char* name;
-		char unknown8[0x18];
-	}; assert_sizeof(DDLMember, 0x20);
+		char unknown8[0x20];
+	}; assert_sizeof(DDLMember, 0x28);
 
 	struct DDLHash
 	{
@@ -18068,14 +18856,15 @@ namespace zonetool::t10
 	struct FxParticleSimAnimation
 	{
 		XHash name;
-		Material* material;
-		FxParticleSimAnimationHeader header;
 		FxParticleSimAnimationParticleData* particleData;
 		FxParticleSimAnimationParticleDataOrientation3D* particleDataOrientation3D;
 		FxParticleSimAnimationParticleDataIndex* particleDataIndex;
 		FxParticleSimAnimationFrame* frames;
 		vec4_t* colorTable;
+		Material* material;
+		FxParticleSimAnimationHeader header;
 	}; assert_sizeof(FxParticleSimAnimation, 0x78);
+	assert_offsetof(FxParticleSimAnimation, header, 0x38);
 
 	struct XAssetEntry;
 
@@ -18593,21 +19382,19 @@ namespace zonetool::t10
 	struct ScriptableVariant
 	{
 		XHash name;
-		char unknown8[8];
 		ScriptableVariant* parent;
-		char unknown18[4];
-		unsigned int effectCount;
 		unsigned long long* effectHashes;
 		ScriptableVariantEffect* effects;
-		unsigned int unknown38Count;
-		char unknown34[4];
-		unsigned long long* unknown38;
-		unsigned long long* unknown40;
-		unsigned int modelCount;
-		char unknown4C[4];
+		unsigned long long* unknown20;
+		unsigned long long* unknown28;
 		unsigned long long* modelHashes;
 		XModel** models;
-	}; assert_sizeof(ScriptableVariant, 0x60);
+		char unknown40[0x4];
+		unsigned int effectCount;
+		unsigned int unknown48;
+		unsigned int modelCount;
+		char unknown50[0x8];
+	}; assert_sizeof(ScriptableVariant, 0x58);
 
 	struct FootstepSfxOverride;
 
@@ -18685,36 +19472,40 @@ namespace zonetool::t10
 	struct WeaponAccuracy
 	{
 		XHash name;
-		unsigned short numEntries;
-		char unknownA[6];
 		WeaponAccuracyEntry* entries;
+		unsigned short numEntries;
+		char unknown12[6];
 	}; assert_sizeof(WeaponAccuracy, 0x18);
+
+	struct RumbleInfo;
 
 	struct WeaponTrigger
 	{
 		XHash name;
-		char unknown8[0x10];
-		RumbleInfo* unknown18;
-		RumbleInfo* unknown20;
-		char unknown28[0x10];
-	}; assert_sizeof(WeaponTrigger, 0x38);
+		RumbleInfo* unknown8;
+		RumbleInfo* unknown10;
+		char unknown18[0x18];
+	}; assert_sizeof(WeaponTrigger, 0x30);
 
-	struct CodcasterDataEntry
+
+	struct ScriptBundle;
+
+	struct CodcasterDataUnknown10
 	{
 		const char* unknown0;
 		const char* unknown8;
-	}; assert_sizeof(CodcasterDataEntry, 0x10);
+	}; assert_sizeof(CodcasterDataUnknown10, 0x10);
 
 	struct CodcasterData
 	{
 		XHash name;
-		unsigned int numEntries;
-		char unknownC[4];
-		CodcasterDataEntry* entries;
-		char unknown18[0x10];
-		ScriptBundle* unknown28;
-		char unknown30[8];
-	}; assert_sizeof(CodcasterData, 0x38);
+		unsigned int unknown8;
+		char unknownC[0x4];
+		CodcasterDataUnknown10* unknown10;
+		char unknown18[0x20];
+		ScriptBundle* unknown38;
+		char unknown40[0x8];
+	}; assert_sizeof(CodcasterData, 0x48);
 
 	struct LightState
 	{
@@ -18747,43 +19538,84 @@ namespace zonetool::t10
 	}; assert_sizeof(LightState, 0xE0);
 	assert_offsetof(LightState, image, 0x90);
 
-	struct AIInteractionAnims
-	{
-		ASM* unknown0;
-		int numAnimsets;
-		char unknownC[4];
-		Animset** animsets;
-		scr_string_t unknown18;
-		scr_string_t unknown1C;
-		scr_string_t unknown20;
-		char unknown24[4];
-	}; assert_sizeof(AIInteractionAnims, 0x28);
 
-	struct AIInteractionEntry
+
+	struct ASM;
+	struct Animset;
+	struct BehaviorSequencer;
+
+	struct AIInteractionUnknown18Unknown18
+	{
+		Animset* unknown0;
+	}; assert_sizeof(AIInteractionUnknown18Unknown18, 0x8);
+
+	struct AIInteractionUnknown18
 	{
 		scr_string_t unknown0;
-		char unknown4[4];
-		AIInteractionAnims anims;
-	}; assert_sizeof(AIInteractionEntry, 0x30);
+		scr_string_t unknown4;
+		scr_string_t unknown8;
+		char unknownC[0x4];
+		ASM* unknown10;
+		AIInteractionUnknown18Unknown18* unknown18;
+		unsigned int unknown20;
+		scr_string_t unknown24;
+		scr_string_t unknown28;
+		scr_string_t unknown2C;
+		scr_string_t unknown30;
+		scr_string_t unknown34;
+		scr_string_t unknown38;
+		scr_string_t unknown3C;
+		scr_string_t unknown40;
+		scr_string_t unknown44;
+	}; assert_sizeof(AIInteractionUnknown18, 0x48);
+
+	struct AIInteractionUnknown80Unknown18
+	{
+		scr_string_t unknown0;
+		scr_string_t unknown4;
+	}; assert_sizeof(AIInteractionUnknown80Unknown18, 0x8);
+
+	struct AIInteractionUnknown80
+	{
+		scr_string_t unknown0;
+		scr_string_t unknown4;
+		scr_string_t unknown8;
+		scr_string_t unknownC;
+		unsigned int unknown10;
+		char unknown14[0x4];
+		AIInteractionUnknown80Unknown18* unknown18;
+	}; assert_sizeof(AIInteractionUnknown80, 0x20);
 
 	struct AIInteraction
 	{
 		XHash name;
-		scr_string_t unknown8;
-		int numUnknown10;
-		scr_string_t* unknown10;
-		int numUnknown20;
-		char unknown1C[4];
-		scr_string_t* unknown20;
-		int numUnknown30;
-		char unknown2C[4];
+		char unknown8[0x8];
+		scr_string_t unknown10;
+		char unknown14[0x4];
+		AIInteractionUnknown18* unknown18;
+		BehaviorSequencer* unknown20;
+		unsigned int unknown28;
+		char unknown2C[0x4];
 		scr_string_t* unknown30;
-		int numEntries;
-		char unknown3C[4];
-		AIInteractionEntry* entries;
-		BehaviorSequencer* behaviorSequencer;
-		char unknown50[8];
-	}; assert_sizeof(AIInteraction, 0x58);
+		unsigned int unknown38;
+		char unknown3C[0x4];
+		scr_string_t* unknown40;
+		unsigned int unknown48;
+		char unknown4C[0x4];
+		scr_string_t* unknown50;
+		unsigned int unknown58;
+		char unknown5C[0x4];
+		scr_string_t* unknown60;
+		unsigned int unknown68;
+		char unknown6C[0x4];
+		scr_string_t* unknown70;
+		unsigned int unknown78;
+		char unknown7C[0x4];
+		AIInteractionUnknown80* unknown80;
+		unsigned int unknown88;
+		char unknown8C[0xC];
+		ScriptBundleData unknown98;
+	}; assert_sizeof(AIInteraction, 0xB8);
 
 	struct ObjectiveDataIcon
 	{
@@ -18816,28 +19648,69 @@ namespace zonetool::t10
 		ObjectiveDataGroup group;
 	}; assert_sizeof(ObjectiveDataEntry, 0x38);
 
+	struct GfxImage;
+
+	struct ObjectiveDataUnknown18Unknown0
+	{
+		const char* unknown0;
+		GfxImage* unknown8;
+		char unknown10[0x38];
+	}; assert_sizeof(ObjectiveDataUnknown18Unknown0, 0x48);
+
+	struct ObjectiveDataUnknown18Unknown8
+	{
+		char unknown0[0x20];
+	}; assert_sizeof(ObjectiveDataUnknown18Unknown8, 0x20);
+
+	struct ObjectiveDataUnknown18
+	{
+		ObjectiveDataUnknown18Unknown0* unknown0;
+		ObjectiveDataUnknown18Unknown8* unknown8;
+		unsigned int unknown10;
+		unsigned int unknown14;
+		char unknown18[0x8];
+	}; assert_sizeof(ObjectiveDataUnknown18, 0x20);
+
+	struct ObjectiveDataUnknown20
+	{
+		const char* unknown0;
+		GfxImage* unknown8;
+		char unknown10[0x38];
+	}; assert_sizeof(ObjectiveDataUnknown20, 0x48);
+
+	struct ObjectiveDataUnknown28
+	{
+		char unknown0[0x20];
+	}; assert_sizeof(ObjectiveDataUnknown28, 0x20);
+
 	struct ObjectiveData
 	{
 		XHash name;
-		unsigned int numEntries;
-		char unknownC[4];
-		ObjectiveDataEntry* entries;
-		ObjectiveDataEntry entry;
-	}; assert_sizeof(ObjectiveData, 0x50);
+		const char* unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+		ObjectiveDataUnknown18* unknown18;
+		ObjectiveDataUnknown20* unknown20;
+		ObjectiveDataUnknown28* unknown28;
+		unsigned int unknown30;
+		unsigned int unknown34;
+		char unknown38[0x8];
+	}; assert_sizeof(ObjectiveData, 0x40);
 
 	struct Font
 	{
 		XHash name;
-		char unknown8[8];
-		unsigned int numUnknown18;
-		char unknown14[4];
-		char* unknown18;
-		char unknown20[0x18];
-		unsigned int numUnknown40;
-		char unknown3C[4];
-		char* unknown40;
-		char unknown48[0x10];
-	}; assert_sizeof(Font, 0x58);
+		char unknown8[0x20];
+		unsigned short* unknown28;
+		unsigned int unknown30;
+		char unknown34[0xC];
+		unsigned char* unknown40;
+		unsigned char* unknown48;
+		char unknown50[0x8];
+		unsigned int unknown58;
+		char unknown5C[0x8];
+		unsigned int unknown64;
+	}; assert_sizeof(Font, 0x68);
 
 	struct MotionMatchingFeature
 	{
@@ -18864,26 +19737,38 @@ namespace zonetool::t10
 		XAnimParts** anims;
 	}; assert_sizeof(MotionMatchingSet, 0x30);
 
-	struct GameTypeStatDataEntry
+
+	struct GameTypeStatDataUnknown10
 	{
-		const char* unknown0;
-		char unknown8[0x18];
-		const char* unknown20;
-	}; assert_sizeof(GameTypeStatDataEntry, 0x28);
+		char unknown0[0x10];
+		const char* unknown10;
+		const char* unknown18;
+		char unknown20[0x8];
+	}; assert_sizeof(GameTypeStatDataUnknown10, 0x28);
 
 	struct GameTypeStatData
 	{
 		XHash name;
-		char unknown8[4];
-		unsigned int numEntries;
-		GameTypeStatDataEntry* entries;
-	}; assert_sizeof(GameTypeStatData, 0x18);
+		char unknown8[0x8];
+		GameTypeStatDataUnknown10* unknown10;
+		unsigned int unknown18;
+		char unknown1C[0x4];
+	}; assert_sizeof(GameTypeStatData, 0x20);
+
+	struct GfxImage;
 
 	struct FontIcon
 	{
 		XHash name;
 		char unknown8[0x10];
-	}; assert_sizeof(FontIcon, 0x18);
+		GfxImage* unknown18;
+		char unknown20[0x8];
+		GfxImage* unknown28;
+		GfxImage* unknown30;
+		char unknown38[0x8];
+		GfxImage* unknown40;
+		GfxImage* unknown48;
+	}; assert_sizeof(FontIcon, 0x50);
 
 	struct CalloutMarkerPingWheel
 	{
@@ -18891,97 +19776,139 @@ namespace zonetool::t10
 		CalloutMarkerPing* pings[8];
 	}; assert_sizeof(CalloutMarkerPingWheel, 0x48);
 
+	struct XModel;
+
 	struct ZivArt
 	{
 		XHash name;
-	}; assert_sizeof(ZivArt, 0x8);
+		unsigned char* unknown8;
+		unsigned long long* unknown10;
+		unsigned int* unknown18;
+		XModel* unknown20;
+		char unknown28[0x8];
+		unsigned int unknown30;
+		unsigned int unknown34;
+		unsigned int unknown38;
+		char unknown3C[0x4];
+	}; assert_sizeof(ZivArt, 0x40);
+
+	struct GfxImage;
 
 	struct Achievement
 	{
 		XHash name;
-		const char* unknown8;
-		const char* unknown10;
+		char unknown8[0x10];
 		const char* unknown18;
-		char unknown20[8];
-		GfxImage* image;
-		char unknown30[0x18];
-	}; assert_sizeof(Achievement, 0x48);
+		GfxImage* unknown20;
+		char unknown28[0x28];
+	}; assert_sizeof(Achievement, 0x50);
 
 	struct AchievementList
 	{
 		XHash name;
 		const char* unknown8;
-		unsigned int numAchievements;
-		char unknown14[4];
 		Achievement** achievements;
+		unsigned int numAchievements;
+		char unknown1C[4];
 	}; assert_sizeof(AchievementList, 0x20);
 
-	struct LeaguePlaySeasonUnknown20
+
+
+
+
+
+	struct LeaguePlaySeasonsUnknown8Unknown8
 	{
 		char unknown0[0x40];
-	};
+	}; assert_sizeof(LeaguePlaySeasonsUnknown8Unknown8, 0x40);
 
-	struct LeaguePlaySeasonUnknown30
+	struct LeaguePlaySeasonsUnknown8Unknown10
 	{
-		char unknown0[0x48];
-	};
+		char unknown0[0x40];
+	}; assert_sizeof(LeaguePlaySeasonsUnknown8Unknown10, 0x40);
 
-	struct LeaguePlaySeason
+	struct LeaguePlaySeasonsUnknown8
 	{
-		char unknown0[0x1C];
-		int numUnknown20;
-		LeaguePlaySeasonUnknown20* unknown20;
-		int numUnknown30;
-		char unknown2C[4];
-		LeaguePlaySeasonUnknown30* unknown30;
-	}; assert_sizeof(LeaguePlaySeason, 0x38);
+		char unknown0[0x8];
+		LeaguePlaySeasonsUnknown8Unknown8* unknown8;
+		LeaguePlaySeasonsUnknown8Unknown10* unknown10;
+		char unknown18[0x14];
+		unsigned int unknown2C;
+		unsigned int unknown30;
+		char unknown34[0x4];
+	}; assert_sizeof(LeaguePlaySeasonsUnknown8, 0x38);
 
-	struct LeaguePlaySeasonsUnknown20
+	struct LeaguePlaySeasonsUnknown10
 	{
 		char unknown0[0xC];
-	};
+	}; assert_sizeof(LeaguePlaySeasonsUnknown10, 0xC);
 
-	struct LeaguePlaySeasonsUnknown30
+	struct LeaguePlaySeasonsUnknown28
 	{
 		char unknown0[0x10];
-	};
+	}; assert_sizeof(LeaguePlaySeasonsUnknown28, 0x10);
 
 	struct LeaguePlaySeasons
 	{
 		XHash name;
-		int numSeasons;
-		char unknownC[4];
-		LeaguePlaySeason* seasons;
-		int numUnknown20;
-		char unknown1C[4];
-		LeaguePlaySeasonsUnknown20* unknown20;
-		int numUnknown30;
-		char unknown2C[4];
-		LeaguePlaySeasonsUnknown30* unknown30;
-	}; assert_sizeof(LeaguePlaySeasons, 0x38);
+		LeaguePlaySeasonsUnknown8* unknown8;
+		LeaguePlaySeasonsUnknown10* unknown10;
+		unsigned int unknown18;
+		unsigned int unknown1C;
+		unsigned int unknown20;
+		char unknown24[0x4];
+		LeaguePlaySeasonsUnknown28* unknown28;
+	}; assert_sizeof(LeaguePlaySeasons, 0x30);
 
 	struct CalloutMarkerPingMetadata
 	{
 		XHash name;
-		unsigned int numPings;
-		char unknownC[4];
 		CalloutMarkerPing** pings;
+		unsigned int numPings;
+		char unknown14[4];
 	}; assert_sizeof(CalloutMarkerPingMetadata, 0x18);
+
+	struct BulletPenetration;
+	struct CodcasterTeamCustomization;
+	struct Curve;
+	struct GameTypeTable;
+	struct MapTable;
+	struct ScriptBundle;
 
 	struct GameMode
 	{
 		XHash name;
-		const char* unknown8;
-	}; assert_sizeof(GameMode, 0x10);
+		ScriptBundle* unknown8;
+		GameTypeTable* unknown10;
+		MapTable* unknown18;
+		BulletPenetration* unknown20;
+		const char* unknown28;
+		const char* unknown30;
+		const char* unknown38;
+		const char* unknown40;
+		char unknown48[0x18];
+		Curve* unknown60;
+		Curve* unknown68;
+		char unknown70[0x30];
+		CodcasterTeamCustomization* unknownA0;
+	}; assert_sizeof(GameMode, 0xA8);
+
+	struct GameMode;
+
+	struct ProjectUnknown18
+	{
+		GameMode* unknown0;
+	}; assert_sizeof(ProjectUnknown18, 0x8);
 
 	struct Project
 	{
 		XHash name;
-		unsigned int numGameModes;
-		char unknownC[4];
-		GameMode** gameModes;
-		const char* unknown18;
-	}; assert_sizeof(Project, 0x20);
+		char unknown8[0x8];
+		unsigned int unknown10;
+		char unknown14[0x4];
+		ProjectUnknown18* unknown18;
+		const char* unknown20;
+	}; assert_sizeof(Project, 0x28);
 
 	struct ProjectTable
 	{
@@ -19009,8 +19936,10 @@ namespace zonetool::t10
 	struct NamePlateSettings
 	{
 		XHash name;
-		char unknown8[0xD0];
-	}; assert_sizeof(NamePlateSettings, 0xD8);
+		char unknown8[0x1B8];
+		const char* unknown1C0;
+		ScriptBundleData unknown1C8;
+	}; assert_sizeof(NamePlateSettings, 0x1E8);
 
 	struct ReactiveAudioParamsEntry
 	{
@@ -19080,9 +20009,9 @@ namespace zonetool::t10
 		EquipmentSfxRecord18* unknown8;
 	}; assert_sizeof(EquipmentSfxPair, 0x10);
 
-	struct EquipmentSfxRecord828
+	struct EquipmentSfxRecord8B8
 	{
-		char unknown0[0x828];
+		char unknown0[0x8B8];
 	};
 
 	struct EquipmentSfxRecord1E0
@@ -19090,9 +20019,14 @@ namespace zonetool::t10
 		char unknown0[0x1E0];
 	};
 
-	struct EquipmentSfxRecordBD00
+	struct EquipmentSfxRecordEC40
 	{
-		char unknown0[0xBD00];
+		char unknown0[0xEC40];
+	};
+
+	struct EquipmentSfxRecord21C0
+	{
+		char unknown0[0x21C0];
 	};
 
 	struct EquipmentSfxRecord30
@@ -19100,19 +20034,30 @@ namespace zonetool::t10
 		char unknown0[0x30];
 	};
 
+	struct EquipmentSfxList
+	{
+		EquipmentSfxRecord18* records;
+		unsigned int numRecords;
+		char unknownC[4];
+	}; assert_sizeof(EquipmentSfxList, 0x10);
+
 	struct EquipmentSfxGroup
 	{
-		unsigned int numSounds;
-		char unknown4[4];
-		EquipmentSfxSound* sounds;
 		EquipmentSfxPair* pairs;
-		EquipmentSfxRecord828* unknown18;
-		EquipmentSfxRecord1E0* unknown20;
-		EquipmentSfxRecordBD00* unknown28;
-		EquipmentSfxRecordBD00* unknown30;
-		EquipmentSfxRecordBD00* unknown38;
-		EquipmentSfxRecord30* unknown40;
-	}; assert_sizeof(EquipmentSfxGroup, 0x48);
+		EquipmentSfxRecord8B8* unknown8;
+		EquipmentSfxRecord1E0* unknown10;
+		EquipmentSfxRecordEC40* unknown18;
+		EquipmentSfxRecord21C0* unknown20;
+		EquipmentSfxRecordEC40* unknown28;
+		EquipmentSfxRecord21C0* unknown30;
+		EquipmentSfxRecordEC40* unknown38;
+		EquipmentSfxRecord21C0* unknown40;
+		EquipmentSfxRecord30* unknown48;
+		EquipmentSfxSound* sounds;
+		EquipmentSfxList* lists;
+		unsigned int numSounds;
+		unsigned int numLists;
+	}; assert_sizeof(EquipmentSfxGroup, 0x68);
 
 	struct EquipmentSfxName
 	{
@@ -19127,24 +20072,24 @@ namespace zonetool::t10
 
 	struct EquipmentSfxIndexed
 	{
-		char unknown0[8];
-		EquipmentSfxRecord70* unknown8;
+		EquipmentSfxRecord70* unknown0;
+		char unknown8[8];
 	}; assert_sizeof(EquipmentSfxIndexed, 0x10);
 
 	struct EquipmentSfx
 	{
 		XHash name;
-		unsigned int numRecords18;
-		char unknownC[0xC];
+		char unknown8[0x1B0];
 		EquipmentSfxGroup* groups;
-		unsigned int numNames;
-		char unknown24[4];
 		EquipmentSfxName* names;
-		EquipmentSfxIndexed* unknown30[3];
-		EquipmentSfxRecord18** unknown48;
-		EquipmentSfxRecord18* unknown50;
-		char unknown58[0x1B0];
-	}; assert_sizeof(EquipmentSfx, 0x208);
+		EquipmentSfxRecord18** unknown1C8;
+		EquipmentSfxIndexed* unknown1D0[3];
+		EquipmentSfxRecord18* unknown1E8;
+		EquipmentSfxList lists[7];
+		unsigned int numNames;
+		unsigned int numRecords;
+		char unknown268[8];
+	}; assert_sizeof(EquipmentSfx, 0x270);
 
 	struct Shock
 	{
@@ -19152,16 +20097,47 @@ namespace zonetool::t10
 		char unknown8[0xB8];
 	}; assert_sizeof(Shock, 0xC0);
 
+	struct ObjectStoreDDLConfig;
+
+	struct StorageFileUnknown38
+	{
+		ObjectStoreDDLConfig* unknown0;
+	}; assert_sizeof(StorageFileUnknown38, 0x8);
+
+	struct StorageFileUnknown48
+	{
+		const char* unknown0;
+	}; assert_sizeof(StorageFileUnknown48, 0x8);
+
+	struct StorageFileUnknown58
+	{
+		const char* unknown0;
+	}; assert_sizeof(StorageFileUnknown58, 0x8);
+
 	struct StorageFile
 	{
 		XHash name;
-		char unknown8[8];
+		const char* unknown8;
 		const char* unknown10;
 		const char* unknown18;
 		const char* unknown20;
 		const char* unknown28;
-		char unknown30[0x18];
-	}; assert_sizeof(StorageFile, 0x48);
+		char unknown30[0x4];
+		unsigned int unknown34;
+		StorageFileUnknown38* unknown38;
+		unsigned int unknown40;
+		char unknown44[0x4];
+		StorageFileUnknown48* unknown48;
+		unsigned int unknown50;
+		char unknown54[0x4];
+		StorageFileUnknown58* unknown58;
+		unsigned int unknown60;
+		char unknown64[0x4];
+		unsigned long long* unknown68;
+		char unknown70[0x20];
+		const char* unknown90;
+		char unknown98[0x8];
+	}; assert_sizeof(StorageFile, 0xA0);
 
 	struct TrackerFootstepFxElement
 	{
@@ -19180,40 +20156,80 @@ namespace zonetool::t10
 		TrackerFootstepFxNode* children;
 	}; assert_sizeof(TrackerFootstepFxNode, 0x28);
 
+	struct ParticleSystemDef;
+
 	struct TrackerFootstepFx
 	{
 		XHash name;
-		std::uint64_t numNodes;
-		TrackerFootstepFxNode* nodes;
-	}; assert_sizeof(TrackerFootstepFx, 0x18);
+		ParticleSystemDef* unknown8;
+		ParticleSystemDef* unknown10;
+		ParticleSystemDef* unknown18;
+		ParticleSystemDef* unknown20;
+		ParticleSystemDef* unknown28;
+		ParticleSystemDef* unknown30;
+		ParticleSystemDef* unknown38;
+		ParticleSystemDef* unknown40;
+		ParticleSystemDef* unknown48;
+		ParticleSystemDef* unknown50;
+		ParticleSystemDef* unknown58;
+		ParticleSystemDef* unknown60;
+		ParticleSystemDef* unknown68;
+		ParticleSystemDef* unknown70;
+		ParticleSystemDef* unknown78;
+		ParticleSystemDef* unknown80;
+	}; assert_sizeof(TrackerFootstepFx, 0x88);
 
 	struct PlayerSpawnInfluencer
 	{
 		XHash name;
-		char unknown8[0x88];
-	}; assert_sizeof(PlayerSpawnInfluencer, 0x90);
+		char unknown8[0x50];
+	}; assert_sizeof(PlayerSpawnInfluencer, 0x58);
 
-	struct MapInfoInfluencer
+
+	struct GfxImage;
+	struct PlayerSpawnSettings;
+
+	struct MapInfoUnknown98
 	{
-		char unknown0[8];
-		PlayerSpawnInfluencer* influencer;
-	}; assert_sizeof(MapInfoInfluencer, 0x10);
+		char unknown0[0x8];
+		PlayerSpawnSettings* unknown8;
+	}; assert_sizeof(MapInfoUnknown98, 0x10);
+
+	struct MapInfoUnknownA8Unknown10
+	{
+		char unknown0[0x8];
+		PlayerSpawnSettings* unknown8;
+	}; assert_sizeof(MapInfoUnknownA8Unknown10, 0x10);
+
+	struct MapInfoUnknownA8
+	{
+		char unknown0[0x8];
+		unsigned long long unknown8;
+		MapInfoUnknownA8Unknown10* unknown10;
+	}; assert_sizeof(MapInfoUnknownA8, 0x18);
 
 	struct MapInfo
 	{
 		XHash name;
-		const char* unknown8;
-		const char* unknown10;
-		const char* unknown18;
+		const char* mapName;
+		const char* gameTypes;
+		const char* scriptFolder;
 		const char* unknown20;
-		const char* unknown28;
-		GfxImage* image;
-		const char* unknown38;
-		char unknown40[0x30];
-		std::uint64_t numInfluencers;
-		MapInfoInfluencer* influencers;
+		const char* constBaselines;
+		const char* loadingImage;
+		GfxImage* unknown38;
+		const char* previewImage;
+		const char* unknown48;
+		float unknown50[7];
+		char unknown6C[0x14];
+		unsigned int unknown80;
+		char unknown84[0xC];
+		unsigned long long unknown90;
+		MapInfoUnknown98* unknown98;
+		unsigned long long unknownA0;
+		MapInfoUnknownA8* unknownA8;
 		ScriptBundleData data;
-	}; assert_sizeof(MapInfo, 0xA0);
+	}; assert_sizeof(MapInfo, 0xD0);
 
 	struct MapTable
 	{
@@ -19223,23 +20239,37 @@ namespace zonetool::t10
 		MapInfo** maps;
 	}; assert_sizeof(MapTable, 0x18);
 
+	struct PlayerSpawnSettings;
+	struct ScriptBundle;
+
+	struct GameTypeUnknown68
+	{
+		char unknown0[0x10];
+		PlayerSpawnSettings* unknown10;
+	}; assert_sizeof(GameTypeUnknown68, 0x18);
+
 	struct GameType
 	{
 		XHash name;
 		const char* unknown8;
 		const char* unknown10;
 		const char* unknown18;
-		ScriptBundle* scriptBundle;
+		ScriptBundle* unknown20;
 		const char* unknown28;
 		const char* unknown30;
 		const char* unknown38;
-		PlayerSpawnInfluencer* influencer;
+		const char* unknown40;
 		char unknown48[0x10];
-		int numUnknown60;
-		char unknown5C[4];
-		unsigned char* unknown60;
-		char unknown68[0x148];
-	}; assert_sizeof(GameType, 0x1B0);
+		PlayerSpawnSettings* unknown58;
+		unsigned long long unknown60;
+		GameTypeUnknown68* unknown68;
+		char unknown70[0x8];
+		unsigned char* unknown78;
+		unsigned int unknown80;
+		char unknown84[0x15C];
+		ScriptBundleData unknown1E0;
+		char unknown200[0x8];
+	}; assert_sizeof(GameType, 0x208);
 
 	struct GameTypeTable
 	{
@@ -19256,40 +20286,87 @@ namespace zonetool::t10
 		char unknown8[0x188];
 	}; assert_sizeof(SoundSpeakerMap, 0x190);
 
+	struct ScriptBundle;
+
+	struct AIShootStylesListUnknown8
+	{
+		ScriptBundle* unknown0;
+	}; assert_sizeof(AIShootStylesListUnknown8, 0x8);
+
 	struct AIShootStylesList
 	{
 		XHash name;
-		char unknown8[0x10];
-		SndBankTransient* unknown18;
-		char unknown20[0xA0];
-	}; assert_sizeof(AIShootStylesList, 0xC0);
+		AIShootStylesListUnknown8* unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+	}; assert_sizeof(AIShootStylesList, 0x18);
+
+	struct Operator;
+
+	struct OperatorListUnknown20
+	{
+		Operator* unknown0;
+	}; assert_sizeof(OperatorListUnknown20, 0x8);
 
 	struct OperatorList
 	{
 		XHash name;
-		int numBundles;
-		char unknownC[4];
-		ScriptBundle** bundles;
-	}; assert_sizeof(OperatorList, 0x18);
+		char unknown8[0x10];
+		unsigned long long unknown18;
+		OperatorListUnknown20* unknown20;
+		ScriptBundleData unknown28;
+	}; assert_sizeof(OperatorList, 0x48);
+
+	struct ConversationUnknown28
+	{
+		char unknown0[0x10];
+		unsigned int* unknown10;
+		char unknown18[0xE];
+		unsigned char unknown26;
+		char unknown27[0x1];
+	}; assert_sizeof(ConversationUnknown28, 0x28);
 
 	struct Conversation
 	{
 		XHash name;
-		char unknown8[0x20];
-		GfxImage* image;
-		ScriptBundleData data;
-	}; assert_sizeof(Conversation, 0x50);
+		unsigned int* unknown8;
+		char unknown10[0x10];
+		unsigned char unknown20;
+		char unknown21[0x1];
+		unsigned char unknown22;
+		char unknown23[0x5];
+		ConversationUnknown28* unknown28;
+		char unknown30[0x8];
+	}; assert_sizeof(Conversation, 0x38);
+
+	struct DismembermentPartEffect
+	{
+		char unknown0[0x28];
+		ParticleSystemDef* unknown28;
+		ParticleSystemDef* unknown30;
+	}; assert_sizeof(DismembermentPartEffect, 0x38);
+
+	struct DismembermentPart
+	{
+		DismembermentPartEffect* effects;
+		unsigned int numEffects;
+		char unknownC[0x4];
+	}; assert_sizeof(DismembermentPart, 0x10);
+
+	struct DismembermentUnknown10
+	{
+		char unknown0[0x20];
+	}; assert_sizeof(DismembermentUnknown10, 0x20);
 
 	struct Dismemberment
 	{
 		XHash name;
-		std::uint64_t numConversations;
-		Conversation** conversations;
-		char unknown18[0x10];
-		GfxImage* unknown28;
-		GfxImage* unknown30;
-		ScriptBundleData data;
-	}; assert_sizeof(Dismemberment, 0x58);
+		DismembermentPart* parts;
+		DismembermentUnknown10* unknown10;
+		unsigned int numParts;
+		unsigned int unknown10Count;
+		char unknown20[0x8];
+	}; assert_sizeof(Dismemberment, 0x28);
 
 	struct OperatorSkin
 	{
@@ -19444,9 +20521,8 @@ namespace zonetool::t10
 	struct ReactiveAudioPackage
 	{
 		XHash name;
-		ReactiveAudioParams* unknown8[16];
-		ReactiveAudioParams* unknown88[16];
-	}; assert_sizeof(ReactiveAudioPackage, 0x108);
+		char unknown8[0x210];
+	}; assert_sizeof(ReactiveAudioPackage, 0x218);
 
 	struct AmbientSfxPackage
 	{
@@ -19462,27 +20538,28 @@ namespace zonetool::t10
 		StorageFile** storageFiles;
 	}; assert_sizeof(ObjectStoreProject, 0x18);
 
-	struct ObjectStoreGameModeFile
-	{
-		StorageFile* storageFile;
-	}; assert_sizeof(ObjectStoreGameModeFile, 0x8);
 
-	struct ObjectStoreGameModeEntry
+
+	struct ObjectStoreGameModeUnknown8
 	{
-		char unknown0[8];
-		StorageFile* storageFile;
-	}; assert_sizeof(ObjectStoreGameModeEntry, 0x10);
+		StorageFile* file;
+		char unknown8[0x8];
+	}; assert_sizeof(ObjectStoreGameModeUnknown8, 0x10);
+
+	struct ObjectStoreGameModeUnknown18
+	{
+		char unknown0[0x10];
+		StorageFile* file;
+	}; assert_sizeof(ObjectStoreGameModeUnknown18, 0x18);
 
 	struct ObjectStoreGameMode
 	{
 		XHash name;
-		unsigned int numFiles;
-		char unknownC[4];
-		ObjectStoreGameModeFile** files;
-		unsigned int numEntries;
-		char unknown1C[4];
-		ObjectStoreGameModeEntry** entries;
-	}; assert_sizeof(ObjectStoreGameMode, 0x28);
+		ObjectStoreGameModeUnknown8** unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+		ObjectStoreGameModeUnknown18** unknown18;
+	}; assert_sizeof(ObjectStoreGameMode, 0x20);
 
 	struct ProceduralBoneLodSettings
 	{
@@ -19493,8 +20570,8 @@ namespace zonetool::t10
 	struct SndMasterPreset
 	{
 		XHash name;
-		char unknown8[0x668];
-	}; assert_sizeof(SndMasterPreset, 0x670);
+		char unknown8[0x1AA8];
+	}; assert_sizeof(SndMasterPreset, 0x1AB0);
 
 	struct MaterialParamsKey
 	{
@@ -19581,38 +20658,63 @@ namespace zonetool::t10
 	}; assert_sizeof(WeaponBlueprint, 0x1F8);
 	assert_offsetof(WeaponBlueprint, data, 0x1A0);
 
+	struct ParticleSystemDef;
+
 	struct ReactiveVfxPackage
 	{
 		XHash name;
-		ParticleSystemDef* unknown8[17];
-		ParticleSystemDef* unknown90[17];
-		char unknown118[8];
-		ReactiveVfxPackage* next;
-	}; assert_sizeof(ReactiveVfxPackage, 0x128);
+		ReactiveVfxPackage* unknown8;
+		ParticleSystemDef* unknown10;
+		ParticleSystemDef* unknown18;
+		char unknown20[0x100];
+		ParticleSystemDef* unknown120;
+		ParticleSystemDef* unknown128;
+		char unknown130[0x110];
+	}; assert_sizeof(ReactiveVfxPackage, 0x240);
+
+	struct FootstepVFX;
+	struct ReactiveAudioPackage;
+	struct ReactiveVfxPackage;
+
+	struct ReactiveOperatorUnknown8
+	{
+		ReactiveVfxPackage* unknown0;
+	}; assert_sizeof(ReactiveOperatorUnknown8, 0x8);
+
+	struct ReactiveOperatorUnknown10
+	{
+		ReactiveVfxPackage* unknown0;
+	}; assert_sizeof(ReactiveOperatorUnknown10, 0x8);
+
+	struct ReactiveOperatorUnknown18
+	{
+		ReactiveAudioPackage* unknown0;
+	}; assert_sizeof(ReactiveOperatorUnknown18, 0x8);
+
+	struct ReactiveOperatorUnknown20
+	{
+		ReactiveAudioPackage* unknown0;
+	}; assert_sizeof(ReactiveOperatorUnknown20, 0x8);
 
 	struct ReactiveOperator
 	{
 		XHash name;
-		int numUnknown10;
-		char unknownC[4];
-		ReactiveVfxPackage** unknown10;
-		int numUnknown20;
-		char unknown1C[4];
-		ReactiveVfxPackage** unknown20;
-		int numUnknown30;
-		char unknown2C[4];
-		ReactiveAudioPackage** unknown30;
-		int numUnknown40;
-		char unknown3C[4];
-		ReactiveAudioPackage** unknown40;
-		FootstepVFX* footstepVfx;
-	}; assert_sizeof(ReactiveOperator, 0x50);
+		ReactiveOperatorUnknown8* unknown8;
+		ReactiveOperatorUnknown10* unknown10;
+		ReactiveOperatorUnknown18* unknown18;
+		ReactiveOperatorUnknown20* unknown20;
+		FootstepVFX* unknown28;
+		unsigned int unknown30;
+		unsigned int unknown34;
+		unsigned int unknown38;
+		unsigned int unknown3C;
+	}; assert_sizeof(ReactiveOperator, 0x40);
 
 	struct PlayerSpawnSettings
 	{
 		XHash name;
-		ParticleSystemDef* unknown8[16];
-	}; assert_sizeof(PlayerSpawnSettings, 0x88);
+		char unknown8[0xA0];
+	}; assert_sizeof(PlayerSpawnSettings, 0xA8);
 
 	struct WaterBuoyancyEntry
 	{
@@ -19622,27 +20724,52 @@ namespace zonetool::t10
 		char unknown18[8];
 	}; assert_sizeof(WaterBuoyancyEntry, 0x20);
 
-	struct WaterBuoyancyGroup
+
+	struct ParticleSystemDef;
+
+	struct WaterBuoyancyUnknown8Unknown8
 	{
-		char unknown0[4];
-		unsigned int numEntries;
-		WaterBuoyancyEntry* entries;
-	}; assert_sizeof(WaterBuoyancyGroup, 0x10);
+		char unknown0[0x8];
+		const char* unknown8;
+		ParticleSystemDef* unknown10;
+		char unknown18[0x8];
+	}; assert_sizeof(WaterBuoyancyUnknown8Unknown8, 0x20);
+
+	struct WaterBuoyancyUnknown8
+	{
+		char unknown0[0x4];
+		unsigned int unknown4;
+		WaterBuoyancyUnknown8Unknown8* unknown8;
+	}; assert_sizeof(WaterBuoyancyUnknown8, 0x10);
+
+	struct WaterBuoyancyUnknown10
+	{
+		char unknown0[0x8];
+		const char* unknown8;
+		ParticleSystemDef* unknown10;
+		char unknown18[0x8];
+	}; assert_sizeof(WaterBuoyancyUnknown10, 0x20);
+
+	struct WaterBuoyancyUnknown18
+	{
+		char unknown0[0x8];
+		const char* unknown8;
+		ParticleSystemDef* unknown10;
+		char unknown18[0x8];
+	}; assert_sizeof(WaterBuoyancyUnknown18, 0x20);
 
 	struct WaterBuoyancy
 	{
 		XHash name;
-		char unknown8[0x500];
-		unsigned int numGroups;
-		char unknown50C[4];
-		WaterBuoyancyGroup* groups;
-		unsigned int numUnknown520;
-		char unknown51C[4];
-		WaterBuoyancyEntry* unknown520;
-		unsigned int numUnknown530;
-		char unknown52C[4];
-		WaterBuoyancyEntry* unknown530;
-	}; assert_sizeof(WaterBuoyancy, 0x538);
+		WaterBuoyancyUnknown8* unknown8;
+		WaterBuoyancyUnknown10* unknown10;
+		WaterBuoyancyUnknown18* unknown18;
+		char unknown20[0x500];
+		unsigned int unknown520;
+		unsigned int unknown524;
+		unsigned int unknown528;
+		char unknown52C[0x4];
+	}; assert_sizeof(WaterBuoyancy, 0x530);
 
 	struct GenericBlueprintModel
 	{
@@ -20044,6 +21171,1937 @@ namespace zonetool::t10
 		char unknownC4[4];
 	}; assert_sizeof(WeatherMapDef, 0xC8);
 	assert_offsetof(WeatherMapDef, states, 0x48);
+
+	struct PBGColor
+	{
+		XHash name;
+		char unknown8[0x348];
+	}; assert_sizeof(PBGColor, 0x350);
+
+	struct VehicleTunables
+	{
+		XHash name;
+		VehicleTunables* unknown8;
+		VehicleTunables* unknown10;
+		CameraDef* camera;
+		char unknown20[0x30];
+		KeyedCurve curve50;
+		char unknown60[0x8];
+		KeyedCurve curve68;
+		char unknown78[0x8];
+		KeyedCurve curve80;
+		char unknown90[0x1D0];
+		KeyedCurve curve260;
+	}; assert_sizeof(VehicleTunables, 0x270);
+
+	struct DownloadGroupSetEntry
+	{
+		char unknown[0x10];
+	}; assert_sizeof(DownloadGroupSetEntry, 0x10);
+
+	struct DownloadGroupSet
+	{
+		XHash name;
+		DownloadGroupSetEntry* unknown8;
+		DownloadGroupSetEntry* unknown10;
+		std::uint64_t* unknown18;
+		unsigned int unknown8Count;
+		unsigned int unknown10Count;
+		unsigned int unknown18Count;
+		char unknown2C[0x4];
+	}; assert_sizeof(DownloadGroupSet, 0x30);
+
+	struct SndFullOcclusion
+	{
+		XHash name;
+		unsigned char* unknown8;
+		unsigned int unknown8Size;
+		char unknown14[0x4];
+	}; assert_sizeof(SndFullOcclusion, 0x18);
+
+	struct CalloutMarkerPing;
+	struct Camo;
+	struct Curve;
+	struct GfxImage;
+	struct Material;
+	struct MaterialSfxTable;
+	struct OperatorSkin;
+	struct ParticleSystemDef;
+	struct PhysicsAsset;
+	struct RumbleInfo;
+	struct ScriptBundle;
+	struct ScriptableVariant;
+	struct Shock;
+	struct SndBankTransient;
+	struct SndFilter;
+	struct VehicleTunables;
+	struct XAnimParts;
+	struct XCompositeModelDef;
+	struct XModel;
+
+	struct PhysicsDebugDataUnknown40Unknown0
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(PhysicsDebugDataUnknown40Unknown0, 0xC);
+
+	struct PhysicsDebugDataUnknown40
+	{
+		PhysicsDebugDataUnknown40Unknown0* unknown0;
+		unsigned short* unknown8;
+		unsigned int unknown10;
+		unsigned int unknown14;
+		unsigned int unknown18;
+		char unknown1C[0x4];
+		unsigned int* unknown20;
+	}; assert_sizeof(PhysicsDebugDataUnknown40, 0x28);
+
+	struct PhysicsDebugDataUnknown50Unknown0
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(PhysicsDebugDataUnknown50Unknown0, 0xC);
+
+	struct PhysicsDebugDataUnknown50
+	{
+		PhysicsDebugDataUnknown50Unknown0* unknown0;
+		unsigned short* unknown8;
+		unsigned int unknown10;
+		unsigned int unknown14;
+		unsigned int unknown18;
+		char unknown1C[0x4];
+		unsigned int* unknown20;
+	}; assert_sizeof(PhysicsDebugDataUnknown50, 0x28);
+
+	struct PhysicsDebugDataUnknown60Unknown0
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(PhysicsDebugDataUnknown60Unknown0, 0xC);
+
+	struct PhysicsDebugDataUnknown60
+	{
+		PhysicsDebugDataUnknown60Unknown0* unknown0;
+		unsigned short* unknown8;
+		unsigned int unknown10;
+		unsigned int unknown14;
+		unsigned int unknown18;
+		char unknown1C[0x4];
+		unsigned int* unknown20;
+	}; assert_sizeof(PhysicsDebugDataUnknown60, 0x28);
+
+	struct PhysicsDebugDataUnknown70Unknown0
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(PhysicsDebugDataUnknown70Unknown0, 0xC);
+
+	struct PhysicsDebugDataUnknown70
+	{
+		PhysicsDebugDataUnknown70Unknown0* unknown0;
+		unsigned short* unknown8;
+		unsigned int unknown10;
+		unsigned int unknown14;
+		unsigned int unknown18;
+		char unknown1C[0x4];
+		unsigned int* unknown20;
+	}; assert_sizeof(PhysicsDebugDataUnknown70, 0x28);
+
+	struct PhysicsDebugDataUnknown80Unknown0
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(PhysicsDebugDataUnknown80Unknown0, 0xC);
+
+	struct PhysicsDebugDataUnknown80
+	{
+		PhysicsDebugDataUnknown80Unknown0* unknown0;
+		unsigned short* unknown8;
+		unsigned int unknown10;
+		unsigned int unknown14;
+		unsigned int unknown18;
+		char unknown1C[0x4];
+		unsigned int* unknown20;
+	}; assert_sizeof(PhysicsDebugDataUnknown80, 0x28);
+
+	struct PhysicsDebugDataUnknownC0
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(PhysicsDebugDataUnknownC0, 0xC);
+
+	struct PhysicsDebugDataUnknown118
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(PhysicsDebugDataUnknown118, 0xC);
+
+	struct PhysicsDebugData
+	{
+		XHash name;
+		char unknown8[0x30];
+		unsigned int unknown38;
+		char unknown3C[0x4];
+		PhysicsDebugDataUnknown40* unknown40;
+		unsigned int unknown48;
+		char unknown4C[0x4];
+		PhysicsDebugDataUnknown50* unknown50;
+		unsigned int unknown58;
+		char unknown5C[0x4];
+		PhysicsDebugDataUnknown60* unknown60;
+		unsigned int unknown68;
+		char unknown6C[0x4];
+		PhysicsDebugDataUnknown70* unknown70;
+		unsigned int unknown78;
+		char unknown7C[0x4];
+		PhysicsDebugDataUnknown80* unknown80;
+		char unknown88[0x30];
+		unsigned int unknownB8;
+		char unknownBC[0x4];
+		PhysicsDebugDataUnknownC0* unknownC0;
+		unsigned char* unknownC8;
+		unsigned int* unknownD0;
+		char unknownD8[0x38];
+		unsigned int unknown110;
+		char unknown114[0x4];
+		PhysicsDebugDataUnknown118* unknown118;
+		unsigned char* unknown120;
+		unsigned int* unknown128;
+		char unknown130[0x8];
+	}; assert_sizeof(PhysicsDebugData, 0x138);
+
+	struct Pbgbloom
+	{
+		XHash name;
+		GfxImage* unknown8;
+		char unknown10[0x1B0];
+	}; assert_sizeof(Pbgbloom, 0x1C0);
+
+	struct PbgEffects
+	{
+		XHash name;
+		char unknown8[0x15268];
+	}; assert_sizeof(PbgEffects, 0x15270);
+
+	struct Atmosphericfog
+	{
+		XHash name;
+		char unknown8[0xF8];
+	}; assert_sizeof(Atmosphericfog, 0x100);
+
+	struct Volumetricfog
+	{
+		XHash name;
+		char unknown8[0x88];
+	}; assert_sizeof(Volumetricfog, 0x90);
+
+	struct Gscgdb
+	{
+		XHash name;
+		unsigned int unknown8;
+		char unknownC[0x4];
+		unsigned char* unknown10;
+	}; assert_sizeof(Gscgdb, 0x18);
+
+	struct MaterialStandard
+	{
+		XHash name;
+		char unknown8[0x68];
+	}; assert_sizeof(MaterialStandard, 0x70);
+
+	struct BattlechattertreeUnknown10
+	{
+		char unknown0[0x10];
+	}; assert_sizeof(BattlechattertreeUnknown10, 0x10);
+
+	struct Battlechattertree
+	{
+		XHash name;
+		char unknown8[0x8];
+		BattlechattertreeUnknown10* unknown10;
+		unsigned long long* unknown18;
+		unsigned int unknown20;
+		char unknown24[0x8];
+		unsigned int unknown2C;
+		char unknown30[0x10];
+	}; assert_sizeof(Battlechattertree, 0x40);
+
+	struct Battlechatterevent
+	{
+		XHash name;
+		unsigned long long* unknown8;
+		unsigned long long* unknown10;
+		scr_string_t* unknown18;
+		scr_string_t* unknown20;
+		unsigned int* unknown28;
+		unsigned char* unknown30;
+		unsigned int unknown38;
+		char unknown3C[0x28];
+		unsigned int unknown64;
+		unsigned int unknown68;
+		unsigned int unknown6C;
+		char unknown70[0x8];
+	}; assert_sizeof(Battlechatterevent, 0x78);
+
+	struct XBoneSet
+	{
+		XHash name;
+		unsigned int unknown8;
+		char unknownC[0x4];
+		unsigned long long* unknown10;
+	}; assert_sizeof(XBoneSet, 0x18);
+
+	struct RadiantTelemetryUnknown10
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(RadiantTelemetryUnknown10, 0xC);
+
+	struct RadiantTelemetryUnknown20
+	{
+		char unknown0[0x10];
+	}; assert_sizeof(RadiantTelemetryUnknown20, 0x10);
+
+	struct RadiantTelemetryUnknown28
+	{
+		char unknown0[0x14];
+	}; assert_sizeof(RadiantTelemetryUnknown28, 0x14);
+
+	struct RadiantTelemetryUnknown58
+	{
+		char unknown0[0x14];
+	}; assert_sizeof(RadiantTelemetryUnknown58, 0x14);
+
+	struct RadiantTelemetryUnknown68
+	{
+		char unknown0[0x14];
+	}; assert_sizeof(RadiantTelemetryUnknown68, 0x14);
+
+	struct RadiantTelemetry
+	{
+		XHash name;
+		unsigned int unknown8;
+		char unknownC[0x4];
+		RadiantTelemetryUnknown10* unknown10;
+		unsigned int unknown18;
+		char unknown1C[0x4];
+		RadiantTelemetryUnknown20* unknown20;
+		RadiantTelemetryUnknown28* unknown28;
+		unsigned int unknown30;
+		char unknown34[0x4];
+		unsigned int* unknown38;
+		unsigned int unknown40;
+		char unknown44[0x4];
+		unsigned long long* unknown48;
+		unsigned int unknown50;
+		char unknown54[0x4];
+		RadiantTelemetryUnknown58* unknown58;
+		unsigned int unknown60;
+		char unknown64[0x4];
+		RadiantTelemetryUnknown68* unknown68;
+		unsigned int unknown70;
+		char unknown74[0x4];
+		unsigned char* unknown78;
+		const char* unknown80;
+		char unknown88[0x10];
+		const char* unknown98;
+		char unknownA0[0x10];
+	}; assert_sizeof(RadiantTelemetry, 0xB0);
+
+	struct TimelapseskyUnknown18
+	{
+		GfxImage* unknown0;
+	}; assert_sizeof(TimelapseskyUnknown18, 0x8);
+
+	struct TimelapseskyUnknown20
+	{
+		GfxImage* unknown0;
+	}; assert_sizeof(TimelapseskyUnknown20, 0x8);
+
+	struct TimelapseskyUnknown28
+	{
+		char unknown0[0x10];
+	}; assert_sizeof(TimelapseskyUnknown28, 0x10);
+
+	struct Timelapsesky
+	{
+		XHash name;
+		unsigned int unknown8;
+		char unknownC[0xC];
+		TimelapseskyUnknown18* unknown18;
+		TimelapseskyUnknown20* unknown20;
+		TimelapseskyUnknown28* unknown28;
+		char unknown30[0x8];
+	}; assert_sizeof(Timelapsesky, 0x38);
+
+	struct GlobalmaptableUnknown28
+	{
+		char unknown0[0x10];
+	}; assert_sizeof(GlobalmaptableUnknown28, 0x10);
+
+	struct Globalmaptable
+	{
+		XHash name;
+		unsigned int unknown8;
+		char unknownC[0x4];
+		unsigned long long* unknown10;
+		unsigned long long* unknown18;
+		unsigned int unknown20;
+		char unknown24[0x4];
+		GlobalmaptableUnknown28* unknown28;
+	}; assert_sizeof(Globalmaptable, 0x30);
+
+	struct Materialdebugdata
+	{
+		XHash name;
+		unsigned char unknown8;
+		char unknown9[0x7];
+		unsigned long long* unknown10;
+	}; assert_sizeof(Materialdebugdata, 0x18);
+
+	struct ReactiveStageSet
+	{
+		XHash name;
+		char unknown8[0x298];
+	}; assert_sizeof(ReactiveStageSet, 0x2A0);
+
+	struct TypeinfoUnknown8
+	{
+		char unknown0[0x10];
+	}; assert_sizeof(TypeinfoUnknown8, 0x10);
+
+	struct Typeinfo
+	{
+		XHash name;
+		TypeinfoUnknown8* unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+	}; assert_sizeof(Typeinfo, 0x18);
+
+	struct OperatorUnknown30
+	{
+		OperatorSkin* unknown0;
+	}; assert_sizeof(OperatorUnknown30, 0x8);
+
+	struct Operator
+	{
+		XHash name;
+		char unknown8[0x8];
+		void* unknown10;
+		char unknown18[0x10];
+		unsigned long long unknown28;
+		OperatorUnknown30* unknown30;
+		GfxImage* unknown38;
+		GfxImage* unknown40;
+		const char* unknown48;
+		const char* unknown50;
+		char unknown58[0x10];
+		ScriptBundleData unknown68;
+		char unknown88[0x8];
+	}; assert_sizeof(Operator, 0x90);
+
+	struct SocialplayerprofileUnknown10
+	{
+		ScriptBundle* unknown0;
+	}; assert_sizeof(SocialplayerprofileUnknown10, 0x8);
+
+	struct SocialplayerprofileUnknown20
+	{
+		ScriptBundle* unknown0;
+	}; assert_sizeof(SocialplayerprofileUnknown20, 0x8);
+
+	struct Socialplayerprofile
+	{
+		XHash name;
+		unsigned int unknown8;
+		char unknownC[0x4];
+		SocialplayerprofileUnknown10* unknown10;
+		unsigned int unknown18;
+		char unknown1C[0x4];
+		SocialplayerprofileUnknown20* unknown20;
+		char unknown28[0x8];
+		ScriptBundle* unknown30;
+	}; assert_sizeof(Socialplayerprofile, 0x38);
+
+	struct MLDeformerEntryUnknown10
+	{
+		char unknown0[0x18];
+	}; assert_sizeof(MLDeformerEntryUnknown10, 0x18);
+
+	struct MLDeformerEntry
+	{
+		char unknown0[0x8];
+		unsigned int unknown8Count;
+		char unknownC[0x4];
+		MLDeformerEntryUnknown10* unknown10;
+		char unknown18[0x30];
+		DataBlob blob;
+	}; assert_sizeof(MLDeformerEntry, 0x70);
+	assert_offsetof(MLDeformerEntry, blob, 0x48);
+
+	struct MLDeformer
+	{
+		XHash name;
+		MLDeformerEntry** unknown8;
+		char unknown10[0x4];
+		unsigned short unknown14;
+		char unknown16[0x2];
+	}; assert_sizeof(MLDeformer, 0x18);
+
+	struct MLDeformerBindingUnknown18
+	{
+		char unknown0[0x48];
+	}; assert_sizeof(MLDeformerBindingUnknown18, 0x48);
+
+	struct MLDeformerBindingUnknown20
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(MLDeformerBindingUnknown20, 0xC);
+
+	struct MLDeformerBinding
+	{
+		XHash name;
+		MLDeformer* deformer;
+		unsigned int unknown18Count;
+		char unknown14[0x4];
+		MLDeformerBindingUnknown18* unknown18;
+		MLDeformerBindingUnknown20** unknown20;
+		DataBlob blob;
+		unsigned short* unknown50;
+		std::uint64_t* unknown58;
+		std::uint64_t* unknown60;
+		unsigned short unknown20Count;
+		unsigned short unknown50Count;
+		unsigned short unknown58Count;
+		unsigned short unknown60Count;
+	}; assert_sizeof(MLDeformerBinding, 0x70);
+
+	struct Xanimparammodifier
+	{
+		XHash name;
+		char unknown8[0x8];
+		KeyedCurve unknown10;
+		char unknown20[0x10];
+	}; assert_sizeof(Xanimparammodifier, 0x30);
+
+	struct AisplineUnknown8Unknown0
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(AisplineUnknown8Unknown0, 0xC);
+
+	struct AisplineUnknown8
+	{
+		AisplineUnknown8Unknown0* unknown0;
+		unsigned long long* unknown8;
+		char unknown10[0x4];
+		scr_string_t unknown14;
+		unsigned int unknown18;
+		unsigned int unknown1C;
+		char unknown20[0x8];
+	}; assert_sizeof(AisplineUnknown8, 0x28);
+
+	struct AisplineUnknown20Unknown18
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(AisplineUnknown20Unknown18, 0xC);
+
+	struct AisplineUnknown20
+	{
+		const char* unknown0;
+		char unknown8[0x8];
+		unsigned int unknown10;
+		char unknown14[0x4];
+		AisplineUnknown20Unknown18* unknown18;
+	}; assert_sizeof(AisplineUnknown20, 0x20);
+
+	struct AisplineUnknown28Unknown0Unknown0
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(AisplineUnknown28Unknown0Unknown0, 0xC);
+
+	struct AisplineUnknown28Unknown0
+	{
+		AisplineUnknown28Unknown0Unknown0* unknown0;
+		unsigned long long* unknown8;
+		char unknown10[0xC];
+		unsigned int unknown1C;
+		unsigned int unknown20;
+		char unknown24[0x4];
+	}; assert_sizeof(AisplineUnknown28Unknown0, 0x28);
+
+	struct AisplineUnknown28Unknown8
+	{
+		unsigned int* unknown0;
+		unsigned int unknown8;
+		char unknownC[0x4];
+	}; assert_sizeof(AisplineUnknown28Unknown8, 0x10);
+
+	struct AisplineUnknown28
+	{
+		AisplineUnknown28Unknown0* unknown0;
+		AisplineUnknown28Unknown8* unknown8;
+		unsigned int unknown10;
+		unsigned int unknown14;
+		unsigned int* unknown18;
+		unsigned int unknown20;
+		char unknown24[0x4];
+	}; assert_sizeof(AisplineUnknown28, 0x28);
+
+	struct AisplineUnknown38
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(AisplineUnknown38, 0xC);
+
+	struct Aispline
+	{
+		XHash name;
+		AisplineUnknown8* unknown8;
+		const char* unknown10;
+		char unknown18[0x8];
+		AisplineUnknown20* unknown20;
+		AisplineUnknown28* unknown28;
+		unsigned int* unknown30;
+		AisplineUnknown38* unknown38;
+		unsigned int unknown40;
+		unsigned int unknown44;
+		unsigned int unknown48;
+		unsigned int unknown4C;
+		unsigned int unknown50;
+		char unknown54[0x4];
+	}; assert_sizeof(Aispline, 0x58);
+
+	struct Emote
+	{
+		XHash name;
+		char unknown8[0x18];
+		XModel* unknown20;
+		char unknown28[0x18];
+	}; assert_sizeof(Emote, 0x40);
+
+	struct WorldModelAttachment
+	{
+		XHash name;
+		XModel* unknown8;
+		char unknown10[0x28];
+	}; assert_sizeof(WorldModelAttachment, 0x38);
+
+	struct SndWeaponReflectionDeltaTweaks
+	{
+		XHash name;
+		char unknown8[0x68];
+	}; assert_sizeof(SndWeaponReflectionDeltaTweaks, 0x70);
+
+	struct VehicleBlueprint
+	{
+		XHash name;
+		XCompositeModelDef* unknown8;
+		ScriptableVariant* unknown10;
+		VehicleTunables* unknown18;
+		ScriptBundle* unknown20;
+		PhysicsAsset* unknown28;
+		ParticleSystemDef* unknown30;
+		GfxImage* unknown38;
+	}; assert_sizeof(VehicleBlueprint, 0x40);
+
+	struct SndTimescale
+	{
+		XHash name;
+		unsigned long long* unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+	}; assert_sizeof(SndTimescale, 0x18);
+
+	struct Spray
+	{
+		XHash name;
+		Material* unknown8;
+		ScriptBundleData unknown10;
+	}; assert_sizeof(Spray, 0x30);
+
+	struct Xanimset
+	{
+		XHash name;
+		char unknown8[0x8];
+	}; assert_sizeof(Xanimset, 0x10);
+
+	struct XAnimSetState
+	{
+		XHash name;
+		char unknown8[0x8];
+	}; assert_sizeof(XAnimSetState, 0x10);
+
+	struct XAnimSetAlias
+	{
+		XHash name;
+		char unknown8[0x8];
+	}; assert_sizeof(XAnimSetAlias, 0x10);
+
+	struct AibcsoundaliastableUnknown8Unknown0
+	{
+		scr_string_t* unknown0;
+		unsigned int unknown8;
+		char unknownC[0x4];
+	}; assert_sizeof(AibcsoundaliastableUnknown8Unknown0, 0x10);
+
+	struct AibcsoundaliastableUnknown8
+	{
+		AibcsoundaliastableUnknown8Unknown0* unknown0;
+		char unknown8[0x8];
+		unsigned int unknown10;
+		char unknown14[0x4];
+	}; assert_sizeof(AibcsoundaliastableUnknown8, 0x18);
+
+	struct Aibcsoundaliastable
+	{
+		XHash name;
+		AibcsoundaliastableUnknown8* unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+		scr_string_t* unknown18;
+		unsigned int unknown20;
+		char unknown24[0x4];
+	}; assert_sizeof(Aibcsoundaliastable, 0x28);
+
+	struct AiroutineUnknown8Unknown8
+	{
+		char unknown0[0x20];
+		void* unknown20;
+	}; assert_sizeof(AiroutineUnknown8Unknown8, 0x28);
+
+	struct AiroutineUnknown8
+	{
+		char unknown0[0x8];
+		AiroutineUnknown8Unknown8* unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+	}; assert_sizeof(AiroutineUnknown8, 0x18);
+
+	struct Airoutine
+	{
+		XHash name;
+		AiroutineUnknown8* unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+	}; assert_sizeof(Airoutine, 0x18);
+
+	struct CompassData
+	{
+		XHash name;
+		GfxImage* unknown8;
+		GfxImage* unknown10;
+		GfxImage* unknown18;
+		GfxImage* unknown20;
+		GfxImage* unknown28;
+		GfxImage* unknown30;
+		GfxImage* unknown38;
+		GfxImage* unknown40;
+		GfxImage* unknown48;
+		GfxImage* unknown50;
+		GfxImage* unknown58;
+		GfxImage* unknown60;
+		GfxImage* unknown68;
+		GfxImage* unknown70;
+		GfxImage* unknown78;
+		GfxImage* unknown80;
+		GfxImage* unknown88;
+		GfxImage* unknown90;
+		GfxImage* unknown98;
+		GfxImage* unknownA0;
+		GfxImage* unknownA8;
+		GfxImage* unknownB0;
+		GfxImage* unknownB8;
+		GfxImage* unknownC0;
+		GfxImage* unknownC8;
+		GfxImage* unknownD0;
+		GfxImage* unknownD8;
+		GfxImage* unknownE0;
+		GfxImage* unknownE8;
+		GfxImage* unknownF0;
+		GfxImage* unknownF8;
+		GfxImage* unknown100;
+		GfxImage* unknown108;
+		GfxImage* unknown110;
+		GfxImage* unknown118;
+		GfxImage* unknown120;
+		GfxImage* unknown128;
+		GfxImage* unknown130;
+		GfxImage* unknown138;
+		GfxImage* unknown140;
+		char unknown148[0x60];
+		GfxImage* unknown1A8;
+		GfxImage* unknown1B0;
+		GfxImage* unknown1B8;
+		GfxImage* unknown1C0;
+		GfxImage* unknown1C8;
+		GfxImage* unknown1D0;
+		GfxImage* unknown1D8;
+		GfxImage* unknown1E0;
+		GfxImage* unknown1E8;
+		GfxImage* unknown1F0;
+		GfxImage* unknown1F8;
+		GfxImage* unknown200;
+		GfxImage* unknown208;
+		GfxImage* unknown210;
+		GfxImage* unknown218;
+		GfxImage* unknown220;
+		GfxImage* unknown228;
+		GfxImage* unknown230;
+		GfxImage* unknown238;
+		GfxImage* unknown240;
+		GfxImage* unknown248;
+		GfxImage* unknown250;
+		char unknown258[0x30];
+		GfxImage* unknown288;
+		GfxImage* unknown290;
+		GfxImage* unknown298;
+		GfxImage* unknown2A0;
+		GfxImage* unknown2A8;
+		GfxImage* unknown2B0;
+		GfxImage* unknown2B8;
+		GfxImage* unknown2C0;
+		GfxImage* unknown2C8;
+		GfxImage* unknown2D0;
+		GfxImage* unknown2D8;
+		GfxImage* unknown2E0;
+		GfxImage* unknown2E8;
+		GfxImage* unknown2F0;
+		GfxImage* unknown2F8;
+		GfxImage* unknown300;
+		char unknown308[0x38];
+		ScriptBundleData unknown340;
+	}; assert_sizeof(CompassData, 0x360);
+
+	struct ShockwaveUnknown18
+	{
+		ParticleSystemDef* unknown0;
+	}; assert_sizeof(ShockwaveUnknown18, 0x8);
+
+	struct ShockwaveUnknown10
+	{
+		char unknown0[0x8];
+		Shock* unknown8;
+		RumbleInfo* unknown10;
+		char unknown18[0x18];
+		void* unknown30;
+		char unknown38[0x30];
+	}; assert_sizeof(ShockwaveUnknown10, 0x68);
+
+	struct Shockwave
+	{
+		XHash name;
+		RumbleInfo* unknown8;
+		ShockwaveUnknown10* unknown10;
+		ShockwaveUnknown18* unknown18;
+		ParticleSystemDef* unknown20;
+		unsigned int unknown28;
+		char unknown2C[0x14];
+		void* unknown40;
+		char unknown48[0x30];
+		unsigned int unknown78;
+		char unknown7C[0x4];
+	}; assert_sizeof(Shockwave, 0x80);
+
+	struct Playerlookatprofile
+	{
+		XHash name;
+		char unknown8[0x28];
+	}; assert_sizeof(Playerlookatprofile, 0x30);
+
+	struct AiTokenCollectionsUnknown8Unknown10
+	{
+		ScriptBundle* unknown0;
+		ScriptBundle* unknown8;
+	}; assert_sizeof(AiTokenCollectionsUnknown8Unknown10, 0x10);
+
+	struct AiTokenCollectionsUnknown8
+	{
+		char unknown0[0x10];
+		AiTokenCollectionsUnknown8Unknown10* unknown10;
+		unsigned int unknown18;
+		char unknown1C[0x4];
+	}; assert_sizeof(AiTokenCollectionsUnknown8, 0x20);
+
+	struct AiTokenCollections
+	{
+		XHash name;
+		AiTokenCollectionsUnknown8* unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+	}; assert_sizeof(AiTokenCollections, 0x18);
+
+	struct AiTokenDefinitionsUnknown8
+	{
+		ScriptBundle* unknown0;
+	}; assert_sizeof(AiTokenDefinitionsUnknown8, 0x8);
+
+	struct AiTokenDefinitions
+	{
+		XHash name;
+		AiTokenDefinitionsUnknown8* unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+	}; assert_sizeof(AiTokenDefinitions, 0x18);
+
+	struct AiTokenStealingDefinitionsUnknown8
+	{
+		ScriptBundle* unknown0;
+	}; assert_sizeof(AiTokenStealingDefinitionsUnknown8, 0x8);
+
+	struct AiTokenStealingDefinitions
+	{
+		XHash name;
+		AiTokenStealingDefinitionsUnknown8* unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+	}; assert_sizeof(AiTokenStealingDefinitions, 0x18);
+
+	struct AiTokenTypesUnknown8
+	{
+		ScriptBundle* unknown0;
+	}; assert_sizeof(AiTokenTypesUnknown8, 0x8);
+
+	struct AiTokenTypes
+	{
+		XHash name;
+		AiTokenTypesUnknown8* unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+	}; assert_sizeof(AiTokenTypes, 0x18);
+
+	struct PoseMatchingAsmConfigUnknown10
+	{
+		void* unknown0;
+	}; assert_sizeof(PoseMatchingAsmConfigUnknown10, 0x8);
+
+	struct PoseMatchingAsmConfig
+	{
+		XHash name;
+		scr_string_t* unknown8;
+		PoseMatchingAsmConfigUnknown10* unknown10;
+		unsigned short unknown18;
+		char unknown1A[0x6];
+	}; assert_sizeof(PoseMatchingAsmConfig, 0x20);
+
+	struct DeployableWeaponConfig
+	{
+		XHash name;
+		char unknown8[0x38];
+		ParticleSystemDef* unknown40;
+		char unknown48[0x20];
+	}; assert_sizeof(DeployableWeaponConfig, 0x68);
+
+	struct Parachutedata
+	{
+		XHash name;
+		Camo* unknown8;
+		XModel* unknown10;
+		XModel* unknown18;
+		ScriptBundleData unknown20;
+	}; assert_sizeof(Parachutedata, 0x40);
+
+	struct WeatherImpactSfxTable
+	{
+		XHash name;
+		MaterialSfxTable* unknown8;
+		MaterialSfxTable* unknown10;
+		MaterialSfxTable* unknown18;
+	}; assert_sizeof(WeatherImpactSfxTable, 0x20);
+
+	struct Indexedlisttype
+	{
+		XHash name;
+		unsigned long long* unknown8;
+		unsigned long long* unknown10;
+		scr_string_t* unknown18;
+		unsigned int unknown20;
+		char unknown24[0x4];
+	}; assert_sizeof(Indexedlisttype, 0x28);
+
+	struct VolumetricSmokeSettingsUnknown78
+	{
+		ParticleSystemDef* unknown0;
+	}; assert_sizeof(VolumetricSmokeSettingsUnknown78, 0x8);
+
+	struct VolumetricSmokeSettings
+	{
+		XHash name;
+		char unknown8[0x8];
+		ParticleSystemDef* unknown10;
+		ParticleSystemDef* unknown18;
+		char unknown20[0x8];
+		ParticleSystemDef* unknown28;
+		ParticleSystemDef* unknown30;
+		char unknown38[0x8];
+		ParticleSystemDef* unknown40;
+		ParticleSystemDef* unknown48;
+		char unknown50[0x8];
+		ParticleSystemDef* unknown58;
+		ParticleSystemDef* unknown60;
+		unsigned int unknown68;
+		char unknown6C[0x4];
+		unsigned int* unknown70;
+		VolumetricSmokeSettingsUnknown78* unknown78;
+		char unknown80[0x88];
+	}; assert_sizeof(VolumetricSmokeSettings, 0x108);
+
+	struct Timeline
+	{
+		XHash name;
+		GfxImage* unknown8;
+		GfxImage* unknown10;
+		GfxImage* unknown18;
+		GfxImage* unknown20;
+		GfxImage* unknown28;
+		GfxImage* unknown30;
+		char unknown38[0x28];
+		const char* unknown60;
+		const char* unknown68;
+		const char* unknown70;
+		const char* unknown78;
+		const char* unknown80;
+		char unknown88[0x50];
+		ScriptBundleData unknownD8;
+	}; assert_sizeof(Timeline, 0xF8);
+
+	struct Radar
+	{
+		XHash name;
+		char unknown8[0x18];
+		GfxImage* unknown20;
+		GfxImage* unknown28;
+	}; assert_sizeof(Radar, 0x30);
+
+	struct IKParameters
+	{
+		XHash name;
+		char unknown8[0x10];
+	}; assert_sizeof(IKParameters, 0x18);
+
+	struct Contraildata
+	{
+		XHash name;
+		ParticleSystemDef* unknown8;
+		ParticleSystemDef* unknown10;
+		ScriptBundleData unknown18;
+	}; assert_sizeof(Contraildata, 0x38);
+
+	struct VehLeanOutAnimCurveSet
+	{
+		XHash name;
+		Curve* unknown8;
+		Curve* unknown10;
+		Curve* unknown18;
+		Curve* unknown20;
+		Curve* unknown28;
+		Curve* unknown30;
+		Curve* unknown38;
+		Curve* unknown40;
+		Curve* unknown48;
+		Curve* unknown50;
+		char unknown58[0x8];
+	}; assert_sizeof(VehLeanOutAnimCurveSet, 0x60);
+
+	struct Objectstoretitleidgroup
+	{
+		XHash name;
+		char unknown8[0x88];
+	}; assert_sizeof(Objectstoretitleidgroup, 0x90);
+
+	struct SndZoneWeather
+	{
+		XHash name;
+		void* unknown8;
+		char unknown10[0x50];
+		SndFilter* unknown60;
+		char unknown68[0x50];
+		SndFilter* unknownB8;
+		char unknownC0[0x50];
+		SndFilter* unknown110;
+		char unknown118[0x50];
+		SndFilter* unknown168;
+		char unknown170[0x8];
+	}; assert_sizeof(SndZoneWeather, 0x178);
+
+	struct WeatherPrecipitationSfxPackage
+	{
+		XHash name;
+		char unknown8[0x30];
+	}; assert_sizeof(WeatherPrecipitationSfxPackage, 0x38);
+
+	struct FootstepSurfaceTable
+	{
+		XHash name;
+		char unknown8[0x40];
+	}; assert_sizeof(FootstepSurfaceTable, 0x48);
+
+	struct WeatherDistantSfxPackage
+	{
+		XHash name;
+		char unknown8[0x70];
+	}; assert_sizeof(WeatherDistantSfxPackage, 0x78);
+
+	struct HyperposeUnknown10Unknown0
+	{
+		char unknown0[0x10];
+	}; assert_sizeof(HyperposeUnknown10Unknown0, 0x10);
+
+	struct HyperposeUnknown10
+	{
+		HyperposeUnknown10Unknown0* unknown0;
+		char unknown8[0x2];
+		unsigned short unknownA;
+		char unknownC[0x4];
+	}; assert_sizeof(HyperposeUnknown10, 0x10);
+
+	struct HyperposeUnknown20
+	{
+		unsigned short* unknown0;
+		unsigned short* unknown8;
+		unsigned int* unknown10;
+		unsigned int* unknown18;
+		unsigned int* unknown20;
+		unsigned char* unknown28;
+		unsigned short unknown30;
+		unsigned short unknown32;
+		unsigned short unknown34;
+		unsigned short unknown36;
+		char unknown38[0x8];
+	}; assert_sizeof(HyperposeUnknown20, 0x40);
+
+	struct HyperposeUnknown28
+	{
+		XAnimParts* unknown0;
+	}; assert_sizeof(HyperposeUnknown28, 0x8);
+
+	struct Hyperpose
+	{
+		XHash name;
+		char unknown8[0x8];
+		HyperposeUnknown10* unknown10;
+		unsigned char unknown18;
+		char unknown19[0x7];
+		HyperposeUnknown20* unknown20;
+		HyperposeUnknown28* unknown28;
+		unsigned short unknown30;
+		unsigned short unknown32;
+		char unknown34[0x4];
+	}; assert_sizeof(Hyperpose, 0x38);
+
+	struct Iktarget
+	{
+		XHash name;
+		char unknown8[0x48];
+	}; assert_sizeof(Iktarget, 0x50);
+
+	struct SndMusicSetUnknown8Unknown8
+	{
+		char unknown0[0x78];
+	}; assert_sizeof(SndMusicSetUnknown8Unknown8, 0x78);
+
+	struct SndMusicSetUnknown8Unknown10
+	{
+		char unknown0[0x78];
+	}; assert_sizeof(SndMusicSetUnknown8Unknown10, 0x78);
+
+	struct SndMusicSetUnknown8Unknown18
+	{
+		char unknown0[0x78];
+	}; assert_sizeof(SndMusicSetUnknown8Unknown18, 0x78);
+
+	struct SndMusicSetUnknown8
+	{
+		char unknown0[0x8];
+		SndMusicSetUnknown8Unknown8* unknown8;
+		SndMusicSetUnknown8Unknown10* unknown10;
+		SndMusicSetUnknown8Unknown18* unknown18;
+		unsigned char* unknown20;
+		char unknown28[0x14];
+		unsigned char unknown3C;
+		unsigned char unknown3D;
+		unsigned char unknown3E;
+		char unknown3F[0x21];
+	}; assert_sizeof(SndMusicSetUnknown8, 0x60);
+
+	struct SndMusicSet
+	{
+		XHash name;
+		SndMusicSetUnknown8* unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+	}; assert_sizeof(SndMusicSet, 0x18);
+
+	struct PhysicsMaterialLibrary
+	{
+		XHash name;
+		unsigned int unknown8;
+		char unknownC[0x4];
+		unsigned char* unknown10;
+	}; assert_sizeof(PhysicsMaterialLibrary, 0x18);
+
+	struct Physicsbodyqualitylibrary
+	{
+		XHash name;
+		unsigned int unknown8;
+		char unknownC[0x4];
+		unsigned char* unknown10;
+	}; assert_sizeof(Physicsbodyqualitylibrary, 0x18);
+
+	struct Physicsmotionpropertieslibrary
+	{
+		XHash name;
+		unsigned int unknown8;
+		char unknownC[0x4];
+		unsigned char* unknown10;
+	}; assert_sizeof(Physicsmotionpropertieslibrary, 0x18);
+
+	struct Physicsglobaltypecompendium
+	{
+		XHash name;
+		unsigned int unknown8;
+		char unknownC[0x4];
+		unsigned char* unknown10;
+	}; assert_sizeof(Physicsglobaltypecompendium, 0x18);
+
+	struct ImpulseMotion
+	{
+		XHash name;
+		char unknown8[0x40];
+		Curve* unknown48;
+		void* unknown50;
+		char unknown58[0x30];
+		Curve* unknown88;
+		void* unknown90;
+		char unknown98[0x8];
+		RumbleInfo* unknownA0;
+		MaterialSfxTable* unknownA8;
+		char unknownB0[0x8];
+	}; assert_sizeof(ImpulseMotion, 0xB8);
+
+	struct Bestplaycam
+	{
+		XHash name;
+		char unknown8[0x8];
+	}; assert_sizeof(Bestplaycam, 0x10);
+
+	struct AidebugdataUnknown8
+	{
+		char unknown0[0x18];
+	}; assert_sizeof(AidebugdataUnknown8, 0x18);
+
+	struct AidebugdataUnknown18
+	{
+		char unknown0[0x18];
+	}; assert_sizeof(AidebugdataUnknown18, 0x18);
+
+	struct AidebugdataUnknown28
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(AidebugdataUnknown28, 0xC);
+
+	struct AidebugdataUnknown38
+	{
+		char unknown0[0x20];
+	}; assert_sizeof(AidebugdataUnknown38, 0x20);
+
+	struct Aidebugdata
+	{
+		XHash name;
+		AidebugdataUnknown8* unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+		AidebugdataUnknown18* unknown18;
+		unsigned int unknown20;
+		char unknown24[0x4];
+		AidebugdataUnknown28* unknown28;
+		unsigned int unknown30;
+		char unknown34[0x4];
+		AidebugdataUnknown38* unknown38;
+		unsigned int unknown40;
+		char unknown44[0x4];
+	}; assert_sizeof(Aidebugdata, 0x48);
+
+	struct SoundBankPackageUnknown8
+	{
+		SndBankTransient* unknown0;
+		char unknown8[0x8];
+	}; assert_sizeof(SoundBankPackageUnknown8, 0x10);
+
+	struct SoundBankPackage
+	{
+		XHash name;
+		SoundBankPackageUnknown8* unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+	}; assert_sizeof(SoundBankPackage, 0x18);
+
+	struct Perlinnoise
+	{
+		XHash name;
+		char unknown8[0x30];
+	}; assert_sizeof(Perlinnoise, 0x38);
+
+	struct BotBtConstantsUnknown30
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown30, 0x28);
+
+	struct BotBtConstantsUnknown40
+	{
+		char unknown0[0x10];
+		ScriptBundleData unknown10;
+	}; assert_sizeof(BotBtConstantsUnknown40, 0x30);
+
+	struct BotBtConstantsUnknown50Unknown10
+	{
+		char unknown0[0x10];
+		ScriptBundleData unknown10;
+	}; assert_sizeof(BotBtConstantsUnknown50Unknown10, 0x30);
+
+	struct BotBtConstantsUnknown50
+	{
+		char unknown0[0x8];
+		unsigned long long unknown8;
+		BotBtConstantsUnknown50Unknown10* unknown10;
+		ScriptBundleData unknown18;
+	}; assert_sizeof(BotBtConstantsUnknown50, 0x38);
+
+	struct BotBtConstantsUnknown60
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown60, 0x28);
+
+	struct BotBtConstantsUnknown70
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown70, 0x28);
+
+	struct BotBtConstantsUnknown88
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown88, 0x28);
+
+	struct BotBtConstantsUnknown98
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown98, 0x28);
+
+	struct BotBtConstantsUnknownB8
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknownB8, 0x28);
+
+	struct BotBtConstantsUnknownE0
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknownE0, 0x28);
+
+	struct BotBtConstantsUnknown100
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown100, 0x28);
+
+	struct BotBtConstantsUnknown130
+	{
+		char unknown0[0x10];
+	}; assert_sizeof(BotBtConstantsUnknown130, 0x10);
+
+	struct BotBtConstantsUnknown140
+	{
+		char unknown0[0x10];
+	}; assert_sizeof(BotBtConstantsUnknown140, 0x10);
+
+	struct BotBtConstantsUnknown158
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown158, 0x28);
+
+	struct BotBtConstantsUnknown168
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown168, 0x28);
+
+	struct BotBtConstantsUnknown178Unknown10
+	{
+		char unknown0[0x10];
+		ScriptBundleData unknown10;
+	}; assert_sizeof(BotBtConstantsUnknown178Unknown10, 0x30);
+
+	struct BotBtConstantsUnknown178
+	{
+		char unknown0[0x8];
+		unsigned long long unknown8;
+		BotBtConstantsUnknown178Unknown10* unknown10;
+		ScriptBundleData unknown18;
+	}; assert_sizeof(BotBtConstantsUnknown178, 0x38);
+
+	struct BotBtConstantsUnknown188
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown188, 0x28);
+
+	struct BotBtConstantsUnknown198
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown198, 0x28);
+
+	struct BotBtConstantsUnknown1B0
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown1B0, 0x28);
+
+	struct BotBtConstantsUnknown1D0
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown1D0, 0x28);
+
+	struct BotBtConstantsUnknown1F0
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown1F0, 0x28);
+
+	struct BotBtConstantsUnknown208
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown208, 0x28);
+
+	struct BotBtConstantsUnknown218
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown218, 0x28);
+
+	struct BotBtConstantsUnknown228
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown228, 0x28);
+
+	struct BotBtConstantsUnknown240
+	{
+		char unknown0[0x10];
+	}; assert_sizeof(BotBtConstantsUnknown240, 0x10);
+
+	struct BotBtConstantsUnknown250
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown250, 0x28);
+
+	struct BotBtConstantsUnknown260
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown260, 0x28);
+
+	struct BotBtConstantsUnknown270
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown270, 0x28);
+
+	struct BotBtConstantsUnknown280
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown280, 0x28);
+
+	struct BotBtConstantsUnknown290
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown290, 0x28);
+
+	struct BotBtConstantsUnknown2A0
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown2A0, 0x28);
+
+	struct BotBtConstantsUnknown2B0
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown2B0, 0x28);
+
+	struct BotBtConstantsUnknown2C0
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown2C0, 0x28);
+
+	struct BotBtConstantsUnknown2D0
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown2D0, 0x28);
+
+	struct BotBtConstantsUnknown2E0
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown2E0, 0x28);
+
+	struct BotBtConstantsUnknown2F0
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown2F0, 0x28);
+
+	struct BotBtConstantsUnknown300
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown300, 0x28);
+
+	struct BotBtConstantsUnknown338
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown338, 0x28);
+
+	struct BotBtConstantsUnknown348
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown348, 0x28);
+
+	struct BotBtConstantsUnknown358
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown358, 0x28);
+
+	struct BotBtConstantsUnknown370
+	{
+		char unknown0[0x8];
+		ScriptBundleData unknown8;
+	}; assert_sizeof(BotBtConstantsUnknown370, 0x28);
+
+	struct BotBtConstantsUnknown3B8
+	{
+		char unknown0[0xC];
+	}; assert_sizeof(BotBtConstantsUnknown3B8, 0xC);
+
+	struct BotBtConstantsUnknown3C8
+	{
+		char unknown0[0x14];
+	}; assert_sizeof(BotBtConstantsUnknown3C8, 0x14);
+
+	struct BotBtConstants
+	{
+		XHash name;
+		char unknown8[0x20];
+		unsigned long long unknown28;
+		BotBtConstantsUnknown30* unknown30;
+		unsigned long long unknown38;
+		BotBtConstantsUnknown40* unknown40;
+		unsigned long long unknown48;
+		BotBtConstantsUnknown50* unknown50;
+		unsigned long long unknown58;
+		BotBtConstantsUnknown60* unknown60;
+		unsigned long long unknown68;
+		BotBtConstantsUnknown70* unknown70;
+		char unknown78[0x8];
+		unsigned long long unknown80;
+		BotBtConstantsUnknown88* unknown88;
+		unsigned long long unknown90;
+		BotBtConstantsUnknown98* unknown98;
+		char unknownA0[0x10];
+		unsigned long long unknownB0;
+		BotBtConstantsUnknownB8* unknownB8;
+		char unknownC0[0x18];
+		unsigned long long unknownD8;
+		BotBtConstantsUnknownE0* unknownE0;
+		char unknownE8[0x10];
+		unsigned long long unknownF8;
+		BotBtConstantsUnknown100* unknown100;
+		char unknown108[0x20];
+		unsigned long long unknown128;
+		BotBtConstantsUnknown130* unknown130;
+		unsigned long long unknown138;
+		BotBtConstantsUnknown140* unknown140;
+		char unknown148[0x8];
+		unsigned long long unknown150;
+		BotBtConstantsUnknown158* unknown158;
+		unsigned long long unknown160;
+		BotBtConstantsUnknown168* unknown168;
+		unsigned long long unknown170;
+		BotBtConstantsUnknown178* unknown178;
+		unsigned long long unknown180;
+		BotBtConstantsUnknown188* unknown188;
+		unsigned long long unknown190;
+		BotBtConstantsUnknown198* unknown198;
+		char unknown1A0[0x8];
+		unsigned long long unknown1A8;
+		BotBtConstantsUnknown1B0* unknown1B0;
+		char unknown1B8[0x10];
+		unsigned long long unknown1C8;
+		BotBtConstantsUnknown1D0* unknown1D0;
+		char unknown1D8[0x10];
+		unsigned long long unknown1E8;
+		BotBtConstantsUnknown1F0* unknown1F0;
+		char unknown1F8[0x8];
+		unsigned long long unknown200;
+		BotBtConstantsUnknown208* unknown208;
+		unsigned long long unknown210;
+		BotBtConstantsUnknown218* unknown218;
+		unsigned long long unknown220;
+		BotBtConstantsUnknown228* unknown228;
+		char unknown230[0x8];
+		unsigned long long unknown238;
+		BotBtConstantsUnknown240* unknown240;
+		unsigned long long unknown248;
+		BotBtConstantsUnknown250* unknown250;
+		unsigned long long unknown258;
+		BotBtConstantsUnknown260* unknown260;
+		unsigned long long unknown268;
+		BotBtConstantsUnknown270* unknown270;
+		unsigned long long unknown278;
+		BotBtConstantsUnknown280* unknown280;
+		unsigned long long unknown288;
+		BotBtConstantsUnknown290* unknown290;
+		unsigned long long unknown298;
+		BotBtConstantsUnknown2A0* unknown2A0;
+		unsigned long long unknown2A8;
+		BotBtConstantsUnknown2B0* unknown2B0;
+		unsigned long long unknown2B8;
+		BotBtConstantsUnknown2C0* unknown2C0;
+		unsigned long long unknown2C8;
+		BotBtConstantsUnknown2D0* unknown2D0;
+		unsigned long long unknown2D8;
+		BotBtConstantsUnknown2E0* unknown2E0;
+		unsigned long long unknown2E8;
+		BotBtConstantsUnknown2F0* unknown2F0;
+		unsigned long long unknown2F8;
+		BotBtConstantsUnknown300* unknown300;
+		unsigned long long unknown308;
+		unsigned int* unknown310;
+		char unknown318[0x18];
+		unsigned long long unknown330;
+		BotBtConstantsUnknown338* unknown338;
+		unsigned long long unknown340;
+		BotBtConstantsUnknown348* unknown348;
+		unsigned long long unknown350;
+		BotBtConstantsUnknown358* unknown358;
+		char unknown360[0x8];
+		unsigned long long unknown368;
+		BotBtConstantsUnknown370* unknown370;
+		char unknown378[0x38];
+		unsigned long long unknown3B0;
+		BotBtConstantsUnknown3B8* unknown3B8;
+		unsigned long long unknown3C0;
+		BotBtConstantsUnknown3C8* unknown3C8;
+		ScriptBundleData unknown3D0;
+	}; assert_sizeof(BotBtConstants, 0x3F0);
+
+	struct DismembermentTypeUnknown8
+	{
+		char unknown0[0x28];
+		ParticleSystemDef* unknown28;
+		ParticleSystemDef* unknown30;
+		ParticleSystemDef* unknown38;
+		ParticleSystemDef* unknown40;
+	}; assert_sizeof(DismembermentTypeUnknown8, 0x48);
+
+	struct DismembermentType
+	{
+		XHash name;
+		DismembermentTypeUnknown8* unknown8;
+		unsigned int unknown10;
+		char unknown14[0x4];
+	}; assert_sizeof(DismembermentType, 0x18);
+
+	struct DeathEffectUnknown28
+	{
+		char unknown0[0x8];
+		void* unknown8;
+	}; assert_sizeof(DeathEffectUnknown28, 0x10);
+
+	struct DeathEffect
+	{
+		XHash name;
+		char unknown8[0x18];
+		unsigned int unknown20;
+		char unknown24[0x4];
+		DeathEffectUnknown28* unknown28;
+	}; assert_sizeof(DeathEffect, 0x30);
+
+	struct WeaponSndReflectionZoneUnknown8
+	{
+		void* unknown0;
+	}; assert_sizeof(WeaponSndReflectionZoneUnknown8, 0x8);
+
+	struct WeaponSndReflectionZone
+	{
+		XHash name;
+		WeaponSndReflectionZoneUnknown8* unknown8;
+		unsigned long long* unknown10;
+		unsigned int unknown18;
+		char unknown1C[0x4];
+	}; assert_sizeof(WeaponSndReflectionZone, 0x20);
+
+	struct Weaponsndreflections
+	{
+		XHash name;
+		SndBankTransient* unknown8;
+		SndBankTransient* unknown10;
+		SndBankTransient* unknown18;
+		char unknown20[0xB0];
+	}; assert_sizeof(Weaponsndreflections, 0xD0);
+
+	struct ObjectStoreDDLConfigUnknown10
+	{
+		const char* unknown0;
+	}; assert_sizeof(ObjectStoreDDLConfigUnknown10, 0x8);
+
+	struct ObjectStoreDDLConfig
+	{
+		XHash name;
+		unsigned int unknown8;
+		char unknownC[0x4];
+		ObjectStoreDDLConfigUnknown10* unknown10;
+	}; assert_sizeof(ObjectStoreDDLConfig, 0x18);
+
+	struct Objectstoreddlconfiggroup
+	{
+		XHash name;
+		char unknown8[0x8];
+	}; assert_sizeof(Objectstoreddlconfiggroup, 0x10);
+
+	struct GrappleWeaponTunables
+	{
+		XHash name;
+		char unknown8[0x58];
+	}; assert_sizeof(GrappleWeaponTunables, 0x60);
+
+	struct UnlockfeedconfigUnknown30
+	{
+		char unknown0[0x10];
+	}; assert_sizeof(UnlockfeedconfigUnknown30, 0x10);
+
+	struct UnlockfeedconfigUnknown40
+	{
+		const char* unknown0;
+	}; assert_sizeof(UnlockfeedconfigUnknown40, 0x8);
+
+	struct UnlockfeedconfigUnknown70
+	{
+		char unknown0[0x90];
+	}; assert_sizeof(UnlockfeedconfigUnknown70, 0x90);
+
+	struct Unlockfeedconfig
+	{
+		XHash name;
+		ScriptBundleData unknown8;
+		unsigned long long unknown28;
+		UnlockfeedconfigUnknown30* unknown30;
+		unsigned long long unknown38;
+		UnlockfeedconfigUnknown40* unknown40;
+		unsigned long long unknown48;
+		unsigned long long* unknown50;
+		unsigned long long unknown58;
+		unsigned int* unknown60;
+		unsigned long long unknown68;
+		UnlockfeedconfigUnknown70* unknown70;
+		unsigned long long unknown78;
+		unsigned long long* unknown80;
+		char unknown88[0x520];
+	}; assert_sizeof(Unlockfeedconfig, 0x5A8);
+
+	struct Cinematicscene
+	{
+		XHash name;
+		char unknown8[0x8];
+	}; assert_sizeof(Cinematicscene, 0x10);
+
+	struct CustomDamagePatternUnknown10
+	{
+		char unknown0[0x14];
+	}; assert_sizeof(CustomDamagePatternUnknown10, 0x14);
+
+	struct CustomDamagePattern
+	{
+		XHash name;
+		unsigned int unknown8;
+		char unknownC[0x4];
+		CustomDamagePatternUnknown10* unknown10;
+	}; assert_sizeof(CustomDamagePattern, 0x18);
+
+	struct Objective
+	{
+		ScriptBundleData unknown0;
+		char unknown20[0x8];
+		GfxImage* unknown28;
+		GfxImage* unknown30;
+		GfxImage* unknown38;
+		GfxImage* unknown40;
+		GfxImage* unknown48;
+		GfxImage* unknown50;
+		GfxImage* unknown58;
+		GfxImage* unknown60;
+		GfxImage* unknown68;
+		char unknown70[0x30];
+		CalloutMarkerPing* unknownA0;
+		char unknownA8[0xB8];
+	}; assert_sizeof(Objective, 0x160);
+
+	struct CodcasterTeamCustomization
+	{
+		XHash name;
+		GfxImage* unknown8;
+		GfxImage* unknown10;
+		GfxImage* unknown18;
+	}; assert_sizeof(CodcasterTeamCustomization, 0x20);
+
+	struct HyperPoseAsmAsset
+	{
+		XHash name;
+		char unknown8[0x10];
+		void* unknown18;
+		char unknown20[0x8];
+	}; assert_sizeof(HyperPoseAsmAsset, 0x28);
+
+	struct BulletPenetrationSet
+	{
+		XHash name;
+		char unknown8[0x30];
+	}; assert_sizeof(BulletPenetrationSet, 0x38);
+
+	struct LensFlare
+	{
+		XHash name;
+		char unknown8[0x8];
+	}; assert_sizeof(LensFlare, 0x10);
+
+	struct AssetstreamcollectionUnknown8
+	{
+		char unknown0[0x10];
+	}; assert_sizeof(AssetstreamcollectionUnknown8, 0x10);
+
+	struct Assetstreamcollection
+	{
+		XHash name;
+		AssetstreamcollectionUnknown8* unknown8;
+		unsigned long long* unknown10;
+		unsigned int unknown18;
+		unsigned int unknown1C;
+	}; assert_sizeof(Assetstreamcollection, 0x20);
+
+	struct Sndvolmod
+	{
+		XHash name;
+		char unknown8[0x8];
+	}; assert_sizeof(Sndvolmod, 0x10);
+
+	struct ImportSettingConfigUnknown10
+	{
+		char unknown0[0x10];
+	}; assert_sizeof(ImportSettingConfigUnknown10, 0x10);
+
+	struct ImportSettingConfig
+	{
+		XHash name;
+		unsigned long long unknown8;
+		ImportSettingConfigUnknown10* unknown10;
+	}; assert_sizeof(ImportSettingConfig, 0x18);
+
+	struct Omnvar
+	{
+		XHash name;
+		char unknown8[0x8];
+	}; assert_sizeof(Omnvar, 0x10);
+
+	struct WhizbySfx
+	{
+		XHash name;
+		char unknown8[0x8];
+	}; assert_sizeof(WhizbySfx, 0x10);
+
+	struct EcsAssetData
+	{
+		char unknown0[0x8];
+		unsigned int type;
+		char unknownC[0x4];
+		char* data;
+	}; assert_sizeof(EcsAssetData, 0x18);
+
+	struct EcsAssetNode
+	{
+		char unknown0[0x8];
+		std::uint64_t numData;
+		EcsAssetData* data;
+		std::uint64_t numNodes;
+		EcsAssetNode* nodes;
+	}; assert_sizeof(EcsAssetNode, 0x28);
+
+	struct EcsAsset
+	{
+		XHash name;
+		std::uint64_t numNodes;
+		EcsAssetNode* nodes;
+	}; assert_sizeof(EcsAsset, 0x18);
+
+	struct PoseMatchingTransition30
+	{
+		char unknown0[0x8];
+		std::uint64_t* unknown8;
+		float* unknown10;
+		std::uint64_t unknown18;
+		unsigned char* unknown20;
+		unsigned short unknown28;
+		char unknown2A[0x6];
+	}; assert_sizeof(PoseMatchingTransition30, 0x30);
+
+	struct PoseMatchingTransition28
+	{
+		char unknown0[0x8];
+		float* unknown8;
+		std::uint64_t unknown10;
+		unsigned char* unknown18;
+		char unknown20[0x8];
+	}; assert_sizeof(PoseMatchingTransition28, 0x28);
+
+	struct PoseMatchingTransitionSet
+	{
+		XHash name;
+		std::uint64_t* unknown8;
+		unsigned short* unknown10;
+		PoseMatchingTransition30* unknown18;
+		PoseMatchingTransition28* unknown20;
+		unsigned short unknown28;
+		unsigned short unknown2A;
+		unsigned short unknown2C;
+		char unknown2E[0x2];
+	}; assert_sizeof(PoseMatchingTransitionSet, 0x30);
+
+	struct MLModelUnknown28
+	{
+		char unknown0[0x18];
+		std::uint64_t unknown18;
+		unsigned char* unknown20;
+	}; assert_sizeof(MLModelUnknown28, 0x28);
+
+	struct MLModel
+	{
+		XHash name;
+		unsigned int type;
+		char unknownC[0x4];
+		std::uint64_t dataSize;
+		union
+		{
+			unsigned char* data;
+			MLModelUnknown28* parts;
+		};
+		char unknown20[0x8];
+	}; assert_sizeof(MLModel, 0x28);
 
 	struct XAssetList
 	{

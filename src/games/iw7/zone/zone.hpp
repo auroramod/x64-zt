@@ -25,6 +25,8 @@ namespace zonetool::iw7
 		void add_asset_of_type(const std::string& type, const std::string& name) override;
 		std::int32_t get_type_by_name(const std::string& type) override;
 
+		void add_streaming_info(const std::string& name);
+
 		void build(zone_buffer* buf) override;
 	};
 }

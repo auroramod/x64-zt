@@ -3,6 +3,7 @@
 
 #include <game.hpp>
 #include <utils/io.hpp>
+#include <iw6/zone/loader.hpp>
 
 namespace zonetool::iw6::converter::h1
 {
@@ -14,8 +15,13 @@ namespace zonetool::iw6::converter::h1
 
 	void add_csv_row(const std::string_view type, const std::string_view name)
 	{
+		static std::unordered_set<std::string> csv_row_set;
+		if (csv_rows.empty())
+		{
+			csv_row_set.clear();
+		}
 		auto row = std::format("{},{}", type, name);
-		if (std::ranges::find(csv_rows, row) == csv_rows.end())
+		if (csv_row_set.emplace(row).second)
 		{
 			csv_rows.emplace_back(std::move(row));
 		}
@@ -77,6 +83,13 @@ namespace zonetool::convert::iw6_h1
 		S* header_as(void* header)
 		{
 			return static_cast<S*>(header);
+		}
+
+		void drop_unconverted_asset(const zonetool::iw6::XAssetType type, const void* header)
+		{
+			const auto* name = zonetool::iw6::get_asset_name(type, header);
+			ZONETOOL_WARNING("%s \"%s\" is not converted, dropping it", zonetool::iw6::type_to_string(type), name);
+			zonetool::iw6::converter::h1::remove_csv_row(zonetool::iw6::type_to_string(type), name);
 		}
 
 		void dump_asset(const std::int32_t type, void* header)
@@ -224,7 +237,10 @@ namespace zonetool::convert::iw6_h1
 			case source::ASSET_TYPE_LOADED_SOUND:
 				source::loaded_sound::dump(header_as<source::LoadedSound>(header));
 				break;
+			case source::ASSET_TYPE_VERTEXDECL:
+				break;
 			default:
+				drop_unconverted_asset(static_cast<source::XAssetType>(type), header);
 				break;
 			}
 		}

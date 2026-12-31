@@ -49,7 +49,7 @@ namespace zonetool::jup
 				{
 					walk.asset(ASSET_TYPE_MATERIAL, layers[i].material);
 					walk.asset(ASSET_TYPE_MATERIAL, layers[i].unknown8);
-					walk.array(layers[i].unknown10, 8, 1);
+					walk.array(layers[i].imageIndices, 8, 1);
 					walk.array(layers[i].unknown18, 4, 1);
 				}
 			}

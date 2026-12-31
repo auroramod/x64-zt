@@ -179,10 +179,20 @@ namespace zonetool::t10
 			if (trace_walk) std::printf("W %s 0x%zX 0x%zX\n", kind, count, this->reader.remaining());
 		}
 
+		bool is_keyed(const void* pointer) const
+		{
+			return pointer && !this->reader.is_inline(pointer) && !this->reader.is_offset(pointer);
+		}
+
 		template <typename T>
 		T* array(T*& field, const std::size_t count, const std::uint32_t alignment)
 		{
 			this->trace("a", count * sizeof(T));
+			if (this->is_keyed(field))
+			{
+				return read_keyed_array(this->reader, field, alignment, count);
+			}
+
 			return this->reader.read_array(field, alignment, count);
 		}
 
@@ -239,6 +249,12 @@ namespace zonetool::t10
 		template <typename T>
 		void string(T*& field)
 		{
+			if (this->is_keyed(field))
+			{
+				read_keyed_string(this->reader, field);
+				return;
+			}
+
 			this->reader.read_string(field);
 		}
 

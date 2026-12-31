@@ -20,7 +20,9 @@ namespace zonetool::iw9::converter::jup::stterrain
 
 		target::StTerrain converted{};
 		converted.name.value = asset->name.value;
-		std::memcpy(converted.unknown80, asset->unknown58, sizeof(asset->unknown58));
+		static_assert(sizeof(asset->unknown58) == sizeof(converted.unknown80) + sizeof(converted.unknown84[0]));
+		std::memcpy(&converted.unknown80, asset->unknown58, sizeof(converted.unknown80));
+		std::memcpy(&converted.unknown84[0], asset->unknown58 + sizeof(converted.unknown80), sizeof(converted.unknown84[0]));
 		target::st_terrain::dump(&converted);
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_ST_TERRAIN), target::get_asset_name(target::ASSET_TYPE_ST_TERRAIN, &converted));
 	}

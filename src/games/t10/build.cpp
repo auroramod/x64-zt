@@ -4,6 +4,7 @@
 
 #include <game.hpp>
 #include <formats/csv.hpp>
+#include <progress.hpp>
 #include <utils/flags.hpp>
 
 namespace zonetool::t10
@@ -160,8 +161,10 @@ namespace zonetool::t10
 
 		void register_referenced_assets(const std::vector<csv::row*>& rows)
 		{
-			std::set<std::pair<std::uint32_t, std::string>> referenced;
-			std::set<std::pair<std::uint32_t, std::string>> included;
+			std::unordered_set<std::pair<std::uint32_t, std::string>, pair_hash<std::uint32_t, std::string>> referenced;
+			std::unordered_set<std::pair<std::uint32_t, std::string>, pair_hash<std::uint32_t, std::string>> included;
+			referenced.reserve(rows.size());
+			included.reserve(rows.size());
 
 			auto is_referencing = false;
 			for (const auto row : rows)
@@ -213,6 +216,7 @@ namespace zonetool::t10
 			const auto rows = read_csv_rows(parser);
 			register_referenced_assets(rows);
 
+			progress_bar progress("Loading " + csv_name, rows.size(), "rows");
 			for (const auto row : rows)
 			{
 				const auto command = field(row, 0);
@@ -250,7 +254,9 @@ namespace zonetool::t10
 				{
 					add_asset(context, row);
 				}
+				progress.advance();
 			}
+			progress.finish();
 		}
 
 		void clear_build_state()

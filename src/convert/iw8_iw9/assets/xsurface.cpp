@@ -20,6 +20,42 @@ namespace zonetool::iw8::converter::iw9::xsurface
 			unsigned int tri_count;
 		};
 
+		using surface_materials = std::unordered_map<std::string, std::vector<std::unordered_set<const Material*>>>;
+
+		surface_materials read_surface_materials()
+		{
+			surface_materials materials;
+			db_enum_assets(ASSET_TYPE_XMODEL, [&](void* header)
+			{
+				const auto* model = static_cast<const XModel*>(header);
+				for (auto lod = 0; model->materialHandles && lod < model->numLods; lod++)
+				{
+					const auto& info = model->lodInfo[lod];
+					if (!info.modelSurfsStaging || !info.modelSurfsStaging->name)
+					{
+						continue;
+					}
+
+					auto& surfaces = materials[info.modelSurfsStaging->name];
+					surfaces.resize(std::max<std::size_t>(surfaces.size(), info.numsurfs));
+					for (auto i = 0; i < info.numsurfs && info.surfIndex + i < model->numsurfs; i++)
+					{
+						surfaces[i].emplace(model->materialHandles[info.surfIndex + i]);
+					}
+				}
+			});
+
+			return materials;
+		}
+
+		bool has_native_materials(const XModelSurfs* asset, const int surface)
+		{
+			static const auto materials = read_surface_materials();
+			const auto entry = materials.find(asset->name);
+			return entry != materials.end() && surface < static_cast<int>(entry->second.size()) && !entry->second[surface].empty()
+				&& std::ranges::all_of(entry->second[surface], material::is_native);
+		}
+
 		std::optional<std::string> read_shared_data(const XModelSurfs* asset)
 		{
 			const auto shared = asset->shared;
@@ -162,6 +198,19 @@ namespace zonetool::iw8::converter::iw9::xsurface
 			return result;
 		}
 
+		bool has_blend_verts(const XSurface& surface)
+		{
+			auto vert_count = 0u;
+			auto size = 0u;
+			for (auto i = 0u; i < std::size(surface.blendVertCounts); i++)
+			{
+				vert_count += surface.blendVertCounts[i];
+				size += surface.blendVertCounts[i] * 4 * (i + 1);
+			}
+
+			return surface.blendVerts && surface.blendVertSize && vert_count == surface.vertCount && size == surface.blendVertSize;
+		}
+
 		void warn_dropped_data(const XModelSurfs* asset)
 		{
 			auto skinned = false;
@@ -170,10 +219,10 @@ namespace zonetool::iw8::converter::iw9::xsurface
 			for (auto i = 0; i < asset->numsurfs; i++)
 			{
 				const auto& surface = asset->surfs[i];
-				skinned |= surface.blendVertSize || (surface.flags & SURF_FLAG_SKINNED);
+				skinned |= !has_blend_verts(surface) && (surface.blendVertSize || (surface.flags & SURF_FLAG_SKINNED));
 				subdiv |= surface.subdiv || surface.subdivLevelCount || (surface.flags & SURF_FLAG_SUBDIV);
-				dropped_flags |= surface.flags & (SURF_FLAG_REACTIVE_MOTION | SURF_FLAG_TENSION | SURF_FLAG_SELF_VISIBILITY |
-					SURF_FLAG_SECONDUV | SURF_FLAG_MAYHEM_CUSTOM_CHANNELS | SURF_FLAG_MAYHEM_SELFVIS);
+				dropped_flags |= surface.flags & (SURF_FLAG_REACTIVE_MOTION | SURF_FLAG_TENSION |
+					SURF_FLAG_MAYHEM_CUSTOM_CHANNELS | SURF_FLAG_MAYHEM_SELFVIS);
 			}
 
 			if (skinned)
@@ -222,7 +271,7 @@ namespace zonetool::iw8::converter::iw9::xsurface
 		}
 
 		bool write_streams(const XModelSurfs* asset, const XSurface& surface, const std::string& source, target::XSurface* result,
-			std::string& data, utils::memory::allocator& allocator)
+			std::string& data, const bool native, utils::memory::allocator& allocator)
 		{
 			const auto faces = data_at<Face>(source, surface.sharedIndexDataOffset, surface.triCount);
 			const auto verts = data_at<GfxPackedVertex>(source, surface.sharedVertDataOffset, surface.vertCount);
@@ -239,16 +288,33 @@ namespace zonetool::iw8::converter::iw9::xsurface
 			std::vector<std::uint64_t> positions(surface.vertCount);
 			std::vector<std::uint32_t> tex_coords(surface.vertCount);
 			std::vector<std::uint32_t> tangent_frames(surface.vertCount);
+			std::vector<std::uint32_t> self_visibility;
+			const auto has_self_visibility = (surface.flags & SURF_FLAG_SELF_VISIBILITY) != 0;
+			if (has_self_visibility)
+			{
+				self_visibility.resize(surface.vertCount);
+			}
+
 			for (auto i = 0; i < surface.vertCount; i++)
 			{
 				positions[i] = verts[i].xyz;
 				tex_coords[i] = verts[i].texCoord;
 				tangent_frames[i] = verts[i].tangentFrame;
+				if (has_self_visibility)
+				{
+					self_visibility[i] = verts[i].selfVisibility;
+				}
 			}
 
 			result->sharedXyzDataOffset = append(data, positions.data(), positions.size());
 			result->sharedTexCoordDataOffset = append(data, tex_coords.data(), tex_coords.size());
 			result->sharedTangentFrameDataOffset = append(data, tangent_frames.data(), tangent_frames.size());
+
+			if (has_self_visibility && std::ranges::any_of(self_visibility, [](const std::uint32_t value) { return value != 0; }))
+			{
+				result->flags |= target::SURF_FLAG_SELF_VISIBILITY;
+				result->sharedSelfVisibilityDataOffset = append(data, self_visibility.data(), self_visibility.size());
+			}
 
 			std::vector<target::XSurfaceTriCluster> clusters;
 			std::vector<std::size_t> cluster_offsets;
@@ -288,7 +354,7 @@ namespace zonetool::iw8::converter::iw9::xsurface
 					}
 				}
 
-				if (rgb_white && (alpha_varies || first_alpha != 0xFFu))
+				if (!native && rgb_white && (alpha_varies || first_alpha != 0xFFu))
 				{
 					std::vector<std::uint32_t> converted_colors(surface.vertCount);
 					for (auto i = 0; i < surface.vertCount; i++)
@@ -303,10 +369,28 @@ namespace zonetool::iw8::converter::iw9::xsurface
 				}
 			}
 
+			const auto second_uvs = data_at<std::uint32_t>(source, surface.sharedSecondUVDataOffset, surface.vertCount);
+			if ((surface.flags & SURF_FLAG_SECONDUV) && second_uvs)
+			{
+				const auto transforms = data_at<std::uint32_t>(source, surface.sharedNormalTransformDataOffset, surface.vertCount);
+				const std::vector<std::uint32_t> identity(surface.vertCount, 0xFF8080FF);
+				result->flags |= target::SURF_FLAG_SECONDUV;
+				result->sharedSecondUVDataOffset = append(data, second_uvs, surface.vertCount);
+				result->sharedNormalTransformDataOffset = append(data, transforms ? transforms : identity.data(), surface.vertCount);
+			}
+
 			if ((surface.flags & SURF_FLAG_LIGHTMAP_COORDS) && surface.lmapCoords)
 			{
 				result->flags |= target::SURF_FLAG_LIGHTMAP_COORDS;
 				result->sharedLmapCoordsDataOffset = append(data, surface.lmapCoords, surface.vertCount);
+			}
+
+			if (has_blend_verts(surface))
+			{
+				result->flags |= target::SURF_FLAG_SKINNED;
+				std::memcpy(result->blendVertCounts, surface.blendVertCounts, sizeof(result->blendVertCounts));
+				result->blendVertSize = surface.blendVertSize;
+				result->sharedBlendVertDataOffset = append(data, reinterpret_cast<const char*>(surface.blendVerts), surface.blendVertSize);
 			}
 
 			result->hash = utils::cryptography::crc32::compute(reinterpret_cast<const std::uint8_t*>(data.data() + start), data.size() - start);
@@ -315,7 +399,7 @@ namespace zonetool::iw8::converter::iw9::xsurface
 		}
 
 		bool convert_surface(const XModelSurfs* asset, const XSurface& surface, const std::string& source, target::XSurface* result,
-			std::string& data, utils::memory::allocator& allocator)
+			std::string& data, const bool native, utils::memory::allocator& allocator)
 		{
 			result->vertCount = surface.vertCount;
 			result->triCount = surface.triCount;
@@ -327,16 +411,16 @@ namespace zonetool::iw8::converter::iw9::xsurface
 			result->sharedTangentFrameDataOffset = 0xFFFFFFFF;
 			result->sharedIndexDataOffset = 0xFFFFFFFF;
 			result->sharedTriClusterDataOffset = 0xFFFFFFFF;
-			result->unknown50 = 0xFFFFFFFF;
-			result->sharedColorDataOffset = 0xFFFFFFFF;
 			result->sharedSelfVisibilityDataOffset = 0xFFFFFFFF;
-			result->unknown5C = 0xFFFFFFFF;
+			result->sharedColorDataOffset = 0xFFFFFFFF;
+			result->sharedSecondUVDataOffset = 0xFFFFFFFF;
+			result->sharedNormalTransformDataOffset = 0xFFFFFFFF;
 			result->sharedLmapCoordsDataOffset = 0xFFFFFFFF;
-			result->unknown64 = 0xFFFFFFFF;
+			result->sharedBlendVertDataOffset = 0xFFFFFFFF;
 			result->unknown68 = 0xFFFFFFFF;
 			std::memcpy(&result->partBits, &surface.partBits, sizeof(result->partBits));
 			std::memcpy(&result->surfBounds, &surface.surfBounds, sizeof(result->surfBounds));
-			return write_streams(asset, surface, source, result, data, allocator);
+			return write_streams(asset, surface, source, result, data, native, allocator);
 		}
 	}
 
@@ -349,6 +433,24 @@ namespace zonetool::iw8::converter::iw9::xsurface
 
 		const auto result = allocator.allocate<target::XModelSurfs>();
 		result->name = material::name(asset->name);
+		return result;
+	}
+
+	std::vector<std::vector<std::array<float, 3>>> read_positions(const XModelSurfs* asset)
+	{
+		std::vector<std::vector<std::array<float, 3>>> result;
+		const auto source = read_shared_data(asset);
+		for (auto i = 0; source && asset->surfs && i < asset->numsurfs; i++)
+		{
+			const auto& surface = asset->surfs[i];
+			const auto* verts = data_at<GfxPackedVertex>(*source, surface.sharedVertDataOffset, surface.vertCount);
+			auto& positions = result.emplace_back();
+			for (auto v = 0; verts && v < surface.vertCount; v++)
+			{
+				positions.emplace_back(unpack_position(verts[v].xyz, surface.surfBounds));
+			}
+		}
+
 		return result;
 	}
 
@@ -374,7 +476,7 @@ namespace zonetool::iw8::converter::iw9::xsurface
 		std::string data;
 		for (auto i = 0; i < asset->numsurfs; i++)
 		{
-			if (!convert_surface(asset, surfaces[i], *source, &result->surfs[i], data, allocator))
+			if (!convert_surface(asset, surfaces[i], *source, &result->surfs[i], data, has_native_materials(asset, i), allocator))
 			{
 				return nullptr;
 			}

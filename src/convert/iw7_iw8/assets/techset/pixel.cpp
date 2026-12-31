@@ -855,6 +855,56 @@ namespace zonetool::iw7::converter::iw8::techset::native
 			relocate_slots(stage.instructions(), D3D10_SB_OPERAND_TYPE_RESOURCE, textures);
 			relocate_slots(stage.instructions(), D3D10_SB_OPERAND_TYPE_SAMPLER, samplers);
 		}
+
+		void split_transmittance(shader_stage& stage, const constant_row& fog, const std::uint32_t mode, const std::uint32_t transmittance)
+		{
+			auto& instructions = stage.instructions();
+			const auto limit = std::ranges::find_if(instructions, [&](const instruction_t& instruction)
+			{
+				return instruction.opcode.type == D3D10_SB_OPCODE_MAX && reads_constant(instruction, fog);
+			});
+
+			const auto fade = std::find_if(limit, instructions.end(), [](const instruction_t& instruction)
+			{
+				return instruction.opcode.type == D3D10_SB_OPCODE_MAD && (instruction.opcode.controls & 4); // saturate
+			});
+
+			if (fade == instructions.end())
+			{
+				ZONETOOL_WARNING("pixel shader \"%s\" has no fog transmittance", stage.name.data());
+				return;
+			}
+
+			const auto temp = fade->operands[0].indices[0].value.uint32;
+			const auto mask = fade->operands[0].components.mask;
+			const auto component = static_cast<std::uint8_t>(std::countr_zero(mask));
+			for (auto i = std::next(fade); i != instructions.end(); ++i)
+			{
+				if (dxbc::is_destination(i->operands.empty() ? operand_t{} : i->operands[0]) && i->operands[0].components.mask == 7)
+				{
+					for (auto& operand : i->operands | std::views::drop(1))
+					{
+						if (operand.type == D3D10_SB_OPERAND_TYPE_TEMP && operand.indices[0].value.uint32 == temp && operand.extensions.empty()
+							&& std::ranges::all_of(operand.components.names, [&](const std::uint8_t name) { return name == component; }))
+						{
+							operand = asm_::r(transmittance).select("xyzx").swz();
+						}
+					}
+				}
+
+				if (writes_temp(*i, temp, mask))
+				{
+					break;
+				}
+			}
+
+			const auto position = static_cast<std::size_t>(std::distance(instructions.begin(), fade)) + 1;
+			replace_range(instructions, position, position, assemble([&](auto& a)
+			{
+				a.movc(asm_::r(transmittance).select("xyz"), asm_::r(mode).select("xxxx"), asm_::r(transmittance).select("xyzx"),
+					asm_::r(temp).select(std::string(4, "xyzw"[component])));
+			}));
+		}
 	}
 
 	void bind_pixel_resources(shader_stage& stage, const std::map<std::uint32_t, std::uint8_t>& sampler_states, const pixel_options& options)
@@ -916,7 +966,8 @@ namespace zonetool::iw7::converter::iw8::techset::native
 
 	std::optional<std::uint32_t> add_atmosphere(shader_stage& stage)
 	{
-		if (!find_code_constant(stage, CONST_SRC_CODE_FOG) && !find_code_constant(stage, CONST_SRC_CODE_FOG_SUN_CONSTS))
+		const auto fog = find_code_constant(stage, CONST_SRC_CODE_FOG);
+		if (!fog && !find_code_constant(stage, CONST_SRC_CODE_FOG_SUN_CONSTS))
 		{
 			return {};
 		}
@@ -993,13 +1044,18 @@ namespace zonetool::iw7::converter::iw8::techset::native
 			a.mul(result.select("xyz"), phase.select("yyyy"), scene(SCENE_ROW_FOG_SUN_COLOR).select("xyzx"));
 			a.mad(result.select("xyz"), scene(SCENE_ROW_FOG_COLOR).select("xyzx"), phase.select("xxxx"), result.select("xyzx"));
 
-			a.dp3(result.select("w"), view.select("xyzx"), asm_::l(1.0f / 3.0f, 1.0f / 3.0f, 1.0f / 3.0f, 0.0f)); // IW7 has one transmittance
-			a.add(view.select("xyz"), view.select("xyzx").neg(), asm_::l(1.0f, 1.0f, 1.0f, 0.0f));
-			a.mul(result.select("xyz"), result.select("xyzx"), view.select("xyzx"));
+			a.dp3(result.select("w"), view.select("xyzx"), asm_::l(1.0f / 3.0f, 1.0f / 3.0f, 1.0f / 3.0f, 0.0f));
+			a.add(phase.select("xyz"), view.select("xyzx").neg(), asm_::l(1.0f, 1.0f, 1.0f, 0.0f));
+			a.mul(result.select("xyz"), result.select("xyzx"), phase.select("xyzx"));
 			a.add(view.select("w"), result.select("w").neg(), asm_::l(1.0f));
 			a.max(view.select("w"), view.select("w"), asm_::l(0.00001f));
 			a.div(result.select("xyz"), result.select("xyzx"), view.select("wwww"));
 		});
+
+		if (fog)
+		{
+			split_transmittance(stage, *fog, first + 1, first + 2);
+		}
 
 		return first;
 	}

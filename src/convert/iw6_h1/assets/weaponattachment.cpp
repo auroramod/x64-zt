@@ -193,7 +193,7 @@ namespace zonetool::iw6
 				if (asset->ammogeneral)
 				{
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_INT, {.p_float = static_cast<float>(asset->ammogeneral->penetrateType)}, offsetof(zonetool::h1::WeaponDef, penetrateType));
-					addField(zonetool::h1::FIELD_OP_NUMBER_MULTIPLY, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->ammogeneral->penetrateMultiplier}, offsetof(zonetool::h1::WeaponDef, penetrateDepth));
+					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->ammogeneral->penetrateMultiplier}, offsetof(zonetool::h1::WeaponDef, penetrateDepth));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_INT,
 						{.p_float = static_cast<float>(asset->ammogeneral->impactType > 6 ? asset->ammogeneral->impactType + 1 : asset->ammogeneral->impactType)}, offsetof(zonetool::h1::WeaponDef, impactType));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_INT,
@@ -326,6 +326,7 @@ namespace zonetool::iw6
 						addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->adsSettings->adsZoomOutFrac * adsSettingsScale}, offsetof(zonetool::h1::WeaponDef, adsZoomOutFrac));
 						addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->adsSettings->adsBobFactor * adsSettingsScale}, offsetof(zonetool::h1::WeaponDef, adsBobFactor));
 						addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->adsSettings->adsViewBobMult * adsSettingsScale}, offsetof(zonetool::h1::WeaponDef, adsViewBobMult));
+						addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->adsSettings->adsFireAnimFrac * adsSettingsScale}, offsetof(zonetool::h1::WeaponDef, adsFireAnimFrac));
 					}
 				}
 				else
@@ -344,6 +345,7 @@ namespace zonetool::iw6
 						addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->adsSettingsMain->adsZoomOutFrac * adsSettingsScaleMain}, offsetof(zonetool::h1::WeaponDef, adsZoomOutFrac));
 						addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->adsSettingsMain->adsBobFactor * adsSettingsScaleMain}, offsetof(zonetool::h1::WeaponDef, adsBobFactor));
 						addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->adsSettingsMain->adsViewBobMult * adsSettingsScaleMain}, offsetof(zonetool::h1::WeaponDef, adsViewBobMult));
+						addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->adsSettingsMain->adsFireAnimFrac * adsSettingsScaleMain}, offsetof(zonetool::h1::WeaponDef, adsFireAnimFrac));
 					}
 				}
 
@@ -371,6 +373,7 @@ namespace zonetool::iw6
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->gunKick->hipGunKickPitchMax * gunKickScale}, offsetof(zonetool::h1::WeaponDef, hipGunKickPitchMax));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->gunKick->hipGunKickYawMin * gunKickScale}, offsetof(zonetool::h1::WeaponDef, hipGunKickYawMin));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->gunKick->hipGunKickYawMax * gunKickScale}, offsetof(zonetool::h1::WeaponDef, hipGunKickYawMax));
+					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->gunKick->hipGunKickMagMin * gunKickScale}, offsetof(zonetool::h1::WeaponDef, hipGunKickMagMin));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->gunKick->hipGunKickAccel * gunKickScale}, offsetof(zonetool::h1::WeaponDef, hipGunKickAccel));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->gunKick->hipGunKickSpeedMax * gunKickScale}, offsetof(zonetool::h1::WeaponDef, hipGunKickSpeedMax));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->gunKick->hipGunKickSpeedDecay * gunKickScale}, offsetof(zonetool::h1::WeaponDef, hipGunKickSpeedDecay));
@@ -381,6 +384,7 @@ namespace zonetool::iw6
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->gunKick->adsGunKickPitchMax * gunKickScale}, offsetof(zonetool::h1::WeaponDef, adsGunKickPitchMax));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->gunKick->adsGunKickYawMin * gunKickScale}, offsetof(zonetool::h1::WeaponDef, adsGunKickYawMin));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->gunKick->adsGunKickYawMax * gunKickScale}, offsetof(zonetool::h1::WeaponDef, adsGunKickYawMax));
+					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->gunKick->adsGunKickMagMin * gunKickScale}, offsetof(zonetool::h1::WeaponDef, adsGunKickMagMin));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->gunKick->adsGunKickAccel * gunKickScale}, offsetof(zonetool::h1::WeaponDef, adsGunKickAccel));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->gunKick->adsGunKickSpeedMax * gunKickScale}, offsetof(zonetool::h1::WeaponDef, adsGunKickSpeedMax));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->gunKick->adsGunKickSpeedDecay * gunKickScale}, offsetof(zonetool::h1::WeaponDef, adsGunKickSpeedDecay));
@@ -393,11 +397,13 @@ namespace zonetool::iw6
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->viewKick->hipViewKickPitchMax * viewKickScale}, offsetof(zonetool::h1::WeaponDef, hipViewKickPitchMax));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->viewKick->hipViewKickYawMin * viewKickScale}, offsetof(zonetool::h1::WeaponDef, hipViewKickYawMin));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->viewKick->hipViewKickYawMax * viewKickScale}, offsetof(zonetool::h1::WeaponDef, hipViewKickYawMax));
+					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->viewKick->hipViewKickMagMin * viewKickScale}, offsetof(zonetool::h1::WeaponDef, hipViewKickMagMin));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->viewKick->hipViewKickCenterSpeed * viewCenterScale}, offsetof(zonetool::h1::WeaponDef, hipViewKickCenterSpeed));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->viewKick->adsViewKickPitchMin * viewKickScale}, offsetof(zonetool::h1::WeaponDef, adsViewKickPitchMin));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->viewKick->adsViewKickPitchMax * viewKickScale}, offsetof(zonetool::h1::WeaponDef, adsViewKickPitchMax));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->viewKick->adsViewKickYawMin * viewKickScale}, offsetof(zonetool::h1::WeaponDef, adsViewKickYawMin));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->viewKick->adsViewKickYawMax * viewKickScale}, offsetof(zonetool::h1::WeaponDef, adsViewKickYawMax));
+					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->viewKick->adsViewKickMagMin * viewKickScale}, offsetof(zonetool::h1::WeaponDef, adsViewKickMagMin));
 					addField(zonetool::h1::FIELD_OP_NUMBER_SET, zonetool::h1::WAFIELD_TYPE_FLOAT, {.p_float = asset->viewKick->adsViewKickCenterSpeed * viewCenterScale}, offsetof(zonetool::h1::WeaponDef, adsViewKickCenterSpeed));
 				}
 

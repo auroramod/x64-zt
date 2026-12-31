@@ -9,7 +9,10 @@ namespace zonetool::iw3
 		reader.read_string(asset->name);
 
 		reader.push_stream(XFILE_BLOCK_TEMP);
-		reader.read_array(asset->sound.data, 0, asset->sound.info.data_len);
+		if (const auto data = reader.read_array(asset->sound.data, 0, asset->sound.info.data_len))
+		{
+			asset->sound.data = reader.duplicate(data, asset->sound.info.data_len);
+		}
 		reader.pop_stream();
 
 		reader.pop_stream();

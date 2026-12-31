@@ -32,7 +32,10 @@ function zonetool:project()
 		prebuildcommands {"pushd \"%{_MAIN_SCRIPT_DIR}\"", "tools\\premake5 --build-dir=" .. build_directory .. " generate-buildinfo", "popd"}
 
 		if _OPTIONS["copy-to"] then
-			postbuildcommands {"copy /y \"$(TargetPath)\" \"" .. _OPTIONS["copy-to"] .. "\""}
+			postbuildcommands {
+				"copy /y \"$(TargetPath)\" \"" .. _OPTIONS["copy-to"] .. "\"",
+				"copy /y \"$(TargetDir)umbra-tomegen.exe\" \"" .. _OPTIONS["copy-to"] .. "\"",
+			}
 		end
 
 		core.includes()

@@ -782,4 +782,1457 @@ namespace zonetool::sat
 	};
 
 	extern template class walked_asset<generic_blueprint, GenericBlueprint, ASSET_TYPE_GENERICBLUEPRINT>;
+
+	class download_group_set : public walked_asset<download_group_set, DownloadGroupSet, ASSET_TYPE_DOWNLOADGROUPSET>
+	{
+	public:
+		static constexpr auto folder = "downloadgroupset";
+		static constexpr auto extension = ".downloadgroupsetb";
+
+		template <typename Walk>
+		static void walk(Walk walk, DownloadGroupSet& asset);
+	};
+
+	extern template class walked_asset<download_group_set, DownloadGroupSet, ASSET_TYPE_DOWNLOADGROUPSET>;
+
+	class objective : public walked_asset<objective, Objective, ASSET_TYPE_OBJECTIVE>
+	{
+	public:
+		static constexpr auto folder = "objective";
+		static constexpr auto extension = ".objectiveb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Objective& asset);
+	};
+
+	extern template class walked_asset<objective, Objective, ASSET_TYPE_OBJECTIVE>;
+
+	class compass_data : public walked_asset<compass_data, CompassData, ASSET_TYPE_COMPASSDATA>
+	{
+	public:
+		static constexpr auto folder = "compassdata";
+		static constexpr auto extension = ".compassdatab";
+
+		template <typename Walk>
+		static void walk(Walk walk, CompassData& asset);
+	};
+
+	extern template class walked_asset<compass_data, CompassData, ASSET_TYPE_COMPASSDATA>;
+
+	class physics_debug_data : public walked_asset<physics_debug_data, PhysicsDebugData, ASSET_TYPE_PHYSICS_DEBUG_DATA>
+	{
+	public:
+		static constexpr auto folder = "physicsdebugdata";
+		static constexpr auto extension = ".physicsdebugdatab";
+
+		template <typename Walk>
+		static void walk(Walk walk, PhysicsDebugData& asset);
+	};
+
+	extern template class walked_asset<physics_debug_data, PhysicsDebugData, ASSET_TYPE_PHYSICS_DEBUG_DATA>;
+
+	class pbgbloom : public walked_asset<pbgbloom, Pbgbloom, ASSET_TYPE_PBGBLOOM>
+	{
+	public:
+		static constexpr auto folder = "pbgbloom";
+		static constexpr auto extension = ".pbgbloomb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Pbgbloom& asset);
+	};
+
+	extern template class walked_asset<pbgbloom, Pbgbloom, ASSET_TYPE_PBGBLOOM>;
+
+	class pbgcolor : public walked_asset<pbgcolor, PBGColor, ASSET_TYPE_PBGCOLOR>
+	{
+	public:
+		static constexpr auto folder = "pbgcolor";
+		static constexpr auto extension = ".pbgcolorb";
+
+		template <typename Walk>
+		static void walk(Walk walk, PBGColor& asset);
+	};
+
+	extern template class walked_asset<pbgcolor, PBGColor, ASSET_TYPE_PBGCOLOR>;
+
+	class pbgeffects : public walked_asset<pbgeffects, PbgEffects, ASSET_TYPE_PBGEFFECTS>
+	{
+	public:
+		static constexpr auto folder = "pbgeffects";
+		static constexpr auto extension = ".pbgeffectsb";
+
+		template <typename Walk>
+		static void walk(Walk walk, PbgEffects& asset);
+	};
+
+	extern template class walked_asset<pbgeffects, PbgEffects, ASSET_TYPE_PBGEFFECTS>;
+
+	class atmosphericfog : public walked_asset<atmosphericfog, Atmosphericfog, ASSET_TYPE_ATMOSPHERICFOG>
+	{
+	public:
+		static constexpr auto folder = "atmosphericfog";
+		static constexpr auto extension = ".atmosphericfogb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Atmosphericfog& asset);
+	};
+
+	extern template class walked_asset<atmosphericfog, Atmosphericfog, ASSET_TYPE_ATMOSPHERICFOG>;
+
+	class volumetricfog : public walked_asset<volumetricfog, Volumetricfog, ASSET_TYPE_VOLUMETRICFOG>
+	{
+	public:
+		static constexpr auto folder = "volumetricfog";
+		static constexpr auto extension = ".volumetricfogb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Volumetricfog& asset);
+	};
+
+	extern template class walked_asset<volumetricfog, Volumetricfog, ASSET_TYPE_VOLUMETRICFOG>;
+
+	class gscgdb : public walked_asset<gscgdb, Gscgdb, ASSET_TYPE_GSCGDB>
+	{
+	public:
+		static constexpr auto folder = "gscgdb";
+		static constexpr auto extension = ".gscgdbb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Gscgdb& asset);
+	};
+
+	extern template class walked_asset<gscgdb, Gscgdb, ASSET_TYPE_GSCGDB>;
+
+	class materialstandard : public walked_asset<materialstandard, MaterialStandard, ASSET_TYPE_MATERIALSTANDARD>
+	{
+	public:
+		static constexpr auto folder = "materialstandard";
+		static constexpr auto extension = ".materialstandardb";
+
+		template <typename Walk>
+		static void walk(Walk walk, MaterialStandard& asset);
+	};
+
+	extern template class walked_asset<materialstandard, MaterialStandard, ASSET_TYPE_MATERIALSTANDARD>;
+
+	class battlechattertree : public walked_asset<battlechattertree, Battlechattertree, ASSET_TYPE_BATTLECHATTERTREE>
+	{
+	public:
+		static constexpr auto folder = "battlechattertree";
+		static constexpr auto extension = ".battlechattertreeb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Battlechattertree& asset);
+	};
+
+	extern template class walked_asset<battlechattertree, Battlechattertree, ASSET_TYPE_BATTLECHATTERTREE>;
+
+	class battlechatterevent : public walked_asset<battlechatterevent, Battlechatterevent, ASSET_TYPE_BATTLECHATTEREVENT>
+	{
+	public:
+		static constexpr auto folder = "battlechatterevent";
+		static constexpr auto extension = ".battlechattereventb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Battlechatterevent& asset);
+	};
+
+	extern template class walked_asset<battlechatterevent, Battlechatterevent, ASSET_TYPE_BATTLECHATTEREVENT>;
+
+	class xboneset : public walked_asset<xboneset, XBoneSet, ASSET_TYPE_XBONESET>
+	{
+	public:
+		static constexpr auto folder = "xboneset";
+		static constexpr auto extension = ".xbonesetb";
+
+		template <typename Walk>
+		static void walk(Walk walk, XBoneSet& asset);
+	};
+
+	extern template class walked_asset<xboneset, XBoneSet, ASSET_TYPE_XBONESET>;
+
+	class radianttelemetry : public walked_asset<radianttelemetry, RadiantTelemetry, ASSET_TYPE_RADIANTTELEMETRY>
+	{
+	public:
+		static constexpr auto folder = "radianttelemetry";
+		static constexpr auto extension = ".radianttelemetryb";
+
+		template <typename Walk>
+		static void walk(Walk walk, RadiantTelemetry& asset);
+	};
+
+	extern template class walked_asset<radianttelemetry, RadiantTelemetry, ASSET_TYPE_RADIANTTELEMETRY>;
+
+	class timelapsesky : public walked_asset<timelapsesky, Timelapsesky, ASSET_TYPE_TIMELAPSESKY>
+	{
+	public:
+		static constexpr auto folder = "timelapsesky";
+		static constexpr auto extension = ".timelapseskyb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Timelapsesky& asset);
+	};
+
+	extern template class walked_asset<timelapsesky, Timelapsesky, ASSET_TYPE_TIMELAPSESKY>;
+
+	class materialdebugdata : public walked_asset<materialdebugdata, Materialdebugdata, ASSET_TYPE_MATERIALDEBUGDATA>
+	{
+	public:
+		static constexpr auto folder = "materialdebugdata";
+		static constexpr auto extension = ".materialdebugdatab";
+
+		template <typename Walk>
+		static void walk(Walk walk, Materialdebugdata& asset);
+	};
+
+	extern template class walked_asset<materialdebugdata, Materialdebugdata, ASSET_TYPE_MATERIALDEBUGDATA>;
+
+	class reactivestageset : public walked_asset<reactivestageset, ReactiveStageSet, ASSET_TYPE_REACTIVESTAGESET>
+	{
+	public:
+		static constexpr auto folder = "reactivestageset";
+		static constexpr auto extension = ".reactivestagesetb";
+
+		template <typename Walk>
+		static void walk(Walk walk, ReactiveStageSet& asset);
+	};
+
+	extern template class walked_asset<reactivestageset, ReactiveStageSet, ASSET_TYPE_REACTIVESTAGESET>;
+
+	class operator_asset : public walked_asset<operator_asset, Operator, ASSET_TYPE_OPERATOR>
+	{
+	public:
+		static constexpr auto folder = "operatorasset";
+		static constexpr auto extension = ".operatorassetb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Operator& asset);
+	};
+
+	extern template class walked_asset<operator_asset, Operator, ASSET_TYPE_OPERATOR>;
+
+	class socialplayerprofile : public walked_asset<socialplayerprofile, Socialplayerprofile, ASSET_TYPE_SOCIALPLAYERPROFILE>
+	{
+	public:
+		static constexpr auto folder = "socialplayerprofile";
+		static constexpr auto extension = ".socialplayerprofileb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Socialplayerprofile& asset);
+	};
+
+	extern template class walked_asset<socialplayerprofile, Socialplayerprofile, ASSET_TYPE_SOCIALPLAYERPROFILE>;
+
+	class xanimparammodifier : public walked_asset<xanimparammodifier, Xanimparammodifier, ASSET_TYPE_XANIMPARAMMODIFIER>
+	{
+	public:
+		static constexpr auto folder = "xanimparammodifier";
+		static constexpr auto extension = ".xanimparammodifierb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Xanimparammodifier& asset);
+	};
+
+	extern template class walked_asset<xanimparammodifier, Xanimparammodifier, ASSET_TYPE_XANIMPARAMMODIFIER>;
+
+	class emote : public walked_asset<emote, Emote, ASSET_TYPE_EMOTE>
+	{
+	public:
+		static constexpr auto folder = "emote";
+		static constexpr auto extension = ".emoteb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Emote& asset);
+	};
+
+	extern template class walked_asset<emote, Emote, ASSET_TYPE_EMOTE>;
+
+	class emotetransient : public walked_asset<emotetransient, Emotetransient, ASSET_TYPE_EMOTETRANSIENT>
+	{
+	public:
+		static constexpr auto folder = "emotetransient";
+		static constexpr auto extension = ".emotetransientb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Emotetransient& asset);
+	};
+
+	extern template class walked_asset<emotetransient, Emotetransient, ASSET_TYPE_EMOTETRANSIENT>;
+
+	class worldmodelattachment : public walked_asset<worldmodelattachment, WorldModelAttachment, ASSET_TYPE_WORLDMODELATTACHMENT>
+	{
+	public:
+		static constexpr auto folder = "worldmodelattachment";
+		static constexpr auto extension = ".worldmodelattachmentb";
+
+		template <typename Walk>
+		static void walk(Walk walk, WorldModelAttachment& asset);
+	};
+
+	extern template class walked_asset<worldmodelattachment, WorldModelAttachment, ASSET_TYPE_WORLDMODELATTACHMENT>;
+
+	class sndweaponreflectiondeltatweaks : public walked_asset<sndweaponreflectiondeltatweaks, SndWeaponReflectionDeltaTweaks, ASSET_TYPE_SNDWEAPONREFLECTIONDELTATWEAKS>
+	{
+	public:
+		static constexpr auto folder = "sndweaponreflectiondeltatweaks";
+		static constexpr auto extension = ".sndweaponreflectiondeltatweaksb";
+
+		template <typename Walk>
+		static void walk(Walk walk, SndWeaponReflectionDeltaTweaks& asset);
+	};
+
+	extern template class walked_asset<sndweaponreflectiondeltatweaks, SndWeaponReflectionDeltaTweaks, ASSET_TYPE_SNDWEAPONREFLECTIONDELTATWEAKS>;
+
+	class spray : public walked_asset<spray, Spray, ASSET_TYPE_SPRAY>
+	{
+	public:
+		static constexpr auto folder = "spray";
+		static constexpr auto extension = ".sprayb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Spray& asset);
+	};
+
+	extern template class walked_asset<spray, Spray, ASSET_TYPE_SPRAY>;
+
+	class aibcsoundaliastable : public walked_asset<aibcsoundaliastable, Aibcsoundaliastable, ASSET_TYPE_AIBCSOUNDALIASTABLE>
+	{
+	public:
+		static constexpr auto folder = "aibcsoundaliastable";
+		static constexpr auto extension = ".aibcsoundaliastableb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Aibcsoundaliastable& asset);
+	};
+
+	extern template class walked_asset<aibcsoundaliastable, Aibcsoundaliastable, ASSET_TYPE_AIBCSOUNDALIASTABLE>;
+
+	class airoutine : public walked_asset<airoutine, Airoutine, ASSET_TYPE_AIROUTINE>
+	{
+	public:
+		static constexpr auto folder = "airoutine";
+		static constexpr auto extension = ".airoutineb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Airoutine& asset);
+	};
+
+	extern template class walked_asset<airoutine, Airoutine, ASSET_TYPE_AIROUTINE>;
+
+	class shockwave : public walked_asset<shockwave, Shockwave, ASSET_TYPE_SHOCKWAVE>
+	{
+	public:
+		static constexpr auto folder = "shockwave";
+		static constexpr auto extension = ".shockwaveb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Shockwave& asset);
+	};
+
+	extern template class walked_asset<shockwave, Shockwave, ASSET_TYPE_SHOCKWAVE>;
+
+	class playerlookatprofile : public walked_asset<playerlookatprofile, Playerlookatprofile, ASSET_TYPE_PLAYERLOOKATPROFILE>
+	{
+	public:
+		static constexpr auto folder = "playerlookatprofile";
+		static constexpr auto extension = ".playerlookatprofileb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Playerlookatprofile& asset);
+	};
+
+	extern template class walked_asset<playerlookatprofile, Playerlookatprofile, ASSET_TYPE_PLAYERLOOKATPROFILE>;
+
+	class ai_token_collections : public walked_asset<ai_token_collections, AiTokenCollections, ASSET_TYPE_AI_TOKEN_COLLECTIONS>
+	{
+	public:
+		static constexpr auto folder = "aitokencollections";
+		static constexpr auto extension = ".aitokencollectionsb";
+
+		template <typename Walk>
+		static void walk(Walk walk, AiTokenCollections& asset);
+	};
+
+	extern template class walked_asset<ai_token_collections, AiTokenCollections, ASSET_TYPE_AI_TOKEN_COLLECTIONS>;
+
+	class ai_token_definitions : public walked_asset<ai_token_definitions, AiTokenDefinitions, ASSET_TYPE_AI_TOKEN_DEFINITIONS>
+	{
+	public:
+		static constexpr auto folder = "aitokendefinitions";
+		static constexpr auto extension = ".aitokendefinitionsb";
+
+		template <typename Walk>
+		static void walk(Walk walk, AiTokenDefinitions& asset);
+	};
+
+	extern template class walked_asset<ai_token_definitions, AiTokenDefinitions, ASSET_TYPE_AI_TOKEN_DEFINITIONS>;
+
+	class ai_token_stealing_definitions : public walked_asset<ai_token_stealing_definitions, AiTokenStealingDefinitions, ASSET_TYPE_AI_TOKEN_STEALING_DEFINITIONS>
+	{
+	public:
+		static constexpr auto folder = "aitokenstealingdefinitions";
+		static constexpr auto extension = ".aitokenstealingdefinitionsb";
+
+		template <typename Walk>
+		static void walk(Walk walk, AiTokenStealingDefinitions& asset);
+	};
+
+	extern template class walked_asset<ai_token_stealing_definitions, AiTokenStealingDefinitions, ASSET_TYPE_AI_TOKEN_STEALING_DEFINITIONS>;
+
+	class ai_token_types : public walked_asset<ai_token_types, AiTokenTypes, ASSET_TYPE_AI_TOKEN_TYPES>
+	{
+	public:
+		static constexpr auto folder = "aitokentypes";
+		static constexpr auto extension = ".aitokentypesb";
+
+		template <typename Walk>
+		static void walk(Walk walk, AiTokenTypes& asset);
+	};
+
+	extern template class walked_asset<ai_token_types, AiTokenTypes, ASSET_TYPE_AI_TOKEN_TYPES>;
+
+	class posematchingasmconfig : public walked_asset<posematchingasmconfig, PoseMatchingAsmConfig, ASSET_TYPE_POSEMATCHINGASMCONFIG>
+	{
+	public:
+		static constexpr auto folder = "posematchingasmconfig";
+		static constexpr auto extension = ".posematchingasmconfigb";
+
+		template <typename Walk>
+		static void walk(Walk walk, PoseMatchingAsmConfig& asset);
+	};
+
+	extern template class walked_asset<posematchingasmconfig, PoseMatchingAsmConfig, ASSET_TYPE_POSEMATCHINGASMCONFIG>;
+
+	class deployableweaponconfig : public walked_asset<deployableweaponconfig, DeployableWeaponConfig, ASSET_TYPE_DEPLOYABLEWEAPONCONFIG>
+	{
+	public:
+		static constexpr auto folder = "deployableweaponconfig";
+		static constexpr auto extension = ".deployableweaponconfigb";
+
+		template <typename Walk>
+		static void walk(Walk walk, DeployableWeaponConfig& asset);
+	};
+
+	extern template class walked_asset<deployableweaponconfig, DeployableWeaponConfig, ASSET_TYPE_DEPLOYABLEWEAPONCONFIG>;
+
+	class parachutedata : public walked_asset<parachutedata, Parachutedata, ASSET_TYPE_PARACHUTEDATA>
+	{
+	public:
+		static constexpr auto folder = "parachutedata";
+		static constexpr auto extension = ".parachutedatab";
+
+		template <typename Walk>
+		static void walk(Walk walk, Parachutedata& asset);
+	};
+
+	extern template class walked_asset<parachutedata, Parachutedata, ASSET_TYPE_PARACHUTEDATA>;
+
+	class weatherimpactsfxtable : public walked_asset<weatherimpactsfxtable, WeatherImpactSfxTable, ASSET_TYPE_WEATHERIMPACTSFXTABLE>
+	{
+	public:
+		static constexpr auto folder = "weatherimpactsfxtable";
+		static constexpr auto extension = ".weatherimpactsfxtableb";
+
+		template <typename Walk>
+		static void walk(Walk walk, WeatherImpactSfxTable& asset);
+	};
+
+	extern template class walked_asset<weatherimpactsfxtable, WeatherImpactSfxTable, ASSET_TYPE_WEATHERIMPACTSFXTABLE>;
+
+	class indexedlisttype : public walked_asset<indexedlisttype, Indexedlisttype, ASSET_TYPE_INDEXEDLISTTYPE>
+	{
+	public:
+		static constexpr auto folder = "indexedlisttype";
+		static constexpr auto extension = ".indexedlisttypeb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Indexedlisttype& asset);
+	};
+
+	extern template class walked_asset<indexedlisttype, Indexedlisttype, ASSET_TYPE_INDEXEDLISTTYPE>;
+
+	class volumetricsmokesettings : public walked_asset<volumetricsmokesettings, VolumetricSmokeSettings, ASSET_TYPE_VOLUMETRICSMOKESETTINGS>
+	{
+	public:
+		static constexpr auto folder = "volumetricsmokesettings";
+		static constexpr auto extension = ".volumetricsmokesettingsb";
+
+		template <typename Walk>
+		static void walk(Walk walk, VolumetricSmokeSettings& asset);
+	};
+
+	extern template class walked_asset<volumetricsmokesettings, VolumetricSmokeSettings, ASSET_TYPE_VOLUMETRICSMOKESETTINGS>;
+
+	class timeline : public walked_asset<timeline, Timeline, ASSET_TYPE_TIMELINE>
+	{
+	public:
+		static constexpr auto folder = "timeline";
+		static constexpr auto extension = ".timelineb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Timeline& asset);
+	};
+
+	extern template class walked_asset<timeline, Timeline, ASSET_TYPE_TIMELINE>;
+
+	class radar : public walked_asset<radar, Radar, ASSET_TYPE_RADAR>
+	{
+	public:
+		static constexpr auto folder = "radar";
+		static constexpr auto extension = ".radarb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Radar& asset);
+	};
+
+	extern template class walked_asset<radar, Radar, ASSET_TYPE_RADAR>;
+
+	class contraildata : public walked_asset<contraildata, Contraildata, ASSET_TYPE_CONTRAILDATA>
+	{
+	public:
+		static constexpr auto folder = "contraildata";
+		static constexpr auto extension = ".contraildatab";
+
+		template <typename Walk>
+		static void walk(Walk walk, Contraildata& asset);
+	};
+
+	extern template class walked_asset<contraildata, Contraildata, ASSET_TYPE_CONTRAILDATA>;
+
+	class vehleanoutanimcurveset : public walked_asset<vehleanoutanimcurveset, VehLeanOutAnimCurveSet, ASSET_TYPE_VEHLEANOUTANIMCURVESET>
+	{
+	public:
+		static constexpr auto folder = "vehleanoutanimcurveset";
+		static constexpr auto extension = ".vehleanoutanimcurvesetb";
+
+		template <typename Walk>
+		static void walk(Walk walk, VehLeanOutAnimCurveSet& asset);
+	};
+
+	extern template class walked_asset<vehleanoutanimcurveset, VehLeanOutAnimCurveSet, ASSET_TYPE_VEHLEANOUTANIMCURVESET>;
+
+	class objectstoretitleidgroup : public walked_asset<objectstoretitleidgroup, Objectstoretitleidgroup, ASSET_TYPE_OBJECTSTORETITLEIDGROUP>
+	{
+	public:
+		static constexpr auto folder = "objectstoretitleidgroup";
+		static constexpr auto extension = ".objectstoretitleidgroupb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Objectstoretitleidgroup& asset);
+	};
+
+	extern template class walked_asset<objectstoretitleidgroup, Objectstoretitleidgroup, ASSET_TYPE_OBJECTSTORETITLEIDGROUP>;
+
+	class sndzoneweather : public walked_asset<sndzoneweather, SndZoneWeather, ASSET_TYPE_SNDZONEWEATHER>
+	{
+	public:
+		static constexpr auto folder = "sndzoneweather";
+		static constexpr auto extension = ".sndzoneweatherb";
+
+		template <typename Walk>
+		static void walk(Walk walk, SndZoneWeather& asset);
+	};
+
+	extern template class walked_asset<sndzoneweather, SndZoneWeather, ASSET_TYPE_SNDZONEWEATHER>;
+
+	class weatherprecipitationsfxpackage : public walked_asset<weatherprecipitationsfxpackage, WeatherPrecipitationSfxPackage, ASSET_TYPE_WEATHERPRECIPITATIONSFXPACKAGE>
+	{
+	public:
+		static constexpr auto folder = "weatherprecipitationsfxpackage";
+		static constexpr auto extension = ".weatherprecipitationsfxpackageb";
+
+		template <typename Walk>
+		static void walk(Walk walk, WeatherPrecipitationSfxPackage& asset);
+	};
+
+	extern template class walked_asset<weatherprecipitationsfxpackage, WeatherPrecipitationSfxPackage, ASSET_TYPE_WEATHERPRECIPITATIONSFXPACKAGE>;
+
+	class footstepsurfacetable : public walked_asset<footstepsurfacetable, FootstepSurfaceTable, ASSET_TYPE_FOOTSTEPSURFACETABLE>
+	{
+	public:
+		static constexpr auto folder = "footstepsurfacetable";
+		static constexpr auto extension = ".footstepsurfacetableb";
+
+		template <typename Walk>
+		static void walk(Walk walk, FootstepSurfaceTable& asset);
+	};
+
+	extern template class walked_asset<footstepsurfacetable, FootstepSurfaceTable, ASSET_TYPE_FOOTSTEPSURFACETABLE>;
+
+	class weatherdistantsfxpackage : public walked_asset<weatherdistantsfxpackage, WeatherDistantSfxPackage, ASSET_TYPE_WEATHERDISTANTSFXPACKAGE>
+	{
+	public:
+		static constexpr auto folder = "weatherdistantsfxpackage";
+		static constexpr auto extension = ".weatherdistantsfxpackageb";
+
+		template <typename Walk>
+		static void walk(Walk walk, WeatherDistantSfxPackage& asset);
+	};
+
+	extern template class walked_asset<weatherdistantsfxpackage, WeatherDistantSfxPackage, ASSET_TYPE_WEATHERDISTANTSFXPACKAGE>;
+
+	class hyperpose : public walked_asset<hyperpose, Hyperpose, ASSET_TYPE_HYPERPOSE>
+	{
+	public:
+		static constexpr auto folder = "hyperpose";
+		static constexpr auto extension = ".hyperposeb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Hyperpose& asset);
+	};
+
+	extern template class walked_asset<hyperpose, Hyperpose, ASSET_TYPE_HYPERPOSE>;
+
+	class iktarget : public walked_asset<iktarget, Iktarget, ASSET_TYPE_IKTARGET>
+	{
+	public:
+		static constexpr auto folder = "iktarget";
+		static constexpr auto extension = ".iktargetb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Iktarget& asset);
+	};
+
+	extern template class walked_asset<iktarget, Iktarget, ASSET_TYPE_IKTARGET>;
+
+	class physicsbodyqualitylibrary : public walked_asset<physicsbodyqualitylibrary, Physicsbodyqualitylibrary, ASSET_TYPE_PHYSICSBODYQUALITYLIBRARY>
+	{
+	public:
+		static constexpr auto folder = "physicsbodyqualitylibrary";
+		static constexpr auto extension = ".physicsbodyqualitylibraryb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Physicsbodyqualitylibrary& asset);
+	};
+
+	extern template class walked_asset<physicsbodyqualitylibrary, Physicsbodyqualitylibrary, ASSET_TYPE_PHYSICSBODYQUALITYLIBRARY>;
+
+	class physicsmotionpropertieslibrary : public walked_asset<physicsmotionpropertieslibrary, Physicsmotionpropertieslibrary, ASSET_TYPE_PHYSICSMOTIONPROPERTIESLIBRARY>
+	{
+	public:
+		static constexpr auto folder = "physicsmotionpropertieslibrary";
+		static constexpr auto extension = ".physicsmotionpropertieslibraryb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Physicsmotionpropertieslibrary& asset);
+	};
+
+	extern template class walked_asset<physicsmotionpropertieslibrary, Physicsmotionpropertieslibrary, ASSET_TYPE_PHYSICSMOTIONPROPERTIESLIBRARY>;
+
+	class impulsemotion : public walked_asset<impulsemotion, ImpulseMotion, ASSET_TYPE_IMPULSEMOTION>
+	{
+	public:
+		static constexpr auto folder = "impulsemotion";
+		static constexpr auto extension = ".impulsemotionb";
+
+		template <typename Walk>
+		static void walk(Walk walk, ImpulseMotion& asset);
+	};
+
+	extern template class walked_asset<impulsemotion, ImpulseMotion, ASSET_TYPE_IMPULSEMOTION>;
+
+	class bestplaycam : public walked_asset<bestplaycam, Bestplaycam, ASSET_TYPE_BESTPLAYCAM>
+	{
+	public:
+		static constexpr auto folder = "bestplaycam";
+		static constexpr auto extension = ".bestplaycamb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Bestplaycam& asset);
+	};
+
+	extern template class walked_asset<bestplaycam, Bestplaycam, ASSET_TYPE_BESTPLAYCAM>;
+
+	class aidebugdata : public walked_asset<aidebugdata, Aidebugdata, ASSET_TYPE_AIDEBUGDATA>
+	{
+	public:
+		static constexpr auto folder = "aidebugdata";
+		static constexpr auto extension = ".aidebugdatab";
+
+		template <typename Walk>
+		static void walk(Walk walk, Aidebugdata& asset);
+	};
+
+	extern template class walked_asset<aidebugdata, Aidebugdata, ASSET_TYPE_AIDEBUGDATA>;
+
+	class soundbankpackage : public walked_asset<soundbankpackage, SoundBankPackage, ASSET_TYPE_SOUNDBANKPACKAGE>
+	{
+	public:
+		static constexpr auto folder = "soundbankpackage";
+		static constexpr auto extension = ".soundbankpackageb";
+
+		template <typename Walk>
+		static void walk(Walk walk, SoundBankPackage& asset);
+	};
+
+	extern template class walked_asset<soundbankpackage, SoundBankPackage, ASSET_TYPE_SOUNDBANKPACKAGE>;
+
+	class perlinnoise : public walked_asset<perlinnoise, Perlinnoise, ASSET_TYPE_PERLINNOISE>
+	{
+	public:
+		static constexpr auto folder = "perlinnoise";
+		static constexpr auto extension = ".perlinnoiseb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Perlinnoise& asset);
+	};
+
+	extern template class walked_asset<perlinnoise, Perlinnoise, ASSET_TYPE_PERLINNOISE>;
+
+	class dismembermenttype : public walked_asset<dismembermenttype, DismembermentType, ASSET_TYPE_DISMEMBERMENTTYPE>
+	{
+	public:
+		static constexpr auto folder = "dismembermenttype";
+		static constexpr auto extension = ".dismembermenttypeb";
+
+		template <typename Walk>
+		static void walk(Walk walk, DismembermentType& asset);
+	};
+
+	extern template class walked_asset<dismembermenttype, DismembermentType, ASSET_TYPE_DISMEMBERMENTTYPE>;
+
+	class deatheffect : public walked_asset<deatheffect, DeathEffect, ASSET_TYPE_DEATHEFFECT>
+	{
+	public:
+		static constexpr auto folder = "deatheffect";
+		static constexpr auto extension = ".deatheffectb";
+
+		template <typename Walk>
+		static void walk(Walk walk, DeathEffect& asset);
+	};
+
+	extern template class walked_asset<deatheffect, DeathEffect, ASSET_TYPE_DEATHEFFECT>;
+
+	class weaponsndreflectionzone : public walked_asset<weaponsndreflectionzone, WeaponSndReflectionZone, ASSET_TYPE_WEAPONSNDREFLECTIONZONE>
+	{
+	public:
+		static constexpr auto folder = "weaponsndreflectionzone";
+		static constexpr auto extension = ".weaponsndreflectionzoneb";
+
+		template <typename Walk>
+		static void walk(Walk walk, WeaponSndReflectionZone& asset);
+	};
+
+	extern template class walked_asset<weaponsndreflectionzone, WeaponSndReflectionZone, ASSET_TYPE_WEAPONSNDREFLECTIONZONE>;
+
+	class weaponsndreflections : public walked_asset<weaponsndreflections, Weaponsndreflections, ASSET_TYPE_WEAPONSNDREFLECTIONS>
+	{
+	public:
+		static constexpr auto folder = "weaponsndreflections";
+		static constexpr auto extension = ".weaponsndreflectionsb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Weaponsndreflections& asset);
+	};
+
+	extern template class walked_asset<weaponsndreflections, Weaponsndreflections, ASSET_TYPE_WEAPONSNDREFLECTIONS>;
+
+	class objectstoreddlconfig : public walked_asset<objectstoreddlconfig, ObjectStoreDDLConfig, ASSET_TYPE_OBJECTSTOREDDLCONFIG>
+	{
+	public:
+		static constexpr auto folder = "objectstoreddlconfig";
+		static constexpr auto extension = ".objectstoreddlconfigb";
+
+		template <typename Walk>
+		static void walk(Walk walk, ObjectStoreDDLConfig& asset);
+	};
+
+	extern template class walked_asset<objectstoreddlconfig, ObjectStoreDDLConfig, ASSET_TYPE_OBJECTSTOREDDLCONFIG>;
+
+	class objectstoreddlconfiggroup : public walked_asset<objectstoreddlconfiggroup, Objectstoreddlconfiggroup, ASSET_TYPE_OBJECTSTOREDDLCONFIGGROUP>
+	{
+	public:
+		static constexpr auto folder = "objectstoreddlconfiggroup";
+		static constexpr auto extension = ".objectstoreddlconfiggroupb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Objectstoreddlconfiggroup& asset);
+	};
+
+	extern template class walked_asset<objectstoreddlconfiggroup, Objectstoreddlconfiggroup, ASSET_TYPE_OBJECTSTOREDDLCONFIGGROUP>;
+
+	class grappleweapontunables : public walked_asset<grappleweapontunables, GrappleWeaponTunables, ASSET_TYPE_GRAPPLEWEAPONTUNABLES>
+	{
+	public:
+		static constexpr auto folder = "grappleweapontunables";
+		static constexpr auto extension = ".grappleweapontunablesb";
+
+		template <typename Walk>
+		static void walk(Walk walk, GrappleWeaponTunables& asset);
+	};
+
+	extern template class walked_asset<grappleweapontunables, GrappleWeaponTunables, ASSET_TYPE_GRAPPLEWEAPONTUNABLES>;
+
+	class codcasterteamcustomization : public walked_asset<codcasterteamcustomization, CodcasterTeamCustomization, ASSET_TYPE_CODCASTERTEAMCUSTOMIZATION>
+	{
+	public:
+		static constexpr auto folder = "codcasterteamcustomization";
+		static constexpr auto extension = ".codcasterteamcustomizationb";
+
+		template <typename Walk>
+		static void walk(Walk walk, CodcasterTeamCustomization& asset);
+	};
+
+	extern template class walked_asset<codcasterteamcustomization, CodcasterTeamCustomization, ASSET_TYPE_CODCASTERTEAMCUSTOMIZATION>;
+
+	class hyperposeasmasset : public walked_asset<hyperposeasmasset, HyperPoseAsmAsset, ASSET_TYPE_HYPERPOSEASMASSET>
+	{
+	public:
+		static constexpr auto folder = "hyperposeasmasset";
+		static constexpr auto extension = ".hyperposeasmassetb";
+
+		template <typename Walk>
+		static void walk(Walk walk, HyperPoseAsmAsset& asset);
+	};
+
+	extern template class walked_asset<hyperposeasmasset, HyperPoseAsmAsset, ASSET_TYPE_HYPERPOSEASMASSET>;
+
+	class bulletpenetrationset : public walked_asset<bulletpenetrationset, BulletPenetrationSet, ASSET_TYPE_BULLETPENETRATIONSET>
+	{
+	public:
+		static constexpr auto folder = "bulletpenetrationset";
+		static constexpr auto extension = ".bulletpenetrationsetb";
+
+		template <typename Walk>
+		static void walk(Walk walk, BulletPenetrationSet& asset);
+	};
+
+	extern template class walked_asset<bulletpenetrationset, BulletPenetrationSet, ASSET_TYPE_BULLETPENETRATIONSET>;
+
+	class lensflare : public walked_asset<lensflare, LensFlare, ASSET_TYPE_LENSFLARE>
+	{
+	public:
+		static constexpr auto folder = "lensflare";
+		static constexpr auto extension = ".lensflareb";
+
+		template <typename Walk>
+		static void walk(Walk walk, LensFlare& asset);
+	};
+
+	extern template class walked_asset<lensflare, LensFlare, ASSET_TYPE_LENSFLARE>;
+
+	class assetstreamcollection : public walked_asset<assetstreamcollection, Assetstreamcollection, ASSET_TYPE_ASSETSTREAMCOLLECTION>
+	{
+	public:
+		static constexpr auto folder = "assetstreamcollection";
+		static constexpr auto extension = ".assetstreamcollectionb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Assetstreamcollection& asset);
+	};
+
+	extern template class walked_asset<assetstreamcollection, Assetstreamcollection, ASSET_TYPE_ASSETSTREAMCOLLECTION>;
+
+	class sndvolmod : public walked_asset<sndvolmod, Sndvolmod, ASSET_TYPE_SNDVOLMOD>
+	{
+	public:
+		static constexpr auto folder = "sndvolmod";
+		static constexpr auto extension = ".sndvolmodb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Sndvolmod& asset);
+	};
+
+	extern template class walked_asset<sndvolmod, Sndvolmod, ASSET_TYPE_SNDVOLMOD>;
+
+	class omnvar : public walked_asset<omnvar, Omnvar, ASSET_TYPE_OMNVAR>
+	{
+	public:
+		static constexpr auto folder = "omnvar";
+		static constexpr auto extension = ".omnvarb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Omnvar& asset);
+	};
+
+	extern template class walked_asset<omnvar, Omnvar, ASSET_TYPE_OMNVAR>;
+
+	class bulletcracksfx : public walked_asset<bulletcracksfx, BulletCrackSfx, ASSET_TYPE_BULLETCRACKSFX>
+	{
+	public:
+		static constexpr auto folder = "bulletcracksfx";
+		static constexpr auto extension = ".bulletcracksfxb";
+
+		template <typename Walk>
+		static void walk(Walk walk, BulletCrackSfx& asset);
+	};
+
+	extern template class walked_asset<bulletcracksfx, BulletCrackSfx, ASSET_TYPE_BULLETCRACKSFX>;
+
+	class heatmapradar : public walked_asset<heatmapradar, Heatmapradar, ASSET_TYPE_HEATMAPRADAR>
+	{
+	public:
+		static constexpr auto folder = "heatmapradar";
+		static constexpr auto extension = ".heatmapradarb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Heatmapradar& asset);
+	};
+
+	extern template class walked_asset<heatmapradar, Heatmapradar, ASSET_TYPE_HEATMAPRADAR>;
+
+	class unlockfeeditem : public walked_asset<unlockfeeditem, Unlockfeeditem, ASSET_TYPE_UNLOCKFEEDITEM>
+	{
+	public:
+		static constexpr auto folder = "unlockfeeditem";
+		static constexpr auto extension = ".unlockfeeditemb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Unlockfeeditem& asset);
+	};
+
+	extern template class walked_asset<unlockfeeditem, Unlockfeeditem, ASSET_TYPE_UNLOCKFEEDITEM>;
+
+	class codcastergameplaystat : public walked_asset<codcastergameplaystat, Codcastergameplaystat, ASSET_TYPE_CODCASTERGAMEPLAYSTAT>
+	{
+	public:
+		static constexpr auto folder = "codcastergameplaystat";
+		static constexpr auto extension = ".codcastergameplaystatb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Codcastergameplaystat& asset);
+	};
+
+	extern template class walked_asset<codcastergameplaystat, Codcastergameplaystat, ASSET_TYPE_CODCASTERGAMEPLAYSTAT>;
+
+	class sndchannels : public walked_asset<sndchannels, Sndchannels, ASSET_TYPE_SNDCHANNELS>
+	{
+	public:
+		static constexpr auto folder = "sndchannels";
+		static constexpr auto extension = ".sndchannelsb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Sndchannels& asset);
+	};
+
+	extern template class walked_asset<sndchannels, Sndchannels, ASSET_TYPE_SNDCHANNELS>;
+
+	class omnvarlist : public walked_asset<omnvarlist, Omnvarlist, ASSET_TYPE_OMNVARLIST>
+	{
+	public:
+		static constexpr auto folder = "omnvarlist";
+		static constexpr auto extension = ".omnvarlistb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Omnvarlist& asset);
+	};
+
+	extern template class walked_asset<omnvarlist, Omnvarlist, ASSET_TYPE_OMNVARLIST>;
+
+	class materialfloattable : public walked_asset<materialfloattable, MaterialFloatTable, ASSET_TYPE_MATERIALFLOATTABLE>
+	{
+	public:
+		static constexpr auto folder = "materialfloattable";
+		static constexpr auto extension = ".materialfloattableb";
+
+		template <typename Walk>
+		static void walk(Walk walk, MaterialFloatTable& asset);
+	};
+
+	extern template class walked_asset<materialfloattable, MaterialFloatTable, ASSET_TYPE_MATERIALFLOATTABLE>;
+
+	class hyperposegamefeatures : public walked_asset<hyperposegamefeatures, Hyperposegamefeatures, ASSET_TYPE_HYPERPOSEGAMEFEATURES>
+	{
+	public:
+		static constexpr auto folder = "hyperposegamefeatures";
+		static constexpr auto extension = ".hyperposegamefeaturesb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Hyperposegamefeatures& asset);
+	};
+
+	extern template class walked_asset<hyperposegamefeatures, Hyperposegamefeatures, ASSET_TYPE_HYPERPOSEGAMEFEATURES>;
+
+	class grenadeutilityspec : public walked_asset<grenadeutilityspec, Grenadeutilityspec, ASSET_TYPE_GRENADEUTILITYSPEC>
+	{
+	public:
+		static constexpr auto folder = "grenadeutilityspec";
+		static constexpr auto extension = ".grenadeutilityspecb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Grenadeutilityspec& asset);
+	};
+
+	extern template class walked_asset<grenadeutilityspec, Grenadeutilityspec, ASSET_TYPE_GRENADEUTILITYSPEC>;
+
+	class footstepdecaldescription : public walked_asset<footstepdecaldescription, FootstepDecalDescription, ASSET_TYPE_FOOTSTEPDECALDESCRIPTION>
+	{
+	public:
+		static constexpr auto folder = "footstepdecaldescription";
+		static constexpr auto extension = ".footstepdecaldescriptionb";
+
+		template <typename Walk>
+		static void walk(Walk walk, FootstepDecalDescription& asset);
+	};
+
+	extern template class walked_asset<footstepdecaldescription, FootstepDecalDescription, ASSET_TYPE_FOOTSTEPDECALDESCRIPTION>;
+
+	class vehiclerevsfx : public walked_asset<vehiclerevsfx, Vehiclerevsfx, ASSET_TYPE_VEHICLEREVSFX>
+	{
+	public:
+		static constexpr auto folder = "vehiclerevsfx";
+		static constexpr auto extension = ".vehiclerevsfxb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Vehiclerevsfx& asset);
+	};
+
+	extern template class walked_asset<vehiclerevsfx, Vehiclerevsfx, ASSET_TYPE_VEHICLEREVSFX>;
+
+	class foliagevfxtable : public walked_asset<foliagevfxtable, Foliagevfxtable, ASSET_TYPE_FOLIAGEVFXTABLE>
+	{
+	public:
+		static constexpr auto folder = "foliagevfxtable";
+		static constexpr auto extension = ".foliagevfxtableb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Foliagevfxtable& asset);
+	};
+
+	extern template class walked_asset<foliagevfxtable, Foliagevfxtable, ASSET_TYPE_FOLIAGEVFXTABLE>;
+
+	class turretshootstyle : public walked_asset<turretshootstyle, TurretShootStyle, ASSET_TYPE_TURRETSHOOTSTYLE>
+	{
+	public:
+		static constexpr auto folder = "turretshootstyle";
+		static constexpr auto extension = ".turretshootstyleb";
+
+		template <typename Walk>
+		static void walk(Walk walk, TurretShootStyle& asset);
+	};
+
+	extern template class walked_asset<turretshootstyle, TurretShootStyle, ASSET_TYPE_TURRETSHOOTSTYLE>;
+
+	class foliageimpactfxtable : public walked_asset<foliageimpactfxtable, FoliageImpactFxTable, ASSET_TYPE_FOLIAGEIMPACTFXTABLE>
+	{
+	public:
+		static constexpr auto folder = "foliageimpactfxtable";
+		static constexpr auto extension = ".foliageimpactfxtableb";
+
+		template <typename Walk>
+		static void walk(Walk walk, FoliageImpactFxTable& asset);
+	};
+
+	extern template class walked_asset<foliageimpactfxtable, FoliageImpactFxTable, ASSET_TYPE_FOLIAGEIMPACTFXTABLE>;
+
+	class builddigest : public walked_asset<builddigest, Builddigest, ASSET_TYPE_BUILDDIGEST>
+	{
+	public:
+		static constexpr auto folder = "builddigest";
+		static constexpr auto extension = ".builddigestb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Builddigest& asset);
+	};
+
+	extern template class walked_asset<builddigest, Builddigest, ASSET_TYPE_BUILDDIGEST>;
+
+	class perk : public walked_asset<perk, Perk, ASSET_TYPE_PERK>
+	{
+	public:
+		static constexpr auto folder = "perk";
+		static constexpr auto extension = ".perkb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Perk& asset);
+	};
+
+	extern template class walked_asset<perk, Perk, ASSET_TYPE_PERK>;
+
+	class gunnyarchetype : public walked_asset<gunnyarchetype, Gunnyarchetype, ASSET_TYPE_GUNNYARCHETYPE>
+	{
+	public:
+		static constexpr auto folder = "gunnyarchetype";
+		static constexpr auto extension = ".gunnyarchetypeb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Gunnyarchetype& asset);
+	};
+
+	extern template class walked_asset<gunnyarchetype, Gunnyarchetype, ASSET_TYPE_GUNNYARCHETYPE>;
+
+	class weatherlayer : public walked_asset<weatherlayer, WeatherLayer, ASSET_TYPE_WEATHERLAYER>
+	{
+	public:
+		static constexpr auto folder = "weatherlayer";
+		static constexpr auto extension = ".weatherlayerb";
+
+		template <typename Walk>
+		static void walk(Walk walk, WeatherLayer& asset);
+	};
+
+	extern template class walked_asset<weatherlayer, WeatherLayer, ASSET_TYPE_WEATHERLAYER>;
+
+	class bloodtraildecaldescription : public walked_asset<bloodtraildecaldescription, BloodTrailDecalDescription, ASSET_TYPE_BLOODTRAILDECALDESCRIPTION>
+	{
+	public:
+		static constexpr auto folder = "bloodtraildecaldescription";
+		static constexpr auto extension = ".bloodtraildecaldescriptionb";
+
+		template <typename Walk>
+		static void walk(Walk walk, BloodTrailDecalDescription& asset);
+	};
+
+	extern template class walked_asset<bloodtraildecaldescription, BloodTrailDecalDescription, ASSET_TYPE_BLOODTRAILDECALDESCRIPTION>;
+
+	class pathdatatools : public walked_asset<pathdatatools, Pathdatatools, ASSET_TYPE_PATHDATATOOLS>
+	{
+	public:
+		static constexpr auto folder = "pathdatatools";
+		static constexpr auto extension = ".pathdatatoolsb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Pathdatatools& asset);
+	};
+
+	extern template class walked_asset<pathdatatools, Pathdatatools, ASSET_TYPE_PATHDATATOOLS>;
+
+	class weatherlayermask : public walked_asset<weatherlayermask, WeatherLayerMask, ASSET_TYPE_WEATHERLAYERMASK>
+	{
+	public:
+		static constexpr auto folder = "weatherlayermask";
+		static constexpr auto extension = ".weatherlayermaskb";
+
+		template <typename Walk>
+		static void walk(Walk walk, WeatherLayerMask& asset);
+	};
+
+	extern template class walked_asset<weatherlayermask, WeatherLayerMask, ASSET_TYPE_WEATHERLAYERMASK>;
+
+	class gamemodeinit : public walked_asset<gamemodeinit, Gamemodeinit, ASSET_TYPE_GAMEMODEINIT>
+	{
+	public:
+		static constexpr auto folder = "gamemodeinit";
+		static constexpr auto extension = ".gamemodeinitb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Gamemodeinit& asset);
+	};
+
+	extern template class walked_asset<gamemodeinit, Gamemodeinit, ASSET_TYPE_GAMEMODEINIT>;
+
+	class projectinit : public walked_asset<projectinit, Projectinit, ASSET_TYPE_PROJECTINIT>
+	{
+	public:
+		static constexpr auto folder = "projectinit";
+		static constexpr auto extension = ".projectinitb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Projectinit& asset);
+	};
+
+	extern template class walked_asset<projectinit, Projectinit, ASSET_TYPE_PROJECTINIT>;
+
+	class fastfilemodule : public walked_asset<fastfilemodule, FastFileModule, ASSET_TYPE_FASTFILEMODULE>
+	{
+	public:
+		static constexpr auto folder = "fastfilemodule";
+		static constexpr auto extension = ".fastfilemoduleb";
+
+		template <typename Walk>
+		static void walk(Walk walk, FastFileModule& asset);
+	};
+
+	extern template class walked_asset<fastfilemodule, FastFileModule, ASSET_TYPE_FASTFILEMODULE>;
+
+	class glassmaterialsettings : public walked_asset<glassmaterialsettings, Glassmaterialsettings, ASSET_TYPE_GLASSMATERIALSETTINGS>
+	{
+	public:
+		static constexpr auto folder = "glassmaterialsettings";
+		static constexpr auto extension = ".glassmaterialsettingsb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Glassmaterialsettings& asset);
+	};
+
+	extern template class walked_asset<glassmaterialsettings, Glassmaterialsettings, ASSET_TYPE_GLASSMATERIALSETTINGS>;
+
+	class visualscript : public walked_asset<visualscript, Visualscript, ASSET_TYPE_VISUALSCRIPT>
+	{
+	public:
+		static constexpr auto folder = "visualscript";
+		static constexpr auto extension = ".visualscriptb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Visualscript& asset);
+	};
+
+	extern template class walked_asset<visualscript, Visualscript, ASSET_TYPE_VISUALSCRIPT>;
+
+	class gamemodefeatureflags : public walked_asset<gamemodefeatureflags, Gamemodefeatureflags, ASSET_TYPE_GAMEMODEFEATUREFLAGS>
+	{
+	public:
+		static constexpr auto folder = "gamemodefeatureflags";
+		static constexpr auto extension = ".gamemodefeatureflagsb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Gamemodefeatureflags& asset);
+	};
+
+	extern template class walked_asset<gamemodefeatureflags, Gamemodefeatureflags, ASSET_TYPE_GAMEMODEFEATUREFLAGS>;
+
+	class gamemodescenario : public walked_asset<gamemodescenario, Gamemodescenario, ASSET_TYPE_GAMEMODESCENARIO>
+	{
+	public:
+		static constexpr auto folder = "gamemodescenario";
+		static constexpr auto extension = ".gamemodescenariob";
+
+		template <typename Walk>
+		static void walk(Walk walk, Gamemodescenario& asset);
+	};
+
+	extern template class walked_asset<gamemodescenario, Gamemodescenario, ASSET_TYPE_GAMEMODESCENARIO>;
+
+	class weaponarchetype : public walked_asset<weaponarchetype, Weaponarchetype, ASSET_TYPE_WEAPONARCHETYPE>
+	{
+	public:
+		static constexpr auto folder = "weaponarchetype";
+		static constexpr auto extension = ".weaponarchetypeb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Weaponarchetype& asset);
+	};
+
+	extern template class walked_asset<weaponarchetype, Weaponarchetype, ASSET_TYPE_WEAPONARCHETYPE>;
+
+	class notifgroup : public walked_asset<notifgroup, Notifgroup, ASSET_TYPE_NOTIFGROUP>
+	{
+	public:
+		static constexpr auto folder = "notifgroup";
+		static constexpr auto extension = ".notifgroupb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Notifgroup& asset);
+	};
+
+	extern template class walked_asset<notifgroup, Notifgroup, ASSET_TYPE_NOTIFGROUP>;
+
+	class operatorvoicepackage : public walked_global_asset<operatorvoicepackage, Operatorvoicepackage, ASSET_TYPE_OPERATORVOICEPACKAGE>
+	{
+	public:
+		static constexpr auto folder = "operatorvoicepackage";
+		static constexpr auto file_name = "operatorvoicepackage";
+		static constexpr auto extension = ".operatorvoicepackageb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Operatorvoicepackage& asset);
+	};
+
+	extern template class walked_global_asset<operatorvoicepackage, Operatorvoicepackage, ASSET_TYPE_OPERATORVOICEPACKAGE>;
+
+	class rgblogitechprofile : public walked_asset<rgblogitechprofile, Rgblogitechprofile, ASSET_TYPE_RGBLOGITECHPROFILE>
+	{
+	public:
+		static constexpr auto folder = "rgblogitechprofile";
+		static constexpr auto extension = ".rgblogitechprofileb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Rgblogitechprofile& asset);
+	};
+
+	extern template class walked_asset<rgblogitechprofile, Rgblogitechprofile, ASSET_TYPE_RGBLOGITECHPROFILE>;
+
+	class indexedlisttypedev : public walked_asset<indexedlisttypedev, Indexedlisttypedev, ASSET_TYPE_INDEXEDLISTTYPEDEV>
+	{
+	public:
+		static constexpr auto folder = "indexedlisttypedev";
+		static constexpr auto extension = ".indexedlisttypedevb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Indexedlisttypedev& asset);
+	};
+
+	extern template class walked_asset<indexedlisttypedev, Indexedlisttypedev, ASSET_TYPE_INDEXEDLISTTYPEDEV>;
+
+	class sndbreathsettings : public walked_asset<sndbreathsettings, Sndbreathsettings, ASSET_TYPE_SNDBREATHSETTINGS>
+	{
+	public:
+		static constexpr auto folder = "sndbreathsettings";
+		static constexpr auto extension = ".sndbreathsettingsb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Sndbreathsettings& asset);
+	};
+
+	extern template class walked_asset<sndbreathsettings, Sndbreathsettings, ASSET_TYPE_SNDBREATHSETTINGS>;
+
+	class xlens : public walked_asset<xlens, Xlens, ASSET_TYPE_XLENS>
+	{
+	public:
+		static constexpr auto folder = "xlens";
+		static constexpr auto extension = ".xlensb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Xlens& asset);
+	};
+
+	extern template class walked_asset<xlens, Xlens, ASSET_TYPE_XLENS>;
+
+	class sndhdrsettings : public walked_asset<sndhdrsettings, Sndhdrsettings, ASSET_TYPE_SNDHDRSETTINGS>
+	{
+	public:
+		static constexpr auto folder = "sndhdrsettings";
+		static constexpr auto extension = ".sndhdrsettingsb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Sndhdrsettings& asset);
+	};
+
+	extern template class walked_asset<sndhdrsettings, Sndhdrsettings, ASSET_TYPE_SNDHDRSETTINGS>;
+
+	class sndhdrloudness : public walked_asset<sndhdrloudness, Sndhdrloudness, ASSET_TYPE_SNDHDRLOUDNESS>
+	{
+	public:
+		static constexpr auto folder = "sndhdrloudness";
+		static constexpr auto extension = ".sndhdrloudnessb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Sndhdrloudness& asset);
+	};
+
+	extern template class walked_asset<sndhdrloudness, Sndhdrloudness, ASSET_TYPE_SNDHDRLOUDNESS>;
+
+	class weaponwearable : public walked_asset<weaponwearable, WeaponWearable, ASSET_TYPE_WEAPONWEARABLE>
+	{
+	public:
+		static constexpr auto folder = "weaponwearable";
+		static constexpr auto extension = ".weaponwearableb";
+
+		template <typename Walk>
+		static void walk(Walk walk, WeaponWearable& asset);
+	};
+
+	extern template class walked_asset<weaponwearable, WeaponWearable, ASSET_TYPE_WEAPONWEARABLE>;
+
+	class operatorbonesync : public walked_asset<operatorbonesync, Operatorbonesync, ASSET_TYPE_OPERATORBONESYNC>
+	{
+	public:
+		static constexpr auto folder = "operatorbonesync";
+		static constexpr auto extension = ".operatorbonesyncb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Operatorbonesync& asset);
+	};
+
+	extern template class walked_asset<operatorbonesync, Operatorbonesync, ASSET_TYPE_OPERATORBONESYNC>;
+
+	class metabonelist : public walked_asset<metabonelist, Metabonelist, ASSET_TYPE_METABONELIST>
+	{
+	public:
+		static constexpr auto folder = "metabonelist";
+		static constexpr auto extension = ".metabonelistb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Metabonelist& asset);
+	};
+
+	extern template class walked_asset<metabonelist, Metabonelist, ASSET_TYPE_METABONELIST>;
+
+	class sndtagmanager : public walked_asset<sndtagmanager, Sndtagmanager, ASSET_TYPE_SNDTAGMANAGER>
+	{
+	public:
+		static constexpr auto folder = "sndtagmanager";
+		static constexpr auto extension = ".sndtagmanagerb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Sndtagmanager& asset);
+	};
+
+	extern template class walked_asset<sndtagmanager, Sndtagmanager, ASSET_TYPE_SNDTAGMANAGER>;
+
+	class spikeprofilerconfig : public walked_asset<spikeprofilerconfig, Spikeprofilerconfig, ASSET_TYPE_SPIKEPROFILERCONFIG>
+	{
+	public:
+		static constexpr auto folder = "spikeprofilerconfig";
+		static constexpr auto extension = ".spikeprofilerconfigb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Spikeprofilerconfig& asset);
+	};
+
+	extern template class walked_asset<spikeprofilerconfig, Spikeprofilerconfig, ASSET_TYPE_SPIKEPROFILERCONFIG>;
+
+	class spikeprofilersettings : public walked_asset<spikeprofilersettings, Spikeprofilersettings, ASSET_TYPE_SPIKEPROFILERSETTINGS>
+	{
+	public:
+		static constexpr auto folder = "spikeprofilersettings";
+		static constexpr auto extension = ".spikeprofilersettingsb";
+
+		template <typename Walk>
+		static void walk(Walk walk, Spikeprofilersettings& asset);
+	};
+
+	extern template class walked_asset<spikeprofilersettings, Spikeprofilersettings, ASSET_TYPE_SPIKEPROFILERSETTINGS>;
+
+	class posematchingtransitionset : public walked_asset<posematchingtransitionset, PoseMatchingTransitionSet, ASSET_TYPE_POSEMATCHINGTRANSITIONSET>
+	{
+	public:
+		static constexpr auto folder = "posematchingtransitionset";
+		static constexpr auto extension = ".posematchingtransitionsetb";
+
+		template <typename Walk>
+		static void walk(Walk walk, PoseMatchingTransitionSet& asset);
+	};
+
+	extern template class walked_asset<posematchingtransitionset, PoseMatchingTransitionSet, ASSET_TYPE_POSEMATCHINGTRANSITIONSET>;
+
+	class mlmodel : public walked_asset<mlmodel, MLModel, ASSET_TYPE_MLMODEL>
+	{
+	public:
+		static constexpr auto folder = "mlmodel";
+		static constexpr auto extension = ".mlmodelb";
+
+		template <typename Walk>
+		static void walk(Walk walk, MLModel& asset);
+	};
+
+	extern template class walked_asset<mlmodel, MLModel, ASSET_TYPE_MLMODEL>;
+
+	class unlockfeedconfig : public walked_asset<unlockfeedconfig, UnlockFeedConfig, ASSET_TYPE_UNLOCKFEEDCONFIG>
+	{
+	public:
+		static constexpr auto folder = "unlockfeedconfig";
+		static constexpr auto extension = ".unlockfeedconfigb";
+
+		template <typename Walk>
+		static void walk(Walk walk, UnlockFeedConfig& asset);
+	};
+
+	extern template class walked_asset<unlockfeedconfig, UnlockFeedConfig, ASSET_TYPE_UNLOCKFEEDCONFIG>;
+
+	class sndcontext : public walked_asset<sndcontext, SndContextAsset, ASSET_TYPE_SNDCONTEXT>
+	{
+	public:
+		static constexpr auto folder = "sndcontext";
+		static constexpr auto extension = ".sndcontextb";
+
+		template <typename Walk>
+		static void walk(Walk walk, SndContextAsset& asset);
+	};
+
+	extern template class walked_asset<sndcontext, SndContextAsset, ASSET_TYPE_SNDCONTEXT>;
+
+	class ecsasset : public walked_asset<ecsasset, EcsAsset, ASSET_TYPE_ECSASSET>
+	{
+	public:
+		static constexpr auto folder = "ecsasset";
+		static constexpr auto extension = ".ecsassetb";
+
+		template <typename Walk>
+		static void walk(Walk walk, EcsAsset& asset);
+	};
+
+	extern template class walked_asset<ecsasset, EcsAsset, ASSET_TYPE_ECSASSET>;
+
+	class cinematicscene : public walked_asset<cinematicscene, CinematicScene, ASSET_TYPE_CINEMATICSCENE>
+	{
+	public:
+		static constexpr auto folder = "cinematicscene";
+		static constexpr auto extension = ".cinematicsceneb";
+
+		template <typename Walk>
+		static void walk(Walk walk, CinematicScene& asset);
+	};
+
+	extern template class walked_asset<cinematicscene, CinematicScene, ASSET_TYPE_CINEMATICSCENE>;
 }

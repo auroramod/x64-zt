@@ -71,7 +71,7 @@ namespace zonetool::t10
 
 			walk.array(system.unknown60, system.initGeoDataCount, 1);
 			walk.array(system.initPieceStates, system.initPieceCount, 3);
-			walk.array(system.unknown8, system.initPieceCount, 1);
+			walk.array(system.initPieceGridCells, system.initPieceCount, 1);
 		}
 
 		template <typename Walk>
@@ -184,7 +184,7 @@ namespace zonetool::t10
 		}
 
 		template <typename Walk>
-		void walk_scriptable_variant(Walk walk, ScriptableVariant& asset)
+		void walk_scriptable_variant(Walk walk, ScriptableVariant& asset) // sub_28A0750
 		{
 			walk.asset(ASSET_TYPE_SCRIPTABLEVARIANT, asset.parent);
 
@@ -198,8 +198,8 @@ namespace zonetool::t10
 				}
 			}
 
-			walk.array(asset.unknown38, asset.unknown38Count, 7);
-			walk.array(asset.unknown40, asset.unknown38Count, 7);
+			walk.array(asset.unknown20, asset.unknown48, 7);
+			walk.array(asset.unknown28, asset.unknown48, 7);
 
 			walk.array(asset.modelHashes, asset.modelCount, 7);
 			walk_asset_array(walk, ASSET_TYPE_XMODEL, asset.models, asset.modelCount);

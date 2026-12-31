@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -15,7 +17,8 @@ namespace utils::flags
 {
 	namespace
 	{
-		bool parsed = false;
+		std::once_flag parse_once;
+		std::shared_mutex flags_mutex;
 
 		using flag_map_t = std::unordered_map<std::string, std::optional<std::string>>;
 
@@ -38,10 +41,10 @@ namespace utils::flags
 				for (auto i = 0; i < num_args; ++i)
 				{
 					std::wstring wide_flag(argv[i]);
-					if (wide_flag[0] == L'-')
+					if (!wide_flag.empty() && wide_flag[0] == L'-')
 					{
 						wide_flag.erase(wide_flag.begin());
-						const auto flag = string::convert(wide_flag);
+						const auto flag = string::to_lower(string::convert(wide_flag));
 
 						last_flag = flag;
 						flags[flag] = {};
@@ -61,42 +64,62 @@ namespace utils::flags
 
 		void check_parse_flags()
 		{
-			if (!parsed)
+			std::call_once(parse_once, []
 			{
 				parse_flags(get_flags());
-				parsed = true;
-			}
+			});
 		}
 	}
 
 	bool has_flag(const std::string& flag)
 	{
 		check_parse_flags();
-
-		for (const auto& [name, value] : get_flags())
-		{
-			if (string::to_lower(name) == string::to_lower(flag))
-			{
-				return true;
-			}
-		}
-
-		return false;
+		const auto key = string::to_lower(flag);
+		std::shared_lock lock(flags_mutex);
+		return get_flags().contains(key);
 	}
 
 	std::optional<std::string> get_flag(const std::string& flag)
 	{
 		check_parse_flags();
-
-		for (const auto& [name, value] : get_flags())
+		const auto key = string::to_lower(flag);
+		std::shared_lock lock(flags_mutex);
+		const auto& flags = get_flags();
+		if (const auto it = flags.find(key); it != flags.end())
 		{
-			if (string::to_lower(name) == string::to_lower(flag))
-			{
-				return value;
-			}
+			return it->second;
 		}
 
 		return {};
+	}
+
+	scoped_flag::scoped_flag(std::string name, std::optional<std::string> value)
+		: key_(string::to_lower(name))
+	{
+		check_parse_flags();
+		std::unique_lock lock(flags_mutex);
+		auto& flags = get_flags();
+		if (const auto it = flags.find(this->key_); it != flags.end())
+		{
+			this->had_previous_ = true;
+			this->previous_ = it->second;
+		}
+
+		flags[this->key_] = std::move(value);
+	}
+
+	scoped_flag::~scoped_flag()
+	{
+		std::unique_lock lock(flags_mutex);
+		auto& flags = get_flags();
+		if (this->had_previous_)
+		{
+			flags[this->key_] = std::move(this->previous_);
+		}
+		else
+		{
+			flags.erase(this->key_);
+		}
 	}
 
 	std::optional<std::string> get_flag(const std::string& flag, const std::string& shortname)
@@ -126,7 +149,13 @@ namespace utils::flags
 		{
 			const auto value = get_flag("threads");
 			const auto requested = value ? std::strtoul(value->data(), nullptr, 10) : 0ul;
-			return requested ? static_cast<unsigned int>(requested) : std::max(1u, std::thread::hardware_concurrency());
+			if (requested)
+			{
+				return static_cast<unsigned int>(requested);
+			}
+
+			const auto hw = std::thread::hardware_concurrency();
+			return hw > 1u ? hw - 1u : 1u;
 		}();
 		return count;
 	}

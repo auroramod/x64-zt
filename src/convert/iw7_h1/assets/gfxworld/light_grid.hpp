@@ -3,7 +3,7 @@
 #include "../map_data/light_probes.hpp"
 #include "../map_data/lights.hpp"
 
-#include <formats/light_grid.hpp>
+#include <formats/lighting/light_grid.hpp>
 
 namespace zonetool::iw7::converter::h1::gfxworld
 {

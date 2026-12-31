@@ -154,13 +154,13 @@ namespace zonetool::t10
 			walk_bytes(walk, data.unknown58, 8 * data.unknown50, 3);
 			walk_word_list_forest(walk, data.unknown60);
 
-			auto& names = data.names; // sub_289F9C0
-			walk_bytes(walk, names.unknown8, 0x10 * names.unknown0, 3);
-			walk_bytes(walk, names.unknown18, 8 * names.unknown10, 3);
-			walk_script_string_records(walk, names.unknown28, names.unknown20);
-			walk_script_string_records(walk, names.unknown38, names.unknown30);
-			walk_script_string_records(walk, names.unknown48, names.unknown40);
-			walk_script_string_records(walk, names.unknown58, names.unknown50);
+			auto& relations = data.relations; // sub_289F9C0
+			walk_bytes(walk, relations.relations, sizeof(MapEntsScriptableRelation) * relations.relationCount, 3);
+			walk_bytes(walk, relations.links, sizeof(MapEntsScriptableLink) * relations.linkCount, 3);
+			walk_script_string_records(walk, relations.nodes, relations.nodeCount);
+			walk_script_string_records(walk, relations.lightSets, relations.lightSetCount);
+			walk_script_string_records(walk, relations.unknown48, relations.unknown40);
+			walk_script_string_records(walk, relations.unknown58, relations.unknown50);
 
 			auto& partition = data.partition; // sub_28A05F0
 			if (const auto records = walk.array(partition.records, partition.count, 7))
@@ -423,21 +423,21 @@ namespace zonetool::t10
 		}
 
 		template <typename Walk>
-		void walk_game_physics(Walk& walk, MapGamePhysics& physics) // sub_2884760
+		void walk_game_triggers(Walk& walk, MapGameTriggers& triggers) // sub_2884760
 		{
-			if (const auto records = walk.keyed(physics.records, physics.recordCount, 7))
+			if (const auto models = walk.keyed(triggers.models, triggers.count, 7))
 			{
-				for (auto i = 0u; i < physics.recordCount; i++)
+				for (auto i = 0u; i < triggers.count; i++)
 				{
-					walk.asset(ASSET_TYPE_PHYSICSASSET, records[i].physicsAsset);
+					walk.asset(ASSET_TYPE_PHYSICSASSET, models[i].physicsAsset);
 				}
 			}
 
-			walk_keyed_bytes(walk, physics.unknown8, 0x20 * physics.unknown34, 3);
-			walk_keyed_bytes(walk, physics.unknown10, 0x14 * physics.unknown38, 3);
-			walk_keyed_bytes(walk, physics.unknown18, 0x14 * physics.unknown3C, 3);
-			walk_keyed_bytes(walk, physics.unknown20, 0xC * physics.unknown40, 3);
-			walk_keyed_bytes(walk, physics.unknown28, 2 * physics.recordCount, 0);
+			walk_keyed_bytes(walk, triggers.hulls, sizeof(TriggerHull) * triggers.hullCount, 3);
+			walk_keyed_bytes(walk, triggers.slabs, sizeof(TriggerSlab) * triggers.slabCount, 3);
+			walk_keyed_bytes(walk, triggers.windings, sizeof(TriggerWinding) * triggers.windingCount, 3);
+			walk_keyed_bytes(walk, triggers.windingPoints, sizeof(TriggerWindingPoint) * triggers.windingPointCount, 3);
+			walk_keyed_bytes(walk, triggers.unknown28, sizeof(unsigned short) * triggers.count, 0);
 		}
 
 		template <typename Walk>
@@ -757,7 +757,7 @@ namespace zonetool::t10
 			walk_game_entities(walk, *entities);
 		}
 
-		walk_game_physics(walk, asset.physics);
+		walk_game_triggers(walk, asset.triggers);
 
 		if (const auto scriptables = walk.array(asset.scriptables, 1, 7))
 		{

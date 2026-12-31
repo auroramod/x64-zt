@@ -15,6 +15,7 @@
 #include "assets/loadedsound.hpp"
 #include "assets/mapents.hpp"
 #include "assets/material.hpp"
+#include "assets/navmesh.hpp"
 #include "assets/netconststrings.hpp"
 #include "assets/physcollmap.hpp"
 #include "assets/physpreset.hpp"

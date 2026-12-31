@@ -6814,6 +6814,22 @@ namespace zonetool::t7
 		GfxImage* weatherNormalMap2;
 	};
 
+	struct CoreWeatherConsts
+	{
+		float rain;
+		float windSpeed;
+		float windDirSin;
+		float windDirCos;
+		float weatherTile;
+		float weatherVector[3];
+		float weatherVector2[3];
+		float padding0;
+		float weatherTint[3];
+		float padding1;
+		float weatherTint2[3];
+		float padding2;
+	};
+
 	struct GfxVisDynamic
 	{
 		GfxVisArray visArray[2];

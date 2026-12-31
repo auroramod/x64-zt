@@ -280,4 +280,18 @@ namespace zonetool::sat
 	template class walked_asset<vehicle_trick, VehicleTrick, ASSET_TYPE_VEHICLETRICK>;
 	template class walked_asset<skeleton_constraints, SkeletonConstraints, ASSET_TYPE_SKELETONCONSTRAINTS>;
 	template class walked_asset<trigger_effect, TriggerEffect, ASSET_TYPE_TRIGGEREFFECT>;
+
+	template <typename Walk>
+	void vehicle_blueprint::walk(Walk walk, VehicleBlueprint& asset)
+	{
+		walk.asset(ASSET_TYPE_XCOMPOSITEMODEL, asset.compositeModel);
+		walk.asset(ASSET_TYPE_SCRIPTABLEVARIANT, asset.scriptableVariant);
+		walk.asset(ASSET_TYPE_VEHICLETUNABLES, asset.tunables);
+		walk.asset(ASSET_TYPE_SCRIPT_BUNDLE, asset.scriptBundle);
+		walk.asset(ASSET_TYPE_PHYSICSASSET, asset.physicsAsset);
+		walk.asset(ASSET_TYPE_VFX, asset.vfx);
+		walk.asset(ASSET_TYPE_IMAGE, asset.image);
+	}
+
+	template class walked_asset<vehicle_blueprint, VehicleBlueprint, ASSET_TYPE_VEHICLEBLUEPRINT>;
 }

@@ -186,7 +186,7 @@ namespace zonetool::t10
 	template <typename Walk>
 	void snd_curve::walk(Walk walk, SndCurveAsset& asset)
 	{
-		walk_curve(walk, asset.curve);
+		walk_keyed_curve(walk, asset.curve); // sub_287B8D0
 	}
 
 	template <typename Walk>

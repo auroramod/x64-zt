@@ -2,7 +2,9 @@
 
 #include "../include.hpp"
 #include "material.hpp"
+#include "physics.hpp"
 #include "xmodel.hpp"
+#include "xsurface.hpp"
 
 #include <zone/script_strings.hpp>
 
@@ -12,18 +14,54 @@ namespace zonetool::jup::converter::t10::xmodel
 	{
 		namespace target = zonetool::t10;
 
+		std::unordered_set<std::uint64_t> requested_models;
+
+		constexpr const char* shared_bone_names[]
+		{
+			"TAG_ACCESSORY_RIGHT", "TAG_WEAPON_LEFT", "body_animate_jnt", "j_ankle_le", "j_ankle_ri", "j_bag_center", "j_bag_left",
+			"j_bag_right", "j_ball_le", "j_ball_ri", "j_chest", "j_clavicle_le", "j_clavicle_ri", "j_elbow_le", "j_elbow_ri",
+			"j_elevator_door_ext_left", "j_elevator_door_ext_right", "j_gun", "j_gun_adjust", "j_gun_adjust_le", "j_head", "j_head_end",
+			"j_helmet", "j_hip_le", "j_hip_ri", "j_index_le_1", "j_index_le_2", "j_index_le_3", "j_index_ri_1", "j_index_ri_2",
+			"j_index_ri_3", "j_knee_le", "j_knee_ri", "j_l_handle_strap", "j_l_handle_strap1", "j_l_handle_strap2", "j_l_handle_strap3",
+			"j_l_handle_strap4", "j_l_handle_strap5", "j_l_handle_strap6", "j_l_handle_strap7", "j_mainroot", "j_master",
+			"j_metaindex_le_1", "j_metaindex_ri_1", "j_metamid_le_1", "j_metamid_ri_1", "j_metapinky_le_1", "j_metapinky_ri_1",
+			"j_metaring_le_1", "j_metaring_ri_1", "j_mid_le_1", "j_mid_le_2", "j_mid_le_3", "j_mid_ri_1", "j_mid_ri_2", "j_mid_ri_3",
+			"j_neck", "j_pinky_le_1", "j_pinky_le_2", "j_pinky_le_3", "j_pinky_ri_1", "j_pinky_ri_2", "j_pinky_ri_3", "j_r_handle_strap",
+			"j_r_handle_strap1", "j_r_handle_strap2", "j_r_handle_strap3", "j_r_handle_strap4", "j_r_handle_strap5", "j_r_handle_strap6",
+			"j_r_handle_strap7", "j_ring_le_1", "j_ring_le_2", "j_ring_le_3", "j_ring_ri_1", "j_ring_ri_2", "j_ring_ri_3", "j_shield_le",
+			"j_shield_ri", "j_shoulder_le", "j_shoulder_ri", "j_spine4", "j_spinelower", "j_spineupper", "j_thumb_le_1", "j_thumb_le_2",
+			"j_thumb_le_3", "j_thumb_ri_1", "j_thumb_ri_2", "j_thumb_ri_3", "j_wrist_le", "j_wrist_ri", "j_wristfronttwist1_le",
+			"main_rotor_jnt",
+			"origin_animate_jnt", "side_door_l_jnt", "side_door_r_jnt", "tag_accessory_left", "tag_camera", "tag_camera_scripted",
+			"tag_flash", "tag_ik_foot_loc_le", "tag_ik_foot_loc_ri", "tag_inhand", "tag_origin_animate", "tag_player", "tag_sync",
+			"tag_weapon_right",
+		};
+
 		const std::unordered_map<std::uint32_t, std::string>& known_bone_names()
 		{
-			static const auto names = []
+			static auto next_id = 1u;
+			static auto names = []
 			{
 				std::unordered_map<std::uint32_t, std::string> result;
-				for (auto id = 1u; const auto* string = SL_ConvertToString(id); id++)
+				for (const auto* name : shared_bone_names)
 				{
-					result.try_emplace(bone_hash_32(string), string);
+					result.try_emplace(bone_hash_32(name), name);
 				}
+
+				for (auto i = 1u; i <= 200; i++)
+				{
+					const auto name = std::format("j_rope_{}", i);
+					result.try_emplace(bone_hash_32(name), name);
+				}
+
 				result.try_emplace(bone_hash_32("tag_origin"), "tag_origin");
 				return result;
 			}();
+
+			for (const auto* string = SL_ConvertToString(next_id); string; string = SL_ConvertToString(++next_id))
+			{
+				names.try_emplace(bone_hash_32(string), string);
+			}
 			return names;
 		}
 
@@ -110,7 +148,7 @@ namespace zonetool::jup::converter::t10::xmodel
 			}
 			else if (physics->physicsAsset)
 			{
-				result->physicsAsset = name_reference<target::PhysicsAsset>(physics->physicsAsset->name.value, allocator);
+				result->physicsAsset = physics::reference(physics->physicsAsset, allocator);
 			}
 
 			if (physics->physicsFXShape)
@@ -120,7 +158,7 @@ namespace zonetool::jup::converter::t10::xmodel
 
 			if (physics->detailCollision)
 			{
-				result->detailCollision = name_reference<target::XModelDetailCollision>(physics->detailCollision->name.value, allocator);
+				result->detailCollision = physics::reference(physics->detailCollision, allocator);
 			}
 
 			if (physics->physicsBoneGraph || physics->numClothAssets || physics->unknown30)
@@ -212,16 +250,50 @@ namespace zonetool::jup::converter::t10::xmodel
 
 		void warn_dropped_fields(const std::string& name, const XModel* asset)
 		{
-			if (asset->scriptableMoverDef)
-			{
-				ZONETOOL_WARNING("xmodel \"%s\": the scriptable mover def has no T10 conversion", name.data());
-			}
-
 			if (asset->reactiveMotionInfo || asset->blendShapeInfo || asset->mdaoVolumes || asset->materialAnimation || asset->unknownD8
 				|| asset->numUnknownA0)
 			{
 				ZONETOOL_WARNING("xmodel \"%s\": reactive motion, blend shapes, MDAO volumes, material animation, unknownA0 and unknownD8 have no T10 conversion",
 					name.data());
+			}
+		}
+
+		void dump_dependencies(const XModel* model)
+		{
+			for (auto i = 0u; model->materialHandles && i < model->numsurfs; i++)
+			{
+				if (model->materialHandles[i])
+				{
+					material::dump(model->materialHandles[i]);
+				}
+			}
+
+			for (auto i = 0u; model->lodInfo && i < model->numLods; i++)
+			{
+				if (model->lodInfo[i].modelSurfs)
+				{
+					xsurface::dump(model->lodInfo[i].modelSurfs);
+				}
+			}
+
+			if (!model->physics)
+			{
+				return;
+			}
+
+			if (model->physics->physicsUseCategory != 4 && model->physics->physicsAsset)
+			{
+				physics::dump(model->physics->physicsAsset);
+			}
+
+			if (model->physics->physicsFXShape)
+			{
+				physics::dump(model->physics->physicsFXShape);
+			}
+
+			if (model->physics->detailCollision)
+			{
+				physics::dump(model->physics->detailCollision);
 			}
 		}
 	}
@@ -317,6 +389,9 @@ namespace zonetool::jup::converter::t10::xmodel
 		result->decalVolumesInfo = convert_decal_volumes(name, asset->decalVolumesInfo, allocator);
 		result->blendMapInfo = convert_blend_map(asset->blendMapInfo, allocator);
 
+		result->scriptableMoverDef = asset->scriptableMoverDef
+			? name_reference<target::ScriptableDef>(asset->scriptableMoverDef->name.value, allocator) : nullptr;
+
 		warn_dropped_fields(name, asset);
 		return result;
 	}
@@ -327,5 +402,36 @@ namespace zonetool::jup::converter::t10::xmodel
 		const auto converted = convert(asset, allocator);
 		target::xmodel::dump(converted);
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_XMODEL), target::get_asset_name(target::ASSET_TYPE_XMODEL, converted));
+	}
+
+	void request_source_model(const std::string_view name)
+	{
+		requested_models.emplace(bare_hash(zonetool::jup::xhash(name).value));
+	}
+
+	void dump_requested_models()
+	{
+		db_enum_assets(ASSET_TYPE_XMODEL, [](void* header)
+		{
+			requested_models.erase(bare_hash(static_cast<const XModel*>(header)->hash.value));
+		});
+
+		visit_common_assets(ASSET_TYPE_XMODEL, [] { return requested_models.empty(); }, [](void* header)
+		{
+			auto* model = static_cast<XModel*>(header);
+			if (requested_models.erase(bare_hash(model->hash.value)))
+			{
+				ZONETOOL_INFO("xmodel \"%s\" comes from a JUP common zone", xhash_name(model->hash).data());
+				dump_dependencies(model);
+				dump(model);
+			}
+		});
+
+		for (const auto name : requested_models)
+		{
+			ZONETOOL_WARNING("JUP xmodel hash_%016llx was not found in common zones", name);
+		}
+
+		requested_models.clear();
 	}
 }

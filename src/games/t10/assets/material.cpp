@@ -1,10 +1,26 @@
 #include <std_include.hpp>
 #include "material.hpp"
 
+#include <assets/shader_container.hpp>
+#include <utils/flags.hpp>
+
 namespace zonetool::t10
 {
 	namespace
 	{
+		template <typename Shader>
+		void dump_shader(const Shader& shader, const GfxShaderLoadDef& load_def)
+		{
+			if (!utils::flags::has_flag("dump_shaders"))
+			{
+				return;
+			}
+
+			const auto resident = (load_def.flags & SHADER_LOAD_DEF_RESIDENT) != 0;
+			const auto data = resident ? std::string(load_def.program, load_def.programSize) : xpak::read(load_def_stream_key(load_def)).value_or("");
+			dump_shader_container(asset_file_name(xhash_name(shader.name)), data);
+		}
+
 		template <typename Walk, typename T>
 		void walk_shader(Walk& walk, T*& field)
 		{
@@ -12,6 +28,11 @@ namespace zonetool::t10
 			{
 				auto& load_def = shader->loadDef;
 				walk.keyed(load_def.program, (load_def.flags & SHADER_LOAD_DEF_RESIDENT) ? load_def.programSize : 0, 127); // sub_28ABCF0
+
+				if constexpr (std::is_same_v<std::remove_cvref_t<Walk>, dump_walk>)
+				{
+					dump_shader(*shader, load_def);
+				}
 			}
 		}
 

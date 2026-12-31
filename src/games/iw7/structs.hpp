@@ -2368,6 +2368,12 @@ namespace zonetool::iw7
 	enum MaterialGeometryType : std::uint8_t
 	{
 		MTL_TYPE_EFFECT_FLARE = 0,
+		MTL_TYPE_MODEL_SELFVIS = 23,
+		MTL_TYPE_MODEL_VERTCOL_SELFVIS = 24,
+		MTL_TYPE_MODEL_VERTLIT_SELFVIS = 25,
+		MTL_TYPE_MODEL_VERTLIT_VERTCOL_SELFVIS = 26,
+		MTL_TYPE_WORLD = 68,
+		MTL_TYPE_WORLD_VERTCOL = 69,
 		MTL_TYPE_EFFECT_MESH = 71,
 		MTL_TYPE_EFFECT_TRAIL = 72,
 		MTL_TYPE_EFFECT_QUAD = 73,
@@ -2745,6 +2751,7 @@ namespace zonetool::iw7
 		PASS_VERTEX_FORMAT_WORLD = 0,
 		PASS_VERTEX_FORMAT_MODEL = 2,
 		PASS_VERTEX_FORMAT_EFFECT_QUAD = 3,
+		PASS_VERTEX_FORMAT_MODEL_VERTLIT = 3,
 		PASS_VERTEX_FORMAT_MODEL_LIT = 5,
 	};
 
@@ -2789,7 +2796,7 @@ namespace zonetool::iw7
 	enum MaterialTechniqueFlags : std::uint16_t
 	{
 		TECHNIQUE_FLAG_POSITION_ONLY_PREPASS = 0x10, // sub_140E13510
-		TECHNIQUE_FLAG_MODEL_LIT = 0x20, // sub_140E71B60
+		TECHNIQUE_FLAG_OPTIONAL_STREAMS = 0x20, // sub_140E738B0
 	};
 
 	struct MaterialTechniqueHeader
@@ -5445,12 +5452,11 @@ namespace zonetool::iw7
 		DYNENT_TYPE_INVALID = 0x0,
 		DYNENT_TYPE_CLUTTER = 0x1,
 		DYNENT_TYPE_CLUTTER_NOSHADOW = 0x2,
-		DYNENT_TYPE_HINGE = 0x3,
-		DYNENT_TYPE_SCRIPTABLEINST = 0x4,
-		DYNENT_TYPE_SCRIPTABLEPHYSICS = 0x5,
-		DYNENT_TYPE_LINKED = 0x6,
-		DYNENT_TYPE_LINKED_NOSHADOW = 0x7,
-		DYNENT_TYPE_COUNT = 0x8,
+		DYNENT_TYPE_SCRIPTABLEINST = 0x3,
+		DYNENT_TYPE_SCRIPTABLEPHYSICS = 0x4,
+		DYNENT_TYPE_LINKED = 0x5,
+		DYNENT_TYPE_LINKED_NOSHADOW = 0x6,
+		DYNENT_TYPE_COUNT = 0x7,
 	};
 
 	enum DynEntityBasis
@@ -12071,14 +12077,9 @@ namespace zonetool::iw7
 		const char* tagName;
 		scr_string_t scrTagName;
 		bool allowCauseVelocity;
-		bool allowNearestVehicleVelocity;
-		bool worldSpaceLinVel;
-		bool worldSpaceAngVel;
-		bool randomRangeLinVel;
-		bool randomRangeAngVel;
 		vec3_t launchLinVel;
 		vec3_t launchAngVel;
-		unsigned short eventStreamBufferOffsetClient;
+		unsigned int eventStreamBufferOffsetClient;
 		bool allowMissingTag;
 		bool useRootOnMissingTag;
 	}; assert_sizeof(ScriptableEventSpawnDynentDef, 72);
@@ -12115,7 +12116,10 @@ namespace zonetool::iw7
 		scr_string_t scrTagName;
 		const char* soundAlias;
 		SndAliasLookup soundAliasCache;
-		char __pad1[8];
+		bool looping; // must match the alias
+		bool allowMissingTag;
+		bool useRootOnMissingTag;
+		char __pad1[5];
 	}; assert_sizeof(ScriptableEventSoundDef, 56);
 
 	struct ScriptableEventExplosionDef
@@ -12127,7 +12131,6 @@ namespace zonetool::iw7
 		float radius;
 		float dmgOuter;
 		float dmgInner;
-		bool stateful;
 		bool allowMissingTag;
 		bool useRootOnMissingTag;
 	}; assert_sizeof(ScriptableEventExplosionDef, 48);
@@ -12207,12 +12210,11 @@ namespace zonetool::iw7
 		ScriptableEventBaseDef* base;
 		ScriptablePartReference partReference;
 		float amount;
-		//bool destroy;
+		bool destroy;
 		float amountDoT;
 		float intervalDoT;
-		unsigned short eventStreamBufferOffsetServer;
-		unsigned short eventStreamBufferOffsetClient;
-		ScriptablePartDef* part;
+		unsigned int eventStreamBufferOffsetServer;
+		unsigned int eventStreamBufferOffsetClient;
 	}; assert_sizeof(ScriptableEventPartDamageDef, 80);
 
 	struct ScriptableEventSetMayhemDef
@@ -12440,14 +12442,30 @@ namespace zonetool::iw7
 		ScriptableStateBaseDef* base;
 	};
 
+	enum Scriptable_DamageCause : std::int32_t
+	{
+		Scriptable_DamageCause_All = 0x0,
+		Scriptable_DamageCause_SplashOnly = 0x1,
+		Scriptable_DamageCause_NoSplash = 0x2,
+		Scriptable_DamageCause_NoMelee = 0x3,
+		Scriptable_DamageCause_None = 0x4,
+	};
+
+	enum Scriptable_Attackers : std::int32_t
+	{
+		Scriptable_Attackers_All = 0x0,
+		Scriptable_Attackers_NoPlayer = 0x1,
+		Scriptable_Attackers_PlayerOnly = 0x2,
+		Scriptable_Attackers_NoAI = 0x3,
+		Scriptable_Attackers_AIOnly = 0x4,
+	};
+
 	struct ScriptableStateHealthDef
 	{
 		ScriptableStateBaseDef* base;
 		int health;
-		int validDamageCause;
-		//int validAttackers;
-		//int validAttackerTeams;
-		int minimumDamage;
+		Scriptable_DamageCause validDamageCause;
+		Scriptable_Attackers validAttackers;
 		float damagePropagationToParent;
 		float damagePropagationToChild;
 		float damagePropagationFromParent;
@@ -12508,8 +12526,15 @@ namespace zonetool::iw7
 
 	enum ScriptableDefFlags
 	{
-		SCRIPTABLE_DEFFLAG_HAS_HEALTH = 0x1,
+		SCRIPTABLE_DEFFLAG_DYNAMIC = 0x1,
 		SCRIPTABLE_DEFFLAG_SERVER_INSTANCE = 0x2,
+		SCRIPTABLE_DEFFLAG_SERVER_CONTROLLED = 0x4,
+		SCRIPTABLE_DEFFLAG_ANIMATED = 0x20,
+		SCRIPTABLE_DEFFLAG_DOBJ = 0x40,
+		SCRIPTABLE_DEFFLAG_HAS_HEALTH = 0x80,
+		SCRIPTABLE_DEFFLAG_PART_HAS_HEALTH = 0x100, // parts only
+		SCRIPTABLE_DEFFLAG_UPDATE = 0x200,
+		SCRIPTABLE_DEFFLAG_EXPLODES = 0x400,
 		SCRIPTABLE_DEFFLAG_NO_ENTITY = 0x2000,
 	};
 

@@ -3,7 +3,7 @@
 #include "../include.hpp"
 #include "comworld.hpp"
 
-#include <formats/xpak.hpp>
+#include <formats/archives/xpak.hpp>
 #include <io/filesystem.hpp>
 #include <jup/xpak.hpp>
 #include <utils/io.hpp>
@@ -355,13 +355,10 @@ namespace zonetool::jup::converter::t10::comworld
 			converted_meshes.vertices = copy_as<target::ComLightMeshVertex>(meshes.vertices, meshes.vertexCount, allocator);
 
 			data->primaryLightIndices = copy_array(asset->primaryLightIndices, count, allocator);
-			data->scriptablePrimaryLightCount = 0;
-			data->firstScriptablePrimaryLight = asset->totalPrimaryLightCount;
-			data->firstScriptableResidentLight = 0xFFFFFFFF;
-			if (asset->scriptablePrimaryLightCount)
-			{
-				ZONETOOL_WARNING("comworld \"%s\": %u scriptable primary lights become static lights", name.data(), asset->scriptablePrimaryLightCount);
-			}
+			const auto has_scriptable_lights = asset->scriptablePrimaryLightCount != 0;
+			data->scriptablePrimaryLightCount = asset->scriptablePrimaryLightCount;
+			data->firstScriptablePrimaryLight = has_scriptable_lights ? asset->firstScriptablePrimaryLight : asset->totalPrimaryLightCount;
+			data->firstScriptableResidentLight = has_scriptable_lights ? asset->firstScriptableResidentLight : 0xFFFFFFFF;
 
 			data->lightTreeBits = copy_array(asset->lightTreeBits, (asset->totalPrimaryLightCount + 31) >> 5, allocator);
 			data->transientTableSize = asset->transientTableSize;

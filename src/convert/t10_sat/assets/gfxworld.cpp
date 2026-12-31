@@ -155,17 +155,17 @@ namespace zonetool::t10::converter::sat::gfxworld
 			result->unknown18Count = source.unknown18Count;
 			result->unknown20Count = source.unknown20Count;
 			convert_images(world->images, result->images, allocator);
-			result->outdoorLookupMatrixCount = world->outdoorLookupMatrixCount;
-			result->outdoorLookupMatrices = world->outdoorLookupMatrices;
+			result->outdoorLookupMatrixCount = world->fallbackProbeCount;
+			result->outdoorLookupMatrices = reinterpret_cast<unsigned char*>(world->fallbackProbes);
 			copy_field(result->unknown218, std::array{1u, 1u});
 
 			result->blobCount = 1;
 			result->blobs = allocator.allocate<target::GfxWorldLightsetBlob>();
 			result->blobs->lightmapEvBias = world->lightmapEvBias;
 			copy_field(result->blobs->unknown70, std::array{1u, 0u});
-			if (world->outdoorLookupMatrices && world->outdoorLookupMatrixCount)
+			if (world->fallbackProbes && world->fallbackProbeCount)
 			{
-				copy_field(result->blobs->lookupMatrix, *records<float[4][4]>(world->outdoorLookupMatrices));
+				copy_field(result->blobs->lookupMatrix, *records<float[4][4]>(world->fallbackProbes));
 			}
 
 			if (source.lightmapData.unknown0 || source.lightmapData.unknown10)
@@ -199,8 +199,8 @@ namespace zonetool::t10::converter::sat::gfxworld
 			result.unknown74 = source.unknown5C;
 			result.unknown78 = source.unknown60;
 			result.unknown7C = source.unknown64;
-			result.unknown80 = source.unknown68 & 0xFF;
-			result.unknown81 = source.unknown68 >> 8 & 0xFF;
+			result.unknown80 = source.transientImages;
+			result.unknown81 = source.unknown69;
 			result.unknown82 = 2;
 			std::ranges::fill(result.unknown84, 0.1f);
 		}
@@ -599,7 +599,9 @@ namespace zonetool::t10::converter::sat::gfxworld
 				to.data = from.data;
 			});
 
-			copy_field(result->unknownA9D8, source->unknownAB38);
+			copy_field(result->volumetricHeightmapMins, source->volumetricHeightmapMins);
+			copy_field(result->volumetricHeightmapMaxs, source->volumetricHeightmapMaxs);
+			copy_field(result->unknownA9F0, source->unknownAB50);
 			result->unknownAA08 = 1;
 			result->unknownAA09 = 1;
 

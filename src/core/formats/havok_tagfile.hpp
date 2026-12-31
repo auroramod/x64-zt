@@ -40,7 +40,7 @@ namespace havok::tagfile
 
 	enum type_member_flags : std::uint32_t
 	{
-		member_has_attribute = 0x80,
+		member_has_alignment = 0x80,
 	};
 
 	enum item_flags : std::uint32_t
@@ -55,6 +55,7 @@ namespace havok::tagfile
 		std::uint32_t flags;
 		std::uint32_t offset;
 		std::uint32_t type;
+		std::uint32_t alignment_shift;
 	};
 
 	struct type_info
@@ -176,6 +177,7 @@ namespace havok::tagfile
 
 	private:
 		std::uint32_t output_type(std::uint32_t type) const;
+		void remove_unused_types();
 		std::string type_section() const;
 
 		std::vector<type_info> types_;

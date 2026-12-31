@@ -13,8 +13,11 @@ namespace zonetool::jup::converter::t10
 {
 	namespace
 	{
+		std::mutex csv_mutex;
 		std::vector<std::string> csv_rows;
+		std::unordered_set<std::string> csv_row_set;
 		std::vector<std::pair<std::string, std::string>> server_assets;
+		std::vector<std::string> loading_rows;
 		std::filesystem::path target_folder;
 
 		int csv_type_tier(const std::string_view type)
@@ -24,12 +27,13 @@ namespace zonetool::jup::converter::t10
 				type == "lightstate" || type == "xmodelsurfs" || type == "xmodeldetailcollision" ||
 				type == "physicsfxshape" || type == "physicssfxeventasset" || type == "decalvolumemask" ||
 				type == "gfxumbratome" || type == "edgelist" || type == "collisiontile" || type == "techset" ||
-				type == "sndasset" || type == "dynamicbones")
+				type == "sndasset" || type == "dynamicbones" || type == "xanim")
 			{
 				return 0;
 			}
 			if (type == "lightdef" || type == "decalvolumematerial" || type == "physicsasset" ||
-				type == "soundbank" || type == "soundbanktransient" || type == "gradingclut")
+				type == "soundbank" || type == "soundbanktransient" || type == "gradingclut" || type == "volumetriccloud" ||
+				type == "volumetricheightmap" || type == "vhmdata" || type == "vtmdata")
 			{
 				return 1;
 			}
@@ -41,35 +45,39 @@ namespace zonetool::jup::converter::t10
 			{
 				return 3;
 			}
-			if (type == "particlesystem")
+			if (type == "mayhem")
 			{
 				return 4;
+			}
+			if (type == "particlesystem")
+			{
+				return 5;
 			}
 			if (type == "scriptable" || type == "watersystem" || type == "watervis" || type == "surfacefx" ||
 				type == "impacttypetoimpactfxtable")
 			{
-				return 5;
+				return 6;
 			}
-			if (type == "glass_map" || type == "com_map" || type == "fx_map_trzone" || type == "gfx_map_trzone" ||
+			if (type == "glass_map" || type == "com_map" || type == "fx_map_trzone" || type == "gfx_map_trzone" || type == "stterrain" ||
 				type == "map_ents_trzone" || type == "dynentitylist" || type == "map_game_objects" ||
 				type == "map_fx_objects")
 			{
-				return 6;
+				return 7;
 			}
 			if (type == "gfx_map" || type == "fx_map" || type == "map_ents")
 			{
-				return 7;
+				return 8;
 			}
 			if (type == "col_map")
 			{
-				return 8;
+				return 9;
 			}
 			if (type == "streaminginfo")
 			{
-				return 9;
+				return 10;
 			}
 
-			return 10;
+			return 11;
 		}
 
 		void write_text(const std::string& name, const std::string& text)
@@ -118,9 +126,45 @@ namespace zonetool::jup::converter::t10
 	void add_csv_row(const std::string_view type, const std::string_view name)
 	{
 		auto row = std::format("{},{}", type, name);
-		if (std::ranges::find(csv_rows, row) == csv_rows.end())
+		std::lock_guard lock(csv_mutex);
+		if (csv_row_set.emplace(row).second)
 		{
 			csv_rows.emplace_back(std::move(row));
+		}
+	}
+
+	bool has_csv_row(const std::string_view type, const std::string_view name)
+	{
+		std::lock_guard lock(csv_mutex);
+		return csv_row_set.contains(std::format("{},{}", type, name));
+	}
+
+	void visit_common_assets(const XAssetType type, const std::function<bool()>& is_done, const std::function<void(void*)>& visit)
+	{
+		for (const auto& zone_name : jup_common_zones)
+		{
+			if (is_done())
+			{
+				return;
+			}
+
+			const auto path = game_files::find_zone(zone_name);
+			if (!path)
+			{
+				continue;
+			}
+
+			auto db = db_create();
+			db_scope scope(*db);
+			const auto zone = zonetool::jup::load_zone(*path);
+
+			for (const auto& loaded : zone->assets)
+			{
+				if (!loaded.referenced && loaded.type == type)
+				{
+					visit(loaded.header);
+				}
+			}
 		}
 	}
 
@@ -129,14 +173,21 @@ namespace zonetool::jup::converter::t10
 		server_assets.emplace_back(type, name);
 	}
 
+	std::vector<std::string> server_ttlos_assets;
+
+	void add_server_ttlos(const std::string_view name)
+	{
+		server_ttlos_assets.emplace_back(name);
+	}
+
 	void write_server_csv(const std::string& zone_name)
 	{
-		if (server_assets.empty())
+		if (server_assets.empty() && server_ttlos_assets.empty())
 		{
 			return;
 		}
 
-		std::string text;
+		auto text = std::format("{},{}\n", zonetool::t10::type_to_string(zonetool::t10::ASSET_TYPE_KEY_VALUE_PAIRS), keyvaluepairs::dump_zone("srv_" + zone_name));
 		for (const auto& [type, name] : server_assets)
 		{
 			if (const auto rename = std::format("rename,{},{}\n", name, zone_name); !text.contains(rename))
@@ -147,12 +198,59 @@ namespace zonetool::jup::converter::t10
 			text += std::format("{},{}\n", type, name);
 		}
 
+		for (const auto& name : server_ttlos_assets)
+		{
+			if (const auto row = std::format("{},{}\n", zonetool::t10::type_to_string(zonetool::t10::ASSET_TYPE_TTLOS), name); !text.contains(row))
+			{
+				text += row;
+			}
+		}
+
 		write_text("srv_" + zone_name + ".csv", text);
 		server_assets.clear();
+		server_ttlos_assets.clear();
+	}
+
+	void write_companion_csvs(const std::string& zone_name)
+	{
+		for (const auto& companion : {"ww_" + zone_name, "eng_" + zone_name, "ens_" + zone_name,
+			"ww_load_" + zone_name, "eng_load_" + zone_name, "ens_load_" + zone_name, "techsets_load_" + zone_name})
+		{
+			const auto kvp = keyvaluepairs::dump_zone(companion);
+			write_text(companion + ".csv", std::format("{},{}\n", zonetool::t10::type_to_string(zonetool::t10::ASSET_TYPE_KEY_VALUE_PAIRS), kvp));
+		}
+	}
+
+	void add_loading_asset(const std::string_view type, const std::string_view name)
+	{
+		loading_rows.emplace_back(std::format("{},{}", type, name));
+	}
+
+	void write_loading_csv(const std::string& zone_name)
+	{
+		std::lock_guard lock(csv_mutex);
+		if (loading_rows.empty())
+		{
+			return;
+		}
+
+		std::string text;
+		for (const auto& row : loading_rows)
+		{
+			if (csv_row_set.erase(row))
+			{
+				std::erase(csv_rows, row);
+				text += row + "\n";
+			}
+		}
+
+		write_text("load_" + zone_name + ".csv", text);
+		loading_rows.clear();
 	}
 
 	void write_csv(const std::string& zone_name)
 	{
+		std::lock_guard lock(csv_mutex);
 		if (csv_rows.empty())
 		{
 			return;
@@ -170,6 +268,7 @@ namespace zonetool::jup::converter::t10
 		});
 
 		std::string text;
+		text.reserve(csv_rows.size() * 48);
 		for (const auto& row : csv_rows)
 		{
 			text += row + "\n";
@@ -177,6 +276,7 @@ namespace zonetool::jup::converter::t10
 
 		write_text(zone_name + ".csv", text);
 		csv_rows.clear();
+		csv_row_set.clear();
 	}
 }
 
@@ -185,6 +285,7 @@ namespace zonetool::convert::jup_t10
 	namespace
 	{
 		std::map<std::int32_t, std::size_t> skipped_types;
+		bool dumped_world = false;
 
 		template <typename S>
 		S* header_as(void* header)
@@ -226,6 +327,12 @@ namespace zonetool::convert::jup_t10
 			case source::ASSET_TYPE_XMODEL:
 				target::xmodel::dump(header_as<source::XModel>(header));
 				break;
+			case source::ASSET_TYPE_MAYHEM:
+				target::mayhem::dump(header_as<source::MayhemData>(header));
+				break;
+			case source::ASSET_TYPE_XANIMPARTS:
+				target::xanim::dump(header_as<source::XAnimParts>(header));
+				break;
 			case source::ASSET_TYPE_XANIM_DYNAMICBONES:
 				target::dynamicbones::dump(header_as<source::XAnimDynamicBones>(header));
 				break;
@@ -234,6 +341,12 @@ namespace zonetool::convert::jup_t10
 				break;
 			case source::ASSET_TYPE_PATHDATA:
 				target::pathdata::dump(header_as<source::PathData>(header));
+				break;
+			case source::ASSET_TYPE_TACGRAPH:
+				target::tacticalgraph::dump(header_as<source::TacticalGraphData>(header));
+				break;
+			case source::ASSET_TYPE_TTLOS:
+				target::pathdata::dump(header_as<source::TTLOS>(header));
 				break;
 			case source::ASSET_TYPE_XMODEL_SURFS:
 				target::xsurface::dump(header_as<source::XModelSurfs>(header));
@@ -297,9 +410,13 @@ namespace zonetool::convert::jup_t10
 				break;
 			case source::ASSET_TYPE_GFXWORLD:
 				target::gfxworld::dump(header_as<source::GfxWorld>(header));
+				dumped_world = true;
 				break;
 			case source::ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE:
 				target::gfxworld::dump(header_as<source::GfxWorldTransientZone>(header));
+				break;
+			case source::ASSET_TYPE_GFXUMBRATOME:
+				target::gfxworld::dump(header_as<source::GfxUmbraTome>(header));
 				break;
 			case source::ASSET_TYPE_XMODEL_DETAIL_COLLISION:
 				target::physics::dump(header_as<source::XModelDetailCollision>(header));
@@ -310,8 +427,22 @@ namespace zonetool::convert::jup_t10
 			case source::ASSET_TYPE_IMPACTTYPETOIMPACTFXTABLE:
 				target::impactfx::dump(header_as<source::ImpactTypeToImpactFxTable>(header));
 				break;
+			case source::ASSET_TYPE_HWCONFIG:
+				target::hwconfig::dump(header_as<source::HwConfig>(header));
+				break;
+			case source::ASSET_TYPE_VOLUMETRICCLOUD:
+				target::volumetriccloud::dump(header_as<source::VolumetricCloud>(header));
+				break;
+			case source::ASSET_TYPE_VOLUMETRICHEIGHTMAP:
+				target::volumetricheightmap::dump(header_as<source::VolumetricHeightmap>(header));
+				break;
+			case source::ASSET_TYPE_ST_TERRAIN:
+				target::st_terrain::dump(header_as<source::StTerrain>(header));
+				break;
 			case source::ASSET_TYPE_SURFACE_FX:
 				target::impactfx::dump(header_as<source::SurfaceFxTable>(header));
+				break;
+			case source::ASSET_TYPE_MAPINFO:
 				break;
 			default:
 				skipped_types[type]++;
@@ -333,23 +464,44 @@ namespace zonetool::convert::jup_t10
 
 			skipped_types.clear();
 			zonetool::jup::converter::t10::netconststrings::dump_t10_level_tables();
+			zonetool::jup::converter::t10::fxworld::dump_missing_jup_effects();
+			zonetool::jup::converter::t10::mapents::dump_sound_banks();
+			zonetool::jup::converter::t10::material::dump_region_materials();
+			zonetool::jup::converter::t10::xmodel::dump_requested_models();
+			zonetool::jup::converter::t10::physics::dump_missing_jup_collision();
 			zonetool::jup::converter::t10::material::dump_missing_jup_materials();
+			zonetool::jup::converter::t10::mapinfo::dump(zone_name, dumped_world);
+			zonetool::jup::converter::t10::hwconfig::dump_missing_map_config(zone_name);
 			zonetool::jup::converter::t10::material::dump_missing_jup_images();
 			zonetool::jup::converter::t10::material::dump_minimap_alias(zone_name);
 			zonetool::jup::converter::t10::material::dump_donor_techsets(zone_name);
+			zonetool::jup::converter::t10::streaminginfo::dump_pending();
 			zonetool::jup::converter::t10::gfximage::reset();
 			zonetool::jup::converter::t10::write_server_csv(zone_name);
+			zonetool::jup::converter::t10::write_loading_csv(zone_name);
+			if (dumped_world)
+			{
+				zonetool::jup::converter::t10::write_companion_csvs(zone_name);
+				dumped_world = false;
+			}
+
 			zonetool::jup::converter::t10::write_csv(zone_name);
 		}
 
 		std::vector<std::string> required_zones(const std::string& zone_name)
 		{
-			if (zone_name.starts_with("techsets_"))
+			if (zone_name.starts_with("techsets_") || zone_name.starts_with("load_"))
 			{
 				return {};
 			}
 
-			return {"techsets_" + zone_name, "ww_" + zone_name, "eng_" + zone_name};
+			std::vector<std::string> zones{"techsets_" + zone_name, "jp_" + zone_name, "ww_" + zone_name, "eng_" + zone_name, "srv_" + zone_name};
+			if (game_files::find_zone("load_" + zone_name))
+			{
+				zones.emplace_back("load_" + zone_name);
+			}
+
+			return zones;
 		}
 	}
 

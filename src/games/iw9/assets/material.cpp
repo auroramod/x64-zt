@@ -109,6 +109,27 @@ namespace zonetool::iw9
 			walk.array(asset.prog.loadDef.program, asset.prog.loadDef.programSize, 3);
 		}
 
+		template <typename Walk, typename T>
+		void walk_shader_variant(Walk& walk, T*& field)
+		{
+			if (const auto variant = walk.array(field, 1, 7))
+			{
+				walk_shader(walk, *variant);
+			}
+		}
+
+		template <typename Walk, typename T>
+		void walk_shader_variants(Walk& walk, T& asset)
+		{
+			if (const auto variants = walk.array(asset.variants, asset.variantCount, 7))
+			{
+				for (auto i = 0u; i < asset.variantCount; i++)
+				{
+					walk_shader_variant(walk, variants[i]);
+				}
+			}
+		}
+
 		std::string shader_path(const std::string& name, const XAssetType type)
 		{
 			const auto extension =
@@ -774,4 +795,26 @@ namespace zonetool::iw9
 	template class material_shader<MaterialHullShader, ASSET_TYPE_HULLSHADER>;
 	template class material_shader<MaterialDomainShader, ASSET_TYPE_DOMAINSHADER>;
 	template class material_shader<MaterialPixelShader, ASSET_TYPE_PIXELSHADER>;
+
+	template <typename Walk>
+	void compute_shader::walk(Walk walk, ComputeShader& asset)
+	{
+		walk.string(asset.debugName);
+		for (auto& program : asset.programs)
+		{
+			walk_shader_variant(walk, program);
+		}
+		walk_shader_variants(walk, asset);
+	}
+
+	template class walked_asset<compute_shader, ComputeShader, ASSET_TYPE_COMPUTESHADER>;
+
+	template <typename Walk>
+	void lib_shader::walk(Walk walk, MaterialLibShader& asset)
+	{
+		walk_shader(walk, asset);
+		walk_shader_variants(walk, asset);
+	}
+
+	template class walked_asset<lib_shader, MaterialLibShader, ASSET_TYPE_LIBSHADER>;
 }

@@ -8,7 +8,7 @@ namespace zonetool::t10
 	{
 		walk.asset(ASSET_TYPE_VFX, asset.unknown10);
 		walk.asset(ASSET_TYPE_VFX, asset.unknown20);
-		walk.string(asset.unknown28);
+		walk.keyed_string(asset.unknown28);
 	}
 
 	template class walked_asset<game_props, GameProps, ASSET_TYPE_GAMEPROPS>;

@@ -26,23 +26,24 @@ namespace zonetool::t10
 			walk_asset_array(walk, ASSET_TYPE_GESTURE, weap_class.gestures, weap_class.numGestures);
 			walk.array(weap_class.gestureAnimTypes, weap_class.numGestures, 0);
 			walk.asset(ASSET_TYPE_CINEMATIC_MOTION, weap_class.cinematicMotion);
+			walk.asset(ASSET_TYPE_EXECUTION, weap_class.execution); // sub_286E310
 
-			for (auto& pair : weap_class.unknown30)
+			for (auto& pair : weap_class.unknown28)
 			{
 				walk_time_pair(walk, pair);
 			}
 
-			for (auto& list : weap_class.unknown168)
+			for (auto& list : weap_class.unknown178)
 			{
 				walk.array(list.times, list.numTimes, 3);
 			}
 
-			for (auto& list : weap_class.unknown218)
+			for (auto& list : weap_class.unknown228)
 			{
 				walk.array(list.times, list.numTimes, 3);
 			}
 
-			for (auto& pair : weap_class.unknown2C8)
+			for (auto& pair : weap_class.unknown2D8)
 			{
 				walk_time_pair(walk, pair);
 			}

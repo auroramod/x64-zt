@@ -1,7 +1,7 @@
 #pragma once
 #include "image.hpp"
 
-#include <formats/dxil.hpp>
+#include <formats/shaders/dxil.hpp>
 
 namespace zonetool::t8::converter::t9::material
 {

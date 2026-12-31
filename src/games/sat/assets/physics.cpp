@@ -530,4 +530,12 @@ namespace zonetool::sat
 
 	template class walked_asset<physics_fx_pipeline, PhysicsFXPipeline, ASSET_TYPE_PHYSICS_FX_PIPELINE>;
 	template class walked_asset<script_brush_model, ScriptBrushModelDef, ASSET_TYPE_SCRIPTBRUSHMODEL>;
+
+	template <typename Walk>
+	void physics_material_library::walk(Walk walk, PhysicsMaterialLibrary& asset)
+	{
+		walk.array(asset.unknown10, asset.unknown8Size, 15);
+	}
+
+	template class walked_asset<physics_material_library, PhysicsMaterialLibrary, ASSET_TYPE_PHYSICSMATERIALLIBRARY>;
 }

@@ -7190,6 +7190,12 @@ namespace zonetool::h1
 		unsigned short transitionTimeMax;
 	}; assert_sizeof(ScriptableEventSunlightSettingsDef, 28);
 
+	enum ScriptableShakeFlags : std::uint8_t
+	{
+		SCRIPTABLE_SHAKE_RUMBLE = 0x1,
+		SCRIPTABLE_SHAKE_EARTHQUAKE = 0x2,
+	};
+
 	struct ScriptableEventShakeDef
 	{
 		const char* rumbleName;

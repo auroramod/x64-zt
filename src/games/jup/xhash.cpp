@@ -36,6 +36,8 @@ namespace zonetool::jup
 			return names;
 		}
 
+		std::mutex hash_names_mutex;
+
 		std::unordered_map<std::uint64_t, std::string>& hash_names()
 		{
 			static auto names = load_hash_names();
@@ -46,6 +48,7 @@ namespace zonetool::jup
 	XHash xhash_named(const std::string_view name)
 	{
 		const auto hash = xhash(name);
+		std::lock_guard lock(hash_names_mutex);
 		hash_names().try_emplace(hash.value, name);
 		return hash;
 	}
@@ -85,6 +88,7 @@ namespace zonetool::jup
 		}
 
 		const auto value = hash.value & 0x7FFFFFFFFFFFFFFFull; // bit 63 marks a reference
+		std::lock_guard lock(hash_names_mutex);
 		const auto& names = hash_names();
 		if (const auto name = names.find(value); name != names.end())
 		{

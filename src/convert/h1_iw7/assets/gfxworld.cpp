@@ -2,6 +2,7 @@
 
 #include "../include.hpp"
 #include "gfxworld.hpp"
+#include "clipmap.hpp"
 #include "comworld.hpp"
 #include "material.hpp"
 #include "particle_system.hpp"
@@ -10,9 +11,9 @@
 #include <iw7/assets/gfximage.hpp>
 #include <iw7/common/level_builder.hpp>
 
-#include <formats/lightgrid/probes.hpp>
-#include <formats/lightgrid/sh.hpp>
-#include <formats/lightgrid/tree.hpp>
+#include <formats/lighting/lightgrid/probes.hpp>
+#include <formats/lighting/lightgrid/sh.hpp>
+#include <formats/lighting/lightgrid/tree.hpp>
 #include <utils/umbra/tome.hpp>
 #include <parallel.hpp>
 
@@ -67,6 +68,25 @@ namespace zonetool::h1
 				return source_techset_name(material).find("_nolm_") == std::string_view::npos;
 			}
 
+			bool uses_baked_lighting(const unsigned int flags)
+			{
+				const auto baked_flags = STATIC_MODEL_FLAG_LIGHTGRID_LIGHTING | STATIC_MODEL_FLAG_ANIMATED_VERTS;
+				return (flags & baked_flags) == baked_flags;
+			}
+
+			void make_ground_sh(const GfxColorHdr& ground, float out_sh[28])
+			{
+				const float color[3] =
+				{
+					half_float::half_to_float(ground.array[0]),
+					half_float::half_to_float(ground.array[1]),
+					half_float::half_to_float(ground.array[2]),
+				};
+
+				lightgrid_probes::constant_sh(color, 1.0f, out_sh);
+				out_sh[27] = std::clamp(half_float::half_to_float(ground.array[3]), 0.0f, 1.0f);
+			}
+
 			std::string clean_name(const std::string& name)
 			{
 				auto new_name = name;
@@ -96,8 +116,7 @@ namespace zonetool::h1
 				}
 			}
 
-			void convert_reflection_probes(GfxWorld* asset, zonetool::iw7::GfxWorld* new_asset, utils::memory::allocator& allocator,
-				zonetool::iw7::GfxImage* probe_array_image, const std::vector<float>& probe_irrad_scales)
+			void convert_reflection_probes(GfxWorld* asset, zonetool::iw7::GfxWorld* new_asset, utils::memory::allocator& allocator)
 			{
 				constexpr auto fallback_half_extent = 262144.0f;
 				constexpr auto fallback_feather = 8.0f;
@@ -116,25 +135,12 @@ namespace zonetool::h1
 				data.reflectionProbeCount = probe_count;
 				data.sharedReflectionProbeCount = 0;
 				data.reflectionProbes = allocator.allocate_array<zonetool::iw7::GfxReflectionProbe>(probe_count);
-				data.reflectionProbeArrayImage = probe_array_image;
 				data.probeRelightingCount = 0;
 				data.probeRelightingData = nullptr;
 				data.reflectionProbeGBufferImageCount = 0;
 				data.reflectionProbeGBufferImages = nullptr;
 				data.reflectionProbeGBufferTextures = nullptr;
 				data.reflectionProbeLightgridSampleData = allocator.allocate_array<zonetool::iw7::GfxReflectionProbeSampleData>(probe_count);
-				for (unsigned int i = 0; i < probe_count; i++)
-				{
-					const float irrad = (i < probe_irrad_scales.size() && probe_irrad_scales[i] > 1e-4f)
-						? probe_irrad_scales[i]
-						: 1.0f;
-					const float sh0 = irrad / 0.282095f;
-					const std::uint32_t dwords[2] = {
-						static_cast<std::uint32_t>(half_float::float_to_half(sh0)),
-						0u,
-					};
-					std::memcpy(data.reflectionProbeLightgridSampleData[i].unk, dwords, sizeof(dwords));
-				}
 				data.reflectionProbeLightgridSampleDataBuffer = nullptr;
 				data.reflectionProbeLightgridSampleDataBufferView = nullptr;
 				data.reflectionProbeLightgridSampleDataBufferRWView = nullptr;
@@ -1160,6 +1166,7 @@ namespace zonetool::h1
 				};
 
 				unsigned int palette_lit_count = 0;
+				unsigned int ground_lit_count = 0;
 				unsigned int lightmap_lit_count = 0;
 
 				const auto smodel_count = asset->dpvs.smodelCount;
@@ -1175,8 +1182,7 @@ namespace zonetool::h1
 
 					const auto flags = asset->dpvs.smodelDrawInsts[i].flags;
 					const auto* lighting = asset->dpvs.smodelLightingInsts ? &asset->dpvs.smodelLightingInsts[i] : nullptr;
-					const auto* entry = lighting && (flags & (STATIC_MODEL_FLAG_LIGHTGRID_LIGHTING | STATIC_MODEL_FLAG_GROUND_LIGHTING))
-						? palette_entry(lighting->ambientLightingInfo.colorIndex) : nullptr;
+					const auto* entry = lighting && uses_baked_lighting(flags) ? palette_entry(lighting->ambientLightingInfo.colorIndex) : nullptr;
 
 					float sh[28]{};
 					if (entry)
@@ -1184,6 +1190,11 @@ namespace zonetool::h1
 						std::memcpy(sh, entry->data(), sizeof(sh));
 						sh[27] = std::clamp(lighting->ambientLightingInfo.primaryLightWeight, 0.0f, 1.0f);
 						palette_lit_count++;
+					}
+					else if (lighting && (flags & STATIC_MODEL_FLAG_GROUND_LIGHTING))
+					{
+						make_ground_sh(lighting->ambientLightingInfo.groundLighting, sh);
+						ground_lit_count++;
 					}
 					else if (flags & STATIC_MODEL_FLAG_LIGHTMAP_LIGHTING)
 					{
@@ -1209,8 +1220,8 @@ namespace zonetool::h1
 					instance.unk2 = 0;
 					instance.probeCount = static_cast<unsigned short>(smodel_probe_samples);
 				}
-				ZONETOOL_INFO("GfxWorld \"%s\": %u smodels lit from their H1 lightgrid palette entry, %u lightmapped smodels from the grid around their bounds",
-					asset->name, palette_lit_count, lightmap_lit_count);
+				ZONETOOL_INFO("GfxWorld \"%s\": %u smodels lit from their H1 lightgrid palette entry, %u from their ground color, %u lightmapped smodels from the grid around their bounds",
+					asset->name, palette_lit_count, ground_lit_count, lightmap_lit_count);
 
 				static_assert(sizeof(zonetool::iw7::GfxSHProbeData) == sizeof(unsigned short) * 32);
 				probe_data.probeCount = volume.probe_count;
@@ -1952,6 +1963,77 @@ namespace zonetool::h1
 					interned.size(), longest, lists.size(), shared_surfaces, shared_models);
 			}
 
+			std::vector<unsigned char> convert_source_tome(const GfxWorld* asset, const utils::umbra::tome_input& input)
+			{
+				namespace umbra = utils::umbra;
+				constexpr auto max_ids_per_object = 4096u; // 0x1405FAA30
+
+				if (!asset->umbraTomeData || !asset->dpvs.lodData)
+				{
+					return {};
+				}
+
+				std::vector<unsigned char> tome(asset->umbraTomeData, asset->umbraTomeData + asset->umbraTomeSize);
+				std::string reason;
+				if (!umbra::is_tome_accepted_by_iw7(tome.data(), tome.size(), reason))
+				{
+					ZONETOOL_WARNING("umbra: cannot keep the source tome: %s", reason.data());
+					return {};
+				}
+
+				auto ids = umbra::read_user_ids(tome.data(), tome.size());
+				for (auto& id : ids)
+				{
+					const auto type = id & ~umbra::USER_ID_INDEX_MASK;
+					const auto index = id & umbra::USER_ID_INDEX_MASK;
+					if (type == umbra::USER_ID_SMODEL && index <= asset->dpvs.smodelCount && asset->dpvs.lodData[index] < asset->dpvs.smodelCount)
+					{
+						id = umbra::USER_ID_SMODEL | (asset->dpvs.lodData[index] + 1);
+					}
+					else if (type != umbra::USER_ID_SURFACE || index >= asset->dpvs.staticSurfaceCount)
+					{
+						ZONETOOL_WARNING("umbra: cannot keep the source tome: unknown user ID 0x%X", id);
+						return {};
+					}
+				}
+
+				if (!umbra::replace_user_ids(tome, ids))
+				{
+					return {};
+				}
+
+				const std::unordered_set<unsigned int> present(ids.begin(), ids.end());
+				std::vector<umbra::tome_addition> additions;
+				for (const auto& object : input.objects)
+				{
+					if (present.contains(object.user_id))
+					{
+						continue;
+					}
+
+					const auto& vertices = input.models[object.model].vertices;
+					umbra::tome_addition addition{object.user_id, {FLT_MAX, FLT_MAX, FLT_MAX}, {-FLT_MAX, -FLT_MAX, -FLT_MAX}};
+					for (std::size_t i = 0; i < vertices.size(); i++)
+					{
+						addition.mins[i % 3] = std::min(addition.mins[i % 3], vertices[i]);
+						addition.maxs[i % 3] = std::max(addition.maxs[i % 3], vertices[i]);
+					}
+					additions.push_back(addition);
+				}
+
+				umbra::tome_stats stats;
+				if (!umbra::add_user_ids(tome, additions) || umbra::max_user_ids_per_object(tome.data(), tome.size()) > max_ids_per_object
+					|| !umbra::inspect_tome(tome.data(), tome.size(), stats))
+				{
+					ZONETOOL_WARNING("umbra: cannot add %zu targets to the source tome", additions.size());
+					return {};
+				}
+
+				ZONETOOL_INFO("umbra: source tome 0x%X kept, %u bytes, %d objects, %u cells, %zu source targets, %zu added",
+					stats.version, stats.size, stats.object_count, stats.cell_count, present.size(), additions.size());
+				return tome;
+			}
+
 			void generate_umbra_tome_h1(GfxWorld* asset, zonetool::iw7::GfxWorld* world, utils::memory::allocator& allocator)
 			{
 				namespace umbra = utils::umbra;
@@ -1995,9 +2077,16 @@ namespace zonetool::h1
 					world->umbraTomeData = reinterpret_cast<char*>(tome);
 				};
 
-				if (umbra::find_generator().empty() || !asset->dpvs.surfaces || !world->dpvs.sortedSurfIndex)
+				const auto set_tome = [&](const std::vector<unsigned char>& tome)
 				{
-					ZONETOOL_WARNING("umbra: umbra-tomegen.exe or surfaces missing, using draw-everything tome");
+					world->umbraTomeSize = static_cast<unsigned int>(tome.size());
+					world->umbraTomeData = allocator.allocate_array<char>(tome.size());
+					std::memcpy(world->umbraTomeData, tome.data(), tome.size());
+				};
+
+				if (!asset->dpvs.surfaces || !world->dpvs.sortedSurfIndex)
+				{
+					ZONETOOL_WARNING("umbra: surfaces missing, using draw-everything tome");
 					draw_everything_tome();
 					return;
 				}
@@ -2072,11 +2161,10 @@ namespace zonetool::h1
 					const auto& sky = asset->skies[i];
 					for (auto j = 0; j < sky.skySurfCount; j++)
 					{
-						const auto value = static_cast<unsigned int>(sky.skyStartSurfs[j]);
-						sky_surfaces.insert(value);
-						if (value < world->dpvs.staticSurfaceCount)
+						const auto sorted = static_cast<unsigned int>(sky.skyStartSurfs[j]);
+						if (sorted < world->dpvs.staticSurfaceCount)
 						{
-							sky_surfaces.insert(world->dpvs.sortedSurfIndex[value]);
+							sky_surfaces.insert(world->dpvs.sortedSurfIndex[sorted]);
 						}
 					}
 				}
@@ -2215,6 +2303,12 @@ namespace zonetool::h1
 					ZONETOOL_INFO("umbra: %s", line.data());
 				};
 
+				if (const auto source_tome = convert_source_tome(asset, input); !source_tome.empty())
+				{
+					set_tome(source_tome);
+					return;
+				}
+
 				umbra::tome_result result;
 				for (auto attempt = 0;; attempt++)
 				{
@@ -2272,10 +2366,7 @@ namespace zonetool::h1
 					return;
 				}
 
-				const auto data = allocator.allocate_array<char>(result.data.size());
-				std::memcpy(data, result.data.data(), result.data.size());
-				world->umbraTomeSize = static_cast<unsigned int>(result.data.size());
-				world->umbraTomeData = data;
+				set_tome(result.data);
 			}
 
 			zonetool::iw7::GfxImage* convert_h1_lightmap_secondary(GfxImage* src, const char* name, utils::memory::allocator& allocator)
@@ -2464,6 +2555,10 @@ namespace zonetool::h1
 					{
 						return false;
 					}
+					if (std::ranges::any_of(std::span(model->materialHandles, model->numsurfs), material::reads_vertex_light))
+					{
+						return true;
+					}
 					bool any = false;
 					for (auto i = 0; i < model->numsurfs; i++)
 					{
@@ -2533,115 +2628,66 @@ namespace zonetool::h1
 				}
 			}
 
-			float sample_h1_lightgrid_luminance(const GfxWorld* asset, const float* position, const float default_lum)
+			float sample_probe_luminance(const zonetool::iw7::GfxLightGridProbeData& grid, const float* position) // cs_reflection_probe_sample_lightgrid
 			{
-				const auto& src_grid = asset->lightGrid;
-				const auto& src_tree = src_grid.tree[0];
-				if (!position || src_tree.nodeCount == 0 || !src_tree.p_nodeTable || !src_tree.p_leafTable
-					|| !src_grid.paletteBitstream || !src_grid.paletteEntryAddress || src_grid.paletteEntryCount == 0)
+				const auto luminance = [](const zonetool::iw7::GfxSHProbeData& probe)
 				{
-					return default_lum;
-				}
-
-				lightgrid_tree::tree_view view{};
-				view.max_depth = src_tree.maxDepth;
-				view.node_count = src_tree.nodeCount;
-				view.coord_min_grid_space = src_tree.coordMinGridSpace;
-				view.coord_max_grid_space = src_tree.coordMaxGridSpace;
-				view.default_color_index_bit_count = src_tree.defaultColorIndexBitCount;
-				view.default_light_index_bit_count = src_tree.defaultLightIndexBitCount;
-				view.node_table = src_tree.p_nodeTable;
-				view.leaf_table_size = src_tree.leafTableSize;
-				view.leaf_table = src_tree.p_leafTable;
-				view.size_bits = lightgrid_tree::leaf_size_bits::h1;
-
-				const lightgrid_sh::encoder_config cfg{
-					static_cast<std::int8_t>(src_grid.rangeExponent8BitsEncoding),
-					static_cast<std::int8_t>(src_grid.rangeExponent12BitsEncoding),
-					static_cast<std::int8_t>(src_grid.rangeExponent16BitsEncoding),
+					return 0.282095f * (0.2126f * half_float::half_to_float(probe.coeffs[0])
+						+ 0.7152f * half_float::half_to_float(probe.coeffs[9])
+						+ 0.0722f * half_float::half_to_float(probe.coeffs[18]));
+				};
+				const auto triple_product = [](const float* a, const float* b, const float* c)
+				{
+					return a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
 				};
 
-				const auto gx = static_cast<int>(std::floor(position[0] / 32.0f)) + 4096;
-				const auto gy = static_cast<int>(std::floor(position[1] / 32.0f)) + 4096;
-				const auto gz = static_cast<int>(std::floor(position[2] / 64.0f)) + 2048;
-
-				const auto eval_cell = [&](const int cx, const int cy, const int cz, float& out_lum) -> bool
+				for (auto i = 0u; i < grid.tetrahedronCount; i++)
 				{
-					if (cx < 0 || cy < 0 || cz < 0 || cx > 0xFFFF || cy > 0xFFFF || cz > 0xFFFF)
+					unsigned int corners[4];
+					for (auto k = 0; k < 4; k++)
 					{
-						return false;
+						corners[k] = grid.tetrahedrons[i].indexFlags[k] & 0x7FFFFFFF;
 					}
-					const unsigned short pos[3] = {
-						static_cast<unsigned short>(cx),
-						static_cast<unsigned short>(cy),
-						static_cast<unsigned short>(cz)
-					};
-					lightgrid_tree::raw_result res{};
-					if (!lightgrid_tree::lookup(view, pos, res))
-					{
-						return false;
-					}
-					if (res.color_index >= src_grid.paletteEntryCount || res.color_index == src_grid.missingGridColorIndex)
-					{
-						return false;
-					}
-					const int addr = src_grid.paletteEntryAddress[res.color_index];
-					if (addr < 0 || static_cast<unsigned int>(addr) >= src_grid.paletteBitstreamSize)
-					{
-						return false;
-					}
-					float bins[56][3]{};
-					lightgrid_sh::sh_coeffs sh{};
-					lightgrid_sh::decode_entry(cfg, src_grid.paletteBitstream + addr, sh);
-					lightgrid_sh::sh_to_hdr_colors(sh, bins);
-					double sum = 0.0;
-					for (unsigned int j = 0; j < 56; j++)
-					{
-						sum += 0.299 * bins[j][0] + 0.587 * bins[j][1] + 0.114 * bins[j][2];
-					}
-					const float lum = static_cast<float>(sum / 56.0);
-					if (!(lum > 0.0f) || !std::isfinite(lum))
-					{
-						return false;
-					}
-					out_lum = lum;
-					return true;
-				};
 
-				float lum = 0.0f;
-				if (eval_cell(gx, gy, gz, lum))
-				{
-					return lum;
-				}
-
-				int best_dist = 0x7FFFFFFF;
-				float best_lum = default_lum;
-				for (int dz = -2; dz <= 2; dz++)
-				{
-					for (int dy = -2; dy <= 2; dy++)
+					const auto* last = grid.probePositions[corners[3]].origin;
+					float edges[3][3];
+					float offset[3];
+					for (auto axis = 0; axis < 3; axis++)
 					{
-						for (int dx = -2; dx <= 2; dx++)
+						for (auto k = 0; k < 3; k++)
 						{
-							const int d2 = dx * dx + dy * dy + dz * dz;
-							if (d2 >= best_dist)
-							{
-								continue;
-							}
-							if (eval_cell(gx + dx, gy + dy, gz + dz, lum))
-							{
-								best_dist = d2;
-								best_lum = lum;
-							}
+							edges[k][axis] = grid.probePositions[corners[k]].origin[axis] - last[axis];
 						}
+						offset[axis] = position[axis] - last[axis];
 					}
+
+					const auto volume = triple_product(edges[0], edges[1], edges[2]);
+					float weights[4];
+					weights[0] = triple_product(offset, edges[1], edges[2]) / volume;
+					weights[1] = triple_product(edges[0], offset, edges[2]) / volume;
+					weights[2] = triple_product(edges[0], edges[1], offset) / volume;
+					weights[3] = 1.0f - weights[0] - weights[1] - weights[2];
+					if (*std::min_element(std::begin(weights), std::end(weights)) < -0.001f)
+					{
+						continue;
+					}
+
+					auto sum = 0.0f;
+					auto total_weight = 0.0f;
+					for (auto k = 0; k < 4; k++)
+					{
+						const auto weight = std::clamp(weights[k], 0.001f, 0.999f);
+						sum += luminance(grid.probes[corners[k]]) * weight;
+						total_weight += weight;
+					}
+					return sum / total_weight;
 				}
-				return best_lum;
+				return luminance(grid.zones[0].fallbackProbeData);
 			}
 
-			zonetool::iw7::GfxImage* generate_reflection_probe_array_image(const GfxWorld* asset, utils::memory::allocator& allocator,
-				std::vector<float>& out_irrad_scales)
+			zonetool::iw7::GfxImage* generate_reflection_probe_array_image(const GfxWorld* asset, const zonetool::iw7::GfxLightGridProbeData& grid,
+				utils::memory::allocator& allocator)
 			{
-				out_irrad_scales.clear();
 				const auto* draw = &asset->draw;
 				constexpr unsigned int first_probe = 1;
 				if (draw->reflectionProbeCount <= first_probe || !draw->reflectionProbes)
@@ -2671,18 +2717,6 @@ namespace zonetool::h1
 					}
 				}
 
-				double default_sum = 0.0;
-				for (unsigned int j = 0; j < 56; j++)
-				{
-					const float r = half_float::half_to_float(asset->lightGrid.defaultLightGridColors.rgb[j][0]);
-					const float g = half_float::half_to_float(asset->lightGrid.defaultLightGridColors.rgb[j][1]);
-					const float b = half_float::half_to_float(asset->lightGrid.defaultLightGridColors.rgb[j][2]);
-					default_sum += 0.299 * r + 0.587 * g + 0.114 * b;
-				}
-				const float default_lum = (default_sum > 1e-7 && std::isfinite(default_sum))
-					? static_cast<float>(default_sum / 56.0)
-					: 1.0f;
-
 				namespace builder = zonetool::iw7::level_builder;
 
 				unsigned int face_bytes = 0;
@@ -2695,14 +2729,11 @@ namespace zonetool::h1
 				const auto pixels = allocator.allocate_array<std::uint8_t>(size);
 				auto* out = pixels;
 
-				out_irrad_scales.resize(probe_count, default_lum);
 				for (auto probe_index = 0u; probe_index < probe_count; probe_index++)
 				{
 					const auto src_idx = first_probe + probe_index;
 					const auto* probe = draw->reflectionProbes[src_idx];
-					const float* origin = draw->reflectionProbeOrigins ? draw->reflectionProbeOrigins[src_idx].origin : nullptr;
-					const float irrad_scale = sample_h1_lightgrid_luminance(asset, origin, default_lum);
-					out_irrad_scales[probe_index] = irrad_scale;
+					const float irrad_scale = std::max(sample_probe_luminance(grid, draw->reflectionProbeOrigins[src_idx].origin), 0.0001f); // shader minimum
 					ZONETOOL_INFO("reflection probe %u: irrad_scale=%.6f", src_idx, irrad_scale);
 					const auto* source = probe->pixelData;
 					for (auto face = 0u; face < 6; face++)
@@ -2719,7 +2750,7 @@ namespace zonetool::h1
 							DirectX::ComputePitch(face_image.format, face_image.width, face_image.height, face_image.rowPitch, face_image.slicePitch);
 
 							DirectX::ScratchImage converted;
-							const auto hr = DirectX::Convert(face_image, DXGI_FORMAT_R32G32B32A32_FLOAT, DirectX::TEX_FILTER_DEFAULT,
+							const auto hr = DirectX::Convert(face_image, DXGI_FORMAT_R32G32B32A32_FLOAT, DirectX::TEX_FILTER_FORCE_NON_WIC,
 								DirectX::TEX_THRESHOLD_DEFAULT, converted);
 							if (FAILED(hr))
 							{
@@ -2895,9 +2926,7 @@ namespace zonetool::h1
 				}
 
 				assert(asset->draw.reflectionProbeCount);
-				std::vector<float> probe_irrad_scales;
-				auto* probe_array_image = generate_reflection_probe_array_image(asset, allocator, probe_irrad_scales);
-				convert_reflection_probes(asset, new_asset, allocator, probe_array_image, probe_irrad_scales);
+				convert_reflection_probes(asset, new_asset, allocator);
 
 				// todo...
 				new_asset->draw.lightmapReindexData;
@@ -3256,7 +3285,8 @@ namespace zonetool::h1
 						{
 							const auto* src_mat = asset->dpvs.surfaces[i].material;
 							const auto info = material::get_layered_world_vld_info(src_mat);
-							if (!info)
+							const auto keep_layers = material::keeps_vertex_layers(src_mat);
+							if (!info && !keep_layers)
 							{
 								new_asset->dpvs.surfaces[i].tris.vertexLayerData = 0;
 								continue;
@@ -3275,7 +3305,7 @@ namespace zonetool::h1
 							if (fmt_idx <= 0 || fmt_idx >= 234 || !asset->draw.vld.data)
 							{
 								new_asset->dpvs.surfaces[i].tris.vertexLayerData = 0;
-								warn_surfs++;
+								warn_surfs += keep_layers && !fmt_idx ? 0 : 1;
 								continue;
 							}
 
@@ -3289,8 +3319,8 @@ namespace zonetool::h1
 								continue;
 							}
 
-							const std::uint8_t iw7_uv_count = info->layer_count - 1;
-							const std::uint8_t iw7_rot_count = info->normal_count > 1 ? (info->normal_count - 1) : 0;
+							const std::uint8_t iw7_uv_count = keep_layers ? 0xF : info->layer_count - 1;
+							const std::uint8_t iw7_rot_count = keep_layers ? 0xF : info->normal_count > 1 ? (info->normal_count - 1) : 0;
 							const std::uint64_t cache_key = (static_cast<std::uint64_t>(src_off) << 32)
 								| (static_cast<std::uint64_t>(vert_count & 0xFFFF) << 16)
 								| (static_cast<std::uint64_t>(h1_fmt.stride) << 8)
@@ -3303,11 +3333,16 @@ namespace zonetool::h1
 								continue;
 							}
 
-							const std::size_t iw7_stride = iw7_uv_count * 8u + iw7_rot_count * 4u;
+							const std::size_t iw7_stride = keep_layers ? h1_fmt.stride : iw7_uv_count * 8u + iw7_rot_count * 4u;
 							const auto new_off = static_cast<unsigned int>(new_vld.size());
 							new_vld.resize(new_off + static_cast<std::size_t>(vert_count) * iw7_stride);
 
-							for (unsigned int v = 0; v < vert_count; v++)
+							if (keep_layers)
+							{
+								std::memcpy(new_vld.data() + new_off, asset->draw.vld.data + src_off, static_cast<std::size_t>(vert_count) * iw7_stride);
+							}
+
+							for (unsigned int v = 0; v < vert_count && !keep_layers; v++)
 							{
 								const auto* src = asset->draw.vld.data + src_off + static_cast<std::size_t>(v) * h1_fmt.stride;
 								auto* dst = new_vld.data() + new_off + static_cast<std::size_t>(v) * iw7_stride;
@@ -3355,6 +3390,8 @@ namespace zonetool::h1
 					for (unsigned int i = 0; i < asset->surfaceCount; i++)
 					{
 						COPY_ARR(dpvs.surfacesBounds[i].bounds);
+						COPY_VALUE(dpvs.surfacesBounds[i].mipRadius);
+						COPY_ARR(dpvs.surfacesBounds[i].invHighMipRadius);
 					}
 
 					bool any_h1_sun_shadow_flags = false;
@@ -3504,13 +3541,17 @@ namespace zonetool::h1
 				}
 
 				convert_probe_volume_h1(asset, new_asset, allocator);
+				new_asset->draw.reflectionProbeData.reflectionProbeArrayImage = generate_reflection_probe_array_image(asset, new_asset->lightGrid.probeData, allocator);
 
-				COPY_ARR(dpvsDyn.dynEntClientWordCount);
-				COPY_ARR(dpvsDyn.dynEntClientCount);
-				//COPY_ARR(dpvsDyn.dynEntCellBits);
-
-				new_asset->dpvsDyn.dynEntClientCount[0] += 64; // reserve_dynents
-				new_asset->dpvsDyn.dynEntClientWordCount[0] += 2; // reserve_dynents ( 64 >> 5 )
+				if (auto* clipmap = db_find_x_asset_header_safe(ASSET_TYPE_CLIPMAP, asset->name).clipMap)
+				{
+					new_asset->dpvsDyn.dynEntClientCount[0] = clip_map::model_dynent_count(clipmap);
+					new_asset->dpvsDyn.dynEntClientCount[1] = clip_map::brush_dynent_count(clipmap);
+					for (auto i = 0; i < 2; i++)
+					{
+						new_asset->dpvsDyn.dynEntClientWordCount[i] = (new_asset->dpvsDyn.dynEntClientCount[i] + 31) >> 5;
+					}
+				}
 
 				new_asset->dpvsDyn.dynEntCellBits[0] = allocator.allocate_array<unsigned int>(new_asset->dpvsDyn.dynEntClientCount[0] * new_asset->dpvsPlanes.cellCount); // runtime
 				new_asset->dpvsDyn.dynEntCellBits[1] = allocator.allocate_array<unsigned int>(new_asset->dpvsDyn.dynEntClientCount[1] * new_asset->dpvsPlanes.cellCount); // runtime

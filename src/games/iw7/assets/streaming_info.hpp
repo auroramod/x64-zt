@@ -10,9 +10,11 @@ namespace zonetool::iw7
 		StreamingInfo* asset_ = nullptr;
 
 	public:
+		static StreamingInfo* create(const std::string& name, const std::vector<GfxImage*>& images, const std::vector<Material*>& materials, zone_memory* mem);
 		StreamingInfo* parse(const std::string& name, zone_memory* mem);
 
 		void init(const std::string& name, zone_memory* mem) override;
+		void init(void* asset, zone_memory* mem) override;
 		void prepare(zone_buffer* buf, zone_memory* mem) override;
 		void load_depending(zone_base* zone) override;
 

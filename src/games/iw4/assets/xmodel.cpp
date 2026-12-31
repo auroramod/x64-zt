@@ -31,6 +31,19 @@ namespace zonetool::iw4
 			reader.pop_stream();
 		}
 
+		XModelSurfs* register_surfaces(XModelSurfs* surfaces)
+		{
+			const std::string name = surfaces->name ? surfaces->name.get() : "";
+			if (!name.starts_with(','))
+			{
+				db_add_asset(ASSET_TYPE_XMODEL_SURFS, name, surfaces);
+				return surfaces;
+			}
+
+			const auto loaded = static_cast<XModelSurfs*>(db_find_asset(ASSET_TYPE_XMODEL_SURFS, name.substr(1)));
+			return loaded ? loaded : surfaces;
+		}
+
 		void read_model_surfaces(zone_reader32& reader, XModelLodInfo& lod)
 		{
 			if (!lod.surfaces.value)
@@ -60,7 +73,7 @@ namespace zonetool::iw4
 				}
 				reader.pop_stream();
 
-				lod.surfaces = reader.duplicate(surfaces);
+				lod.surfaces = register_surfaces(reader.duplicate(surfaces));
 				if (slot)
 				{
 					*slot = lod.surfaces.value;

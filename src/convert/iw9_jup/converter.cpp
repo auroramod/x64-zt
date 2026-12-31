@@ -2,12 +2,16 @@
 #include "converter.hpp"
 
 #include <game.hpp>
+#include <io/game_files.hpp>
 
 namespace zonetool::iw9::converter::jup
 {
 	namespace
 	{
+		std::mutex csv_mutex;
 		std::vector<std::string> csv_rows;
+		std::unordered_set<std::string> csv_row_set;
+		std::vector<std::string> loading_rows;
 		std::filesystem::path target_folder;
 	}
 
@@ -24,20 +28,53 @@ namespace zonetool::iw9::converter::jup
 	void add_csv_row(const std::string_view type, const std::string_view name)
 	{
 		auto row = std::format("{},{}", type, name);
-		if (std::ranges::find(csv_rows, row) == csv_rows.end())
+		std::lock_guard lock(csv_mutex);
+		if (csv_row_set.emplace(row).second)
 		{
 			csv_rows.emplace_back(std::move(row));
 		}
 	}
 
+	void add_loading_asset(const std::string_view type, const std::string_view name)
+	{
+		std::lock_guard lock(csv_mutex);
+		loading_rows.emplace_back(std::format("{},{}", type, name));
+	}
+
+	void write_loading_csv(const std::string& zone_name)
+	{
+		std::lock_guard lock(csv_mutex);
+		if (loading_rows.empty())
+		{
+			return;
+		}
+
+		auto text = std::format("{},{}\n", zonetool::jup::type_to_string(zonetool::jup::ASSET_TYPE_KEY_VALUE_PAIRS), keyvaluepairs::dump_zone("load_" + zone_name));
+		for (const auto& row : loading_rows)
+		{
+			if (csv_row_set.contains(row))
+			{
+				text += row + "\n";
+			}
+		}
+
+		filesystem::file csv("load_" + zone_name + ".csv");
+		csv.open("wb");
+		csv.write(text);
+		csv.close();
+		loading_rows.clear();
+	}
+
 	void write_csv(const std::string& zone_name)
 	{
+		std::lock_guard lock(csv_mutex);
 		if (csv_rows.empty())
 		{
 			return;
 		}
 
 		std::string text;
+		text.reserve(csv_rows.size() * 48);
 		for (const auto& row : csv_rows)
 		{
 			text += row + "\n";
@@ -48,6 +85,7 @@ namespace zonetool::iw9::converter::jup
 		csv.write(text);
 		csv.close();
 		csv_rows.clear();
+		csv_row_set.clear();
 	}
 }
 
@@ -56,6 +94,8 @@ namespace zonetool::convert::iw9_jup
 	namespace
 	{
 		std::map<std::int32_t, std::size_t> skipped_types;
+		bool dumped_world = false;
+		bool dumped_mapinfo = false;
 
 		template <typename S>
 		S* header_as(void* header)
@@ -123,6 +163,10 @@ namespace zonetool::convert::iw9_jup
 			case source::ASSET_TYPE_LIGHT_DEF:
 				target::lightdef::dump(header_as<source::GfxLightDef>(header));
 				break;
+			case source::ASSET_TYPE_MAPINFO:
+				target::mapinfo::dump(header_as<source::MapInfo>(header));
+				dumped_mapinfo = true;
+				break;
 			case source::ASSET_TYPE_MAP_ENTS:
 				target::mapents::dump(header_as<source::MapEnts>(header));
 				break;
@@ -137,6 +181,7 @@ namespace zonetool::convert::iw9_jup
 				break;
 			case source::ASSET_TYPE_GFXWORLD:
 				target::gfxworld::dump(header_as<source::GfxWorld>(header));
+				dumped_world = true;
 				break;
 			case source::ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE:
 				target::gfxworld::dump(header_as<source::GfxWorldTransientZone>(header));
@@ -218,7 +263,15 @@ namespace zonetool::convert::iw9_jup
 			}
 
 			skipped_types.clear();
+			if (dumped_world && !dumped_mapinfo)
+			{
+				zonetool::iw9::converter::jup::mapinfo::dump_fallback(zone_name);
+			}
+
+			dumped_world = false;
+			dumped_mapinfo = false;
 			zonetool::iw9::converter::jup::material::dump_control_techsets();
+			zonetool::iw9::converter::jup::write_loading_csv(zone_name);
 			zonetool::iw9::converter::jup::write_csv(zone_name);
 		}
 
@@ -229,12 +282,18 @@ namespace zonetool::convert::iw9_jup
 				return {};
 			}
 
-			if (zone_name.starts_with("srv_") || zone_name.starts_with("ww_") || zone_name.starts_with("eng_"))
+			if (zone_name.starts_with("srv_") || zone_name.starts_with("ww_") || zone_name.starts_with("eng_") || zone_name.starts_with("load_"))
 			{
 				return {"global_shared_mp", "ingame_shared_mp"};
 			}
 
-			return {"ingame", "global_shared_mp", "ingame_shared_mp", "techsets_" + zone_name, "ww_" + zone_name, "eng_" + zone_name};
+			std::vector<std::string> zones{"ingame", "techsets_global", "global_shared_mp", "ingame_shared_mp", "techsets_" + zone_name, "ww_" + zone_name, "eng_" + zone_name};
+			if (game_files::find_zone("load_" + zone_name))
+			{
+				zones.emplace_back("load_" + zone_name);
+			}
+
+			return zones;
 		}
 	}
 

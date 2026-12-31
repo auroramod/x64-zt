@@ -16,8 +16,6 @@ namespace zonetool::t7
 
 			double last_crossing(const double from[3], const double to[3]) const; // share of the way, below 0 without one
 
-			std::pair<int, std::uint32_t> blocker(const double from[3], const double to[3], const std::uint32_t* ignore_model = nullptr) const;
-
 		private:
 			void build(const GfxWorld* asset, const zonetool::iw7::GfxWorld* world, const zonetool::iw7::GfxWorldTransientZone* zone,
 				const std::vector<std::uint8_t>* occluders);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "lightmap.hpp"
+
 namespace zonetool::iw8::converter::iw9::gfxworld
 {
 	struct zone_vertex_block
@@ -24,6 +26,7 @@ namespace zonetool::iw8::converter::iw9::gfxworld
 		std::vector<zonetool::iw9::GfxWorldTriCluster> clusters;
 		std::vector<unsigned int> base_indices;
 		std::vector<unsigned int> first_clusters;
+		lightmap::atlas lightmaps;
 	};
 
 	struct terrain_surfaces

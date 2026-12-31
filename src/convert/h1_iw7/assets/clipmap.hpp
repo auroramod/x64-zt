@@ -49,6 +49,8 @@ namespace zonetool::h1
 			const std::vector<scriptable_flicker>& scriptable_flickers();
 			std::optional<float> playable_eye_z();
 			std::optional<unsigned int> first_scriptable_light(const clipMap_t* asset, unsigned int light_count);
+			unsigned int model_dynent_count(const clipMap_t* asset);
+			unsigned int brush_dynent_count(clipMap_t* asset);
 			void clear_scriptable_anims();
 		}
 	}

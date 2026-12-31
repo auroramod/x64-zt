@@ -35,6 +35,13 @@ namespace utils::umbra
 		std::uint32_t flags;
 	};
 
+	struct tome_addition
+	{
+		std::uint32_t user_id;
+		float mins[3];
+		float maxs[3];
+	};
+
 	struct tome_input
 	{
 		std::string name;
@@ -91,7 +98,15 @@ namespace utils::umbra
 	// The optimizer drops targets that land in no cell, so callers diff this against their input.
 	std::vector<std::uint32_t> read_user_ids(const unsigned char* data, std::size_t size);
 
+	bool replace_user_ids(std::vector<unsigned char>& data, const std::vector<std::uint32_t>& user_ids);
+
 	bool add_user_ids(std::vector<unsigned char>& data, const std::vector<std::uint32_t>& user_ids, std::uint32_t host_user_id);
+
+	// Gives each ID to every object that its box touches, or to all objects if it touches none.
+	bool add_user_ids(std::vector<unsigned char>& data, const std::vector<tome_addition>& additions);
+
+	// An object whose bounds hold the given box is visible from every point in it.
+	bool find_enclosing_user_id(const unsigned char* data, std::size_t size, const float* mins, const float* maxs, std::uint32_t& user_id);
 
 	std::uint32_t max_user_ids_per_object(const unsigned char* data, std::size_t size);
 	bool is_tome_accepted_by_iw7(const unsigned char* data, std::size_t size, std::string& reason);

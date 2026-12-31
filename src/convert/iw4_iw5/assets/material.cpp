@@ -3,6 +3,7 @@
 #include "../include.hpp"
 #include "material.hpp"
 #include "gfx_image.hpp"
+#include "techset.hpp"
 
 namespace zonetool::iw4::converter::iw5
 {
@@ -10,6 +11,13 @@ namespace zonetool::iw4::converter::iw5
 	{
 		namespace
 		{
+			unsigned char convert_sort_key(const zonetool::iw4::Material* asset)
+			{
+				const auto techset = asset->techniqueSet.get();
+				const auto is_2d = asset->cameraRegion == zonetool::iw4::CAMERA_REGION_NONE && techset && std::string_view(techset->name.get()).starts_with("2d");
+				return is_2d && asset->sortKey == 47 ? 54 : asset->sortKey;
+			}
+
 			zonetool::iw5::GfxImage* image_reference(const zonetool::iw4::GfxImage* image, x86::allocator& allocator)
 			{
 				if (!image)
@@ -24,8 +32,7 @@ namespace zonetool::iw4::converter::iw5
 
 			void copy_state_bits(const zonetool::iw4::Material* asset, zonetool::iw5::Material* new_asset, x86::allocator& allocator)
 			{
-				std::memset(new_asset->stateBitsEntry, 0xFF, sizeof(new_asset->stateBitsEntry));
-				std::memcpy(new_asset->stateBitsEntry, asset->stateBitsEntry, sizeof(asset->stateBitsEntry));
+				techset::convert_state_bits_entry(reinterpret_cast<const unsigned char*>(asset->stateBitsEntry), new_asset->stateBitsEntry);
 				new_asset->stateBitsCount = asset->stateBitsCount;
 
 				if (const auto source = asset->stateBitsTable.get(); source && asset->stateBitsCount > 0)
@@ -44,7 +51,7 @@ namespace zonetool::iw4::converter::iw5
 
 			new_asset->info.name.value = asset->name.value;
 			new_asset->info.gameFlags = asset->gameFlags;
-			new_asset->info.sortKey = asset->sortKey;
+			new_asset->info.sortKey = convert_sort_key(asset);
 			new_asset->info.textureAtlasRowCount = asset->textureAtlasRowCount;
 			new_asset->info.textureAtlasColumnCount = asset->textureAtlasColumnCount;
 			new_asset->info.surfaceTypeBits = asset->surfaceTypeBits;
@@ -58,9 +65,7 @@ namespace zonetool::iw4::converter::iw5
 
 			if (const auto techset = asset->techniqueSet.get())
 			{
-				const auto reference = allocator.allocate<zonetool::iw5::MaterialTechniqueSet>();
-				reference->name.value = techset->name.value;
-				new_asset->techniqueSet = reference;
+				new_asset->techniqueSet = techset::convert(techset, allocator);
 			}
 
 			if (const auto source = asset->textureTable.get())
@@ -102,10 +107,19 @@ namespace zonetool::iw4::converter::iw5
 		{
 			const auto new_asset = allocator.allocate<zonetool::iw5::Material>();
 			new_asset->info.name.value = asset->name.value;
+			new_asset->info.sortKey = convert_sort_key(asset);
 			new_asset->stateFlags = asset->stateFlags;
 			new_asset->cameraRegion = asset->cameraRegion;
 			copy_state_bits(asset, new_asset, allocator);
 			return new_asset;
+		}
+
+		void set_depth_test(zonetool::iw5::Material* asset)
+		{
+			for (auto i = 0; i < asset->stateBitsCount; i++)
+			{
+				asset->stateBitsTable[i].loadBits[1] = zonetool::iw5::GFXS1_DEPTHTEST_LESSEQUAL;
+			}
 		}
 	}
 }

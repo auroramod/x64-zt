@@ -3,6 +3,44 @@
 
 namespace zonetool::iw6
 {
+	PhysCollmap* phys_collmap::parse(const std::string& name, zone_memory* mem)
+	{
+		const auto path = "physcollmap\\"s + name + ".pc";
+
+		assetmanager::reader read(mem);
+		if (!read.open(path))
+		{
+			return nullptr;
+		}
+
+		ZONETOOL_INFO("Parsing physcollmap \"%s\"...", name.data());
+
+		auto* asset = read.read_single<PhysCollmap>();
+		asset->name = read.read_string();
+		asset->geoms = read.read_array<PhysGeomInfo>();
+
+		for (auto i = 0u; i < asset->count; i++)
+		{
+			auto* brush = asset->geoms[i].brushWrapper = read.read_single<BrushWrapper>();
+			if (!brush)
+			{
+				continue;
+			}
+
+			brush->brush.sides = read.read_array<cbrushside_t>();
+			for (auto side = 0; brush->brush.sides && side < brush->brush.numsides; side++)
+			{
+				brush->brush.sides[side].plane = read.read_single<cplane_s>();
+			}
+			brush->brush.baseAdjacentSide = read.read_array<cbrushedge_t>();
+			brush->planes = read.read_array<cplane_s>();
+		}
+
+		read.close();
+
+		return asset;
+	}
+
 	void phys_collmap::init(const std::string& name, zone_memory* mem)
 	{
 		this->name_ = name;
@@ -14,7 +52,11 @@ namespace zonetool::iw6
 			return;
 		}
 
-		this->asset_ = db_find_x_asset_header_safe(XAssetType(this->type()), this->name().data()).physCollmap;
+		this->asset_ = this->parse(name, mem);
+		if (!this->asset_)
+		{
+			this->asset_ = db_find_x_asset_header_safe(XAssetType(this->type()), this->name().data()).physCollmap;
+		}
 	}
 
 	void phys_collmap::prepare(zone_buffer* buf, zone_memory* mem)
@@ -119,6 +161,7 @@ namespace zonetool::iw6
 		{
 			buf->align(3);
 			write_brush_wrapper(zone, buf, dest->brushWrapper);
+			buf->clear_pointer(&dest->brushWrapper);
 		}
 	}
 
@@ -140,6 +183,7 @@ namespace zonetool::iw6
 			{
 				write_phys_geom_info(zone, buf, &geoms[i]);
 			}
+			buf->clear_pointer(&dest->geoms);
 		}
 
 		buf->pop_stream();
@@ -147,5 +191,36 @@ namespace zonetool::iw6
 
 	void phys_collmap::dump(PhysCollmap* asset)
 	{
+		const auto path = "physcollmap\\"s + asset->name + ".pc";
+
+		assetmanager::dumper write;
+		if (!write.open(path))
+		{
+			return;
+		}
+
+		write.dump_single(asset);
+		write.dump_string(asset->name);
+		write.dump_array(asset->geoms, asset->count);
+
+		for (auto i = 0u; i < asset->count; i++)
+		{
+			const auto brush = asset->geoms[i].brushWrapper;
+			write.dump_single(brush);
+			if (!brush)
+			{
+				continue;
+			}
+
+			write.dump_array(brush->brush.sides, brush->brush.numsides);
+			for (auto side = 0; brush->brush.sides && side < brush->brush.numsides; side++)
+			{
+				write.dump_single(brush->brush.sides[side].plane);
+			}
+			write.dump_array(brush->brush.baseAdjacentSide, brush->totalEdgeCount);
+			write.dump_array(brush->planes, brush->brush.numsides);
+		}
+
+		write.close();
 	}
 }

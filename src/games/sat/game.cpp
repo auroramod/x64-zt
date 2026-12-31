@@ -31,14 +31,15 @@ namespace zonetool::sat
 			std::vector<std::string> list(const std::string_view extension) const override
 			{
 				std::vector<std::string> names;
-				for (const auto* folder : {"cod25"})
+				const auto add_folder = [&](const char* folder)
 				{
 					for (const auto& name : game_files::open_folder(this->game_path_ / folder)->list(extension))
 					{
 						names.emplace_back((std::filesystem::path(folder) / name).string());
 					}
-				}
+				};
 
+				add_folder("cod25");
 				if (extension == ".xpak")
 				{
 					for (const auto& entry : std::filesystem::directory_iterator(this->game_path_))
@@ -48,6 +49,9 @@ namespace zonetool::sat
 							names.emplace_back(entry.path().filename().string());
 						}
 					}
+
+					add_folder("usermaps");
+					add_folder("xpak_cache");
 				}
 
 				return names;

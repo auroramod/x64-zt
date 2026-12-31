@@ -211,6 +211,12 @@ namespace zonetool::s2
 		}
 	}
 
+	void zone_interface::push_asset(const std::shared_ptr<asset_interface>& asset)
+	{
+		this->m_asset_lookup[asset->type()].try_emplace(asset->name(), this->m_assets.size());
+		this->m_assets.push_back(asset);
+	}
+
 	asset_interface* zone_interface::find_asset(const std::int32_t type, const std::string& name)
 	{
 		if (name.empty() && !allows_empty_name(type))
@@ -218,11 +224,11 @@ namespace zonetool::s2
 			return nullptr;
 		}
 
-		for (const auto& asset : this->m_assets)
+		if (const auto t = this->m_asset_lookup.find(type); t != this->m_asset_lookup.end())
 		{
-			if (asset->type() == type && asset->name() == name)
+			if (const auto it = t->second.find(name); it != t->second.end())
 			{
-				return asset.get();
+				return this->m_assets[it->second].get();
 			}
 		}
 
@@ -236,15 +242,27 @@ namespace zonetool::s2
 			return nullptr;
 		}
 
-		const auto other_name = name.starts_with(',') ? name.substr(1) : "," + name;
-		for (std::size_t index = 0; index < this->m_assets.size(); index++)
+		const auto t = this->m_asset_lookup.find(type);
+		if (t == this->m_asset_lookup.end())
 		{
-			const auto& asset = this->m_assets[index];
-			if (asset->type() == type && (asset->name() == name || asset->name() == other_name))
-			{
-				const auto offset = this->m_assetbase + 16 * index + 8 + 1;
-				return reinterpret_cast<void*>((static_cast<std::uint64_t>(XFILE_BLOCK_VIRTUAL) << 32) + static_cast<std::uint32_t>(offset));
-			}
+			return nullptr;
+		}
+
+		const auto other_name = name.starts_with(',') ? name.substr(1) : "," + name;
+		std::optional<std::size_t> index;
+		if (const auto it = t->second.find(name); it != t->second.end())
+		{
+			index = it->second;
+		}
+		if (const auto it = t->second.find(other_name); it != t->second.end())
+		{
+			index = index ? std::min(*index, it->second) : it->second;
+		}
+
+		if (index)
+		{
+			const auto offset = this->m_assetbase + 16 * *index + 8 + 1;
+			return reinterpret_cast<void*>((static_cast<std::uint64_t>(XFILE_BLOCK_VIRTUAL) << 32) + static_cast<std::uint32_t>(offset));
 		}
 
 		return nullptr;
@@ -271,14 +289,14 @@ namespace zonetool::s2
 			{
 				auto asset = std::make_shared<xsurface_shared>();
 				asset->init(pointer, this->m_zonemem.get());
-				this->m_assets.push_back(asset);
+				this->push_asset(asset);
 			}
 			else if (type == ASSET_TYPE_LOCALIZE_ENTRY)
 			{
 				auto asset = std::make_shared<localize>();
 				asset->init(pointer, this->m_zonemem.get());
 				asset->load_depending(this);
-				this->m_assets.push_back(asset);
+				this->push_asset(asset);
 			}
 		}
 		catch (const std::exception& ex)
@@ -317,7 +335,7 @@ namespace zonetool::s2
 				asset->init(","s + name, this->m_zonemem.get()); \
 			} \
 			asset->load_depending(this); \
-			this->m_assets.push_back(asset); \
+			this->push_asset(asset); \
 			return; \
 		}
 

@@ -25,4 +25,18 @@ namespace zonetool::iw9
 	}
 
 	template class walked_asset<callout_marker_ping_wheel, CalloutMarkerPingWheel, ASSET_TYPE_CALLOUTMARKERPINGWHEEL>;
+
+	template <typename Walk>
+	void callout_marker_ping_metadata::walk(Walk walk, CalloutMarkerPingMetadata& asset)
+	{
+		if (const auto pings = walk.array(asset.pings, asset.pingCount, 7))
+		{
+			for (auto i = 0u; i < asset.pingCount; i++)
+			{
+				walk.asset(ASSET_TYPE_CALLOUTMARKERPING, pings[i]);
+			}
+		}
+	}
+
+	template class walked_asset<callout_marker_ping_metadata, CalloutMarkerPingMetadata, ASSET_TYPE_CALLOUTMARKERPINGMETADATA>;
 }

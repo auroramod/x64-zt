@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "../include.hpp"
 #include "fxworld.hpp"
+#include "level.hpp"
 
 #include <iw6/assets/fxworld.hpp>
 
@@ -178,6 +179,14 @@ namespace zonetool::iw5::converter::iw6
 			utils::memory::allocator allocator;
 			const auto converted_asset = convert(asset, allocator);
 			zonetool::iw6::fx_world::dump(converted_asset);
+
+			for (const auto& def : std::span(converted_asset->glassSys.defs, converted_asset->glassSys.defCount))
+			{
+				level::collect_glass_assets({
+					.effects = {def.pieceBreakEffect->name, def.shatterEffect->name, def.shatterSmallEffect->name},
+					.sounds = {def.damagedSound->name, def.destroyedSound->name, def.destroyedQuietSound->name},
+				});
+			}
 		}
 	}
 }

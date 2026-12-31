@@ -17,6 +17,7 @@
 #include "assets/keyvaluepairs.hpp"
 #include "assets/lightdef.hpp"
 #include "assets/mapents.hpp"
+#include "assets/mapinfo.hpp"
 #include "assets/navmesh.hpp"
 #include "assets/netconststrings.hpp"
 #include "assets/pathdata.hpp"

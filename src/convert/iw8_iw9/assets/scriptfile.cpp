@@ -520,6 +520,7 @@ _run_ambient_element( alias )
 	{
 		if (!alias.empty())
 		{
+			sound::require_script_alias(alias);
 			map_loop_sounds.push_back({{origin[0], origin[1], origin[2]}, std::string(alias)});
 		}
 	}
@@ -528,6 +529,7 @@ _run_ambient_element( alias )
 	{
 		if (!alias.empty())
 		{
+			sound::require_script_alias(alias);
 			map_interval_sounds.push_back({{origin[0], origin[1], origin[2]}, std::string(alias), delay_min_msec, delay_max_msec});
 		}
 	}
@@ -536,6 +538,7 @@ _run_ambient_element( alias )
 	{
 		if (!alias.empty() && std::ranges::find(map_ambient_elements, alias) == map_ambient_elements.end())
 		{
+			sound::require_script_alias(alias);
 			map_ambient_elements.emplace_back(alias);
 		}
 	}

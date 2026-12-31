@@ -543,6 +543,54 @@ namespace zonetool::t10::converter::sat::vfx
 				});
 			});
 		}
+
+		bool has_linked_effects(const std::uint16_t module_type)
+		{
+			return module_type == 0x2 || module_type == PARTICLE_MODULE_INIT_RUNNER || (module_type >= 0x46 && module_type <= 0x4D);
+		}
+
+		void add_module_dependencies(const std::string& name, const ParticleModuleDef& module)
+		{
+			if (!module.moduleData || !has_linked_effects(module.moduleType))
+			{
+				return;
+			}
+
+			for (const auto& field : get_module_layout(module.moduleType).fields)
+			{
+				if (field.kind != linked_assets)
+				{
+					continue;
+				}
+
+				const auto& list = get_module_field<ParticleLinkedAssetListDef>(module.moduleData, field);
+				for (const auto& asset : std::span(list.assetList, list.assetList ? list.numAssets : 0))
+				{
+					if (asset.particleSystem)
+					{
+						add_csv_dependency(target::ASSET_TYPE_VFX, name, get_asset_name(ASSET_TYPE_VFX, asset.particleSystem));
+					}
+				}
+			}
+		}
+
+		void add_effect_dependencies(const ParticleSystemDef& asset)
+		{
+			const auto name = get_asset_name(ASSET_TYPE_VFX, &asset);
+			for (const auto& emitter : std::span(asset.emitterDefs, asset.emitterDefs ? asset.numEmitters : 0))
+			{
+				for (const auto& state : std::span(emitter.stateDefs, emitter.stateDefs ? emitter.numStates : 0))
+				{
+					for (const auto& group : std::span(state.moduleGroupDefs, state.moduleGroupDefs ? 3 : 0))
+					{
+						for (const auto& module : std::span(group.moduleDefs, group.moduleDefs ? group.numModules : 0))
+						{
+							add_module_dependencies(name, module);
+						}
+					}
+				}
+			}
+		}
 	}
 
 	void dump(ParticleSystemDef* asset)
@@ -560,6 +608,7 @@ namespace zonetool::t10::converter::sat::vfx
 		});
 		convert_graph(asset->graph, result.graph, allocator);
 
+		add_effect_dependencies(*asset);
 		dump_target<target::vfx>(target::ASSET_TYPE_VFX, &result);
 	}
 }

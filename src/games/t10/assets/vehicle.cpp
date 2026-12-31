@@ -6,185 +6,218 @@ namespace zonetool::t10
 	namespace
 	{
 		template <typename Walk>
-		void walk_data_list(Walk& walk, VehicleDataList& list)
+		void walk_lean(Walk& walk, VehicleLeanDef& lean)
 		{
-			if (const auto entries = walk.array(list.entries, list.entryCount, 7))
+			for (auto& set : lean.curveSets)
 			{
-				for (auto i = 0u; i < list.entryCount; i++)
+				walk.asset(ASSET_TYPE_CURVE, set.unknown0);
+				walk.asset(ASSET_TYPE_CURVE, set.unknown10);
+				walk.asset(ASSET_TYPE_CURVE, set.unknown20);
+				walk.asset(ASSET_TYPE_CURVE, set.unknown30);
+				walk.asset(ASSET_TYPE_VEHLEANOUTANIMCURVESET, set.leanOutAnimCurveSet);
+			}
+
+			walk.asset(ASSET_TYPE_CINEMATIC_MOTION, lean.unknown780);
+			for (auto& motion : lean.unknown788)
+			{
+				walk.asset(ASSET_TYPE_CINEMATIC_MOTION, motion);
+			}
+		}
+
+		template <typename Walk>
+		void walk_blueprints(Walk& walk, VehicleBlueprintList& list)
+		{
+			if (const auto slots = walk.array(list.slots, list.slotCount, 7))
+			{
+				for (auto i = 0u; i < list.slotCount; i++)
 				{
-					walk.array(entries[i].unknown0, entries[i].unknown0Count, 3);
-					walk.array(entries[i].unknown18, entries[i].unknown18Size, 0);
+					walk.script_string(slots[i].unknown0);
+					walk.asset(ASSET_TYPE_XCOMPOSITEMODEL, slots[i].compositeModel);
+					walk.asset(ASSET_TYPE_SCRIPTABLEVARIANT, slots[i].scriptableVariant);
+					walk.asset(ASSET_TYPE_VEHICLEBLUEPRINT, slots[i].blueprint);
 				}
 			}
+
+			walk.array(list.unknown8, list.slotCount, 3);
+			walk.asset(ASSET_TYPE_SCRIPTABLEVARIANT, list.scriptableVariant);
 		}
 
 		template <typename Walk>
-		void walk_fx_set(Walk& walk, VehicleFxSet& set)
+		void walk_surface_curves(Walk& walk, VehicleSurfaceCurves& curves)
 		{
-			for (auto& fx : set.fx)
+			walk.string(curves.unknown8);
+			for (auto& curve : curves.curves)
 			{
-				walk.asset(ASSET_TYPE_VFX, fx);
+				walk.asset(ASSET_TYPE_CURVE, curve);
 			}
+
+			walk.asset(ASSET_TYPE_CURVE, curves.unknown60);
+			walk.asset(ASSET_TYPE_CURVE, curves.unknown78);
 		}
 
 		template <typename Walk>
-		void walk_physics(Walk& walk, VehiclePhysicsDef& physics)
+		void walk_handling(Walk& walk, VehicleHandlingDef& handling)
 		{
-			walk.asset(ASSET_TYPE_CURVE, physics.curve330);
-			walk.asset(ASSET_TYPE_CURVE, physics.curve338);
-			walk.asset(ASSET_TYPE_CURVE, physics.curve370);
-			walk.asset(ASSET_TYPE_CURVE, physics.curve378);
-			walk.asset(ASSET_TYPE_CURVE, physics.curve380);
-			walk.asset(ASSET_TYPE_CURVE, physics.curve428);
-			walk.asset(ASSET_TYPE_CURVE, physics.curve430);
-			walk.asset(ASSET_TYPE_CURVE, physics.curve438);
-			walk.asset(ASSET_TYPE_CURVE, physics.curve440);
-			walk.asset(ASSET_TYPE_CURVE, physics.curve450);
-			walk.asset(ASSET_TYPE_CURVE, physics.curve468);
-
-			for (auto& trick : physics.tricks)
+			walk_keyed_curve(walk, handling.unknownF8);
+			walk_keyed_curve(walk, handling.unknown118);
+			walk_keyed_curve(walk, handling.unknown228);
+			for (auto& trick : handling.tricks)
 			{
 				walk.asset(ASSET_TYPE_VEHICLETRICK, trick);
 			}
 
-			walk.array(physics.unknown760, physics.unknown760Count, 3);
-			for (auto& list : physics.dataLists)
+			walk_keyed_curve(walk, handling.unknown368);
+			for (auto& curve : handling.unknown3C0)
 			{
-				walk_data_list(walk, list);
+				walk_keyed_curve(walk, curve);
 			}
 
-			walk.asset(ASSET_TYPE_VFX, physics.fx8D8);
-
-			walk.asset(ASSET_TYPE_SKELETONCONSTRAINTS, physics.skeletonConstraints);
-			for (auto& constraints : physics.skeletonConstraintsList)
+			for (auto& curve : handling.unknown6D0)
 			{
-				walk.asset(ASSET_TYPE_SKELETONCONSTRAINTS, constraints);
+				walk_keyed_curve(walk, curve);
 			}
 
-			walk.string(physics.unknown1248);
-			walk.string(physics.unknown1250);
-
-			for (auto& footstep : physics.footsteps)
+			for (auto& curve : handling.unknown870)
 			{
-				walk.asset(ASSET_TYPE_FOOTSTEP_VFX, footstep.footstep);
+				walk_keyed_curve(walk, curve);
+			}
+		}
+
+		template <typename Walk>
+		void walk_effects(Walk& walk, VehicleEffects& effects)
+		{
+			walk.asset(ASSET_TYPE_VFX, effects.unknown0);
+			walk.asset(ASSET_TYPE_VFX, effects.unknown8);
+			walk.string(effects.unknown10);
+			walk.string(effects.unknown18);
+			for (auto& slot : effects.fxSlots)
+			{
+				walk.asset(ASSET_TYPE_VFX, slot.fx);
 			}
 
-			walk_fx_set(walk, physics.fxSet14E8);
-			walk_fx_set(walk, physics.fxSet1508);
-			walk_fx_set(walk, physics.fxSet1530);
-			walk_fx_set(walk, physics.fxSet1550);
-			walk_fx_set(walk, physics.fxSet1570);
-			walk_fx_set(walk, physics.fxSet1590);
-			walk_fx_set(walk, physics.fxSet15B0);
-			walk_fx_set(walk, physics.fxSet15D0);
-			walk_fx_set(walk, physics.fxSet1608);
-			walk_fx_set(walk, physics.fxSet1628);
-			walk_fx_set(walk, physics.fxSet1650);
-			walk_fx_set(walk, physics.fxSet1670);
-			walk.asset(ASSET_TYPE_VFX, physics.fx16A0);
+			for (const auto i : { 0, 1, 14, 15, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 }) // sub_28B3170 order
+			{
+				walk.asset(ASSET_TYPE_FOOTSTEP_VFX, effects.footsteps[i].footstep);
+			}
+
+			for (const auto i : { 0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 8, 9 }) // sub_28B3170 order
+			{
+				for (auto& fx : effects.fxSets[i].fx)
+				{
+					walk.asset(ASSET_TYPE_VFX, fx);
+				}
+			}
+
+			walk.asset(ASSET_TYPE_VFX, effects.unknown3C8);
+			walk.asset(ASSET_TYPE_VFX, effects.unknown3D0);
+			walk.asset(ASSET_TYPE_VECTORFIELD, effects.vectorField);
+			walk_keyed_curve(walk, effects.unknown498);
+			walk_keyed_curve(walk, effects.unknown4A8);
+		}
+
+		template <typename Walk>
+		void walk_audio(Walk& walk, VehicleAudio& audio)
+		{
+			for (auto& bank : audio.soundBanks)
+			{
+				walk.asset(ASSET_TYPE_SOUND_BANK_TRANSIENT, bank);
+			}
+
+			if (const auto list = walk.array(audio.soundBankList, 1, 7))
+			{
+				if (const auto entries = walk.array(list->entries, list->entryCount, 7))
+				{
+					for (auto i = 0u; i < list->entryCount; i++)
+					{
+						walk.asset(ASSET_TYPE_SOUND_BANK_TRANSIENT, entries[i].soundBank);
+					}
+				}
+			}
+
+			walk.asset(ASSET_TYPE_SOUNDBANKPACKAGE, audio.soundBankPackage);
+			for (auto& package : audio.weatherPrecipitationSfxPackages)
+			{
+				walk.asset(ASSET_TYPE_WEATHERPRECIPITATIONSFXPACKAGE, package);
+			}
+
+			walk.array(audio.unknownC0, audio.unknownC0Count, 3);
+			walk.asset(ASSET_TYPE_MATERIALSFXTABLE, audio.materialSfxTable);
+			walk.asset(ASSET_TYPE_FOLIAGESFXTABLE, audio.foliageSfxTable);
+			walk.string(audio.unknown8E8);
+			walk.string(audio.unknown8F0);
 		}
 	}
 
 	template <typename Walk>
 	void vehicle::walk(Walk walk, VehicleDef& asset)
 	{
+		walk.string(asset.unknown8);
 		walk.string(asset.unknown10);
-		walk.script_string(asset.unknown24);
-		walk.string(asset.unknown90);
-
-		if (asset.model.type == 2)
-		{
-			walk.asset(ASSET_TYPE_XCOMPOSITEMODEL, asset.model.compositeModel);
-		}
-		else if (asset.model.type == 1)
-		{
-			walk.asset(ASSET_TYPE_XMODEL, asset.model.model);
-		}
-
-		if (const auto parts = walk.array(asset.scriptableParts, asset.scriptablePartCount, 7))
-		{
-			for (auto i = 0u; i < asset.scriptablePartCount; i++)
-			{
-				walk.script_string(parts[i].unknown0);
-				walk.asset(ASSET_TYPE_XCOMPOSITEMODEL, parts[i].compositeModel);
-				walk.asset(ASSET_TYPE_SCRIPTABLEVARIANT, parts[i].scriptableVariant);
-			}
-		}
-
-		walk.array(asset.unknownC0, asset.scriptablePartCount, 3);
-
-		walk.asset(ASSET_TYPE_SCRIPTABLEVARIANT, asset.scriptableVariant);
-		walk.asset(ASSET_TYPE_CAMERA, asset.cameraD8);
-		walk.asset(ASSET_TYPE_CAMERA, asset.cameraE0);
-		walk.asset(ASSET_TYPE_SCRIPT_BUNDLE, asset.scriptBundle);
-		walk_data_list(walk, asset.dataList108);
-		walk.string(asset.unknown1A0);
-
-		walk_physics(walk, asset.physics);
-
+		walk.script_string(asset.unknown38);
+		walk.string(asset.unknown70);
 		walk.asset(ASSET_TYPE_TRIGGEREFFECT, asset.triggerEffect);
-		walk_data_list(walk, asset.dataList18E0);
-		walk.asset(ASSET_TYPE_VFX, asset.fx1930);
-		walk.asset(ASSET_TYPE_VFX, asset.fx1938);
-		walk.string(asset.unknown1B10);
-		walk.string(asset.unknown1B18);
-		walk.string(asset.unknown1B20);
-		walk.string(asset.unknown1B28);
+		walk.asset(ASSET_TYPE_SKELETONCONSTRAINTS, asset.skeletonConstraints);
+		for (auto& constraints : asset.skeletonConstraintsList)
+		{
+			walk.asset(ASSET_TYPE_SKELETONCONSTRAINTS, constraints);
+		}
 
-		for (auto& seat : asset.seats)
+		walk_lean(walk, asset.lean);
+
+		if (asset.modelType == 2)
+		{
+			walk.asset(ASSET_TYPE_XCOMPOSITEMODEL, asset.compositeModel);
+		}
+		else if (asset.modelType == 1)
+		{
+			walk.asset(ASSET_TYPE_XMODEL, asset.model);
+		}
+
+		walk.asset(ASSET_TYPE_VEHICLETUNABLES, asset.tunables);
+		walk.asset(ASSET_TYPE_PHYSICSASSET, asset.physicsAsset);
+		walk.asset(ASSET_TYPE_MOVINGPLATFORM, asset.movingPlatform);
+		walk_blueprints(walk, asset.blueprints);
+		walk_surface_curves(walk, asset.surfaceCurves);
+		walk_handling(walk, asset.handling);
+		walk_keyed_curve(walk, asset.unknown1CF8);
+		for (auto& camera : asset.cameras)
+		{
+			walk.asset(ASSET_TYPE_CAMERA, camera);
+		}
+
+		for (auto& seat : asset.seats.seats)
 		{
 			walk.string(seat.unknown0);
 			walk.asset(ASSET_TYPE_WEAPON, seat.weapon);
 			walk.asset(ASSET_TYPE_CAMERA, seat.camera);
 		}
 
-		walk.asset(ASSET_TYPE_VFX, asset.fx1CA0);
-		walk.asset(ASSET_TYPE_VFX, asset.fx1CA8);
+		walk_effects(walk, asset.effects);
+		walk_audio(walk, asset.audio);
+		walk.asset(ASSET_TYPE_VFX, asset.unknown30A0);
+		walk.asset(ASSET_TYPE_VFX, asset.unknown30A8);
 
-		for (auto& group : asset.curveGroups)
+		for (auto& image : asset.images.images)
 		{
-			for (auto& entry : group.curves)
-			{
-				walk.asset(ASSET_TYPE_CURVE, entry.curve);
-			}
+			walk.asset(ASSET_TYPE_IMAGE, image);
 		}
 
-		walk.asset(ASSET_TYPE_CINEMATIC_MOTION, asset.cinematicMotion);
-		for (auto& motion : asset.cinematicMotions)
+		walk.string(asset.images.unknown38);
+		walk.string(asset.images.unknown48);
+		walk.asset(ASSET_TYPE_AIOBSTACLE, asset.aiObstacle);
+		walk.array(asset.unknown3128.entries, asset.unknown3128.entryCount, 0);
+		for (auto& vehicle : asset.unknown3138)
 		{
-			walk.asset(ASSET_TYPE_CINEMATIC_MOTION, motion);
+			walk.asset(ASSET_TYPE_VEHICLE, vehicle);
 		}
 
-		walk.asset(ASSET_TYPE_MATERIAL, asset.material2290);
-		walk.asset(ASSET_TYPE_MATERIAL, asset.material2298);
-		walk.asset(ASSET_TYPE_MATERIAL, asset.material22A0);
-		walk.asset(ASSET_TYPE_MATERIAL, asset.material22A8);
-		walk.asset(ASSET_TYPE_MATERIAL, asset.material22B0);
-		walk.asset(ASSET_TYPE_MATERIAL, asset.material22B8);
-		walk.asset(ASSET_TYPE_SOUND_BANK_TRANSIENT, asset.soundBank22D0);
-		walk.asset(ASSET_TYPE_SOUND_BANK_TRANSIENT, asset.soundBank22D8);
-		walk.asset(ASSET_TYPE_SOUND_BANK_TRANSIENT, asset.soundBank22E0);
-
-		walk.array(asset.unknown2410, asset.unknown2410Count, 3);
-		walk.asset(ASSET_TYPE_MATERIALSFXTABLE, asset.materialSfxTable);
-
-		walk.string(asset.unknown2540);
-		walk.string(asset.unknown2548);
-		walk.string(asset.unknown2550);
-		walk.asset(ASSET_TYPE_MOVINGPLATFORM, asset.movingPlatform);
-
-		for (auto& slot : asset.fxSlots)
-		{
-			walk.asset(ASSET_TYPE_VFX, slot.fx);
-		}
-
-		walk.asset(ASSET_TYPE_FOLIAGESFXTABLE, asset.foliageSfxTable);
+		walk_bundle_data(walk, asset.scriptBundleData); // sub_289B350
 	}
 
 	template <typename Walk>
-	void vehicle_trick::walk(Walk walk, VehicleTrick& asset)
+	void vehicle_trick::walk(Walk walk, VehicleTrick& asset) // sub_28B2C10
 	{
-		walk.script_string(asset.unknown8);
+		walk.script_string(asset.unknownD0);
 
 		const auto set_count = asset.curves.type == 1 ? 3u : asset.curves.type == 0 ? 1u : 0u;
 		for (auto i = 0u; i < set_count; i++)
@@ -195,6 +228,8 @@ namespace zonetool::t10
 			}
 		}
 
+		walk.asset(ASSET_TYPE_CURVE, asset.unknown10);
+		walk.asset(ASSET_TYPE_CURVE, asset.unknown20);
 		walk.asset(ASSET_TYPE_VFX, asset.fx);
 	}
 
@@ -213,4 +248,18 @@ namespace zonetool::t10
 	template class walked_asset<vehicle_trick, VehicleTrick, ASSET_TYPE_VEHICLETRICK>;
 	template class walked_asset<skeleton_constraints, SkeletonConstraints, ASSET_TYPE_SKELETONCONSTRAINTS>;
 	template class walked_asset<trigger_effect, TriggerEffect, ASSET_TYPE_TRIGGEREFFECT>;
+
+	template <typename Walk>
+	void vehicle_tunables::walk(Walk walk, VehicleTunables& asset)
+	{
+		walk.asset(ASSET_TYPE_VEHICLETUNABLES, asset.unknown8);
+		walk.asset(ASSET_TYPE_VEHICLETUNABLES, asset.unknown10);
+		walk.asset(ASSET_TYPE_CAMERA, asset.camera);
+		walk_keyed_curve(walk, asset.curve50);
+		walk_keyed_curve(walk, asset.curve68);
+		walk_keyed_curve(walk, asset.curve80);
+		walk_keyed_curve(walk, asset.curve260);
+	}
+
+	template class walked_asset<vehicle_tunables, VehicleTunables, ASSET_TYPE_VEHICLETUNABLES>;
 }

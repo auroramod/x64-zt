@@ -119,7 +119,7 @@ namespace zonetool::iw9::converter::jup::clipmap
 			result->mapEnts = reinterpret_cast<target::MapEnts*>(asset->mapEnts);
 			result->unknown18 = convert_skies(asset, allocator);
 			result->unknown20 = asset->unknown20;
-			std::memcpy(&result->unknown28, &asset->unknown28, sizeof(result->unknown28));
+			std::memcpy(&result->triggers, &asset->unknown28, sizeof(result->triggers));
 			result->gravity = 800.0f;
 			result->northYaw = find_worldspawn_northyaw(asset);
 			std::memcpy(result->broadphaseMin, asset->broadphaseMin, sizeof(result->broadphaseMin));

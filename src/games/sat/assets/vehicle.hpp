@@ -58,4 +58,16 @@ namespace zonetool::sat
 	extern template class walked_asset<vehicle_trick, VehicleTrick, ASSET_TYPE_VEHICLETRICK>;
 	extern template class walked_asset<skeleton_constraints, SkeletonConstraints, ASSET_TYPE_SKELETONCONSTRAINTS>;
 	extern template class walked_asset<trigger_effect, TriggerEffect, ASSET_TYPE_TRIGGEREFFECT>;
+
+	class vehicle_blueprint : public walked_asset<vehicle_blueprint, VehicleBlueprint, ASSET_TYPE_VEHICLEBLUEPRINT>
+	{
+	public:
+		static constexpr auto folder = "vehicleblueprint";
+		static constexpr auto extension = ".vehicleblueprintb";
+
+		template <typename Walk>
+		static void walk(Walk walk, VehicleBlueprint& asset);
+	};
+
+	extern template class walked_asset<vehicle_blueprint, VehicleBlueprint, ASSET_TYPE_VEHICLEBLUEPRINT>;
 }

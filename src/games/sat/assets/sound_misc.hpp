@@ -276,4 +276,40 @@ namespace zonetool::sat
 
 	extern template class walked_asset<weather_environment_sfx_package, WeatherEnvironmentSfxPackage, ASSET_TYPE_WEATHERENVIRONMENTSFXPACKAGE>;
 	extern template class walked_asset<weather_sound_thresholds, WeatherSoundThresholds, ASSET_TYPE_WEATHERSOUNDTHRESHOLDS>;
+
+	class snd_timescale : public walked_asset<snd_timescale, SndTimescale, ASSET_TYPE_SNDTIMESCALE>
+	{
+	public:
+		static constexpr auto folder = "sndtimescale";
+		static constexpr auto extension = ".sndtimescaleb";
+
+		template <typename Walk>
+		static void walk(Walk walk, SndTimescale& asset);
+	};
+
+	extern template class walked_asset<snd_timescale, SndTimescale, ASSET_TYPE_SNDTIMESCALE>;
+
+	class snd_full_occlusion : public walked_asset<snd_full_occlusion, SndFullOcclusion, ASSET_TYPE_SNDFULLOCCLUSION>
+	{
+	public:
+		static constexpr auto folder = "sndfullocclusion";
+		static constexpr auto extension = ".sndfullocclusionb";
+
+		template <typename Walk>
+		static void walk(Walk walk, SndFullOcclusion& asset);
+	};
+
+	extern template class walked_asset<snd_full_occlusion, SndFullOcclusion, ASSET_TYPE_SNDFULLOCCLUSION>;
+
+	class whizby_sfx : public walked_asset<whizby_sfx, WhizbySfx, ASSET_TYPE_WHIZBYSFX>
+	{
+	public:
+		static constexpr auto folder = "whizbysfx";
+		static constexpr auto extension = ".whizbysfxb";
+
+		template <typename Walk>
+		static void walk(Walk walk, WhizbySfx& asset);
+	};
+
+	extern template class walked_asset<whizby_sfx, WhizbySfx, ASSET_TYPE_WHIZBYSFX>;
 }

@@ -58,17 +58,22 @@ namespace zonetool::jup::converter::t10::dynentitylist
 			result.transientIndexStored = source.transientIndexStored;
 			result.scriptableMaxPartCount = source.scriptableMaxPartCount;
 			result.spawnActive = source.spawnActive;
+			result.noPhysics = source.noPhysics;
+			result.distantShadows = source.distantShadows;
+			result.noSpotShadows = source.noSpotShadows;
 			result.collisionFlags = source.collisionFlags;
 			result.isTransient = source.isTransient;
 			result.transientZoneLoaded = source.transientZoneLoaded;
+			result.unknown4A = source.unknown50;
 			result.unknown4B = source.unknown51;
 			result.clientActiveMask = source.clientActiveMask;
+			result.basis = source.basis;
 			result.type = convert_type(source.type);
 			result.priority = source.priority;
 
-			if (source.basis || source.brushModel || source.noPhysics || source.distantShadows || source.noSpotShadows || source.unknown50)
+			if (source.brushModel)
 			{
-				ZONETOOL_WARNING("dynentitylist \"%s\": a dynent has a field that T10 has no proven slot for, the field is dropped", list_name.data());
+				ZONETOOL_WARNING("dynentitylist \"%s\": a dynent has brush model %u, T10 has no proven slot for it", list_name.data(), source.brushModel);
 			}
 		}
 

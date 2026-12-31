@@ -49,6 +49,7 @@ namespace zonetool::iw5
 					shared::source_brush out{};
 					out.bounds = to_bounds(clipmap->info.brushBounds[b]);
 					out.contents = clipmap->info.brushContents ? clipmap->info.brushContents[b] : 0;
+					out.glass_piece_index = brush.glassPieceIndex;
 					std::memcpy(out.axial_material, brush.axialMaterialNum, sizeof(out.axial_material));
 
 					for (auto i = 0; i < brush.numsides; i++)

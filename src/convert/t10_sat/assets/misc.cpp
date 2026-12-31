@@ -77,16 +77,6 @@ namespace zonetool::t10::converter::sat::misc
 			}
 		}
 
-		void convert_bundle_data(const ScriptBundleData& source, target::ScriptBundleData& result, utils::memory::allocator& allocator)
-		{
-			copy_field(result, source);
-			result.values = convert_array<target::ScriptBundleValue>(source.values, source.count, allocator,
-				[&](const ScriptBundleValue& value, target::ScriptBundleValue& target_value)
-			{
-				convert_bundle_value(value, target_value, allocator);
-			});
-		}
-
 		target::ScriptBundleData* convert_bundle_object(const ScriptBundleData* source, utils::memory::allocator& allocator)
 		{
 			if (!source)
@@ -118,8 +108,8 @@ namespace zonetool::t10::converter::sat::misc
 							throw std::runtime_error("hwconfig value is not a string");
 						}
 
-						copy_field(target_value.unknown0, value.string->unknown0);
-						target_value.unknown8 = value.string->hasUnknown8 ? value.string->unknown8 : "";
+						target_value.unknown0 = value.string->dvar;
+						target_value.unknown8 = value.string->hasValue ? value.string->value : "";
 						target_value.unknown10 = value.string->hasUnknown10 ? value.string->unknown10 : "";
 						target_value.unknown18 = value.string->hasUnknown18 ? value.string->unknown18 : "";
 						target_value.unknown20 = 1;
@@ -128,8 +118,8 @@ namespace zonetool::t10::converter::sat::misc
 				result.strings = convert_array<target::HwConfigNodeString>(node.strings, node.stringCount, allocator,
 					[&](const HwConfigNodeString& string, target::HwConfigNodeString& target_string)
 				{
-					copy_field(target_string.unknown0, string.unknown0);
-					target_string.unknown8 = string.unknown8;
+					target_string.unknown0 = string.property | static_cast<std::uint64_t>(string.comparison) << 32;
+					target_string.unknown8 = string.value;
 				});
 				result.children = convert_nodes(node.children, node.childCount, allocator);
 			});
@@ -146,18 +136,10 @@ namespace zonetool::t10::converter::sat::misc
 			const std::string_view pack = asset->keyValuePairs[2].value;
 			return region_pack.ends_with(pack) ? std::string(region_pack.substr(0, region_pack.size() - pack.size())) : std::string{};
 		}
-	}
 
-	void dump(KeyValuePairs* asset)
-	{
-		utils::memory::allocator allocator;
-
-		std::vector<std::string> values;
-		if (asset->numVariables)
+		std::vector<std::string> get_pack_names(const std::string& zone_name, const std::string& region)
 		{
-			values.emplace_back(asset->keyValuePairs[0].value);
-
-			const auto region = get_region_prefix(asset);
+			std::vector<std::string> values{zone_name};
 			for (const auto* zone : map_packages)
 			{
 				for (const auto* kind : {"", "_ccs", "_tr"})
@@ -173,19 +155,51 @@ namespace zonetool::t10::converter::sat::misc
 					}
 				}
 			}
+
+			return values;
 		}
 
-		target::KeyValuePairs result{};
-		result.name.value = asset->name.value;
-		result.numVariables = static_cast<int>(values.size());
-		result.keyValuePairs = convert_array<target::KeyValuePair>(values.data(), values.size(), allocator,
-			[&](const std::string& value, target::KeyValuePair& pair)
+		void dump_pack_names(const std::uint64_t name, const std::vector<std::string>& values)
 		{
-			pair.keyHash = 11434949266379395691ull;
-			pair.value = allocator.duplicate_string(value);
-		});
+			utils::memory::allocator allocator;
+			target::KeyValuePairs result{};
+			result.name.value = name;
+			result.numVariables = static_cast<int>(values.size());
+			result.keyValuePairs = convert_array<target::KeyValuePair>(values.data(), values.size(), allocator,
+				[&](const std::string& value, target::KeyValuePair& pair)
+			{
+				pair.keyHash = 11434949266379395691ull;
+				pair.value = allocator.duplicate_string(value);
+			});
 
-		dump_target<target::key_value_pairs>(target::ASSET_TYPE_KEY_VALUE_PAIRS, &result);
+			dump_target<target::key_value_pairs>(target::ASSET_TYPE_KEY_VALUE_PAIRS, &result);
+		}
+	}
+
+	void convert_bundle_data(const ScriptBundleData& source, target::ScriptBundleData& result, utils::memory::allocator& allocator)
+	{
+		copy_field(result, source);
+		result.values = convert_array<target::ScriptBundleValue>(source.values, source.count, allocator,
+			[&](const ScriptBundleValue& value, target::ScriptBundleValue& target_value)
+		{
+			convert_bundle_value(value, target_value, allocator);
+		});
+	}
+
+	void dump(KeyValuePairs* asset)
+	{
+		std::vector<std::string> values;
+		if (asset->numVariables)
+		{
+			values = get_pack_names(asset->keyValuePairs[0].value, get_region_prefix(asset));
+		}
+
+		dump_pack_names(asset->name.value, values);
+	}
+
+	void dump_zone_packs(const std::string& zone_name, const std::string& region)
+	{
+		dump_pack_names(target::xhash_named(zone_name).value, region.empty() ? std::vector<std::string>{} : get_pack_names(zone_name, region));
 	}
 
 	void dump(RawFile* asset)
@@ -256,12 +270,13 @@ namespace zonetool::t10::converter::sat::misc
 
 		target::HwConfig result{};
 		result.name.value = asset->name.value;
-		if (asset->name.value != 0x2D69E51F38F7B93A) // shared by all maps
+		const auto map_config = target::xhash_named("hw_" + map_name());
+		if (asset->kind == HW_CONFIG_KIND_MAP && !db_find_asset(ASSET_TYPE_HWCONFIG, xhash_name(xhash_named("hw_" + map_name()))))
 		{
-			result.name = target::xhash_named("hw_" + map_name());
+			result.name = map_config;
 		}
 
-		result.unknown18 = asset->unknown18;
+		result.unknown18 = asset->kind | static_cast<std::uint64_t>(asset->gameModes) << 32;
 		result.nodeCount = asset->nodeCount;
 		result.nodes = convert_nodes(asset->nodes, asset->nodeCount, allocator);
 

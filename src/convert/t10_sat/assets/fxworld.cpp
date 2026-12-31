@@ -17,7 +17,7 @@ namespace zonetool::t10::converter::sat::fxworld
 			copy_field(result.shatterEffect, source.shatterEffect);
 			copy_field(result.shatterSmallEffect, source.shatterSmallEffect);
 			copy_field(result.crackDecalEffect, source.crackDecalEffect);
-			copy_field(result.unknown60, source.unknown60);
+			std::memcpy(result.unknown60, &source.halfThickness, sizeof(result.unknown60));
 		}
 
 		void convert_init_piece(const FxGlassInitPieceState& source, target::FxGlassInitPieceState& result)
@@ -43,7 +43,7 @@ namespace zonetool::t10::converter::sat::fxworld
 
 			target::FxGlassSystem result{};
 			result.initPieceStates = convert_array<target::FxGlassInitPieceState>(source.initPieceStates, source.initPieceCount, allocator, convert_init_piece);
-			result.unknown8 = source.unknown8;
+			result.unknown8 = same_layout<std::uint64_t>(source.initPieceGridCells);
 			result.unknown10 = source.unknown10;
 			result.unknown18 = source.unknown18;
 			result.unknown20 = source.unknown20;
@@ -87,7 +87,7 @@ namespace zonetool::t10::converter::sat::fxworld
 		result.glassGlob.defCount = asset->glassGlob.defCount;
 		result.glassGlob.glassTransientLookup = same_layout<target::FxGlassTransientLookup>(asset->glassGlob.glassTransientLookup);
 		result.glassGlob.glassTransientLookupCount = asset->glassGlob.glassTransientLookupCount;
-		copy_field(result.glassGlob.unknown24, asset->glassGlob.unknown20);
+		std::memcpy(result.glassGlob.unknown24, &asset->glassGlob.useGlassNG, sizeof(result.glassGlob.unknown24));
 		result.glassSys = convert_system(asset->glassSys, asset->name.value, allocator);
 		result.glassGlob.pieceCount = asset->glassSys.initPieceCount;
 		result.glassGlob.pieceArea = get_piece_area(asset->glassSys);
@@ -105,7 +105,7 @@ namespace zonetool::t10::converter::sat::fxworld
 			result.glassGlob.pieceArea += get_piece_area(zone->glassSys);
 		}
 
-		copy_field(result.unknown3FE0, asset->unknown3FD0);
+		std::memcpy(result.unknown3FE0, &asset->unknown3FD0, sizeof(result.unknown3FE0));
 		dump_target<target::fx_world>(target::ASSET_TYPE_FXWORLD, &result);
 	}
 
