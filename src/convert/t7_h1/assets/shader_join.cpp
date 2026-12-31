@@ -212,7 +212,7 @@ namespace zonetool::t7::converter::h1::shader_join
 
 			const auto count = static_cast<std::int32_t>(temp_count);
 			swap_outputs(D3D10_SB_OPERAND_TYPE_OUTPUT, D3D10_SB_OPERAND_TYPE_TEMP, count);
-			code = remove_dead_code(code, {{temp_count, 15}, {temp_count + 1, 15}, {temp_count + 2, 15}, {temp_count + 3, 15}});
+			code = remove_dead_code(code, {{temp_count, 15}, {temp_count + 1, 15}, {temp_count + 2, 15}, {temp_count + 3, 15}, {temp_count + 4, 15}});
 			swap_outputs(D3D10_SB_OPERAND_TYPE_TEMP, D3D10_SB_OPERAND_TYPE_OUTPUT, -count);
 
 			std::set<std::pair<std::uint32_t, std::uint32_t>> used;
