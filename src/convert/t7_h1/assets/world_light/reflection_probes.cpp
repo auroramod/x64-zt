@@ -824,13 +824,13 @@ namespace zonetool::t7::converter::h1::world_light
 			}
 
 			const contrast_meter contrasts(build.source.gfx_world, lookup);
-			const gfxworld::play_area area(build.source.navmesh);
+			const gfxworld::play_area floor(build.source.navmesh);
 			std::vector<std::pair<float, fade*>> order; // by the length on the screen and the contrast, squared steps 1, 2 / 4, 3 / 9
 			for (auto& value : fades | std::views::values)
 			{
 				const auto center = value.center * (1.0f / value.area);
 				constexpr auto eye_height = 60.0f, least_distance = 64.0f;
-				const auto distance = std::max(area.nearest({center.x, center.y, center.z - eye_height}), least_distance);
+				const auto distance = std::max(floor.nearest({center.x, center.y, center.z - eye_height}), least_distance);
 				const auto rank = value.edge * contrasts.measure(value.first, value.second) / distance;
 				order.emplace_back(rank / 2.0f, &value);
 				order.emplace_back(rank / 6.0f, &value);
