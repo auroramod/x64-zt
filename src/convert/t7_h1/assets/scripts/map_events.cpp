@@ -47,6 +47,7 @@ namespace zonetool::t7::converter::h1::scripts::map_events
 			"level.rotator_y_offset", "level.satellite_spawn_from_angle_max", "level.satellite_spawn_from_angle_min", "level.uav_z_offset",
 			"level.cuav_map_x_percentage", "level.cuav_map_y_percentage", "level.heli_visual_range_override", "level.uav_rotation_radius", "level.uav_rotation_random_offset",
 			"level._id_BB421B36", // no BO3 script reads it
+			"level.mannequins", // maps/nuketown_x.cpp finds them itself
 		};
 
 		struct spawned_object
