@@ -266,7 +266,7 @@ namespace zonetool::t10::converter::sat::scriptable
 			}
 			else
 			{
-				result.unknown4 = source.unknown4;
+				result.unknown4 = reinterpret_cast<std::uint64_t*>(source.unknown4);
 			}
 		}
 
