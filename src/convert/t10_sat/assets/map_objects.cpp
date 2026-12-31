@@ -173,7 +173,7 @@ namespace zonetool::t10::converter::sat::map_objects
 		result.unknown28 = same_layout<target::MapEntsUnknown438>(asset->unknown20);
 		result.unknown30 = same_layout<target::MapEntsUnknown488>(asset->unknown28);
 		result.dynEnts = same_layout<target::MapEntsDynEnts>(asset->dynEnts);
-		copy_field(result.physics, asset->physics);
+		copy_field(result.physics, asset->triggers);
 		copy_field(result.unknown88, asset->unknown80);
 		dump_target<target::map_game_objects>(target::ASSET_TYPE_MAP_GAME_OBJECTS, &result);
 	}

@@ -5,6 +5,7 @@
 #include <h1/assets/material.hpp>
 
 #include "techset.hpp"
+#include "techset/source_maps.hpp"
 
 #include <utils/string.hpp>
 
@@ -281,6 +282,10 @@ namespace zonetool::iw6
 				}
 
 				new_asset->stateBitsTable = allocator.allocate_array<zonetool::h1::GfxStateBits>(asset->stateBitsCount);
+				for (auto i = 0; i < asset->stateBitsCount; i++)
+				{
+					new_asset->stateBitsTable[i] = techset::convert_statebits(asset->stateBitsTable[i], asset->name);
+				}
 
 				std::memset(new_asset->constantBufferIndex, 0xFF, zonetool::h1::MaterialTechniqueType::TECHNIQUE_COUNT);
 				for (auto i = 0; i < MaterialTechniqueType::TECHNIQUE_COUNT; i++)

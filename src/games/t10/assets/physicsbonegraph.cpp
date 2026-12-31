@@ -6,13 +6,14 @@ namespace zonetool::t10
 	template <typename Walk>
 	void physics_bone_graph::walk(Walk walk, PhysicsBoneGraph& asset)
 	{
-		walk.array(asset.unknown8, asset.unknown8Count, 3);
-		walk.array(asset.unknown10, asset.unknown10Count, 1);
-		if (const auto entries = walk.array(asset.unknown20, asset.unknown20Count, 7))
+		walk.array(asset.unknown8, asset.unknown20, 7);
+		walk.array(asset.unknown10, asset.unknown22, 1);
+		if (const auto values18 = walk.array(asset.unknown18, asset.unknown26, 7))
 		{
-			for (auto i = 0u; i < asset.unknown20Count; i++)
+			for (auto i18 = 0u; i18 < asset.unknown26; i18++)
 			{
-				walk.array(entries[i].unknown0, entries[i].unknown0Count, 3);
+				auto& value18 = asset.unknown18[i18];
+				walk.array(value18.unknown0, value18.unknown10, 7);
 			}
 		}
 	}

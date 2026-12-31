@@ -24,4 +24,5 @@ function core:project()
 		}
 
 		core.includes()
+		dependencies.includes(flac)
 end

@@ -15,8 +15,10 @@ namespace zonetool::iw6
 				std::string hdr_override;
 			};
 
+			std::string read_rawfile(const RawFile* asset);
 			std::unordered_map<std::string, std::string> read_vision(const std::string& name);
 			std::array<float, 4> get_sky_intensity();
+			zonetool::h1::RawFile* convert_fog(RawFile* asset, const std::string& vision, utils::memory::allocator& allocator);
 			zonetool::h1::RawFile* convert(RawFile* asset, utils::memory::allocator& allocator);
 			void dump(RawFile* asset);
 		}

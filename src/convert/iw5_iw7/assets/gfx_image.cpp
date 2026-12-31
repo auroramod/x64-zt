@@ -4,8 +4,8 @@
 #include "gfx_image.hpp"
 
 #include <iw7/assets/gfximage.hpp>
-#include <formats/iwi/iwi.hpp>
-#include <formats/iwi/iwi_wavelet.hpp>
+#include <formats/images/iwi.hpp>
+#include <formats/images/iwi_wavelet.hpp>
 
 namespace zonetool::iw5::converter::iw7
 {

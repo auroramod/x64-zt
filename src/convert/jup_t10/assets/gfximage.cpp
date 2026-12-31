@@ -3,8 +3,9 @@
 #include "../include.hpp"
 #include "gfximage.hpp"
 
-#include <formats/image_compress.hpp>
-#include <formats/xpak.hpp>
+#include <formats/images/image_compress.hpp>
+#include <formats/archives/xpak.hpp>
+#include <io/game_files.hpp>
 #include <jup/xpak.hpp>
 #include <utils/io.hpp>
 
@@ -69,14 +70,39 @@ namespace zonetool::jup::converter::t10::gfximage
 
 	namespace
 	{
+		std::mutex dumped_images_mutex;
 		std::unordered_set<std::uint64_t> dumped_images;
+		std::mutex written_xpak_mutex;
+		std::unordered_set<std::uint64_t> written_xpak_keys;
 
 		bool write_stream_part(const std::uint64_t key, const stream_reader& read)
 		{
-			const auto path = filesystem::get_dump_path() + zonetool::xpak::get_entry_name(key);
-			if (std::filesystem::exists(path))
 			{
+				std::lock_guard lock(written_xpak_mutex);
+				if (written_xpak_keys.contains(key))
+				{
+					return true;
+				}
+			}
+
+			const auto rel = zonetool::xpak::get_entry_name(key);
+			const auto path = filesystem::get_dump_path() + rel;
+			if (utils::io::file_exists(path))
+			{
+				std::lock_guard lock(written_xpak_mutex);
+				written_xpak_keys.emplace(key);
 				return true;
+			}
+
+			if (const auto& passthrough = game_files::get_passthrough_xpak_folder(); !passthrough.empty())
+			{
+				const auto src = passthrough / rel;
+				if (utils::io::file_exists(src.string()) && utils::io::hardlink_or_copy(src, path))
+				{
+					std::lock_guard lock(written_xpak_mutex);
+					written_xpak_keys.emplace(key);
+					return true;
+				}
 			}
 
 			const auto data = read(key);
@@ -85,11 +111,13 @@ namespace zonetool::jup::converter::t10::gfximage
 				return false;
 			}
 
-			if (!utils::io::write_file(path, *data))
+			if (!utils::io::write_file_bytes(path, data->data(), data->size()))
 			{
 				ZONETOOL_WARNING("Cannot write \"%s\"", path.data());
 			}
 
+			std::lock_guard lock(written_xpak_mutex);
+			written_xpak_keys.emplace(key);
 			return true;
 		}
 
@@ -98,25 +126,70 @@ namespace zonetool::jup::converter::t10::gfximage
 			switch (format)
 			{
 			case GFX_PF_R8G8B8A8: return DXGI_FORMAT_R8G8B8A8_UNORM;
+			case GFX_PF_R8G8B8A8_SRGB: return DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 			case GFX_PF_BC1: return DXGI_FORMAT_BC1_UNORM;
 			case GFX_PF_BC1_SRGB: return DXGI_FORMAT_BC1_UNORM_SRGB;
 			case GFX_PF_BC3: return DXGI_FORMAT_BC3_UNORM;
 			case GFX_PF_BC3_SRGB: return DXGI_FORMAT_BC3_UNORM_SRGB;
+			case GFX_PF_BC4: return DXGI_FORMAT_BC4_UNORM;
+			case GFX_PF_BC5: return DXGI_FORMAT_BC5_UNORM;
 			case GFX_PF_BC7: return DXGI_FORMAT_BC7_UNORM;
 			case GFX_PF_BC7_SRGB: return DXGI_FORMAT_BC7_UNORM_SRGB;
 			default: return DXGI_FORMAT_UNKNOWN;
 			}
 		}
 
-		std::optional<DirectX::ScratchImage> decode_mask(const GfxImage* asset, const std::size_t max_size)
+		std::optional<DirectX::ScratchImage> decode_mask_level(std::string& data, const std::size_t width, const std::size_t height, const DXGI_FORMAT format)
 		{
-			const auto format = get_mask_format(asset->format);
-			if (format == DXGI_FORMAT_UNKNOWN || !(asset->flags & IMG_FLAG_STREAMED) || !asset->streams)
+			DirectX::Image image{};
+			image.width = width;
+			image.height = height;
+			image.format = format;
+			if (FAILED(DirectX::ComputePitch(format, width, height, image.rowPitch, image.slicePitch)) || data.size() < image.slicePitch)
 			{
 				return {};
 			}
 
-			for (auto i = asset->streamedPartCount & 0xF; i > 0; i--)
+			image.pixels = reinterpret_cast<std::uint8_t*>(data.data());
+			const auto is_srgb = DirectX::IsSRGB(format);
+			DirectX::ScratchImage result;
+			if (FAILED(DirectX::IsCompressed(format)
+				? DirectX::Decompress(image, is_srgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM, result)
+				: result.InitializeFromImage(image)))
+			{
+				return {};
+			}
+
+			if (!is_srgb)
+			{
+				return result;
+			}
+
+			DirectX::ScratchImage linear;
+			if (FAILED(DirectX::Convert(*result.GetImages(), DXGI_FORMAT_R8G8B8A8_UNORM, DirectX::TEX_FILTER_FORCE_NON_WIC,
+				DirectX::TEX_THRESHOLD_DEFAULT, linear)))
+			{
+				return {};
+			}
+
+			return linear;
+		}
+
+		std::optional<DirectX::ScratchImage> decode_mask(const GfxImage* asset, const std::size_t max_size)
+		{
+			const auto format = get_mask_format(asset->format);
+			if (format == DXGI_FORMAT_UNKNOWN)
+			{
+				return {};
+			}
+
+			if (!(asset->flags & IMG_FLAG_STREAMED))
+			{
+				auto data = asset->pixels.residentData ? std::string(asset->pixels.residentData, asset->totalSize) : std::string{};
+				return decode_mask_level(data, asset->width, asset->height, format);
+			}
+
+			for (auto i = asset->streams ? asset->streamedPartCount & 0xF : 0; i > 0; i--)
 			{
 				const auto& stream = asset->streams[i - 1];
 				if (stream.width > max_size || stream.height > max_size)
@@ -124,40 +197,13 @@ namespace zonetool::jup::converter::t10::gfximage
 					continue;
 				}
 
-				auto data = zonetool::jup::xpak::read(stream.key);
-				DirectX::Image image{};
-				image.width = stream.width;
-				image.height = stream.height;
-				image.format = format;
-				if (!data || FAILED(DirectX::ComputePitch(format, image.width, image.height, image.rowPitch, image.slicePitch))
-					|| data->size() < image.slicePitch)
+				if (auto data = zonetool::jup::xpak::read(stream.key))
 				{
-					continue;
+					if (auto level = decode_mask_level(*data, stream.width, stream.height, format))
+					{
+						return level;
+					}
 				}
-
-				image.pixels = reinterpret_cast<std::uint8_t*>(data->data());
-				const auto is_srgb = DirectX::IsSRGB(format);
-				DirectX::ScratchImage result;
-				if (FAILED(DirectX::IsCompressed(format)
-					? DirectX::Decompress(image, is_srgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM, result)
-					: result.InitializeFromImage(image)))
-				{
-					return {};
-				}
-
-				if (!is_srgb)
-				{
-					return result;
-				}
-
-				DirectX::ScratchImage linear;
-				if (FAILED(DirectX::Convert(*result.GetImages(), DXGI_FORMAT_R8G8B8A8_UNORM, DirectX::TEX_FILTER_FORCE_NON_WIC,
-					DirectX::TEX_THRESHOLD_DEFAULT, linear)))
-				{
-					return {};
-				}
-
-				return linear;
 			}
 
 			return {};
@@ -185,7 +231,10 @@ namespace zonetool::jup::converter::t10::gfximage
 			image.streams = nullptr;
 			image.pixels.residentData = pixels.data();
 			target::gfx_image::dump(&image);
-			dumped_images.emplace(image.name.value);
+			{
+				std::lock_guard lock(dumped_images_mutex);
+				dumped_images.emplace(image.name.value);
+			}
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_IMAGE), target::get_asset_name(target::ASSET_TYPE_IMAGE, &image));
 		}
 	}
@@ -205,21 +254,23 @@ namespace zonetool::jup::converter::t10::gfximage
 
 		const auto& rgba = *source->GetImages();
 		DirectX::ScratchImage mask;
-		if (FAILED(mask.Initialize2D(DXGI_FORMAT_R8_UNORM, rgba.width, rgba.height, 1, 1)))
+		const auto width = std::max<std::size_t>(4, rgba.width);
+		const auto height = std::max<std::size_t>(4, rgba.height);
+		if (FAILED(mask.Initialize2D(DXGI_FORMAT_R8_UNORM, width, height, 1, 1)))
 		{
 			return false;
 		}
 
 		const auto& red = *mask.GetImages();
-		for (std::size_t y = 0; y < rgba.height; y++)
+		for (std::size_t y = 0; y < height; y++)
 		{
-			for (std::size_t x = 0; x < rgba.width; x++)
+			for (std::size_t x = 0; x < width; x++)
 			{
-				red.pixels[y * red.rowPitch + x] = rgba.pixels[y * rgba.rowPitch + x * 4 + channel];
+				red.pixels[y * red.rowPitch + x] = rgba.pixels[(y % rgba.height) * rgba.rowPitch + (x % rgba.width) * 4 + channel];
 			}
 		}
 
-		const auto level_count = std::max(1, std::bit_width(std::min(rgba.width, rgba.height)) - 2);
+		const auto level_count = std::max(1, std::bit_width(std::min(width, height)) - 2);
 		DirectX::ScratchImage levels;
 		if (level_count > 1 && FAILED(DirectX::GenerateMipMaps(red, DirectX::TEX_FILTER_BOX | DirectX::TEX_FILTER_FORCE_NON_WIC, level_count, levels)))
 		{
@@ -306,17 +357,28 @@ namespace zonetool::jup::converter::t10::gfximage
 		}
 
 		target::gfx_image::dump(&converted);
-		dumped_images.emplace(asset->name.value & 0x7FFFFFFFFFFFFFFFull);
+		{
+			std::lock_guard lock(dumped_images_mutex);
+			dumped_images.emplace(asset->name.value & 0x7FFFFFFFFFFFFFFFull);
+		}
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_IMAGE), target::get_asset_name(target::ASSET_TYPE_IMAGE, &converted));
 	}
 
 	bool is_dumped(const std::uint64_t name)
 	{
+		std::lock_guard lock(dumped_images_mutex);
 		return dumped_images.contains(name & 0x7FFFFFFFFFFFFFFFull);
 	}
 
 	void reset()
 	{
-		dumped_images.clear();
+		{
+			std::lock_guard lock(dumped_images_mutex);
+			dumped_images.clear();
+		}
+		{
+			std::lock_guard lock(written_xpak_mutex);
+			written_xpak_keys.clear();
+		}
 	}
 }

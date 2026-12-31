@@ -308,10 +308,19 @@ namespace zonetool::iw7::converter::iw8::map_sound
 			return;
 		}
 
+		std::unordered_set<unsigned int> used_channels;
+		for (auto i = 0u; i < asset->aliasCount; i++)
+		{
+			for (auto j = 0; j < asset->alias[i].count; j++)
+			{
+				used_channels.insert(asset->alias[i].head[j].flags.channel);
+			}
+		}
+
 		std::vector<unsigned int> channels(std::size(ENTCHANNELS));
 		for (auto i = 0u; i < channels.size(); i++)
 		{
-			channels[i] = sound::convert_channel(i);
+			channels[i] = sound::convert_channel(i, used_channels.contains(i));
 		}
 
 		std::vector<int> volmods(std::size(VOLMODS));

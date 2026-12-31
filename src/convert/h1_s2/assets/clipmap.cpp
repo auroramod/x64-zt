@@ -4,6 +4,7 @@
 #include "clipmap.hpp"
 #include "comworld.hpp"
 #include "mapents.hpp"
+#include "navmesh.hpp"
 #include "physpreset.hpp"
 #include "sound.hpp"
 
@@ -15,6 +16,10 @@ namespace zonetool::h1::converter::s2::clipmap
 
 		constexpr zonetool::s2::Bounds care_package_brush{{0.5f, -0.5f, 15.0f}, {29.5f, 15.5f, 14.0f}};
 		constexpr std::uint64_t care_package_contents = 0x8031640;
+
+		constexpr std::uint64_t contents_sky = 0x800;
+		constexpr auto highest_script_trace = 24000.0f; // S2 killstreak scripts start their ground traces up to this height
+		constexpr auto stock_sky_height = 111360.0f; // mp_shipment_s2
 
 		std::string transient_zone_name(const std::string& clip_name)
 		{
@@ -462,6 +467,93 @@ namespace zonetool::h1::converter::s2::clipmap
 			new_asset->numSubModels++;
 		}
 
+		float bottom_of(const zonetool::s2::Bounds& bounds)
+		{
+			return bounds.midPoint[2] - bounds.halfSize[2];
+		}
+
+		float top_of(const zonetool::s2::Bounds& bounds)
+		{
+			return bounds.midPoint[2] + bounds.halfSize[2];
+		}
+
+		void set_top(zonetool::s2::Bounds& bounds, const float top)
+		{
+			const auto bottom = bottom_of(bounds);
+			bounds.midPoint[2] = (top + bottom) * 0.5f;
+			bounds.halfSize[2] = (top - bottom) * 0.5f;
+		}
+
+		void raise_sky(zonetool::s2::clipMap_t* new_asset, utils::memory::allocator& allocator)
+		{
+			auto& brushes = new_asset->info.trZones[0]->bCollisionData;
+			std::optional<unsigned int> ceiling;
+			for (auto i = 0u; i < brushes.numBrushes; i++)
+			{
+				if ((brushes.brushContents[i] & contents_sky) && (!ceiling || top_of(brushes.brushBounds[i]) > top_of(brushes.brushBounds[*ceiling])))
+				{
+					ceiling = i;
+				}
+			}
+
+			if (!ceiling)
+			{
+				return;
+			}
+
+			const auto old_bottom = bottom_of(brushes.brushBounds[*ceiling]);
+			const auto old_top = top_of(brushes.brushBounds[*ceiling]);
+			if (old_bottom >= highest_script_trace)
+			{
+				return;
+			}
+
+			const auto is_ceiling_plane = [&](const zonetool::s2::cNode_t& node)
+			{
+				return node.plane && node.plane->normal[2] == 1.0f && node.plane->dist == old_bottom;
+			};
+
+			const std::span nodes(new_asset->nodes, new_asset->numNodes);
+			if (brushes.brushes[*ceiling].numsides || std::ranges::none_of(nodes, is_ceiling_plane))
+			{
+				ZONETOOL_WARNING("clipMap \"%s\": sky at %g is not a plain ceiling, killstreaks that trace from above hit it", new_asset->name, old_bottom);
+				return;
+			}
+
+			const auto new_top = stock_sky_height + old_top - old_bottom;
+			for (auto& node : nodes | std::views::filter(is_ceiling_plane))
+			{
+				const auto plane = allocator.allocate<zonetool::s2::cplane_s>();
+				*plane = *node.plane;
+				plane->dist = stock_sky_height;
+				node.plane = plane;
+			}
+
+			brushes.brushBounds = copy_array(brushes.brushBounds, brushes.numBrushes, allocator);
+			for (auto i = 0u; i < brushes.numBrushes; i++)
+			{
+				if (i != *ceiling && (brushes.brushContents[i] & contents_sky) && top_of(brushes.brushBounds[i]) == old_bottom)
+				{
+					set_top(brushes.brushBounds[i], stock_sky_height);
+				}
+			}
+
+			brushes.brushBounds[*ceiling].midPoint[2] += stock_sky_height - old_bottom;
+
+			const auto raise_leaf = [&](zonetool::s2::cLeaf_t& leaf)
+			{
+				if ((leaf.brushContents & contents_sky) && top_of(leaf.bounds) >= old_bottom)
+				{
+					set_top(leaf.bounds, new_top);
+				}
+			};
+
+			std::ranges::for_each(std::span(new_asset->leafs, new_asset->numLeafs), raise_leaf);
+			raise_leaf(new_asset->cmodels[0].leaf);
+			set_top(new_asset->cmodels[0].bounds, std::max(new_top, top_of(new_asset->cmodels[0].bounds)));
+			ZONETOOL_INFO("clipMap \"%s\": raised the sky from %g to %g", new_asset->name, old_bottom, stock_sky_height);
+		}
+
 		zonetool::s2::clipMap_t* convert(const clipMap_t* asset, utils::memory::allocator& allocator)
 		{
 			const auto new_asset = allocator.allocate<zonetool::s2::clipMap_t>();
@@ -490,6 +582,11 @@ namespace zonetool::h1::converter::s2::clipmap
 
 			convert_nodes(asset, new_asset, allocator);
 			convert_leafs(asset, new_asset, allocator);
+			if (std::string_view(asset->name).starts_with("maps/mp/"))
+			{
+				raise_sky(new_asset, allocator);
+			}
+
 			if (care_package)
 			{
 				add_care_package_model(new_asset, care_package_node, allocator);
@@ -563,6 +660,7 @@ namespace zonetool::h1::converter::s2::clipmap
 		add_csv_row("col_map_trzone", zone->name);
 		zonetool::s2::clip_map::dump(new_asset);
 		add_csv_row("col_map_mp", new_asset->name);
+		navmesh::dump(pending_clip_map);
 		pending_clip_map = nullptr;
 	}
 }

@@ -154,7 +154,7 @@ $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere
 - After you add or remove a source file, run `generate.bat` again with the same `--games` set.
 - premake writes `build/generated/enabled_games.hpp` with `ZONETOOL_GAMES(x)` and `ZONETOOL_CONVERTERS(x)`. It shows the current `--games` set. Do not edit it.
 - `--no-convert` skips the converter projects if you are not doing any conversions. A converter project `convert-<a>-<b>` builds only when both games are selected. `s1_h2` and `s1_s2` also need `h1`. Each game is a separate static library, so a change in one game does not rebuild the other.
-- `--copy-to=<folder>` copies `zonetool.exe` to that folder after each build.
+- `--copy-to=<folder>` copies `zonetool.exe` and `umbra-tomegen.exe` to that folder after each build.
 - The CI builds Release with warnings as errors. A warning that Debug accepts can fail the pull request. Build Release before you push.
 - If a build fails with `C1083 ... Permission denied`, `LNK1104 cannot open zonetool.exe` or `MSB6003 ... file in use`, a different process holds the file. Do not stop that process. Link into a scratch folder instead:
 
@@ -195,7 +195,13 @@ Without a command, `zonetool.exe` opens an interactive console that waits for in
 - `zonetool.json` is next to `zonetool.exe`. Example: `{"game": "h1", "paths": {"h1": "path/to/mwr"}}`.
 - `dumpasset` finds only assets that the zone holds, not referenced ones (`type,,name` rows in the CSV). Type names are the CSV type names. IW7 also searches the converter required zones, so `dumpasset weapon <name> <view zone> --target iw8` converts the weapon with its view model loaded.
 - With `--target`, a converter loads its `required_zones` (h1_s2: `common_core_mp`, `common_mp` and others) and can also dump common-zone assets that a converted asset uses (h1_s2 `dump_used`: images, xanims, sounds with their loaded sounds). The S2 `buildzone` skips the ones S2 already ships through the `ignore` rows.
+- IW3, IW4 and IW5 to H1: run `dumpmap <map> --target h1 -target_path <H1 folder>` with `-path` at the folder of the source game. The map goes through the IW6 format in a temporary folder (about 1 GB), so an IW6 install is not necessary. The command deletes the folder at the end. If you stop the command, delete `%TEMP%/zonetool_<map>_<process id>`. `src/cli/map_route.cpp` runs the steps. The dump holds the destructible script and the glass effects of the source game. An image, a material or a model gets the suffix `_iw3`, `_iw4` or `_iw5` when an H1 common zone has the same name. A COD4 map has the name of an H1 map, so give the zone a new name before you ship it. `dumpzone <map> --target h1` still uses the direct `iw3_h1`, `iw4_h1` and `iw5_h1` converters.
+- IW6 and H1 to IW7: the map keeps its own Umbra tome. A world without a tome, for example a converted IW3, IW4 or IW5 map, gets a new one from `umbra-tomegen.exe`, which must be next to `zonetool.exe`. This takes some minutes. Without the generator, the game draws the whole map from every position. IW7 has no wave simulation, so the animated water of a converted IW3 or IW4 map becomes a still image.
+- IW6 to IW7: the converter translates the map script `maps/mp/<map>.gsc` (movers, doors, triggers, exploders) and the shared scripts that the map needs: `common_scripts/_pipes` (shootable pipes), `common_scripts/_destructible` with `destructible_scripts/`, `maps/mp/_explosive_barrels` and the animated model lists. It leaves out each function that needs a script or a builtin without an IW7 counterpart, and the log names the function and the reason. The list of counterparts is in `src/convert/h1_iw7/script_translator.cpp`. Add a function to it only after you compare both bodies.
+- The `streaminginfo,<map>` row of an IW7 build CSV makes `buildzone` write the list of images that the game loads before the match starts. Without it, large images such as the sky appear late. A file `streaming_info/<map>` replaces the generated list.
 - H1 to S2 output can need S2x: a map zone cannot replace a rawfile that S2 `common_mp` already holds, so h1_s2 writes such files as `override/<name>` and S2x loads `override/<name>` first. This covers `vision/<map>.vision` when `common_mp` has the same name, and `override/animtrees/destructibles.atr` (the stock tree plus the H1 scriptable anims it lacks, since S2 looks scriptable anims up in the hardcoded `destructibles` tree). h1_s2 reads `<S2 folder>/zone/common_mp.ff` to find them. A hand-filtered `zone_source/<map>.csv` needs the `rawfile,override/...` rows.
+- `iw8_iw9`, `iw9_jup` and `jup_t10` write `load_<map>.csv` next to the map CSV. It lists the `MapInfo`, its texts and its images. Build it as `load_<map>` with `-use_usermaps`, then move the `.ff` to `usermaps/<map>/`. x64-zt-gui does this when it builds a map.
+- `-stream_path <folder>` (JUP): a second JUP install. `-dump_streamed_image` also reads its `.xpak` files, for texture parts that the first install does not have.
 - Flags for `dumpzone`: `-dds` writes DDS images. `-dump_streamed_image` reads `imagefile*.pak` (SAT: the `.xpak` index and its `.xsub` files) and writes streamed images. `-dump_streamed_sound` (H1) reads `soundfile*.pak`, writes the audio to `loaded_sound/streamed/` and writes the aliases as loaded sounds, so a built zone does not need the `.pak` data. `-castdump` writes a `.cast` file next to each xmodel and xanim; IW6, S1, H1, H2, IW7 and T9 share `src/core/assets/cast_dump.hpp`. SAT writes only xmodels, with `assets/xmodel_cast.cpp`. See `docs/S2_SUPPORT.md`.
 - Flag for `dumpzone` of H1: `-stream_images <file>` writes the loaded images that `<file>` names (one name on each line) as streamed images, with a full mip chain. Name only images that models use: the game streams by model and surface distance, and a 2D or effect image stays at its lowest level.
 - Flag for `dumpzone --target iw7` of IW8: `-lambert` converts materials to the stock lambert techsets. Without it, the converter uses the stock PBR techsets.
@@ -211,10 +217,13 @@ Without a command, `zonetool.exe` opens an interactive console that waits for in
 - Flag for `dumpzone --target h1` of T7: `-direct <modules>` converts only the named parts, joined with `+`: `materials`, `world`, `lights`, `atmosphere`, `collision`, `paths`, `entities`, `effects`, `scripts`, `sound`, `models`. Use it to test one part. The zone needs all of them.
 - Flag for `dumpzone --target iw7` of T7: `-h1_shaders` keeps the BO3 texture coordinates and vertex colors of the surfaces that the T7 to H1 converter draws. Use it with `-separate_static_models` when the IW7 zone is only a step to H1.
 - T10 to SAT: run `dumpzone <map> --target sat -dump_streamed_image -target_path <BO7 folder>` with `-path` at the BO6 folder. T10 reads streamed data from the `.xpak` files in the game folder, `cod24`, `usermaps` and `xpak_cache`. The game downloads the largest textures on demand, so the dump writes the largest size that is on disk. The first run writes the SAT techset catalog to `%LOCALAPPDATA%/zonetool/t10/sat_techsets.txt`. `docs/T10_SAT_LOCKIN.md` gives the steps for the `srv_`, `techsets_`, `eng_`, `ens_` and `ww_` zones.
+- JUP to T10: run `dumpzone <map> --target t10 -dump_streamed_image -target_path <BO6 folder>`. Use `-stream_path` for a second JUP install. The dump writes one CSV for each zone: `<map>`, `srv_<map>`, `techsets_<map>` and `load_<map>`. `load_<map>` holds the `MapInfo`, its texts and its images. The client loads it in the frontend for the map list and the loading screen. The package also needs the empty companion zones `ww_`, `ens_`, `eng_` and `techsets_` of `<map>` and `load_<map>`, where the dump writes no CSV.
 - Flags for `dumpzone --target iw8` of IW7: `-max_image_size <n>` limits the longest side of a converted image to `n` pixels. `-no_gpu` compresses BC6H and BC7 images on the CPU. Without it, the converter uses a D3D11 GPU and falls back to the CPU. The GPU path is about 12 times faster.
-- Flags for `buildzone`: `-more_memory` doubles the zone memory limit. `-keep_mp_traverse_nodes` keeps invalid mp traverse nodes in aipaths (H2). `-uncompressed` writes a stored IW8 zone (`\x01IWC` body), which `mw120rproxy` needs. `-copy_to <folder>` copies the built `.ff` and `.pak` to that folder, for example a mod package folder.
+- `dumpzone --target iw9` of IW8 puts the IW8 material shaders into stock IW9 lighting shaders. This needs `dxcompiler.dll` and `dxil.dll`: next to `zonetool.exe`, in the Windows SDK or in the IW9 folder. `-stock_techsets` uses only stock IW9 techsets.
+- Flag for `dumpzone` of JUP, T10 and SAT: `-dump_shaders` reads the program of each technique, also from the `.xpak` files, and writes it to `techsets/<stage>/<name>.cso`.
+- Flags for `buildzone`: `-more_memory` doubles the zone memory limit. `-keep_mp_traverse_nodes` keeps invalid mp traverse nodes in aipaths (H2). `-uncompressed` writes a stored IW8 zone (`\x01IWC` body), which `mw120rproxy` needs. `-copy_to <folder>` copies the built `.ff` and its `.pak` files to that folder, for example a mod package folder.
 - The `require` row in a build CSV loads another zone into the asset database. There is no `loadzone` command.
-- `buildzone` writes `<zone>.ff` and `<zone>.pak` to the `zone/` folder of the game folder. It replaces a zone of the same name. Build to a scratch folder, and ask before you write over a stock zone name in a game folder.
+- `buildzone` writes `<zone>.ff` and `<zone>.pak` to the `zone/` folder of the game folder. It replaces a zone of the same name. An IW6 zone with its own streamed sounds also has `<zone>_soundfile.pak`. IW6 plays ambient and music tracks only from streamed sounds, so ship this file with the zone. It needs an iw6q build with the `soundfiles` component. Build to a scratch folder, and ask before you write over a stock zone name in a game folder.
 - `-no_cache` writes every output again and ignores the build cache.
 - `-threads <n>` limits the worker threads of the zone readers, the image converters and the zlib compressor to `n`. The default is all cores. If the user needs the PC during a long dump, use a low `-threads` value.
 
@@ -234,8 +243,9 @@ The cache makes a second `dumpzone` or `buildzone` of the same zone faster. It d
 ```
 src/common/            utils: io, string, compression, crypto, flags
 src/core/xfile/        container: header, stream file table, signed blocks, zlib, LZ4, Oodle
-src/core/zone/         zone_reader, zone_buffer, asset database, script strings
-src/core/formats/      csv, iwi, imagefile, mapents, ddl, cast, havok tagfile, vcdiff, dxil
+src/core/zone/         zone_reader, zone_buffer, asset database, script strings, csv generator, script assets
+src/core/formats/      csv, ddl, havok tagfile, and one folder for each topic:
+                       archives, audio, cast, images, lighting, maps, scripts, shaders
 src/core/assets/       asset templates that more than one game uses
 src/core/io/           filesystem, game files (folder or CASC), assetmanager (binary dump format), output cache
 src/games/<game>/      game.cpp, structs.hpp, <game>.hpp, assets/, zone/, dump.cpp, build.cpp
@@ -528,7 +538,7 @@ Clients and packages:
 | Target | Package |
 |---|---|
 | H1 | `buildzone <map> -use_usermaps`, then `h1-mod.exe -noupdate -multiplayer +devmap <map>` |
-| IW7 | iw7-mod does not load maps from `usermaps/`. Copy the zone to the `zone/` folder of the IW7 folder |
+| IW7 | `buildzone <map> -use_usermaps`. iw7-mod builds older than 2026-10-03 do not load maps from `usermaps/`. For these, copy the zone to the `zone/` folder of the IW7 folder |
 | IW8 1.20 | The replay client (`mw120rproxy`) loads `mods/mw120r/maps/<id>/`: the five zones `<map>`, `techsets_<map>`, `eng_<map>`, `ww_<map>`, `srv_<map>` and `map.json`. Build the zones with `-uncompressed` |
 | S2 | S2x. Press PLAY first, then `map <name>`. Do not use `devmap` |
 | T7 | BOIII. `dumpzone <map> --target t7` writes `zone_source/<map>.csv` (the assets the map reaches, in writer order). Then `buildzone <map> -use_usermaps` from the dump folder writes `usermaps/<map>/zone/<map>.ff` and `.xpak`. Start a custom game and pick the map under CUSTOM MAPS |
@@ -753,7 +763,7 @@ Study a material:
 Shaders:
 
 - IW7 and IW8 1.20 shaders are DXBC (SM 5 / 5.1). Disassemble them with `fxc /dumpbin`. `dxc` cannot read them.
-- T9, S4 and IW9 shaders are DXIL (SM 6.x). Extract the raw container starting at the `DXBC` magic inside `.pixelshaderb` or `.vertexshaderb` and disassemble with the Windows SDK `dxc -dumpbin`. `src/core/formats/dxil.cpp` reads the constant buffer reflection.
+- T9, S4 and IW9 shaders are DXIL (SM 6.x). Extract the raw container starting at the `DXBC` magic inside `.pixelshaderb` or `.vertexshaderb` and disassemble with the Windows SDK `dxc -dumpbin`. `src/core/formats/shaders/dxil.cpp` reads the constant buffer reflection.
 - In DXIL disassembly, read four things first: the input/output signatures (`ISG1`/`OSG1`, e.g. `LMAP_COORDS` vs `SH_RED/GREEN/BLUE` vs `AMBIENT_COLOR`), the `Resource Bindings` table, the bit tests on material constant flags, and the LLVM `!noalias` metadata at the bottom (which often retains mangled HLSL helper names such as `LGV_GetTransformAndPackingParams`).
 - Disassemble both the vertex shader and the pixel shader when debugging vertex colors, UVs or lighting. A vertex shader can swizzle `COLOR` bytes (for example routing byte 3 to wind and byte 0 to layer-1 weight) before the pixel shader sees them.
 - When borrowing a stock donor material, check every flag bit that the target pixel shader tests (secondary UV, blend map, alpha-test) and strip donor-only bits that do not match the source data.
@@ -884,8 +894,9 @@ Run these after a change to a reader, writer or the container code:
 |---|---|---|
 | H1 | 6991 of 6991 | `mp_shipment`, `mp_crash` |
 | H2 | No full count. `patch_gulag`, `code_post_gfx`, `common` and `gulag` pass | `patch_gulag` |
-| IW3 | No full count yet (read only) | none |
-| IW5 | 69 of 228 (read only, see `docs/X86_GAMES_AS_X64_X64ZT_2.md`) | none |
+| IW3 | 92 of 93 (`common.ff` on disk is truncated, read only) | none |
+| IW4 | 173 of 250 (read only, converter stage. Asset types 17 and 42 have no reader) | none |
+| IW5 | 140 of 228 (read only, see `docs/X86_GAMES_AS_X64_X64ZT_2.md`) | none |
 | IW6 | 878 of 878 | `mp_battery3` |
 | IW7 | 696 of 697 (`mp_vlobby_room` on disk is a modified file) | `mp_frontend`, `mp_afghan` |
 | IW8 | 9471 of 9494 (`code_post_gfx` and old frontend zones fail, see `docs/IW8_SUPPORT.md`) | `mp_rust`, `srv_mp_rust`, `techsets_mp_rust` |

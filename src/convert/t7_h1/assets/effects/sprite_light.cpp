@@ -9,8 +9,8 @@
 #include <t7_iw7/assets/probe_lighting.hpp>
 #include <t7_iw7/assets/world_lightmap.hpp>
 
-#include <formats/lightgrid/probes.hpp>
-#include <formats/lightgrid/sh.hpp>
+#include <formats/lighting/lightgrid/probes.hpp>
+#include <formats/lighting/lightgrid/sh.hpp>
 
 namespace zonetool::t7::converter::h1::effects
 {

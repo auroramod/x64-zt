@@ -38,5 +38,17 @@ namespace zonetool::iw3::converter::iw4
 
 			return new_asset;
 		}
+
+		void set_sun_color(zonetool::iw4::ComWorld* asset, const zonetool::iw3::GfxWorld* world)
+		{
+			const auto sun = world->sunPrimaryLightIndex;
+			if (!world->sunLight || !sun || sun >= asset->primaryLightCount)
+			{
+				return;
+			}
+
+			const auto& color = world->sunLight->color; // drawn sun (iw3 0x5DA880)
+			std::copy(std::begin(color), std::end(color), asset->primaryLights.get()[sun].color);
+		}
 	}
 }

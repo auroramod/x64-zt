@@ -9,6 +9,22 @@ namespace zonetool::game_files
 	namespace
 	{
 		std::unique_ptr<source> current_source;
+		std::atomic<std::uint64_t> g_next_source_id{1};
+
+		std::mutex g_memory_capture_mutex;
+		std::atomic<bool> g_memory_capture_active{false};
+		std::size_t g_memory_capture_budget = 0;
+		std::size_t g_memory_capture_used = 0;
+		std::unordered_map<std::string, std::string> g_memory_capture_files;
+
+		std::filesystem::path g_passthrough_xpak_folder;
+
+		std::string normalize_mem_key(std::string name)
+		{
+			std::ranges::replace(name, '/', '\\');
+			std::ranges::transform(name, name.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return name;
+		}
 
 		bool has_extension(const std::filesystem::path& path, const std::string_view extension)
 		{
@@ -66,9 +82,9 @@ namespace zonetool::game_files
 
 		handle_cache read_handles;
 
-		bool read_disk(const std::filesystem::path& path, const std::uint64_t offset, const std::size_t size, void* buffer)
+		bool read_disk(handle_cache& cache, const std::filesystem::path& path, const std::uint64_t offset, const std::size_t size, void* buffer)
 		{
-			const auto handle = read_handles.get(path);
+			const auto handle = cache.get(path);
 			if (handle == INVALID_HANDLE_VALUE)
 			{
 				return false;
@@ -113,20 +129,32 @@ namespace zonetool::game_files
 
 			std::vector<std::string> list(const std::string_view extension) const override
 			{
+				const std::string ext_key(extension);
+				{
+					std::shared_lock lock(this->list_mutex_);
+					if (const auto it = this->list_cache_.find(ext_key); it != this->list_cache_.end())
+					{
+						return it->second;
+					}
+				}
+
 				std::vector<std::string> names;
-				if (!std::filesystem::is_directory(this->folder_))
+				std::error_code ec;
+				if (!std::filesystem::is_directory(this->folder_, ec))
 				{
 					return names;
 				}
 
-				for (const auto& entry : std::filesystem::recursive_directory_iterator(this->folder_))
+				for (const auto& entry : std::filesystem::recursive_directory_iterator(this->folder_, ec))
 				{
-					if (entry.is_regular_file() && has_extension(entry.path(), extension))
+					if (entry.is_regular_file(ec) && has_extension(entry.path(), extension))
 					{
 						names.emplace_back(entry.path().lexically_relative(this->folder_).string());
 					}
 				}
 
+				std::unique_lock lock(this->list_mutex_);
+				this->list_cache_.emplace(ext_key, names);
 				return names;
 			}
 
@@ -147,11 +175,94 @@ namespace zonetool::game_files
 
 			bool read(const std::string& name, const std::uint64_t offset, const std::size_t size, void* buffer) const override
 			{
-				return read_disk(this->folder_ / name, offset, size, buffer);
+				return read_disk(this->handles_, this->folder_ / name, offset, size, buffer);
 			}
 
 		private:
 			std::filesystem::path folder_;
+			mutable handle_cache handles_;
+			mutable std::shared_mutex list_mutex_;
+			mutable std::unordered_map<std::string, std::vector<std::string>> list_cache_;
+		};
+
+		class memory_overlay_source final : public source
+		{
+		public:
+			memory_overlay_source(std::unique_ptr<source> base, std::unordered_map<std::string, std::string> files)
+				: base_(std::move(base))
+			{
+				for (auto& [k, v] : files)
+				{
+					this->files_.emplace(normalize_mem_key(k), std::move(v));
+				}
+			}
+
+			std::string description() const override
+			{
+				return this->base_ ? this->base_->description() : "memory";
+			}
+
+			std::vector<std::string> list(const std::string_view extension) const override
+			{
+				auto names = this->base_ ? this->base_->list(extension) : std::vector<std::string>{};
+				for (const auto& [name, _] : this->files_)
+				{
+					if (has_extension(name, extension))
+					{
+						names.emplace_back(name);
+					}
+				}
+				return names;
+			}
+
+			bool exists(const std::string& name) const override
+			{
+				const auto key = normalize_mem_key(name);
+				if (this->files_.contains(key))
+				{
+					return true;
+				}
+				return this->base_ && this->base_->exists(name);
+			}
+
+			std::filesystem::path path(const std::string& name) const override
+			{
+				if (this->files_.contains(normalize_mem_key(name)))
+				{
+					return std::filesystem::path(name);
+				}
+				return this->base_ ? this->base_->path(name) : std::filesystem::path(name);
+			}
+
+			bool read(const std::string& name, std::string& data) const override
+			{
+				const auto key = normalize_mem_key(name);
+				if (const auto it = this->files_.find(key); it != this->files_.end())
+				{
+					data = it->second;
+					return true;
+				}
+				return this->base_ && this->base_->read(name, data);
+			}
+
+			bool read(const std::string& name, const std::uint64_t offset, const std::size_t size, void* buffer) const override
+			{
+				const auto key = normalize_mem_key(name);
+				if (const auto it = this->files_.find(key); it != this->files_.end())
+				{
+					if (offset > it->second.size() || size > it->second.size() - offset)
+					{
+						return false;
+					}
+					std::memcpy(buffer, it->second.data() + offset, size);
+					return true;
+				}
+				return this->base_ && this->base_->read(name, offset, size, buffer);
+			}
+
+		private:
+			std::unique_ptr<source> base_;
+			std::unordered_map<std::string, std::string> files_;
 		};
 	}
 
@@ -197,9 +308,38 @@ namespace zonetool::game_files
 		return std::make_unique<folder_source>(folder);
 	}
 
+	std::unique_ptr<source> open_memory_overlay(std::unique_ptr<source> base, std::unordered_map<std::string, std::string> files)
+	{
+		return std::make_unique<memory_overlay_source>(std::move(base), std::move(files));
+	}
+
 	void set_usermaps_folder(const std::filesystem::path& folder)
 	{
 		usermaps_folder = folder;
+	}
+
+	namespace
+	{
+		std::shared_mutex zone_index_mutex;
+		std::uint64_t zone_index_gen = 0;
+		std::unordered_map<std::string, std::filesystem::path> zone_index;
+
+		void rebuild_zone_index_locked(const std::uint64_t gen)
+		{
+			zone_index.clear();
+			for (const auto& entry : get().list(".ff"))
+			{
+				auto key = std::filesystem::path(entry).filename().string();
+				std::ranges::transform(key, key.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				zone_index.try_emplace(std::move(key), get().path(entry));
+			}
+			zone_index_gen = gen;
+		}
+	}
+
+	source::source()
+		: id_(g_next_source_id.fetch_add(1, std::memory_order_relaxed))
+	{
 	}
 
 	void set(std::unique_ptr<source> source)
@@ -210,8 +350,69 @@ namespace zonetool::game_files
 
 	std::unique_ptr<source> exchange(std::unique_ptr<source> source)
 	{
-		read_handles.clear();
 		return std::exchange(current_source, std::move(source));
+	}
+
+	std::uint64_t source_generation() noexcept
+	{
+		return current_source ? current_source->id() : 0;
+	}
+
+	void begin_memory_capture(const std::size_t max_bytes)
+	{
+		std::lock_guard lock(g_memory_capture_mutex);
+		g_memory_capture_files.clear();
+		g_memory_capture_budget = max_bytes;
+		g_memory_capture_used = 0;
+		g_memory_capture_active.store(true, std::memory_order_release);
+	}
+
+	bool is_memory_capture_active() noexcept
+	{
+		return g_memory_capture_active.load(std::memory_order_acquire);
+	}
+
+	bool capture_memory_file(const std::filesystem::path& path, const void* data, const std::size_t size)
+	{
+		if (!g_memory_capture_active.load(std::memory_order_acquire))
+		{
+			return false;
+		}
+
+		std::lock_guard lock(g_memory_capture_mutex);
+		if (!g_memory_capture_active.load(std::memory_order_relaxed))
+		{
+			return false;
+		}
+
+		if (size > g_memory_capture_budget || g_memory_capture_used > g_memory_capture_budget - size)
+		{
+			return false;
+		}
+
+		const auto key = normalize_mem_key(path.filename().string());
+		g_memory_capture_files[key].assign(static_cast<const char*>(data), size);
+		g_memory_capture_used += size;
+		return true;
+	}
+
+	std::unordered_map<std::string, std::string> end_memory_capture()
+	{
+		std::lock_guard lock(g_memory_capture_mutex);
+		g_memory_capture_active.store(false, std::memory_order_release);
+		g_memory_capture_budget = 0;
+		g_memory_capture_used = 0;
+		return std::exchange(g_memory_capture_files, {});
+	}
+
+	void set_passthrough_xpak_folder(const std::filesystem::path& folder)
+	{
+		g_passthrough_xpak_folder = folder;
+	}
+
+	const std::filesystem::path& get_passthrough_xpak_folder()
+	{
+		return g_passthrough_xpak_folder;
 	}
 
 	const source& get()
@@ -243,11 +444,30 @@ namespace zonetool::game_files
 			return get().path(file_name.string());
 		}
 
-		for (const auto& entry : get().list(".ff"))
+		const auto gen = source_generation();
+		auto key = file_name.filename().string();
+		std::ranges::transform(key, key.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
 		{
-			if (std::filesystem::path(entry).filename() == file_name)
+			std::shared_lock lock(zone_index_mutex);
+			if (zone_index_gen == gen)
 			{
-				return get().path(entry);
+				if (const auto it = zone_index.find(key); it != zone_index.end())
+				{
+					return it->second;
+				}
+			}
+			else
+			{
+				lock.unlock();
+				std::unique_lock wlock(zone_index_mutex);
+				if (zone_index_gen != gen)
+				{
+					rebuild_zone_index_locked(gen);
+				}
+				if (const auto it = zone_index.find(key); it != zone_index.end())
+				{
+					return it->second;
+				}
 			}
 		}
 
@@ -281,6 +501,6 @@ namespace zonetool::game_files
 			return true;
 		}
 
-		return read_disk(path, offset, size, buffer);
+		return read_disk(read_handles, path, offset, size, buffer);
 	}
 }

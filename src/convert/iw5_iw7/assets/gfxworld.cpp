@@ -11,9 +11,9 @@
 #include <iw7/assets/gfxlightmap.hpp>
 #include <iw7/assets/gfxworld_tr.hpp>
 
-#include <formats/lightgrid/probes.hpp>
-#include <formats/lightgrid/sh.hpp>
-#include <formats/lightgrid/tree.hpp>
+#include <formats/lighting/lightgrid/probes.hpp>
+#include <formats/lighting/lightgrid/sh.hpp>
+#include <formats/lighting/lightgrid/tree.hpp>
 
 namespace zonetool::iw5::converter::iw7
 {

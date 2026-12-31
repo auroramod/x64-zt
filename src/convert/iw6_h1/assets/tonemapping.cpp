@@ -2,6 +2,7 @@
 #include "../include.hpp"
 #include "tonemapping.hpp"
 #include "rawfile.hpp"
+#include "scriptfile.hpp"
 
 #include <h1/assets/stringtable.hpp>
 
@@ -27,6 +28,11 @@ namespace zonetool::iw6
 				float linear_to_srgb(const float value)
 				{
 					return value <= 0.0031308f ? value * 12.92f : 1.055f * std::pow(value, 1.0f / 2.4f) - 0.055f;
+				}
+
+				float srgb_to_linear(const float value)
+				{
+					return value <= 0.04045f ? value / 12.92f : std::pow((value + 0.055f) / 1.055f, 2.4f);
 				}
 
 				float smooth_step(const float value)
@@ -118,20 +124,40 @@ namespace zonetool::iw6
 
 				using filmic_fit = std::array<float, FIT_COUNT>;
 
+				float get_crossover_value(const filmic_fit& fit)
+				{
+					const auto s = std::pow(fit[FIT_SHOULDER], 0.25f);
+					const auto t = fit[FIT_TOE] * fit[FIT_TOE];
+					const auto range = (1.0f - t) * (fit[FIT_CROSSOVER] - fit[FIT_BLACK]);
+					return range / ((1.0f - s) * (fit[FIT_WHITE] - fit[FIT_CROSSOVER]) + range);
+				}
+
+				float invert_h1_curve(const filmic_fit& fit, const float y)
+				{
+					const auto s = std::pow(fit[FIT_SHOULDER], 0.25f);
+					const auto t = fit[FIT_TOE] * fit[FIT_TOE];
+					const auto b = fit[FIT_BLACK];
+					const auto c = fit[FIT_CROSSOVER];
+					const auto k = get_crossover_value(fit);
+					const auto x = y < k ? (y * (c - (1.0f - t) * b) + k * (1.0f - t) * b) / (k * (1.0f - t) + y * t)
+						: ((y - k) * ((1.0f - s) * fit[FIT_WHITE] - c) + (1.0f - k) * c) / ((1.0f - k) - s * (y - k));
+					return x / fit[FIT_EXPOSURE];
+				}
+
 				color_t h1_tone(const filmic_fit& fit, const color_t& scene)
 				{
 					const auto s = std::pow(fit[FIT_SHOULDER], 0.25f);
 					const auto t = fit[FIT_TOE] * fit[FIT_TOE];
 					const auto b = fit[FIT_BLACK];
 					const auto c = fit[FIT_CROSSOVER];
-					const auto k = (1.0f - t) * (c - b) / ((1.0f - s) * (fit[FIT_WHITE] - c) + (1.0f - t) * (c - b));
+					const auto k = get_crossover_value(fit);
 
 					color_t value{};
 					for (auto i = 0u; i < value.size(); i++)
 					{
 						const auto x = scene[i] * fit[FIT_EXPOSURE];
 						const auto y = x < c ? k * (1.0f - t) * (x - b) / (c - (1.0f - t) * b - t * x)
-							: (1.0f - k) + k * (x - c) / (s * x + (1.0f - s) * fit[FIT_WHITE] - c);
+							: k + (1.0f - k) * (x - c) / (s * x + (1.0f - s) * fit[FIT_WHITE] - c);
 						value[i] = linear_to_srgb(std::clamp(y, 0.0f, 1.0f));
 					}
 
@@ -188,7 +214,7 @@ namespace zonetool::iw6
 					return sum;
 				}
 
-				filmic_fit search_fit(const std::vector<fit_sample>& samples, filmic_fit best, const int first_parameter)
+				filmic_fit search_fit(const std::vector<fit_sample>& samples, filmic_fit best, const int first_parameter, const int end_parameter)
 				{
 					const auto get_range = [](const int parameter) -> range
 					{
@@ -198,7 +224,7 @@ namespace zonetool::iw6
 						case FIT_BLACK: return {0.0f, 0.2f, 0.01f};
 						case FIT_WHITE: return {3.0f, 512.0f, 4.0f};
 						case FIT_CROSSOVER: return {0.3f, 8.0f, 0.25f};
-						case FIT_SHOULDER: return {0.5f, 0.999f, 0.02f};
+						case FIT_SHOULDER: return {0.0f, 0.999f, 0.02f};
 						case FIT_TOE: return {0.0f, 0.98f, 0.05f};
 						case FIT_DESATURATION: return {0.0f, 0.6f, 0.02f};
 						default: return {0.2f, 2.0f, 0.05f};
@@ -210,7 +236,7 @@ namespace zonetool::iw6
 					{
 						for (auto round = 0; round < 4; round++)
 						{
-							for (auto parameter = first_parameter; parameter < FIT_COUNT; parameter++)
+							for (auto parameter = first_parameter; parameter < end_parameter; parameter++)
 							{
 								const auto limits = get_range(parameter);
 								for (const auto direction : {1.0f, -1.0f})
@@ -245,30 +271,38 @@ namespace zonetool::iw6
 						return entry->second;
 					}
 
-					const auto samples = get_fit_samples(*tone, get_tone_colorization_set(tone));
+					const auto* set = get_tone_colorization_set(tone);
+					const auto end_parameter = set ? FIT_COUNT : FIT_DARK_TINT;
+					const auto samples = get_fit_samples(*tone, set);
 
 					filmic_fit best{};
 					auto best_error = std::numeric_limits<float>::max();
-					for (const auto& [exposure, white] : std::array<std::pair<float, float>, 5>{{{2.0f, 16.0f}, {2.0f, 64.0f}, {4.0f, 64.0f}, {6.0f, 16.0f}, {6.0f, 64.0f}}})
+					const auto search = [&](const float exposure, const float white, const float crossover, const float shoulder, const float toe)
 					{
 						filmic_fit start{};
 						start.fill(1.0f);
 						start[FIT_EXPOSURE] = exposure;
 						start[FIT_BLACK] = 0.0f;
 						start[FIT_WHITE] = white;
-						start[FIT_CROSSOVER] = 2.0f;
-						start[FIT_SHOULDER] = 0.9f;
-						start[FIT_TOE] = 0.3f;
+						start[FIT_CROSSOVER] = crossover;
+						start[FIT_SHOULDER] = shoulder;
+						start[FIT_TOE] = toe;
 						start[FIT_DESATURATION] = 0.0f;
 
-						const auto fit = search_fit(samples, start, FIT_EXPOSURE);
+						const auto fit = search_fit(samples, start, FIT_EXPOSURE, end_parameter);
 						const auto error = fit_error(samples, fit);
 						if (error < best_error)
 						{
 							best = fit;
 							best_error = error;
 						}
+					};
+
+					for (const auto& [exposure, white] : std::array<std::pair<float, float>, 5>{{{2.0f, 16.0f}, {2.0f, 64.0f}, {4.0f, 64.0f}, {6.0f, 16.0f}, {6.0f, 64.0f}}})
+					{
+						search(exposure, white, 2.0f, 0.9f, 0.3f);
 					}
+					search(3.0f, 3.0f, 1.5f, 0.0f, 0.0f); // linear
 
 					return fits.emplace(tone, best).first->second;
 				}
@@ -303,6 +337,9 @@ namespace zonetool::iw6
 				std::string convert_shoulder(ToneMapping* asset) { return std::to_string(get_tone_fit(asset)[FIT_SHOULDER]); }
 				std::string convert_toe(ToneMapping* asset) { return std::to_string(get_tone_fit(asset)[FIT_TOE]); }
 
+				std::string convert_specular_scale(ToneMapping*) { return scriptfile::get_map_dvar("r_specularColorScale", "2.5"); }
+				std::string convert_diffuse_scale(ToneMapping*) { return scriptfile::get_map_dvar("r_diffuseColorScale", "1"); }
+
 				std::vector<lightset_entry> lightset_values =
 				{
 					{"sunenable", "1"},
@@ -318,9 +355,9 @@ namespace zonetool::iw6
 					{"spotfilterradius", "1.5"},
 					{"spotfilterradius_time", "0"},
 
-					{"specularcolorscale", "2"},
+					{"specularcolorscale", "2.5", convert_specular_scale},
 					{"specularcolorscale_time", "0"},
-					{"diffusecolorscale", "1"},
+					{"diffusecolorscale", "1", convert_diffuse_scale},
 					{"diffusecolorscale_time", "0"},
 
 					{"veil", "0"},
@@ -428,6 +465,24 @@ namespace zonetool::iw6
 					return db_find_x_asset_header_safe(ASSET_TYPE_TONEMAPPING, tone_name->second).toneMapping;
 				}
 
+				ToneMapping* find_tone_mapping(const std::string& vision)
+				{
+					if (auto* tone = get_vision_tone_mapping(vision))
+					{
+						return tone;
+					}
+
+					auto* tone = db_find_x_asset_header_safe(ASSET_TYPE_TONEMAPPING, vision + "_tone").toneMapping;
+					return tone ? tone : db_find_x_asset_header_safe(ASSET_TYPE_TONEMAPPING, filesystem::get_fastfile() + "_tone").toneMapping;
+				}
+
+				const ColorizationSet* find_colorization_set(const std::string& vision, const ToneMapping* tone)
+				{
+					const auto values = rawfile::read_vision(vision);
+					const auto set_name = values.find("colorizationSet");
+					return set_name != values.end() ? db_find_x_asset_header_safe(ASSET_TYPE_COLORIZATIONSET, set_name->second).colorizationSet : get_tone_colorization_set(tone);
+				}
+
 				std::map<std::string, ToneMapping*> get_map_lightsets(ToneMapping* asset)
 				{
 					const auto& fastfile = filesystem::get_fastfile();
@@ -481,16 +536,7 @@ namespace zonetool::iw6
 				values.medium.fill(1.0f);
 				values.light.fill(1.0f);
 
-				auto* tone = get_vision_tone_mapping(vision);
-				if (!tone)
-				{
-					tone = db_find_x_asset_header_safe(ASSET_TYPE_TONEMAPPING, vision + "_tone").toneMapping;
-				}
-				if (!tone)
-				{
-					tone = db_find_x_asset_header_safe(ASSET_TYPE_TONEMAPPING, filesystem::get_fastfile() + "_tone").toneMapping;
-				}
-
+				auto* tone = find_tone_mapping(vision);
 				if (!tone || !set)
 				{
 					return values;
@@ -500,7 +546,7 @@ namespace zonetool::iw6
 				if (set != get_tone_colorization_set(tone))
 				{
 					fit[FIT_DESATURATION] = 0.0f;
-					fit = search_fit(get_fit_samples(*tone, set), fit, FIT_DARK_TINT);
+					fit = search_fit(get_fit_samples(*tone, set), fit, FIT_DARK_TINT, FIT_COUNT);
 				}
 
 				for (auto i = 0u; i < 3u; i++)
@@ -511,6 +557,45 @@ namespace zonetool::iw6
 				}
 				values.desaturation = fit[FIT_DESATURATION];
 				return values;
+			}
+
+			zonetool::h1::Clut* convert_grade(const std::string& vision, utils::memory::allocator& allocator)
+			{
+				auto* tone = find_tone_mapping(vision);
+				if (!tone)
+				{
+					return nullptr;
+				}
+
+				const auto* set = find_colorization_set(vision, tone);
+				auto fit = get_tone_fit(tone);
+				fit[FIT_BLACK] = 0.0f; // no black point in the IW7 vision
+
+				static constexpr auto size = 32u;
+				auto* clut = allocator.allocate<zonetool::h1::Clut>();
+				clut->name = allocator.duplicate_string("clut_" + vision);
+				clut->width = size;
+				clut->height = size;
+				clut->depth = size;
+				clut->pixels = allocator.allocate_array<unsigned char>(size * size * size * 4);
+
+				std::array<float, size> scene{};
+				for (auto i = 0u; i < size; i++)
+				{
+					scene[i] = invert_h1_curve(fit, srgb_to_linear(static_cast<float>(i) / (size - 1)));
+				}
+
+				for (auto i = 0u; i < size * size * size; i++)
+				{
+					const auto color = iw6_tone(*tone, set, {scene[i % size], scene[i / size % size], scene[i / (size * size)]});
+					for (auto channel = 0u; channel < color.size(); channel++)
+					{
+						clut->pixels[i * 4 + channel] = static_cast<unsigned char>(std::lround(color[channel] * 255.0f));
+					}
+					clut->pixels[i * 4 + 3] = 255;
+				}
+
+				return clut;
 			}
 
 			zonetool::h1::StringTable* convert(ToneMapping* asset, utils::memory::allocator& allocator)

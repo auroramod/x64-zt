@@ -134,4 +134,16 @@ namespace zonetool::sat
 
 	extern template class walked_asset<physics_fx_pipeline, PhysicsFXPipeline, ASSET_TYPE_PHYSICS_FX_PIPELINE>;
 	extern template class walked_asset<script_brush_model, ScriptBrushModelDef, ASSET_TYPE_SCRIPTBRUSHMODEL>;
+
+	class physics_material_library : public walked_asset<physics_material_library, PhysicsMaterialLibrary, ASSET_TYPE_PHYSICSMATERIALLIBRARY>
+	{
+	public:
+		static constexpr auto folder = "physicsmateriallibrary";
+		static constexpr auto extension = ".physicsmateriallibraryb";
+
+		template <typename Walk>
+		static void walk(Walk walk, PhysicsMaterialLibrary& asset);
+	};
+
+	extern template class walked_asset<physics_material_library, PhysicsMaterialLibrary, ASSET_TYPE_PHYSICSMATERIALLIBRARY>;
 }

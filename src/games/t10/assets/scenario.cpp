@@ -6,38 +6,54 @@ namespace zonetool::t10
 	template <typename Walk>
 	void scenario::walk(Walk walk, Scenario& asset)
 	{
-		if (const auto entries = walk.array(asset.unknown18, asset.unknown18Count, 7))
+		if (const auto values20 = walk.array(asset.unknown20, asset.unknown8, 7))
 		{
-			for (auto i = 0u; i < asset.unknown18Count; i++)
+			for (auto i20 = 0u; i20 < asset.unknown8; i20++)
 			{
-				walk.string(entries[i].unknown8);
-				walk.string(entries[i].unknown18);
-				walk.array(entries[i].unknown28, entries[i].unknown28Count, 3);
-				walk.string(entries[i].unknown30);
-				walk.string(entries[i].unknown38);
+				auto& value20 = asset.unknown20[i20];
+				walk.keyed_string(value20.unknown8);
+				walk.keyed_string(value20.unknown20);
+				walk.array(value20.unknown30, value20.unknown28, 3);
+				walk.keyed_string(value20.unknown38);
+				walk.keyed_string(value20.unknown40);
 			}
 		}
-
-		if (const auto entries = walk.array(asset.unknown20, asset.unknown20Count, 7))
+		if (const auto values28 = walk.array(asset.unknown28, asset.unknownC, 7))
 		{
-			for (auto i = 0u; i < asset.unknown20Count; i++)
+			for (auto i28 = 0u; i28 < asset.unknownC; i28++)
 			{
-				walk.string(entries[i].unknown8);
-				walk.string(entries[i].unknown10);
-				walk.array(entries[i].unknown20, entries[i].unknown20Count, 7);
-				walk.string(entries[i].unknown28);
-				walk.array(entries[i].unknown38, entries[i].unknown38Count, 7);
+				auto& value28 = asset.unknown28[i28];
+				walk.keyed_string(value28.unknown8);
+				walk.keyed_string(value28.unknown10);
+				walk.array(value28.unknown20, value28.unknown18, 7);
+				walk.keyed_string(value28.unknown28);
+				walk.array(value28.unknown38, value28.unknown30, 7);
 			}
 		}
-
-		walk.array(asset.unknown28, asset.unknown28Count, 7);
-
-		if (const auto entries = walk.array(asset.unknown30, asset.unknown30Count, 7))
+		walk.array(asset.unknown30, asset.unknown10, 7);
+		if (const auto values38 = walk.keyed(asset.unknown38, asset.unknown14, 7))
 		{
-			for (auto i = 0u; i < asset.unknown30Count; i++)
+			for (auto i38 = 0u; i38 < asset.unknown14; i38++)
 			{
-				walk.string(entries[i].unknown8);
-				walk.string(entries[i].unknown10);
+				auto& value38 = asset.unknown38[i38];
+				walk.keyed_string(value38.unknown8);
+				walk.keyed_string(value38.unknown18);
+			}
+		}
+		if (const auto values40 = walk.keyed(asset.unknown40, asset.unknown18, 7))
+		{
+			for (auto i40 = 0u; i40 < asset.unknown18; i40++)
+			{
+				auto& value40 = asset.unknown40[i40];
+				if (const auto values10_1 = walk.keyed(value40.unknown10, value40.unknown8, 7))
+				{
+					for (auto i10_1 = 0u; i10_1 < value40.unknown8; i10_1++)
+					{
+						auto& value10_1 = value40.unknown10[i10_1];
+						walk.keyed_string(value10_1.unknown0);
+						walk.keyed_string(value10_1.unknown8);
+					}
+				}
 			}
 		}
 	}

@@ -124,6 +124,57 @@ namespace zonetool::iw4
 		PART_TYPE_COUNT
 	};
 
+	enum MaterialTextureSource
+	{
+		TEXTURE_SRC_CODE_BLACK = 0x0,
+		TEXTURE_SRC_CODE_WHITE = 0x1,
+		TEXTURE_SRC_CODE_IDENTITY_NORMAL_MAP = 0x2,
+		TEXTURE_SRC_CODE_MODEL_LIGHTING = 0x3,
+		TEXTURE_SRC_CODE_LIGHTMAP_PRIMARY = 0x4,
+		TEXTURE_SRC_CODE_LIGHTMAP_SECONDARY = 0x5,
+		TEXTURE_SRC_CODE_SHADOWMAP_SUN = 0x6,
+		TEXTURE_SRC_CODE_SHADOWMAP_SPOT = 0x7,
+		TEXTURE_SRC_CODE_FEEDBACK = 0x8,
+		TEXTURE_SRC_CODE_RESOLVED_POST_SUN = 0x9,
+		TEXTURE_SRC_CODE_RESOLVED_SCENE = 0xA,
+		TEXTURE_SRC_CODE_POST_EFFECT_0 = 0xB,
+		TEXTURE_SRC_CODE_POST_EFFECT_1 = 0xC,
+		TEXTURE_SRC_CODE_LIGHT_ATTENUATION = 0xD,
+		TEXTURE_SRC_CODE_OUTDOOR = 0xE,
+		TEXTURE_SRC_CODE_FLOATZ = 0xF,
+		TEXTURE_SRC_CODE_PROCESSED_FLOATZ = 0x10,
+		TEXTURE_SRC_CODE_RAW_FLOATZ = 0x11,
+		TEXTURE_SRC_CODE_HALF_PARTICLES = 0x12,
+		TEXTURE_SRC_CODE_HALF_PARTICLES_Z = 0x13,
+		TEXTURE_SRC_CODE_CASE_TEXTURE = 0x14,
+		TEXTURE_SRC_CODE_CINEMATIC_Y = 0x15,
+		TEXTURE_SRC_CODE_CINEMATIC_CR = 0x16,
+		TEXTURE_SRC_CODE_CINEMATIC_CB = 0x17,
+		TEXTURE_SRC_CODE_CINEMATIC_A = 0x18,
+		TEXTURE_SRC_CODE_REFLECTION_PROBE = 0x19,
+		TEXTURE_SRC_CODE_PIP_SCENE = 0x1A,
+
+		TEXTURE_SRC_CODE_COUNT
+	};
+
+	enum MaterialStreamDestination
+	{
+		STREAM_DST_POSITION = 0x0,
+		STREAM_DST_NORMAL = 0x1,
+		STREAM_DST_COLOR_0 = 0x2,
+		STREAM_DST_COLOR_1 = 0x3,
+		STREAM_DST_DEPTH = 0x4,
+		STREAM_DST_TEXCOORD_0 = 0x5,
+		STREAM_DST_TEXCOORD_1 = 0x6,
+		STREAM_DST_TEXCOORD_2 = 0x7,
+		STREAM_DST_TEXCOORD_3 = 0x8,
+		STREAM_DST_TEXCOORD_4 = 0x9,
+		STREAM_DST_TEXCOORD_5 = 0xA,
+		STREAM_DST_TEXCOORD_6 = 0xB,
+		STREAM_DST_TEXCOORD_7 = 0xC,
+		STREAM_DST_COUNT = 0xD,
+	};
+
 	enum MaterialShaderArgumentType
 	{
 		MTL_ARG_MATERIAL_VERTEX_CONST = 0x0,
@@ -470,7 +521,9 @@ namespace zonetool::iw4
 	struct MaterialTechniqueSet
 	{
 		x86::pointer<const char> name;
-		int pad;
+		unsigned char worldVertFormat;
+		bool hasBeenUploaded;
+		unsigned char unused[2];
 		x86::pointer<MaterialTechniqueSet> remappedTechniques;
 		x86::pointer<MaterialTechnique> techniques[48];
 	};
@@ -611,6 +664,12 @@ namespace zonetool::iw4
 	{
 		GfxDrawSurfFields fields;
 		unsigned __int64 packed;
+	};
+
+	enum MaterialGameFlags
+	{
+		MTL_GAMEFLAG_CASTS_SHADOW = 0x40,
+		MTL_GAMEFLAG_CASTS_SHADOW_ATEST = 0x80,
 	};
 
 	struct Material
@@ -1144,6 +1203,26 @@ namespace zonetool::iw4
 	{
 		float slavePercentage;
 		float masterPercentage;
+	};
+
+	union SoundAliasFlags
+	{
+#pragma warning(push)
+#pragma warning(disable: 4201)
+		struct
+		{
+			unsigned int looping : 1;
+			unsigned int isMaster : 1;
+			unsigned int isSlave : 1;
+			unsigned int fullDryLevel : 1;
+			unsigned int noWetLevel : 1;
+			unsigned int randomLooping : 1;
+			unsigned int spatialize : 1;
+			unsigned int type : 2;
+			unsigned int channel : 6;
+		};
+#pragma warning(pop)
+		unsigned int intValue;
 	};
 
 	enum SoundChannel : std::uint32_t
@@ -2342,6 +2421,135 @@ namespace zonetool::iw4
 		x86::pointer<char> string; // 0
 		int hash; // 4
 	};
+
+	struct StructuredDataType
+	{
+		int type;
+		int index;
+	};
+
+	struct StructuredDataEnumEntry
+	{
+		x86::pointer<const char> string;
+		unsigned short index;
+	};
+
+	struct StructuredDataEnum
+	{
+		int entryCount;
+		int reservedEntryCount;
+		x86::pointer<StructuredDataEnumEntry> entries;
+	};
+
+	struct StructuredDataStructProperty
+	{
+		x86::pointer<const char> name;
+		StructuredDataType type;
+		unsigned int offset;
+	};
+
+	struct StructuredDataStruct
+	{
+		int propertyCount;
+		x86::pointer<StructuredDataStructProperty> properties;
+		int size;
+		unsigned int bitOffset;
+	};
+
+	struct StructuredDataIndexedArray
+	{
+		int arraySize;
+		StructuredDataType elementType;
+		unsigned int elementSize;
+	};
+
+	struct StructuredDataEnumedArray
+	{
+		int enumIndex;
+		StructuredDataType elementType;
+		unsigned int elementSize;
+	};
+
+	struct StructuredDataDef
+	{
+		int version;
+		unsigned int formatChecksum;
+		int enumCount;
+		x86::pointer<StructuredDataEnum> enums;
+		int structCount;
+		x86::pointer<StructuredDataStruct> structs;
+		int indexedArrayCount;
+		x86::pointer<StructuredDataIndexedArray> indexedArrays;
+		int enumedArrayCount;
+		x86::pointer<StructuredDataEnumedArray> enumedArrays;
+		StructuredDataType rootType;
+		unsigned int size;
+	};
+
+	static_assert(sizeof(StructuredDataDef) == 0x34);
+
+	struct StructuredDataDefSet
+	{
+		x86::pointer<const char> name;
+		unsigned int defCount;
+		x86::pointer<StructuredDataDef> defs;
+	};
+
+	struct LbColumnDef
+	{
+		x86::pointer<const char> name;
+		int id;
+		int propertyId;
+		bool hidden;
+		x86::pointer<const char> statName;
+		int type;
+		int precision;
+		int agg;
+	};
+
+	static_assert(sizeof(LbColumnDef) == 0x20);
+
+	struct Glyph
+	{
+		uint16_t letter;
+		char x0;
+		char y0;
+		unsigned char dx;
+		unsigned char pixelWidth;
+		unsigned char pixelHeight;
+		float s0;
+		float t0;
+		float s1;
+		float t1;
+	};
+
+	struct Font_s
+	{
+		x86::pointer<const char> fontName;
+		int pixelHeight;
+		int glyphCount;
+		x86::pointer<Material> material;
+		x86::pointer<Material> glowMaterial;
+		x86::pointer<Glyph> glyphs;
+	};
+
+	struct LocalizeEntry
+	{
+		x86::pointer<const char> value;
+		x86::pointer<const char> name;
+	};
+
+	struct LeaderboardDef
+	{
+		x86::pointer<const char> name;
+		int id;
+		int columnCount;
+		int xpColId;
+		int prestigeColId;
+		x86::pointer<LbColumnDef> columns;
+	};
+
+	static_assert(sizeof(LeaderboardDef) == 0x18);
 
 	struct StringTable
 	{
@@ -4084,7 +4292,7 @@ namespace zonetool::iw4
 		TECHNIQUE_NONE = 0x32,
 	};
 
-	enum $949C82572B6A70952C455E749D3B3D56
+	enum ShaderCodeConstants
 	{
 		CONST_SRC_CODE_MAYBE_DIRTY_PS_BEGIN = 0x0,
 		CONST_SRC_CODE_LIGHT_POSITION = 0x0,

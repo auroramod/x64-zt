@@ -2,6 +2,7 @@
 
 #include "../include.hpp"
 #include "collisiontile.hpp"
+#include "physics.hpp"
 
 namespace zonetool::jup::converter::t10::collisiontile
 {
@@ -44,8 +45,8 @@ namespace zonetool::jup::converter::t10::collisiontile
 				const auto& entry = list->entries[i];
 				auto& converted = converted_list->models[i];
 				converted.name = entry.name;
-				converted.physicsAsset = entry.physicsAsset ? name_reference<target::PhysicsAsset>(entry.physicsAsset->name.value, allocator) : nullptr;
-				converted.detailCollision = entry.detailCollision ? name_reference<target::XModelDetailCollision>(entry.detailCollision->name.value, allocator) : nullptr;
+				converted.physicsAsset = entry.physicsAsset ? physics::reference(entry.physicsAsset, allocator) : nullptr;
+				converted.detailCollision = entry.detailCollision ? physics::reference(entry.detailCollision, allocator) : nullptr;
 				converted.shapeTags[0] = entry.shapeTags[0];
 				converted.shapeTags[1] = entry.shapeTags[1];
 				converted.numInstances = entry.unknown30Count;

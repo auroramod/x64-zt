@@ -7,6 +7,7 @@
 #include <charconv>
 #include <game.hpp>
 #include <io/game_files.hpp>
+#include <progress.hpp>
 
 #include <utils/flags.hpp>
 
@@ -520,6 +521,7 @@ namespace zonetool::t10
 		}
 
 		std::size_t preload_walk_size = 0;
+		progress_bar write_progress("Writing " + this->name_, this->m_assets.size(), "assets");
 		for (this->m_write_index = 0; this->m_write_index < this->m_assets.size(); this->m_write_index++)
 		{
 			const auto& asset = this->m_assets[this->m_write_index];
@@ -546,7 +548,9 @@ namespace zonetool::t10
 			{
 				preload_walk_size += buf->preload_walk_position() - walk_before;
 			}
+			write_progress.advance();
 		}
+		write_progress.finish();
 		buf->pop_stream();
 		buf->pop_stream();
 		this->m_buffer = nullptr;

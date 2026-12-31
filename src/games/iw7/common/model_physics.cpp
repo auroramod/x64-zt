@@ -103,7 +103,7 @@ namespace zonetool::iw7
 
 		void add_physics_lod(XModel* model, const char* root_bone, const havok::builder::mesh_input& mesh, utils::memory::allocator& allocator)
 		{
-			if (!model_physics_lod_enabled() || mesh.triangles.empty() || !model->physicsAsset || !root_bone || !*root_bone)
+			if (!model_physics_lod_enabled() || mesh.triangles.empty() || !model->physicsAsset || !root_bone)
 			{
 				return;
 			}
@@ -145,7 +145,8 @@ namespace zonetool::iw7
 			input.body_contents = static_body_contents();
 
 			std::string bone_name;
-			if (model_physics_lod_enabled() && root_bone && *root_bone)
+			const auto has_lod = model_physics_lod_enabled() && root_bone;
+			if (has_lod)
 			{
 				bone_name = root_bone;
 				std::transform(bone_name.begin(), bone_name.end(), bone_name.begin(),
@@ -154,7 +155,7 @@ namespace zonetool::iw7
 
 			std::vector<std::uint8_t> asset_blob;
 			std::vector<std::uint8_t> lod_blob;
-			havok::builder::build_model_physics_pair(mesh, input, bone_name, static_body_contents(), asset_blob, lod_blob);
+			havok::builder::build_model_physics_pair(mesh, input, has_lod ? &bone_name : nullptr, static_body_contents(), asset_blob, lod_blob);
 
 			model->physicsAsset = asset_blob.empty() ? nullptr : make_physics_asset(name, asset_blob, allocator);
 			if (!model->physicsAsset || lod_blob.empty())

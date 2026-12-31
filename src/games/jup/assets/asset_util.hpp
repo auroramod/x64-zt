@@ -732,6 +732,11 @@ namespace zonetool::jup
 		}
 	}
 
+	inline std::uint64_t load_def_stream_key(const GfxShaderLoadDef& load_def)
+	{
+		return load_def.programSize | (static_cast<std::uint64_t>(load_def.flags) << 32);
+	}
+
 	inline std::string asset_file_name(std::string name)
 	{
 		for (auto pos = name.find(':'); pos != std::string::npos; pos = name.find(':', pos))

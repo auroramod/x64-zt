@@ -2,6 +2,7 @@
 
 #include "../include.hpp"
 #include "vfx.hpp"
+#include "iw7_material.hpp"
 #include "material.hpp"
 #include "xmodel.hpp"
 
@@ -287,6 +288,14 @@ namespace zonetool::iw8::converter::iw9::vfx
 			copy_same(result.thermalParams, data.thermalParams);
 			result.anisotropy = data.anisotropy;
 			result.featureEnabledFlags = convert_material_feature_flags(data.featureEnabledFlags);
+
+			const auto& materials = source.m_linkedAssetList;
+			const auto* feather = materials.assetList && materials.numAssets > 0 ? iw7_material::find_feather_parms(materials.assetList[0].material) : nullptr;
+			if (feather)
+			{
+				std::memcpy(&result.featherParms0, feather, sizeof(result.featherParms0));
+				result.featureEnabledFlags |= target::PARTICLE_MATERIAL_FEATURE_FEATHER;
+			}
 		}
 
 		void convert_module(const source::ParticleModuleInitMirrorTexture& source, target::ParticleModuleInitMirrorTexture& module, utils::memory::allocator&)

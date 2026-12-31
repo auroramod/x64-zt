@@ -1,6 +1,9 @@
 #include <std_include.hpp>
 #include "oodle.hpp"
 
+#include <utils/flags.hpp>
+#include <utils/string.hpp>
+
 namespace zonetool::xfile::oodle
 {
 	namespace
@@ -14,6 +17,8 @@ namespace zonetool::xfile::oodle
 			void* destination, int level, const void* options, const void* dictionary_base, const void* long_range_matcher,
 			void* scratch_memory, std::intptr_t scratch_size);
 
+		using scratch_bound_function = std::intptr_t(__stdcall*)(int compressor, int level, std::intptr_t raw_size, const void* options);
+
 		enum compressor
 		{
 			compressor_kraken = 8,
@@ -21,11 +26,43 @@ namespace zonetool::xfile::oodle
 
 		enum compression_level
 		{
+			compression_level_super_fast = 1,
+			compression_level_very_fast = 2,
+			compression_level_fast = 3,
 			compression_level_normal = 4,
+			compression_level_optimal = 5,
+			compression_level_optimal2 = 6,
 		};
+
+		int resolve_compression_level()
+		{
+			if (const auto level = utils::flags::get_flag("compression"))
+			{
+				const auto lower = utils::string::to_lower(*level);
+				if (lower == "superfast" || lower == "1") return compression_level_super_fast;
+				if (lower == "veryfast" || lower == "2") return compression_level_very_fast;
+				if (lower == "fast" || lower == "3") return compression_level_fast;
+				if (lower == "normal" || lower == "4") return compression_level_normal;
+				if (lower == "optimal" || lower == "5") return compression_level_optimal;
+				if (lower == "optimal2" || lower == "6") return compression_level_optimal2;
+			}
+
+			if (utils::flags::has_flag("fast"))
+			{
+				return compression_level_super_fast;
+			}
+
+			if (utils::flags::has_flag("optimal"))
+			{
+				return compression_level_optimal;
+			}
+
+			return compression_level_fast;
+		}
 
 		decompress_function decompress_ = nullptr;
 		compress_function compress_ = nullptr;
+		scratch_bound_function scratch_bound_ = nullptr;
 	}
 
 	namespace
@@ -98,9 +135,27 @@ namespace zonetool::xfile::oodle
 			throw std::runtime_error("the Oodle library is not loaded");
 		}
 
+		static const auto level = resolve_compression_level();
+		void* scratch_ptr = nullptr;
+		std::intptr_t scratch_size = 0;
+		if (scratch_bound_)
+		{
+			const auto needed = scratch_bound_(compressor_kraken, level, static_cast<std::intptr_t>(source.size()), nullptr);
+			if (needed > 0)
+			{
+				thread_local std::vector<std::uint8_t> scratch;
+				if (scratch.size() < static_cast<std::size_t>(needed))
+				{
+					scratch.resize(static_cast<std::size_t>(needed));
+				}
+				scratch_ptr = scratch.data();
+				scratch_size = static_cast<std::intptr_t>(scratch.size());
+			}
+		}
+
 		std::string destination(source.size() + 0x1000, '\0');
 		const auto size = compress_(compressor_kraken, source.data(), static_cast<std::intptr_t>(source.size()), destination.data(),
-			compression_level_normal, nullptr, nullptr, nullptr, nullptr, 0);
+			level, nullptr, nullptr, nullptr, scratch_ptr, scratch_size);
 		if (size <= 0)
 		{
 			throw std::runtime_error("oodle compression failed");

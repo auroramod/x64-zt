@@ -4,7 +4,6 @@
 
 #include "comworld.hpp"
 #include "world_sky.hpp"
-#include "static_model_clusters.hpp"
 #include "../convex.hpp"
 #include "../parallel.hpp"
 
@@ -620,34 +619,6 @@ namespace zonetool::t7
 					}
 				}
 			};
-			std::unordered_map<unsigned int, const static_model_clusters::cluster*> cluster_at;
-			{
-				const auto& plan = static_model_clusters::current();
-				for (const auto& c : plan.clusters)
-				{
-					if (!c.members.empty() && c.members.front() < plan.iw7_index.size())
-					{
-						cluster_at[plan.iw7_index[c.members.front()]] = &c;
-					}
-				}
-			}
-			const auto cluster_hits = [&](const static_model_clusters::cluster& c)
-			{
-				std::vector<unsigned short> hits;
-				for (const auto& mb : c.member_bounds)
-				{
-					zonetool::iw7::Bounds b{};
-					for (auto k = 0; k < 3; k++)
-					{
-						b.midPoint[k] = (mb[k] + mb[k + 3]) * 0.5f;
-						b.halfSize[k] = (mb[k + 3] - mb[k]) * 0.5f;
-					}
-					hits_of(b, hits);
-				}
-				std::ranges::sort(hits);
-				hits.erase(std::unique(hits.begin(), hits.end()), hits.end());
-				return hits;
-			};
 			const auto static_count = world->dpvs.staticSurfaceCount;
 			std::vector<unsigned int> surface_offsets(static_count), model_offsets(world->dpvs.smodelCount);
 			auto longest = 0u;
@@ -663,15 +634,7 @@ namespace zonetool::t7
 			std::vector<std::vector<unsigned short>> model_hits(world->dpvs.smodelCount);
 			parallel_for(world->dpvs.smodelCount, [&](const std::uint32_t m, std::uint32_t)
 			{
-				const auto c = cluster_at.find(m);
-				if (c != cluster_at.end())
-				{
-					model_hits[m] = cluster_hits(*c->second);
-				}
-				else
-				{
-					hits_of(world->dpvs.smodelInsts[m].bounds, model_hits[m]);
-				}
+				hits_of(world->dpvs.smodelInsts[m].bounds, model_hits[m]);
 			});
 			std::vector<unsigned short> every_light;
 			for (auto i = 0u; i < light_count; i++)

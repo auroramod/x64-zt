@@ -338,11 +338,11 @@ namespace zonetool::iw8::converter::iw7::scriptable
 				result.tagName = event.tagName;
 				result.scrTagName = convert_string(event.scrTagName);
 				result.allowCauseVelocity = event.allowCauseVelocity;
-				result.allowNearestVehicleVelocity = event.allowNearestVehicleVelocity;
-				result.worldSpaceLinVel = event.worldSpaceLinVel;
-				result.worldSpaceAngVel = event.worldSpaceAngVel;
-				result.randomRangeLinVel = event.randomRangeLinVel;
-				result.randomRangeAngVel = event.randomRangeAngVel;
+				if (event.allowNearestVehicleVelocity || event.worldSpaceLinVel || event.worldSpaceAngVel || event.randomRangeLinVel || event.randomRangeAngVel)
+				{
+					ZONETOOL_WARNING("Scriptable \"%s\": IW7 has no nearest vehicle, world space or random launch velocity", this->asset_->name);
+				}
+
 				std::ranges::copy(event.launchLinVel, result.launchLinVel);
 				std::ranges::copy(event.launchAngVel, result.launchAngVel);
 				result.eventStreamBufferOffsetClient = event.eventStreamBufferOffsetClient;
@@ -379,6 +379,9 @@ namespace zonetool::iw8::converter::iw7::scriptable
 				result.scrTagName = convert_string(event.scrTagName);
 				result.soundAlias = event.soundAlias;
 				result.soundAliasCache = event.soundAlias;
+				result.looping = event.looping;
+				result.allowMissingTag = event.allowMissingTag;
+				result.useRootOnMissingTag = event.useRootOnMissingTag;
 			}
 
 			void convert_sun(const ScriptableEventSunDef& event, target::ScriptableEventSunDef& result)
@@ -499,7 +502,6 @@ namespace zonetool::iw8::converter::iw7::scriptable
 					result.data.explosion.radius = event.data.explosion.radius;
 					result.data.explosion.dmgOuter = event.data.explosion.dmgOuter;
 					result.data.explosion.dmgInner = event.data.explosion.dmgInner;
-					result.data.explosion.stateful = event.data.explosion.stateful;
 					result.data.explosion.allowMissingTag = event.data.explosion.allowMissingTag;
 					result.data.explosion.useRootOnMissingTag = event.data.explosion.useRootOnMissingTag;
 					break;
@@ -564,8 +566,10 @@ namespace zonetool::iw8::converter::iw7::scriptable
 			void convert_health(const ScriptableStateHealthDef& health, target::ScriptableStateHealthDef& result)
 			{
 				result.health = health.health;
-				result.validDamageCause = health.validDamageCause <= Scriptable_DamageCause_None ? health.validDamageCause : Scriptable_DamageCause_All;
-				result.minimumDamage = health.minimumDamage;
+				result.validDamageCause = health.validDamageCause <= Scriptable_DamageCause_None
+					? static_cast<target::Scriptable_DamageCause>(health.validDamageCause) : target::Scriptable_DamageCause_All;
+				result.validAttackers = health.validAttackers <= Scriptable_Attackers_AIOnly
+					? static_cast<target::Scriptable_Attackers>(health.validAttackers) : target::Scriptable_Attackers_All;
 				result.damagePropagationToParent = health.damagePropagationToParent;
 				result.damagePropagationToChild = health.damagePropagationToChild;
 				result.damagePropagationFromParent = health.damagePropagationFromParent;

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1510" height="620" viewBox="0 0 1510 620" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1740" height="690" viewBox="0 0 1740 690" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
 	<defs>
 		<marker id="end-green" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#3fb950"/></marker>
 		<marker id="end-yellow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#d29922"/></marker>
@@ -11,66 +11,89 @@
 			.green { stroke: #3fb950; }
 			.yellow { stroke: #d29922; }
 			.red { stroke: #f85149; stroke-dasharray: 6 5; }
-			.label { fill: #8b949e; font-size: 12px; }
+			.label { fill: #8b949e; font-size: 12.5px; }
+			.pct { fill: #e6edf3; font-size: 12.5px; font-weight: 600; text-anchor: middle; }
 		</style>
 	</defs>
-
-	<rect width="1510" height="620" rx="12" fill="#0d1117"/>
-
-	<!-- x86 games and their shared ports to IW6, H1 and IW7 -->
-	<rect x="125" y="24" width="520" height="104" rx="10" fill="none" stroke="#30363d" stroke-dasharray="4 4"/>
-	<text x="385" y="44" class="label" text-anchor="middle">x86 games for dumping</text>
-	<g class="node"><rect x="145" y="56" width="150" height="56" rx="6"/><text x="220" y="80" class="code">IW3</text><text x="220" y="100" class="name">Call of Duty 4</text></g>
-	<g class="node"><rect x="310" y="56" width="150" height="56" rx="6"/><text x="385" y="80" class="code">IW4</text><text x="385" y="100" class="name">Modern Warfare 2</text></g>
-	<g class="node"><rect x="475" y="56" width="150" height="56" rx="6"/><text x="550" y="80" class="code">IW5</text><text x="550" y="100" class="name">Modern Warfare 3</text></g>
-	<path class="edge yellow" d="M385 128V250" marker-end="url(#end-yellow)"/>
-	<path class="edge yellow" d="M135 250V184H635V250" marker-start="url(#end-yellow)" marker-end="url(#end-yellow)"/>
-
-	<!-- H1 family -->
-	<g class="node"><rect x="60" y="250" width="150" height="56" rx="6"/><text x="135" y="274" class="code">IW6</text><text x="135" y="294" class="name">Ghosts</text></g>
-	<g class="node"><rect x="60" y="410" width="150" height="56" rx="6"/><text x="135" y="434" class="code">S1</text><text x="135" y="454" class="name">Advanced Warfare</text></g>
-	<g class="node"><rect x="270" y="250" width="230" height="56" rx="6"/><text x="385" y="274" class="code">H1</text><text x="385" y="294" class="name">MW Remastered</text></g>
-	<g class="node"><rect x="270" y="410" width="110" height="56" rx="6"/><text x="325" y="434" class="code">H2</text><text x="325" y="454" class="name">MW2 Remastered</text></g>
-	<g class="node"><rect x="390" y="410" width="110" height="56" rx="6"/><text x="445" y="434" class="code">S2</text><text x="445" y="454" class="name">WWII</text></g>
-	<path class="edge green" d="M210 268H270" marker-end="url(#end-green)"/>
-	<path class="edge green" d="M210 438H240V292H270" marker-end="url(#end-green)"/>
-	<path class="edge green" d="M325 306V410" marker-start="url(#end-green)" marker-end="url(#end-green)"/>
-	<path class="edge yellow" d="M445 306V358" marker-start="url(#end-yellow)"/>
-	<path class="edge green" d="M445 358V410" marker-end="url(#end-green)"/>
-
-	<!-- IW7, IW8 and Treyarch games -->
-	<g class="node"><rect x="560" y="250" width="150" height="56" rx="6"/><text x="635" y="274" class="code">IW7</text><text x="635" y="294" class="name">Infinite Warfare</text></g>
-	<g class="node"><rect x="560" y="410" width="150" height="56" rx="6"/><text x="635" y="434" class="code">T7</text><text x="635" y="454" class="name">Black Ops III</text></g>
-	<g class="node"><rect x="780" y="56" width="110" height="56" rx="6"/><text x="835" y="80" class="code">S4</text><text x="835" y="100" class="name">Vanguard</text></g>
-	<g class="node"><rect x="900" y="56" width="110" height="56" rx="6"/><text x="955" y="80" class="code">IW8 1.20.4</text><text x="955" y="100" class="name">developer build</text></g>
-	<g class="node"><rect x="780" y="250" width="230" height="56" rx="6"/><text x="895" y="274" class="code">IW8</text><text x="895" y="294" class="name">Modern Warfare 2019</text></g>
-	<g class="node"><rect x="780" y="410" width="230" height="56" rx="6"/><text x="895" y="434" class="code">T9</text><text x="895" y="454" class="name">Black Ops Cold War</text></g>
-	<path class="edge yellow" d="M500 278H560" marker-start="url(#end-yellow)" marker-end="url(#end-yellow)"/>
-	<path class="edge red" d="M710 278H745" marker-start="url(#end-red)"/>
-	<path class="edge green" d="M745 278H780" marker-end="url(#end-green)"/>
-	<path class="edge yellow" d="M590 410V358H480V306" marker-end="url(#end-yellow)"/>
-	<path class="edge red" d="M635 410V306" marker-end="url(#end-red)"/>
-	<path class="edge yellow" d="M780 438H710" marker-end="url(#end-yellow)"/>
-	<path class="edge red" d="M895 410V306" marker-end="url(#end-red)"/>
-	<g class="node"><rect x="560" y="520" width="150" height="56" rx="6"/><text x="635" y="544" class="code">T8</text><text x="635" y="564" class="name">Black Ops 4</text></g>
-	<path class="edge red" d="M635 520V466" marker-end="url(#end-red)"/>
-	<path class="edge red" d="M860 250V216H440V250" marker-end="url(#end-red)"/>
-	<path class="edge yellow" d="M835 112V250" marker-end="url(#end-yellow)"/>
-	<path class="edge green" d="M955 250V112" marker-end="url(#end-green)"/>
-	<text x="964" y="185" class="label">backport</text>
-
-	<!-- IW9 and later -->
-	<g class="node"><rect x="1080" y="250" width="150" height="56" rx="6"/><text x="1155" y="274" class="code">IW9</text><text x="1155" y="294" class="name">Modern Warfare II</text></g>
-	<g class="node"><rect x="1080" y="410" width="150" height="56" rx="6"/><text x="1155" y="434" class="code">JUP</text><text x="1155" y="454" class="name">Modern Warfare III</text></g>
-	<g class="node"><rect x="1300" y="410" width="150" height="56" rx="6"/><text x="1375" y="434" class="code">T10</text><text x="1375" y="454" class="name">Black Ops 6</text></g>
-	<g class="node"><rect x="1300" y="250" width="150" height="56" rx="6"/><text x="1375" y="274" class="code">SAT</text><text x="1375" y="294" class="name">Black Ops 7</text></g>
-	<path class="edge yellow" d="M1010 278H1080" marker-end="url(#end-yellow)"/>
-	<path class="edge red" d="M1155 306V410" marker-end="url(#end-red)"/>
-	<path class="edge red" d="M1230 438H1300" marker-end="url(#end-red)"/>
-	<path class="edge red" d="M1375 410V306" marker-end="url(#end-red)"/>
-
-	<!-- legend -->
-	<path class="edge green" d="M60 586H100"/><text x="110" y="590" class="label">supported</text>
-	<path class="edge yellow" d="M200 586H240"/><text x="250" y="590" class="label">partial</text>
-	<path class="edge red" d="M325 586H365"/><text x="375" y="590" class="label">experimental</text>
+	<rect width="1740" height="690" rx="12" fill="#0d1117"/>
+	<rect x="185" y="16" width="520" height="104" rx="10" fill="none" stroke="#30363d" stroke-dasharray="4 4"/><text x="445" y="36" class="label" text-anchor="middle">x86 games for dumping</text>
+	<g class="node"><rect x="205" y="48" width="150" height="56" rx="6"/><text x="280" y="72" class="code">IW3</text><text x="280" y="92" class="name">Call of Duty 4</text></g>
+	<g class="node"><rect x="370" y="48" width="150" height="56" rx="6"/><text x="445" y="72" class="code">IW4</text><text x="445" y="92" class="name">Modern Warfare 2</text></g>
+	<g class="node"><rect x="535" y="48" width="150" height="56" rx="6"/><text x="610" y="72" class="code">IW5</text><text x="610" y="92" class="name">Modern Warfare 3</text></g>
+	<path class="edge yellow" d="M445 166H790V253" marker-end="url(#end-yellow)"/>
+	<path class="edge green" d="M445 120V253" marker-end="url(#end-green)"/>
+	<path class="edge green" d="M445 166H135V253" marker-end="url(#end-green)"/>
+	<path class="edge red" d="M175 253V200H735V253" marker-end="url(#end-red)"/>
+	<path class="edge red" d="M1010 253V228H520V253" marker-end="url(#end-red)"/>
+	<g class="node"><rect x="60" y="253" width="150" height="56" rx="6"/><text x="135" y="277" class="code">IW6</text><text x="135" y="297" class="name">Ghosts</text></g>
+	<g class="node"><rect x="60" y="373" width="150" height="56" rx="6"/><text x="135" y="397" class="code">S1</text><text x="135" y="417" class="name">Advanced Warfare</text></g>
+	<g class="node"><rect x="330" y="253" width="230" height="56" rx="6"/><text x="445" y="277" class="code">H1</text><text x="445" y="297" class="name">MW Remastered</text></g>
+	<g class="node"><rect x="290" y="453" width="130" height="56" rx="6"/><text x="355" y="477" class="code">H2</text><text x="355" y="497" class="name">MW2 Remastered</text></g>
+	<g class="node"><rect x="440" y="453" width="120" height="56" rx="6"/><text x="500" y="477" class="code">S2</text><text x="500" y="497" class="name">WWII</text></g>
+	<g class="node"><rect x="690" y="253" width="150" height="56" rx="6"/><text x="765" y="277" class="code">IW7</text><text x="765" y="297" class="name">Infinite Warfare</text></g>
+	<g class="node"><rect x="690" y="453" width="150" height="56" rx="6"/><text x="765" y="477" class="code">T7</text><text x="765" y="497" class="name">Black Ops III</text></g>
+	<g class="node"><rect x="690" y="593" width="150" height="56" rx="6"/><text x="765" y="617" class="code">T8</text><text x="765" y="637" class="name">Black Ops 4</text></g>
+	<g class="node"><rect x="970" y="253" width="180" height="56" rx="6"/><text x="1060" y="277" class="code">IW8</text><text x="1060" y="297" class="name">Modern Warfare 2019</text></g>
+	<g class="node"><rect x="970" y="453" width="180" height="56" rx="6"/><text x="1060" y="477" class="code">T9</text><text x="1060" y="497" class="name">Black Ops Cold War</text></g>
+	<g class="node"><rect x="945" y="92" width="120" height="56" rx="6"/><text x="1005" y="116" class="code">S4</text><text x="1005" y="136" class="name">Vanguard</text></g>
+	<g class="node"><rect x="1085" y="92" width="130" height="56" rx="6"/><text x="1150" y="116" class="code">IW8 1.20.4</text><text x="1150" y="136" class="name">developer build</text></g>
+	<g class="node"><rect x="1280" y="253" width="150" height="56" rx="6"/><text x="1355" y="277" class="code">IW9</text><text x="1355" y="297" class="name">Modern Warfare II</text></g>
+	<g class="node"><rect x="1280" y="453" width="150" height="56" rx="6"/><text x="1355" y="477" class="code">JUP</text><text x="1355" y="497" class="name">Modern Warfare III</text></g>
+	<g class="node"><rect x="1560" y="453" width="150" height="56" rx="6"/><text x="1635" y="477" class="code">T10</text><text x="1635" y="497" class="name">Black Ops 6</text></g>
+	<g class="node"><rect x="1560" y="253" width="150" height="56" rx="6"/><text x="1635" y="277" class="code">SAT</text><text x="1635" y="297" class="name">Black Ops 7</text></g>
+	<path class="edge green" d="M210 270H330" marker-end="url(#end-green)"/>
+	<path class="edge green" d="M210 401H270V296H330" marker-end="url(#end-green)"/>
+	<path class="edge green" d="M345 453V309" marker-end="url(#end-green)"/>
+	<path class="edge green" d="M400 309V453" marker-end="url(#end-green)"/>
+	<path class="edge yellow" d="M455 453V309" marker-end="url(#end-yellow)"/>
+	<path class="edge green" d="M510 309V453" marker-end="url(#end-green)"/>
+	<path class="edge yellow" d="M715 453V380H545V309" marker-end="url(#end-yellow)"/>
+	<path class="edge green" d="M690 268H560" marker-end="url(#end-green)"/>
+	<path class="edge yellow" d="M560 295H690" marker-end="url(#end-yellow)"/>
+	<path class="edge yellow" d="M790 453V309" marker-end="url(#end-yellow)"/>
+	<path class="edge red" d="M765 593V509" marker-end="url(#end-red)"/>
+	<path class="edge yellow" d="M970 481H840" marker-end="url(#end-yellow)"/>
+	<path class="edge red" d="M1060 453V309" marker-end="url(#end-red)"/>
+	<path class="edge yellow" d="M970 268H840" marker-end="url(#end-yellow)"/>
+	<path class="edge green" d="M840 295H970" marker-end="url(#end-green)"/>
+	<path class="edge yellow" d="M1005 148V253" marker-end="url(#end-yellow)"/>
+	<path class="edge green" d="M1125 253V148" marker-end="url(#end-green)"/>
+	<text x="1136" y="204" class="label">backport</text>
+	<path class="edge green" d="M1150 281H1280" marker-end="url(#end-green)"/>
+	<path class="edge yellow" d="M1355 309V453" marker-end="url(#end-yellow)"/>
+	<path class="edge red" d="M1430 481H1560" marker-end="url(#end-red)"/>
+	<path class="edge red" d="M1635 453V309" marker-end="url(#end-red)"/>
+	<path class="edge green" d="M60 560H100"/>
+	<text x="112" y="564" class="label">supported</text>
+	<path class="edge yellow" d="M60 585H100"/>
+	<text x="112" y="589" class="label">partial</text>
+	<path class="edge red" d="M60 610H100"/>
+	<text x="112" y="614" class="label">experimental</text>
+	<g transform="translate(80 635)"><path d="M0 -6L1.8 -2.2L6 -1.8L2.9 1L3.8 5.2L0 3L-3.8 5.2L-2.9 1L-6 -1.8L-1.8 -2.2Z" fill="#58a6ff"/></g><text x="112" y="639" class="label">converts the original shaders</text>
+	<text x="970" y="590" class="label">~ estimate: the share of asset types that convert, weighted by the state of the route</text><text x="970" y="612" class="label">Without ~: judged on maps tested in the game (T7 → H1 and T9 → T7)</text>
+	<g transform="translate(259 155)"><rect width="62" height="22" rx="11" fill="#0d1117" stroke="#3fb950" stroke-width="1.5"/><g transform="translate(13 11)"><path d="M0 -6L1.8 -2.2L6 -1.8L2.9 1L3.8 5.2L0 3L-3.8 5.2L-2.9 1L-6 -1.8L-1.8 -2.2Z" fill="#58a6ff"/></g><text x="38" y="15.5" class="pct">~91%</text></g>
+	<g transform="translate(410 132)"><rect width="70" height="22" rx="11" fill="#0d1117" stroke="#3fb950" stroke-width="1.5"/><text x="35" y="15.5" class="pct">~73–91%</text></g>
+	<g transform="translate(597 155)"><rect width="46" height="22" rx="11" fill="#0d1117" stroke="#d29922" stroke-width="1.5"/><text x="23" y="15.5" class="pct">~77%</text></g>
+	<g transform="translate(577 189)"><rect width="46" height="22" rx="11" fill="#0d1117" stroke="#f85149" stroke-width="1.5"/><text x="23" y="15.5" class="pct">~44%</text></g>
+	<g transform="translate(877 217)"><rect width="46" height="22" rx="11" fill="#0d1117" stroke="#f85149" stroke-width="1.5"/><text x="23" y="15.5" class="pct">~16%</text></g>
+	<g transform="translate(237 259)"><rect width="62" height="22" rx="11" fill="#0d1117" stroke="#3fb950" stroke-width="1.5"/><g transform="translate(13 11)"><path d="M0 -6L1.8 -2.2L6 -1.8L2.9 1L3.8 5.2L0 3L-3.8 5.2L-2.9 1L-6 -1.8L-1.8 -2.2Z" fill="#58a6ff"/></g><text x="38" y="15.5" class="pct">~95%</text></g>
+	<g transform="translate(239 341)"><rect width="62" height="22" rx="11" fill="#0d1117" stroke="#3fb950" stroke-width="1.5"/><g transform="translate(13 11)"><path d="M0 -6L1.8 -2.2L6 -1.8L2.9 1L3.8 5.2L0 3L-3.8 5.2L-2.9 1L-6 -1.8L-1.8 -2.2Z" fill="#58a6ff"/></g><text x="38" y="15.5" class="pct">~91%</text></g>
+	<g transform="translate(314 401)"><rect width="62" height="22" rx="11" fill="#0d1117" stroke="#3fb950" stroke-width="1.5"/><g transform="translate(13 11)"><path d="M0 -6L1.8 -2.2L6 -1.8L2.9 1L3.8 5.2L0 3L-3.8 5.2L-2.9 1L-6 -1.8L-1.8 -2.2Z" fill="#58a6ff"/></g><text x="38" y="15.5" class="pct">~95%</text></g>
+	<g transform="translate(369 335)"><rect width="62" height="22" rx="11" fill="#0d1117" stroke="#3fb950" stroke-width="1.5"/><g transform="translate(13 11)"><path d="M0 -6L1.8 -2.2L6 -1.8L2.9 1L3.8 5.2L0 3L-3.8 5.2L-2.9 1L-6 -1.8L-1.8 -2.2Z" fill="#58a6ff"/></g><text x="38" y="15.5" class="pct">~95%</text></g>
+	<g transform="translate(432 401)"><rect width="46" height="22" rx="11" fill="#0d1117" stroke="#d29922" stroke-width="1.5"/><text x="23" y="15.5" class="pct">~77%</text></g>
+	<g transform="translate(479 335)"><rect width="62" height="22" rx="11" fill="#0d1117" stroke="#3fb950" stroke-width="1.5"/><g transform="translate(13 11)"><path d="M0 -6L1.8 -2.2L6 -1.8L2.9 1L3.8 5.2L0 3L-3.8 5.2L-2.9 1L-6 -1.8L-1.8 -2.2Z" fill="#58a6ff"/></g><text x="38" y="15.5" class="pct">~95%</text></g>
+	<g transform="translate(603 369)"><rect width="54" height="22" rx="11" fill="#0d1117" stroke="#d29922" stroke-width="1.5"/><g transform="translate(13 11)"><path d="M0 -6L1.8 -2.2L6 -1.8L2.9 1L3.8 5.2L0 3L-3.8 5.2L-2.9 1L-6 -1.8L-1.8 -2.2Z" fill="#58a6ff"/></g><text x="34" y="15.5" class="pct">90%</text></g>
+	<g transform="translate(596 257)"><rect width="62" height="22" rx="11" fill="#0d1117" stroke="#3fb950" stroke-width="1.5"/><g transform="translate(13 11)"><path d="M0 -6L1.8 -2.2L6 -1.8L2.9 1L3.8 5.2L0 3L-3.8 5.2L-2.9 1L-6 -1.8L-1.8 -2.2Z" fill="#58a6ff"/></g><text x="38" y="15.5" class="pct">~95%</text></g>
+	<g transform="translate(598 284)"><rect width="46" height="22" rx="11" fill="#0d1117" stroke="#d29922" stroke-width="1.5"/><text x="23" y="15.5" class="pct">~70%</text></g>
+	<g transform="translate(759 374)"><rect width="62" height="22" rx="11" fill="#0d1117" stroke="#d29922" stroke-width="1.5"/><g transform="translate(13 11)"><path d="M0 -6L1.8 -2.2L6 -1.8L2.9 1L3.8 5.2L0 3L-3.8 5.2L-2.9 1L-6 -1.8L-1.8 -2.2Z" fill="#58a6ff"/></g><text x="38" y="15.5" class="pct">~77%</text></g>
+	<g transform="translate(742 542)"><rect width="46" height="22" rx="11" fill="#0d1117" stroke="#f85149" stroke-width="1.5"/><text x="23" y="15.5" class="pct">~22%</text></g>
+	<g transform="translate(889 470)"><rect width="38" height="22" rx="11" fill="#0d1117" stroke="#d29922" stroke-width="1.5"/><text x="19" y="15.5" class="pct">75%</text></g>
+	<g transform="translate(1037 374)"><rect width="46" height="22" rx="11" fill="#0d1117" stroke="#f85149" stroke-width="1.5"/><text x="23" y="15.5" class="pct">~38%</text></g>
+	<g transform="translate(884 257)"><rect width="46" height="22" rx="11" fill="#0d1117" stroke="#d29922" stroke-width="1.5"/><text x="23" y="15.5" class="pct">~77%</text></g>
+	<g transform="translate(870 284)"><rect width="62" height="22" rx="11" fill="#0d1117" stroke="#3fb950" stroke-width="1.5"/><g transform="translate(13 11)"><path d="M0 -6L1.8 -2.2L6 -1.8L2.9 1L3.8 5.2L0 3L-3.8 5.2L-2.9 1L-6 -1.8L-1.8 -2.2Z" fill="#58a6ff"/></g><text x="38" y="15.5" class="pct">~95%</text></g>
+	<g transform="translate(982 179)"><rect width="46" height="22" rx="11" fill="#0d1117" stroke="#d29922" stroke-width="1.5"/><text x="23" y="15.5" class="pct">~70%</text></g>
+	<g transform="translate(1181 270)"><rect width="62" height="22" rx="11" fill="#0d1117" stroke="#3fb950" stroke-width="1.5"/><g transform="translate(13 11)"><path d="M0 -6L1.8 -2.2L6 -1.8L2.9 1L3.8 5.2L0 3L-3.8 5.2L-2.9 1L-6 -1.8L-1.8 -2.2Z" fill="#58a6ff"/></g><text x="38" y="15.5" class="pct">~95%</text></g>
+	<g transform="translate(1324 367)"><rect width="62" height="22" rx="11" fill="#0d1117" stroke="#d29922" stroke-width="1.5"/><g transform="translate(13 11)"><path d="M0 -6L1.8 -2.2L6 -1.8L2.9 1L3.8 5.2L0 3L-3.8 5.2L-2.9 1L-6 -1.8L-1.8 -2.2Z" fill="#58a6ff"/></g><text x="38" y="15.5" class="pct">~70%</text></g>
+	<g transform="translate(1469 470)"><rect width="46" height="22" rx="11" fill="#0d1117" stroke="#f85149" stroke-width="1.5"/><text x="23" y="15.5" class="pct">~49%</text></g>
+	<g transform="translate(1612 374)"><rect width="46" height="22" rx="11" fill="#0d1117" stroke="#f85149" stroke-width="1.5"/><text x="23" y="15.5" class="pct">~49%</text></g>
 </svg>

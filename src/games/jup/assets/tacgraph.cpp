@@ -65,7 +65,7 @@ namespace zonetool::jup
 			{
 				walk.array(unknown->values, unknown->valueCount, 3);
 			}
-			walk.script_string(graph.unknownA0);
+			walk.script_string(graph.name);
 			walk.array(graph.unknownB8, graph.unknownB0Size, 0);
 			if (const auto lists = walk.array(graph.unknownC8, graph.unknownC0Count, 7))
 			{

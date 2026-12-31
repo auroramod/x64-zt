@@ -18,12 +18,12 @@ namespace zonetool::t10::converter::sat::terrain
 		utils::memory::allocator allocator;
 		target::VtmData result{};
 		copy_field(result.name, asset->name);
-		copy_field(result.unknown8, asset->unknown8);
+		copy_field(result.unknown8, asset->header);
 		result.unknown38 = asset->unknown38 ? 1 : 0;
 		result.tileCount = asset->tileCount;
 		result.tiles = convert_array<target::VtmDataTile>(asset->tiles, asset->tileCount, allocator, [&](const VtmDataTile& source, target::VtmDataTile& tile)
 		{
-			copy_field(tile.unknown0, source.unknown0);
+			copy_field(tile.unknown0, source.info);
 			tile.pairCount = source.pairCount;
 			copy_field(tile.unknown14, source.unknown14);
 
@@ -51,7 +51,7 @@ namespace zonetool::t10::converter::sat::terrain
 		utils::memory::allocator allocator;
 		target::VHMData result{};
 		copy_field(result.name, asset->name);
-		copy_field(result.unknown8, asset->unknown8);
+		copy_field(result.unknown8, asset->header);
 		result.tileCount = asset->tileCount;
 
 		std::unordered_map<const DataBlob*, target::DataBlob*> blobs;
@@ -67,7 +67,7 @@ namespace zonetool::t10::converter::sat::terrain
 
 		result.tiles = convert_array<target::VHMTile>(asset->tiles, asset->tileCount, allocator, [&](const VHMTile& source, target::VHMTile& tile)
 		{
-			copy_field(tile.unknown0, source.unknown0);
+			copy_field(tile.unknown0, source.info);
 			tile.blobCount = source.blobCount;
 			copy_field(tile.unknown14, source.unknown14);
 			tile.blobs = convert_array<target::DataBlob*>(source.blobs, source.blobCount, allocator, [&](const DataBlob* blob, target::DataBlob*& converted)
@@ -75,8 +75,8 @@ namespace zonetool::t10::converter::sat::terrain
 				converted = get_blob(blob);
 			});
 			tile.unknown20 = get_blob(source.unknown20);
-			tile.unknown28 = source.unknown28;
-			tile.unknown30 = source.unknown30;
+			tile.unknown28 = source.minHeights;
+			tile.unknown30 = source.maxHeights;
 		});
 		dump_target<target::vhm_data>(target::ASSET_TYPE_VHMDATA, &result);
 	}

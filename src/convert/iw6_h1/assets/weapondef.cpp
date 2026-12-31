@@ -832,7 +832,7 @@ namespace zonetool::iw6
 				COPY_FIELD_CAST(weapType, weapDef->weapType); // same enum values
 				COPY_FIELD_CAST(weapClass, weapDef->weapClass); // same enum values up to a certain point
 				COPY_FIELD_CAST(penetrateType, weapDef->penetrateType); // same enum values
-				h1_asset->penetrateDepth = asset->weapDef->penetrateType == PENETRATE_TYPE_NONE ? 0.0f : 1.0f;
+				h1_asset->penetrateDepth = asset->weapDef->penetrateType == PENETRATE_TYPE_NONE ? 0.0f : asset->penetrateMultiplier;
 				COPY_FIELD_CAST(impactType, impactType); // same enum values
 				h1_asset->impactType = static_cast<zonetool::h1::ImpactType>(asset->impactType > 6 ? asset->impactType + 1 : asset->impactType);
 				COPY_FIELD_CAST(inventoryType, weapDef->inventoryType); // same enum values
@@ -902,6 +902,7 @@ namespace zonetool::iw6
 				COPY_FIELD(overlay.height, weapDef->overlay.height);
 				COPY_FIELD(overlay.widthSplitscreen, weapDef->overlay.widthSplitscreen);
 				COPY_FIELD(overlay.heightSplitscreen, weapDef->overlay.heightSplitscreen);
+				COPY_FIELD_CAST(overlayInterface, weapDef->overlayInterface);
 
 				COPY_FIELD(adsBobFactor, weapDef->fAdsBobFactor);
 				COPY_FIELD(adsViewBobMult, weapDef->fAdsViewBobMult);
@@ -1240,8 +1241,8 @@ namespace zonetool::iw6
 				COPY_FIELD(stickToVehicles, weapDef->stickToVehicles);
 				COPY_FIELD(stickToTurrets, weapDef->stickToTurrets);
 				COPY_FIELD(thrownSideways, weapDef->thrownSideways);
-				h1_asset->hasDetonatorEmptyThrow = false; // figure this out? should be true for c4
-				h1_asset->hasDetonatorDoubleTap = false; // figure this out? should be true for c4
+				COPY_FIELD(hasDetonatorEmptyThrow, weapDef->hasDetonator);
+				COPY_FIELD(hasDetonatorDoubleTap, weapDef->hasDetonator);
 				COPY_FIELD(disableFiring, weapDef->disableFiring);
 				COPY_FIELD(timedDetonation, weapDef->timedDetonation);
 				h1_asset->noCrumpleMissile = false;

@@ -2,12 +2,17 @@
 #include "converter.hpp"
 
 #include <game.hpp>
+#include <progress.hpp>
 
 namespace zonetool::iw7::converter::iw8
 {
 	namespace
 	{
+		std::mutex csv_mutex;
 		std::vector<std::string> csv_rows;
+		std::unordered_set<std::string> csv_row_set;
+		std::mutex dumped_mutex;
+		std::unordered_set<std::string> dumped_assets;
 		std::filesystem::path target_folder;
 	}
 
@@ -29,7 +34,8 @@ namespace zonetool::iw7::converter::iw8
 	void add_csv_row(const std::string_view type, const std::string_view name)
 	{
 		auto row = std::format("{},{}", type, name);
-		if (std::ranges::find(csv_rows, row) == csv_rows.end())
+		std::lock_guard lock(csv_mutex);
+		if (csv_row_set.emplace(row).second)
 		{
 			csv_rows.emplace_back(std::move(row));
 		}
@@ -37,12 +43,18 @@ namespace zonetool::iw7::converter::iw8
 
 	bool mark_dumped(const XAssetType type, const std::string_view name)
 	{
-		static std::unordered_set<std::string> dumped;
-		return dumped.emplace(std::format("{},{}", static_cast<int>(type), name)).second;
+		std::lock_guard lock(dumped_mutex);
+		return dumped_assets.emplace(std::format("{},{}", static_cast<int>(type), name)).second;
 	}
 
 	void write_csv(const std::string& zone_name)
 	{
+		{
+			std::lock_guard lock(dumped_mutex);
+			dumped_assets.clear();
+		}
+
+		std::lock_guard lock(csv_mutex);
 		if (csv_rows.empty())
 		{
 			return;
@@ -54,6 +66,7 @@ namespace zonetool::iw7::converter::iw8
 		});
 
 		std::string text;
+		text.reserve(csv_rows.size() * 48);
 		for (const auto& row : csv_rows)
 		{
 			text += row + "\n";
@@ -64,6 +77,7 @@ namespace zonetool::iw7::converter::iw8
 		csv.write(text);
 		csv.close();
 		csv_rows.clear();
+		csv_row_set.clear();
 	}
 }
 
@@ -167,15 +181,22 @@ namespace zonetool::convert::iw7_iw8
 
 		void finish(const std::string& zone_name)
 		{
-			for (const auto material : zone_materials)
+			if (!zone_materials.empty())
 			{
-				zonetool::iw7::converter::iw8::material::dump(material);
+				progress_bar progress("Converting iw7->iw8 materials", zone_materials.size(), "materials");
+				for (const auto material : zone_materials)
+				{
+					zonetool::iw7::converter::iw8::material::dump(material);
+					progress.advance();
+				}
+				progress.finish();
 			}
 			zone_materials.clear();
 
 			zonetool::iw7::converter::iw8::netconststrings::dump_missing_level_strings();
 			zonetool::iw7::converter::iw8::sound::dump_weapon_bank(zone_name);
 			zonetool::iw7::converter::iw8::write_csv(zone_name);
+			zonetool::iw7::converter::iw8::gfximage::reset();
 		}
 
 		std::vector<std::string> required_zones(const std::string& zone_name)

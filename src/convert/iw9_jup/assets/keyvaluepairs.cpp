@@ -119,4 +119,19 @@ namespace zonetool::iw9::converter::jup::keyvaluepairs
 		zonetool::jup::key_value_pairs::dump(&converted);
 		add_csv_row(zonetool::jup::type_to_string(zonetool::jup::ASSET_TYPE_KEY_VALUE_PAIRS), zonetool::jup::get_asset_name(zonetool::jup::ASSET_TYPE_KEY_VALUE_PAIRS, &converted));
 	}
+
+	std::string dump_zone(const std::string& zone_name)
+	{
+		utils::memory::allocator allocator;
+		std::vector<zonetool::jup::KeyValuePair> pairs;
+		pairs.emplace_back(zonetool::jup::KeyValuePair{zonetool::jup::KVP_XPAK_READ, allocator.duplicate_string(zone_name)});
+		append_jup_xpaks(pairs, allocator);
+
+		zonetool::jup::KeyValuePairs result{};
+		result.name = zonetool::jup::xhash(zone_name);
+		result.numVariables = static_cast<int>(pairs.size());
+		result.keyValuePairs = pairs.data();
+		zonetool::jup::key_value_pairs::dump(&result);
+		return zonetool::jup::get_asset_name(zonetool::jup::ASSET_TYPE_KEY_VALUE_PAIRS, &result);
+	}
 }

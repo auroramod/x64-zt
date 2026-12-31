@@ -86,14 +86,14 @@ namespace zonetool
 		}
 
 		template <typename T>
-		void insert_sub_buffer(const T* data, const std::size_t count, const std::size_t size = sizeof(T))
+		void insert_sub_buffer(const T* data, const std::size_t count, const std::size_t size = sizeof(T), const bool already_checked = false)
 		{
 			sub_zone_buffer buffer{};
 			buffer.start = reinterpret_cast<std::size_t>(data);
 			buffer.end = buffer.start + size * count;
 			buffer.ptr = this->current_position();
 			buffer.stream = this->stream_;
-			if (buffer.start == buffer.end || this->find_sub_buffer(data, size * count))
+			if (buffer.start == buffer.end || (!already_checked && this->find_sub_buffer(data, size * count)))
 			{
 				return;
 			}
@@ -104,7 +104,7 @@ namespace zonetool
 				contained = this->sub_zone_buffers_.erase(contained);
 			}
 
-			this->sub_zone_buffers_.insert_or_assign(buffer.start, buffer);
+			this->sub_zone_buffers_.emplace_hint(contained, buffer.start, buffer);
 		}
 
 		template <typename T>
@@ -150,7 +150,7 @@ namespace zonetool
 
 			if (this->stream_ != this->zone_stream_runtime)
 			{
-				this->insert_sub_buffer(data, count, size);
+				this->insert_sub_buffer(data, count, size, true);
 				this->write_stream(data, size, count);
 			}
 
@@ -311,10 +311,30 @@ namespace zonetool
 
 		void init_script_strings();
 
-		std::map<std::size_t, sub_zone_buffer> sub_zone_buffers_;
-		std::unordered_map<std::string, char*> shared_strings_;
+		struct transparent_string_hash
+		{
+			using is_transparent = void;
 
-		char* write_shared_str(const std::string& str);
+			std::size_t operator()(const std::string_view value) const noexcept
+			{
+				return std::hash<std::string_view>{}(value);
+			}
+
+			std::size_t operator()(const std::string& value) const noexcept
+			{
+				return std::hash<std::string_view>{}(value);
+			}
+
+			std::size_t operator()(const char* value) const noexcept
+			{
+				return std::hash<std::string_view>{}(value);
+			}
+		};
+
+		std::map<std::size_t, sub_zone_buffer> sub_zone_buffers_;
+		std::unordered_map<std::string, char*, transparent_string_hash, std::equal_to<>> shared_strings_;
+
+		char* write_shared_str(std::string_view str);
 
 	};
 }

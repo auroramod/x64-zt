@@ -909,7 +909,7 @@ namespace zonetool::iw8::converter::iw9::havok
 				const auto tag_table = this->build_tag_table(sections);
 
 				target::hknpMeshShape shape{};
-				shape.base.type = 8;
+				shape.base.type = target::HKNP_SHAPE_MESH;
 				shape.base.dispatchType = 3;
 				shape.base.flags = 4;
 				shape.base.numShapeKeyBits = static_cast<unsigned char>(9 + std::bit_width(sections.size() - 1));
@@ -1347,18 +1347,95 @@ namespace zonetool::iw8::converter::iw9::havok
 			return writer;
 		}
 
+		target::hknpConstraintType get_constraint_type(const std::string_view name)
+		{
+			static const std::unordered_map<std::string_view, target::hknpConstraintType> types =
+			{
+				{"hknpBallAndSocketConstraintData", target::HKNP_CONSTRAINT_BALL_AND_SOCKET},
+				{"hknpHingeConstraintData", target::HKNP_CONSTRAINT_HINGE},
+				{"hknpLimitedHingeConstraintData", target::HKNP_CONSTRAINT_LIMITED_HINGE},
+				{"hknpRagdollConstraintData", target::HKNP_CONSTRAINT_RAGDOLL},
+				{"hknpStiffSpringConstraintData", target::HKNP_CONSTRAINT_STIFF_SPRING},
+				{"hknpPrismaticConstraintData", target::HKNP_CONSTRAINT_PRISMATIC},
+			};
+
+			const auto type = types.find(name);
+			if (type == types.end())
+			{
+				throw std::runtime_error(std::format("constraint type {} has no proven IW9 value", name));
+			}
+
+			return type->second;
+		}
+
+		target::hknpShapeType get_shape_type(const std::string_view name)
+		{
+			static const std::unordered_map<std::string_view, target::hknpShapeType> types =
+			{
+				{"hknpConvexShape", target::HKNP_SHAPE_CONVEX},
+				{"hknpSphereShape", target::HKNP_SHAPE_SPHERE},
+				{"hknpCapsuleShape", target::HKNP_SHAPE_CAPSULE},
+				{"hknpCylinderShape", target::HKNP_SHAPE_CYLINDER},
+				{"hknpTriangleShape", target::HKNP_SHAPE_TRIANGLE},
+				{"hknpBoxShape", target::HKNP_SHAPE_BOX},
+				{"hknpMeshShape", target::HKNP_SHAPE_MESH},
+				{"hknpCompressedMeshShape", target::HKNP_SHAPE_COMPRESSED_MESH},
+				{"hknpCompoundShape", target::HKNP_SHAPE_COMPOUND},
+			};
+
+			const auto type = types.find(name);
+			if (type == types.end())
+			{
+				throw std::runtime_error(std::format("shape type {} has no proven IW9 value", name));
+			}
+
+			return type->second;
+		}
+
+		std::uint32_t name_crc(const std::string& name)
+		{
+			return utils::cryptography::crc32::compute(reinterpret_cast<const std::uint8_t*>(name.data()), name.size());
+		}
+
+		std::uint32_t convert_library_name_crc(const std::uint32_t source, const std::string_view asset_name)
+		{
+			for (const std::string name :
+				{
+					"PBQ_Character", "PBQ_Critical", "PBQ_Debris", "PBQ_Debris_Triangle_Welded", "PBQ_Dynamic", "PBQ_SmallFast",
+					"PBQ_Static", "PBQ_Vehicle", "PBQ_Welded", "PBQ_Welded_Motion", "PBQ_Welded_Simple", "PBQ_Welded_Triangle",
+					"PM_Asphalt", "PM_Brick", "PM_Carpet", "PM_Ceramic", "PM_Cloth", "PM_Concrete", "PM_CP_Game_Ceramic",
+					"PM_CP_Game_Concrete", "PM_CP_Game_Rubber", "PM_CP_Game_Wood", "PM_Cushion", "PM_Dirt", "PM_Flesh",
+					"PM_Flesh_Extremety", "PM_Flesh_stickychunks", "PM_Foliage", "PM_Fruit", "PM_Glass", "PM_Grass", "PM_Ice",
+					"PM_Metal_Sheet", "PM_Metal_Solid", "PM_MP_Airdrop_Crate", "PM_MP_Uplink_Metal", "PM_No_Friction",
+					"PM_Paper", "PM_PhysicsVehicle", "PM_PhysicsVehicleHeli", "PM_PhysicsVolume", "PM_Plaster", "PM_Plastic",
+					"PM_Player_SoftContact", "PM_Rock", "PM_Rubber", "PM_Sand", "PM_Snow", "PM_Wood", "PM_Wood_Debris",
+					"PMP_Debris", "PMP_Dynamic", "PMP_Dynamic_CP_Interactions", "PMP_Dynamic_Negativeg",
+					"PMP_Dynamic_Uplink_Interactions", "PMP_Dynamic_Zerog", "PMP_Frozen", "PMP_Keyframed",
+					"PMP_Keyframed_Missileboat", "PMP_Ragdoll", "PMP_Static",
+				})
+			{
+				if (name_crc(name) == source)
+				{
+					return name_crc(utils::string::to_lower(name));
+				}
+			}
+
+			ZONETOOL_WARNING("physicsasset \"%.*s\" uses the unknown library name 0x%08X",
+				static_cast<int>(asset_name.size()), asset_name.data(), source);
+			return source;
+		}
+
 		class physics_transcoder
 		{
 		public:
 			physics_transcoder(const tag::file& source, const std::vector<tag::type_info>& target_types, const type_names& target_names,
-				tag::writer& writer, const std::string_view asset_name, const bool remap_clutter_crcs)
+				tag::writer& writer, const std::string_view asset_name)
 				: source_(source)
 				, source_types_(source.types())
 				, target_types_(target_types)
 				, target_names_(target_names)
 				, writer_(writer)
 				, asset_name_(asset_name)
-				, remap_clutter_crcs_(remap_clutter_crcs)
 			{
 			}
 
@@ -1607,6 +1684,10 @@ namespace zonetool::iw8::converter::iw9::havok
 				else if (name == "hkRefCountedProperties::Entry")
 				{
 					mapped = "hknpShapeProperties::Entry";
+				}
+				else if (name.starts_with("hkp") && name.contains("Constraint"))
+				{
+					mapped = "hknp" + mapped.substr(3);
 				}
 
 				try
@@ -1862,6 +1943,35 @@ namespace zonetool::iw8::converter::iw9::havok
 				}
 			}
 
+			std::vector<std::uint32_t> default_motion_properties(const std::uint32_t asset_type, const std::size_t asset_offset) const
+			{
+				const auto system = this->find_source_member(asset_type, asset_offset, "physicsSystemData");
+				const auto object = system ? this->read_pointer(system->type, system->offset) : std::nullopt;
+				const auto bodies = object ? this->find_source_member(object->type, object->offset, "bodyCinfos") : std::nullopt;
+				const auto range = bodies ? this->read_range(bodies->type, bodies->offset) : source_range{};
+
+				std::vector<std::uint32_t> values;
+				for (std::size_t i = 0; i < range.count; i++)
+				{
+					const auto body_offset = range.offset + i * size_of(this->source_types_, range.type);
+					const auto motion_type = this->find_source_member(range.type, body_offset, "motionType");
+					switch (motion_type ? this->read<std::uint8_t>(motion_type->offset) : 0)
+					{
+					case 0:
+						values.push_back(name_crc("PMP_Static"));
+						break;
+					case 1:
+						values.push_back(name_crc("PMP_Keyframed"));
+						break;
+					default:
+						values.push_back(name_crc("PMP_Dynamic"));
+						break;
+					}
+				}
+
+				return values;
+			}
+
 			bool fill_changed_member(const std::string_view owner, const std::uint32_t target_type, const tag::type_member& member, const std::uint32_t source_type,
 				const std::size_t source_offset, std::vector<std::byte>& out, const std::size_t base, std::vector<pointer_fixup>& fixups)
 			{
@@ -1907,14 +2017,29 @@ namespace zonetool::iw8::converter::iw9::havok
 					return true;
 				}
 
+				if (owner == "hknpConstraintCinfo" && (member.name == "bodyA" || member.name == "bodyB"))
+				{
+					const auto body = this->find_source_member(source_type, source_offset, member.name);
+					const auto index = (body ? this->read<std::uint32_t>(body->offset) : 0x00FFFFFFu) & 0x00FFFFFFu;
+					put(out, base, index == 0x00FFFFFFu ? ~0ull : static_cast<std::uint64_t>(index));
+					return true;
+				}
+
+				if (owner == "hknpConstraintCinfo" && member.name == "desiredConstraintIndex")
+				{
+					put(out, base, 0x7FFFFFFFu);
+					return true;
+				}
+
+				if (owner == "hknpConstraintData" && member.name == "type")
+				{
+					put(out, base, get_constraint_type(full_name(this->target_types_, target_type)));
+					return true;
+				}
+
 				if (owner == "hknpShape" && member.name == "type")
 				{
-					if (const auto type = this->find_source_member(source_type, source_offset, "type"))
-					{
-						const auto value = this->read<std::uint8_t>(type->offset);
-						put(out, base, static_cast<std::uint8_t>(value > 0 ? value - 1 : 0)); // IW8 CONVEX_POLYTOPE(1) -> IW9 CONVEX(0)
-					}
-
+					put(out, base, get_shape_type(full_name(this->target_types_, target_type)));
 					return true;
 				}
 
@@ -1984,40 +2109,33 @@ namespace zonetool::iw8::converter::iw9::havok
 					return true;
 				}
 
-				if (this->remap_clutter_crcs_ && owner == "HavokPhysicsAsset")
+				if (owner == "HavokPhysicsAsset" && member.name.ends_with("NameCRCLookup"))
 				{
-					std::optional<std::uint32_t> replacement;
-					if (member.name == "materialNameCRCLookup")
+					const auto lookup = this->find_source_member(source_type, source_offset, member.name);
+					const auto range = lookup ? this->read_range(lookup->type, lookup->offset) : source_range{};
+					std::vector<std::uint32_t> values(range.count);
+					if (range.count)
 					{
-						replacement = 0xABEF8A33u;
+						std::memcpy(values.data(), this->source_.data().data() + range.offset, values.size() * sizeof(std::uint32_t));
 					}
 					else if (member.name == "motionPropertiesNameCRCLookup")
 					{
-						replacement = 0xD1B46964u;
-					}
-					else if (member.name == "bodyQualityNameCRCLookup")
-					{
-						replacement = 0xB8FC457Cu;
+						values = this->default_motion_properties(source_type, source_offset);
 					}
 
-					if (replacement)
+					for (auto& value : values)
 					{
-						if (const auto src = this->find_source_member(source_type, source_offset, member.name))
+						value = convert_library_name_crc(value, this->asset_name_);
+					}
+
+					const auto count = values.size();
+					const auto target_element = element_type(this->target_types_, member.type);
+					this->attach_array(member.type, out, base, fixups, count,
+						[this, values = std::move(values), target_element]
 						{
-							if (const auto range = this->read_range(src->type, src->offset); range.count)
-							{
-								std::vector<std::uint32_t> values(range.count, *replacement);
-								const auto target_element = element_type(this->target_types_, member.type);
-								this->attach_array(member.type, out, base, fixups, range.count,
-									[this, values = std::move(values), target_element]
-									{
-										return this->writer_.add_array(target_element, values.data(), values.size());
-									});
-							}
-						}
-
-						return true;
-					}
+							return this->writer_.add_array(target_element, values.data(), values.size());
+						});
+					return true;
 				}
 
 				return false;
@@ -2050,19 +2168,18 @@ namespace zonetool::iw8::converter::iw9::havok
 			const type_names& target_names_;
 			tag::writer& writer_;
 			std::string_view asset_name_;
-			bool remap_clutter_crcs_{false};
 			std::unordered_map<std::size_t, tag::writer::reference> converted_;
 		};
 
 		std::uint32_t convert_physics_asset(const tag::file& source, tag::writer& writer, const type_names& types,
-			const std::string_view asset_name, const bool remap_clutter_crcs)
+			const std::string_view asset_name)
 		{
-			physics_transcoder converter(source, target_compendium().types(), types, writer, asset_name, remap_clutter_crcs);
+			physics_transcoder converter(source, target_compendium().types(), types, writer, asset_name);
 			return converter.convert_root();
 		}
 
 		std::optional<std::string> convert_tagfile_internal(const std::string_view data, const std::string_view asset_name,
-			const type_storage storage, const bool remap_clutter_crcs)
+			const type_storage storage)
 		{
 			try
 			{
@@ -2072,7 +2189,7 @@ namespace zonetool::iw8::converter::iw9::havok
 				const tag::file source(data, &source_compendium());
 				const auto root_name = source.root().type_name();
 				const auto root = root_name == "HavokPhysicsShapeList" ? convert_shape_list(source, writer, names, asset_name)
-					: root_name == "HavokPhysicsAsset" ? convert_physics_asset(source, writer, names, asset_name, remap_clutter_crcs)
+					: root_name == "HavokPhysicsAsset" ? convert_physics_asset(source, writer, names, asset_name)
 					: convert_xmodel_lod(source, writer, names, asset_name);
 				return writer.finish(root);
 			}
@@ -2104,7 +2221,7 @@ namespace zonetool::iw8::converter::iw9::havok
 
 	std::optional<std::string> convert_tagfile(const std::string_view data, const std::string_view asset_name, const type_storage storage)
 	{
-		return convert_tagfile_internal(data, asset_name, storage, false);
+		return convert_tagfile_internal(data, asset_name, storage);
 	}
 
 	std::optional<std::string> convert_world_shape_list(const std::string_view base_data, const std::vector<std::string_view>& tile_datas,
@@ -2146,9 +2263,8 @@ namespace zonetool::iw8::converter::iw9::havok
 			return;
 		}
 
-		const auto is_clutter = asset->useCategory == 3 && asset->containsDynamicBodies;
 		const auto data = convert_tagfile_internal(std::string_view(asset->havokData, asset->havokDataSize),
-			asset->name, type_storage::compendium, is_clutter);
+			asset->name, type_storage::compendium);
 		if (!data)
 		{
 			return;
@@ -2174,7 +2290,7 @@ namespace zonetool::iw8::converter::iw9::havok
 		for (auto i = 0u; i < body_count; i++)
 		{
 			const auto cat = asset->simulationCategories ? static_cast<int>(asset->simulationCategories[i]) : 0;
-			sim_cats[i] = static_cast<target::PhysicsAssetSimulationCategory>(is_clutter && cat == 4 ? 5 : cat);
+			sim_cats[i] = static_cast<target::PhysicsAssetSimulationCategory>(cat);
 		}
 
 		std::vector<target::PhysicsSFXEventAsset*> sfx_events(body_count, nullptr);

@@ -12,7 +12,7 @@
 #include <iw8/assets/gfxworld.hpp>
 #include <iw8/assets/gfxworldtransientzone.hpp>
 
-#include <formats/umbra_tome.hpp>
+#include <formats/maps/umbra_tome.hpp>
 #include <shared.hpp>
 
 namespace zonetool::t9::converter::iw8::gfxworld

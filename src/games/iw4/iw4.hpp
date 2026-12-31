@@ -32,12 +32,20 @@
 	x(ASSET_TYPE_IMPACT_FX, impact_fx, FxImpactTable) \
 	x(ASSET_TYPE_RAWFILE, rawfile, RawFile) \
 	x(ASSET_TYPE_STRINGTABLE, string_table, StringTable) \
+	x(ASSET_TYPE_FONT, font, Font_s) \
+	x(ASSET_TYPE_LOCALIZE_ENTRY, localize, LocalizeEntry) \
+	x(ASSET_TYPE_LEADERBOARD, leaderboard, LeaderboardDef) \
+	x(ASSET_TYPE_STRUCTURED_DATA_DEF, structured_data_def, StructuredDataDefSet) \
 	x(ASSET_TYPE_WEAPON, weapon, WeaponCompleteDef) \
 	x(ASSET_TYPE_TRACER, tracer, TracerDef) \
 	x(ASSET_TYPE_VEHICLE, vehicle, VehicleDef)
 
 #include "assets/rawfile.hpp"
 #include "assets/stringtable.hpp"
+#include "assets/font.hpp"
+#include "assets/leaderboard.hpp"
+#include "assets/localize.hpp"
+#include "assets/structureddatadef.hpp"
 #include "assets/physpreset.hpp"
 #include "assets/physcollmap.hpp"
 #include "assets/soundcurve.hpp"
@@ -61,8 +69,14 @@
 #include "assets/weapon.hpp"
 #include "assets/vehicle.hpp"
 
+namespace zonetool
+{
+	struct converter;
+}
+
 namespace zonetool::iw4
 {
 	const char* type_to_string(XAssetType type);
 	std::int32_t type_to_int(const std::string& type);
+	void dump_required_asset(XAssetType type, const std::string& name, const converter* converter);
 }

@@ -6,10 +6,10 @@
 #include <DirectXTex.h>
 #pragma warning( pop )
 
-#include <formats/iwi/iwi.hpp>
+#include <formats/images/iwi.hpp>
 
-#include <formats/compression.hpp>
-#include <formats/image_compress.hpp>
+#include <formats/archives/compression.hpp>
+#include <formats/images/image_compress.hpp>
 
 #include <utils/cryptography.hpp>
 #include <utils/flags.hpp>
@@ -805,7 +805,7 @@ namespace zonetool::h1
 			return;
 		}
 
-		if (utils::flags::has_flag("dds"))
+		if (utils::flags::has_flag("dds") && asset->semantic != 11)
 		{
 			dump_image_dds(asset);
 		}
@@ -832,19 +832,12 @@ namespace zonetool::h1
 			return;
 		}
 
-		if (asset->semantic == 11)
-		{
-			ZONETOOL_WARNING("GfxImage (%s) was not dumped succesfully!", asset->name);
-			write.close();
-			return;
-		}
-
 		write.dump_single(asset);
 		write.dump_string(asset->name);
 
 		if (asset->pixelData)
 		{
-			write.dump_array(asset->pixelData, asset->dataLen1);
+			write.dump_array(asset->pixelData, asset->semantic != 11 ? asset->dataLen1 : 1);
 		}
 
 		if (asset->streamed)

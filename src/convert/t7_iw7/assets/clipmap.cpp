@@ -738,7 +738,7 @@ namespace zonetool::t7
 				for (auto i = 0u; i < asset->numStaticModels; i++)
 				{
 					const auto& sm = asset->staticModelList[i];
-					if (sm.numBoneMtxs > 0 || !static_model_clusters::only_clustered(sm.xmodel) || split_models.contains(sm.xmodel))
+					if (sm.numBoneMtxs > 0 || !static_model_clusters::collides_with_world(sm.xmodel) || split_models.contains(sm.xmodel))
 					{
 						continue;
 					}
@@ -769,7 +769,7 @@ namespace zonetool::t7
 					out.insert(model);
 					total -= triangles;
 				}
-				ZONETOOL_INFO("clipmap: %zu merged static models keep their own collision as instances, %zu triangles stay in the world shape",
+				ZONETOOL_INFO("clipmap: %zu static models keep their own collision as instances, %zu triangles stay in the world shape",
 					out.size(), total);
 				return out;
 			}
@@ -859,7 +859,7 @@ namespace zonetool::t7
 							model_cost[model] = xmodel_collision::cost(model);
 							model_tris[model] = xmodel_collision::triangles(model);
 						}
-						if (static_model_clusters::only_clustered(model) && !split_models.contains(model)
+						if (static_model_clusters::collides_with_world(model) && !split_models.contains(model)
 							&& (!collision_only.contains(model) || asset->staticModelList[i].numBoneMtxs > 0))
 						{
 							baked_static_model[i] = true;
@@ -1093,7 +1093,7 @@ namespace zonetool::t7
 				}
 				if (baked_count)
 				{
-					ZONETOOL_INFO("clipmap: the collision of %u of %u static models (merged ones, %u posed, and those past the physics "
+					ZONETOOL_INFO("clipmap: the collision of %u of %u static models (the small ones, %u posed, and those past the physics "
 						"budget of %llu) went into the world shape as %u trisoup triangles", baked_count, asset->numStaticModels,
 						baked_posed, static_model_physics_budget, baked_tris);
 					if (baked_outside > std::max(1u, baked_count / 100))
@@ -1859,7 +1859,7 @@ namespace zonetool::t7
 				for (auto i = 0; i < reserved_dynents; i++)
 				{
 					auto& dyn = mapents->dynEntDefList[0][i];
-					dyn.type = zonetool::iw7::DYNENT_TYPE_SCRIPTABLEINST;
+					dyn.type = zonetool::iw7::DYNENT_TYPE_SCRIPTABLEPHYSICS;
 					dyn.instanceIndex = static_cast<short>(runtime_scriptables);
 					dyn.unk4 = static_cast<short>(i);
 					dyn.spawnActive = true;

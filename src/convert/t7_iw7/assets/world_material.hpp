@@ -143,9 +143,6 @@ namespace zonetool::t7
 
 			bool reveal_decal(const Material* material);
 
-			std::unordered_map<const Material*, unsigned int> atlas_groups(const std::vector<const Material*>& materials,
-				const std::unordered_map<const Material*, surface_usage>& used);
-
 			std::map<std::string, std::vector<std::string>> atlas_report(const std::vector<const Material*>& materials,
 				const std::unordered_map<const Material*, surface_usage>& used);
 

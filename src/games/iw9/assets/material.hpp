@@ -192,4 +192,28 @@ namespace zonetool::iw9
 	extern template class material_shader<MaterialHullShader, ASSET_TYPE_HULLSHADER>;
 	extern template class material_shader<MaterialDomainShader, ASSET_TYPE_DOMAINSHADER>;
 	extern template class material_shader<MaterialPixelShader, ASSET_TYPE_PIXELSHADER>;
+
+	class compute_shader : public walked_asset<compute_shader, ComputeShader, ASSET_TYPE_COMPUTESHADER>
+	{
+	public:
+		static constexpr auto folder = "computeshader";
+		static constexpr auto extension = ".computeshaderb";
+
+		template <typename Walk>
+		static void walk(Walk walk, ComputeShader& asset);
+	};
+
+	extern template class walked_asset<compute_shader, ComputeShader, ASSET_TYPE_COMPUTESHADER>;
+
+	class lib_shader : public walked_asset<lib_shader, MaterialLibShader, ASSET_TYPE_LIBSHADER>
+	{
+	public:
+		static constexpr auto folder = "libshader";
+		static constexpr auto extension = ".libshaderb";
+
+		template <typename Walk>
+		static void walk(Walk walk, MaterialLibShader& asset);
+	};
+
+	extern template class walked_asset<lib_shader, MaterialLibShader, ASSET_TYPE_LIBSHADER>;
 }

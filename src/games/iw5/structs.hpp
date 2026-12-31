@@ -189,6 +189,7 @@ namespace zonetool::iw5
 	struct StringTable;
 
 	struct LeaderboardDef;
+	struct LocalizeEntry;
 
 	struct StructuredDataDefSet;
 
@@ -209,6 +210,155 @@ namespace zonetool::iw5
 		x86::pointer<const char> string;
 		int hash;
 	};
+
+	enum StructuredDataTypeCategory
+	{
+		DATA_INT = 0x0,
+		DATA_BYTE = 0x1,
+		DATA_BOOL = 0x2,
+		DATA_STRING = 0x3,
+		DATA_ENUM = 0x4,
+		DATA_STRUCT = 0x5,
+		DATA_INDEXED_ARRAY = 0x6,
+		DATA_ENUM_ARRAY = 0x7,
+		DATA_FLOAT = 0x8,
+		DATA_SHORT = 0x9,
+		DATA_COUNT = 0xA,
+	};
+
+	struct StructuredDataType
+	{
+		int type;
+		int index;
+	};
+
+	struct StructuredDataEnumEntry
+	{
+		x86::pointer<const char> string;
+		unsigned short index;
+	};
+
+	struct StructuredDataEnum
+	{
+		int entryCount;
+		int reservedEntryCount;
+		x86::pointer<StructuredDataEnumEntry> entries;
+	};
+
+	struct StructuredDataStructProperty
+	{
+		x86::pointer<const char> name;
+		StructuredDataType type;
+		unsigned int offset;
+		int unknown10;
+	};
+
+	struct StructuredDataStruct
+	{
+		int propertyCount;
+		x86::pointer<StructuredDataStructProperty> properties;
+		int size;
+		unsigned int bitOffset;
+	};
+
+	struct StructuredDataIndexedArray
+	{
+		int arraySize;
+		StructuredDataType elementType;
+		unsigned int elementSize;
+	};
+
+	struct StructuredDataEnumedArray
+	{
+		int enumIndex;
+		StructuredDataType elementType;
+		unsigned int elementSize;
+	};
+
+	struct StructuredDataDef
+	{
+		int version;
+		unsigned int formatChecksum;
+		int enumCount;
+		x86::pointer<StructuredDataEnum> enums;
+		int structCount;
+		x86::pointer<StructuredDataStruct> structs;
+		int indexedArrayCount;
+		x86::pointer<StructuredDataIndexedArray> indexedArrays;
+		int enumedArrayCount;
+		x86::pointer<StructuredDataEnumedArray> enumedArrays;
+		StructuredDataType rootType;
+		unsigned int size;
+	};
+
+	static_assert(sizeof(StructuredDataDef) == 0x34);
+
+	struct StructuredDataDefSet
+	{
+		x86::pointer<const char> name;
+		unsigned int defCount;
+		x86::pointer<StructuredDataDef> defs;
+	};
+
+	struct LbColumnDef
+	{
+		x86::pointer<const char> name;
+		int id;
+		int propertyId;
+		bool hidden;
+		x86::pointer<const char> statName;
+		int type;
+		int precision;
+		int agg;
+		int uiCalColX;
+		int uiCalColY;
+	};
+
+	static_assert(sizeof(LbColumnDef) == 0x28);
+
+	struct LocalizeEntry
+	{
+		x86::pointer<const char> value;
+		x86::pointer<const char> name;
+	};
+
+	struct Glyph
+	{
+		uint16_t letter;
+		char x0;
+		char y0;
+		unsigned char dx;
+		unsigned char pixelWidth;
+		unsigned char pixelHeight;
+		float s0;
+		float t0;
+		float s1;
+		float t1;
+	};
+
+	struct Font_s
+	{
+		x86::pointer<const char> fontName;
+		int pixelHeight;
+		int glyphCount;
+		x86::pointer<Material> material;
+		x86::pointer<Material> glowMaterial;
+		x86::pointer<Glyph> glyphs;
+	};
+
+	struct LeaderboardDef
+	{
+		x86::pointer<const char> name;
+		int id;
+		int columnCount;
+		int xpColId;
+		int prestigeColId;
+		x86::pointer<LbColumnDef> columns;
+		int updateType;
+		int trackTypes;
+	};
+
+	static_assert(sizeof(LeaderboardDef) == 0x20);
 
 	struct StringTable
 	{
@@ -2524,6 +2674,14 @@ namespace zonetool::iw5
 		x86::pointer<SurfaceFxEntry> table;
 	};
 
+	enum GfxLightType : unsigned char
+	{
+		GFX_LIGHT_TYPE_NONE = 0,
+		GFX_LIGHT_TYPE_DIR = 1,
+		GFX_LIGHT_TYPE_SPOT = 2,
+		GFX_LIGHT_TYPE_OMNI = 3,
+	};
+
 	struct ComPrimaryLight
 	{
 		unsigned char type;
@@ -2693,7 +2851,6 @@ namespace zonetool::iw5
 
 	enum MaterialTechniqueType
 	{
-		// From iw4, looks correct
 		TECHNIQUE_DEPTH_PREPASS = 0x0,
 		TECHNIQUE_BUILD_FLOAT_Z = 0x1,
 		TECHNIQUE_BUILD_SHADOWMAP_DEPTH = 0x2,
@@ -2712,11 +2869,10 @@ namespace zonetool::iw5
 		TECHNIQUE_LIT_SUN_SHADOW_DFOG = 0xE,
 		TECHNIQUE_LIT_SPOT = 0xF,
 		TECHNIQUE_LIT_SPOT_DFOG = 0x10,
-
-		// Two unknowns
-
-		TECHNIQUE_LIT_SPOT_SHADOW = 0x13,
-		TECHNIQUE_LIT_SPOT_SHADOW_DFOG,
+		TECHNIQUE_LIT_SPOT_SHADOW = 0x11,
+		TECHNIQUE_LIT_SPOT_SHADOW_DFOG = 0x12,
+		TECHNIQUE_LIT_SPOT_SHADOW_CUCOLORIS = 0x13,
+		TECHNIQUE_LIT_SPOT_SHADOW_CUCOLORIS_DFOG = 0x14,
 		TECHNIQUE_LIT_OMNI,
 		TECHNIQUE_LIT_OMNI_DFOG,
 		TECHNIQUE_LIT_OMNI_SHADOW,
@@ -2731,9 +2887,8 @@ namespace zonetool::iw5
 		TECHNIQUE_LIT_INSTANCED_SPOT_DFOG,
 		TECHNIQUE_LIT_INSTANCED_SPOT_SHADOW,
 		TECHNIQUE_LIT_INSTANCED_SPOT_SHADOW_DFOG,
-
-		// <2 instance spot shadows here>
-
+		TECHNIQUE_LIT_INSTANCED_SPOT_SHADOW_CUCOLORIS,
+		TECHNIQUE_LIT_INSTANCED_SPOT_SHADOW_CUCOLORIS_DFOG,
 		TECHNIQUE_LIT_INSTANCED_OMNI = 0x25,
 		TECHNIQUE_LIT_INSTANCED_OMNI_DFOG,
 		TECHNIQUE_LIT_INSTANCED_OMNI_SHADOW,
@@ -2741,21 +2896,17 @@ namespace zonetool::iw5
 		TECHNIQUE_LIGHT_SPOT,
 		TECHNIQUE_LIGHT_OMNI,
 		TECHNIQUE_LIGHT_SPOT_SHADOW,
-
-		// <1 unknown here>
-
+		TECHNIQUE_LIGHT_SPOT_SHADOW_CUCOLORIS,
 		TECHNIQUE_FAKELIGHT_NORMAL = 0x2D,
 		TECHNIQUE_FAKELIGHT_VIEW = 0x2E,
 		TECHNIQUE_SUNLIGHT_PREVIEW = 0x2F,
 		TECHNIQUE_CASE_TEXTURE = 0x30,
 		TECHNIQUE_WIREFRAME_SOLID = 0x31,
 		TECHNIQUE_WIREFRAME_SHADED = 0x32,
-		TECHNIQUE_THERMAL = 0x33, // Confirmed
+		TECHNIQUE_THERMAL = 0x33,
 		TECHNIQUE_DEBUG_BUMPMAP = 0x34,
 		TECHNIQUE_DEBUG_BUMPMAP_INSTANCED = 0x35,
-		//
-
-		TECHNIQUE_COUNT = 0x39,
+		TECHNIQUE_COUNT = 0x36,
 	};
 
 	enum ShaderCodeConstants : unsigned short
@@ -3095,7 +3246,7 @@ namespace zonetool::iw5
 		unsigned char worldVertFormat;
 		unsigned char unused[2];
 		x86::pointer<MaterialTechniqueSet> remappedTechniqueSet;
-		x86::pointer<MaterialTechnique> techniques[54];
+		x86::pointer<MaterialTechnique> techniques[TECHNIQUE_COUNT];
 	};
 
 	struct GfxDrawSurfFields
@@ -3180,6 +3331,21 @@ namespace zonetool::iw5
 		unsigned int nameHash;
 		char name[12];
 		float literal[4];
+	};
+
+	enum GfxBlend : std::uint32_t
+	{
+		GFXS_BLEND_DISABLED = 0x0,
+		GFXS_BLEND_ZERO = 0x1,
+		GFXS_BLEND_ONE = 0x2,
+		GFXS_BLEND_SRCCOLOR = 0x3,
+		GFXS_BLEND_INVSRCCOLOR = 0x4,
+		GFXS_BLEND_SRCALPHA = 0x5,
+		GFXS_BLEND_INVSRCALPHA = 0x6,
+		GFXS_BLEND_DESTALPHA = 0x7,
+		GFXS_BLEND_INVDESTALPHA = 0x8,
+		GFXS_BLEND_DESTCOLOR = 0x9,
+		GFXS_BLEND_INVDESTCOLOR = 0xA,
 	};
 
 	enum GfxSurfaceStatebitOp0 : unsigned int
@@ -4095,6 +4261,15 @@ namespace zonetool::iw5
 		unsigned char rgb[56][3];
 	};
 
+	struct GfxLightGridRow
+	{
+		unsigned short colStart;
+		unsigned short colCount;
+		unsigned short zStart;
+		unsigned short zCount;
+		unsigned int firstEntry;
+	};
+
 	struct GfxLightGrid
 	{
 		bool hasLightRegions;
@@ -4741,6 +4916,12 @@ namespace zonetool::iw5
 		SURF_FLAG_NODRAW = 0x00000080,
 		SURF_FLAG_NOLIGHTMAP = 0x00000400,
 		SURF_FLAG_NODLIGHT = 0x00020000,
+	};
+
+	enum ContentsFlags
+	{
+		CONTENTS_SOLID = 0x1,
+		CONTENTS_CLIPSHOT = 0x2000,
 	};
 
 	struct ClipMaterial

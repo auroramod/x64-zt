@@ -157,7 +157,7 @@ namespace zonetool::t10::converter::sat::gfxworldtransientzone
 				ZONETOOL_WARNING("gfxworld transient zone \"%s\": the light grid volume tables are not converted", name.data());
 			}
 
-			if (!asset->tempLightmapData && !asset->lightGrid.atlas)
+			if (!asset->tempLightmapData && !asset->lightGrid.atlas && !asset->lightGrid.chunks)
 			{
 				return nullptr;
 			}
@@ -220,7 +220,7 @@ namespace zonetool::t10::converter::sat::gfxworldtransientzone
 			result.chunks = convert_array<target::GfxLightGridChunkList>(source.chunks, 1, allocator,
 				[&](const GfxLightGridChunkList& from, target::GfxLightGridChunkList& to)
 			{
-				copy_field(to.unknown0, from.unknown0);
+				std::memcpy(to.unknown0, &from, sizeof(to.unknown0));
 				to.chunkCount = from.chunkCount;
 				to.chunks = convert_array<target::GfxLightGridChunk*>(from.chunks, from.chunkCount, allocator,
 					[&](const GfxLightGridChunk* chunk, target::GfxLightGridChunk*& converted)

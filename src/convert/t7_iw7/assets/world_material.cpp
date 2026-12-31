@@ -54,6 +54,7 @@ namespace zonetool::t7
 				constexpr unsigned char iw7_sort_forward_opaque = 3;
 				constexpr unsigned char iw7_sort_trans_behind_glass = 25;
 				constexpr unsigned char iw7_sort_trans = 26;
+				constexpr unsigned char iw7_sort_trans_on_glass = 27;
 				constexpr unsigned char iw7_sort_emissive_fx = 30;
 				constexpr unsigned char iw7_sort_foam = 38;
 
@@ -164,6 +165,17 @@ namespace zonetool::t7
 					result.vertex_alpha_map.reset();
 				}
 
+				unsigned char blend_sort_key(const Material* material)
+				{
+					const auto bo3 = bake::bo3_template(material);
+					if (bo3.starts_with("glass"))
+					{
+						return iw7_sort_trans;
+					}
+
+					return bo3.starts_with("lit_transparent_advanced") ? iw7_sort_trans_on_glass : iw7_sort_trans_behind_glass;
+				}
+
 				info classify(const Material* material)
 				{
 					info result{};
@@ -209,7 +221,7 @@ namespace zonetool::t7
 					else if (bucket == t7_bucket_lit_trans || bucket == t7_bucket_lit_post_resolve)
 					{
 						result.cls = surface_class::trans;
-						result.sort_key = iw7_sort_trans;
+						result.sort_key = blend_sort_key(material);
 						result.camera_region = iw7_region_lit_trans;
 					}
 					else if (bucket == t7_bucket_emissive_fx)
@@ -345,7 +357,7 @@ namespace zonetool::t7
 					else if (bucket == t7_bucket_lit_trans || bucket == t7_bucket_lit_post_resolve)
 					{
 						result.cls = surface_class::trans;
-						result.sort_key = bake::bo3_template(material).starts_with("lit_transparent_nocull") ? iw7_sort_trans_behind_glass : iw7_sort_trans;
+						result.sort_key = blend_sort_key(material);
 						result.camera_region = bake::additive_decal(material) ? iw7_region_lit_decal : iw7_region_lit_trans;
 					}
 					else if (bucket == t7_bucket_emissive_fx)
@@ -748,45 +760,6 @@ namespace zonetool::t7
 					(atlas_order.size() - atlas_count) * 2, tile_sizes.data());
 				return atlas_order;
 
-			}
-
-			std::unordered_map<const Material*, unsigned int> atlas_groups(const std::vector<const Material*>& materials,
-				const std::unordered_map<const Material*, surface_usage>& used)
-			{
-				std::vector<std::optional<atlas_key>> keys(materials.size());
-				parallel_for(static_cast<std::uint32_t>(materials.size()), [&](const std::uint32_t i, std::uint32_t)
-				{
-					const auto found = used.find(materials[i]);
-					keys[i] = atlas_key_of(materials[i], classify_model(materials[i], found != used.end() ? &found->second : nullptr));
-				});
-				std::map<atlas_key, std::vector<const Material*>> by_tile;
-				for (auto i = 0u; i < materials.size(); i++)
-				{
-					if (keys[i])
-					{
-						by_tile[*keys[i]].push_back(materials[i]);
-					}
-				}
-				std::unordered_map<const Material*, unsigned int> out;
-				auto group = 0u;
-				for (const auto& [key, members] : by_tile)
-				{
-					const auto per = static_cast<std::size_t>(atlas_side(std::get<0>(key))) * atlas_side(std::get<1>(key));
-					for (std::size_t first = 0; first < members.size(); first += per)
-					{
-						const auto end = std::min(members.size(), first + per);
-						if (end - first < 2)
-						{
-							break;
-						}
-						for (auto k = first; k < end; k++)
-						{
-							out[members[k]] = group;
-						}
-						group++;
-					}
-				}
-				return out;
 			}
 
 			void plan_world_atlases(const std::vector<const Material*>& materials)

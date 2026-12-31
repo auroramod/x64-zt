@@ -154,14 +154,14 @@ namespace zonetool::cli
 		return this->game_path / "zone";
 	}
 
-	std::filesystem::path settings::game_folder(const zonetool::game& target_game) const
+	std::filesystem::path settings::game_folder(const zonetool::game& target_game, const bool allow_target_path) const
 	{
-		if (&target_game == this->game && !this->target_path)
+		if (&target_game == this->game && (!allow_target_path || !this->target_path))
 		{
 			return this->game_path;
 		}
 
-		auto requested = this->target_path;
+		auto requested = allow_target_path ? this->target_path : std::nullopt;
 		if (!requested)
 		{
 			requested = config_game_path(this->config, target_game);
@@ -224,11 +224,13 @@ namespace zonetool::cli
 		take_option(args, "-effects");
 		take_option(args, "-zone_name");
 		take_option(args, "-reference_map");
+		take_option(args, "-compression");
 		take_option(args, "-convert_only");
 		take_option(args, "-direct");
 		take_option(args, "-camos");
 		take_option(args, "-menu_images");
 		take_option(args, "-map_script");
+		take_option(args, "-stream_path");
 		take_option(args, "-iw7_map_name");
 		take_option(args, "-h1_map_name");
 		result.config = config;

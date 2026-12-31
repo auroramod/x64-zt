@@ -9,6 +9,31 @@ namespace zonetool::iw7
 		{
 			return (4 * count + 31) >> 5;
 		}
+
+		unsigned int get_forced_streams(const GfxImage* image) // the smallest stream and each stream that the image does not have
+		{
+			auto flags = 0x8u;
+			for (auto i = 1u; i < std::size(image->streams); i++)
+			{
+				flags |= image->streams[i].levelCountAndSize.levelCount ? 0u : 0x8u >> i;
+			}
+
+			return flags;
+		}
+
+		void set_forced_streams(unsigned int* flags, const unsigned int index, const unsigned int streams)
+		{
+			flags[index >> 3] |= streams << (28 - 4 * (index & 7));
+		}
+
+		template <typename T>
+		T** duplicate_sorted(std::vector<T*> assets, zone_memory* mem)
+		{
+			std::ranges::sort(assets, {}, [](const T* asset) { return std::string_view(asset->name); });
+			auto** result = mem->allocate<T*>(assets.size());
+			std::ranges::copy(assets, result);
+			return result;
+		}
 	}
 
 	void parse_alwaysloaded_flags(assetmanager::reader& read, AlwaysloadedFlags& flags)
@@ -33,6 +58,42 @@ namespace zonetool::iw7
 			flags.materials[i] = read.read_asset<Material>();
 		}
 		flags.materialFlags = read.read_array<unsigned int>();
+	}
+
+	StreamingInfo* streaming_info::create(const std::string& name, const std::vector<GfxImage*>& images, const std::vector<Material*>& materials, zone_memory* mem)
+	{
+		auto* asset = mem->allocate<StreamingInfo>();
+		asset->name = mem->duplicate_string(name);
+		asset->transientInfoFlags = 1;
+
+		auto& flags = asset->flags;
+		flags.imageCount = static_cast<unsigned int>(images.size());
+		flags.images = duplicate_sorted(images, mem);
+		flags.imageFlags = mem->allocate<unsigned int>(DB_StreamingInfo_CalcUInts(flags.imageCount));
+		std::unordered_map<std::string_view, unsigned int> image_streams;
+		for (auto i = 0u; i < flags.imageCount; i++)
+		{
+			const auto streams = get_forced_streams(flags.images[i]);
+			image_streams.emplace(flags.images[i]->name, streams);
+			set_forced_streams(flags.imageFlags, i, streams);
+		}
+
+		flags.materialCount = static_cast<unsigned int>(materials.size());
+		flags.materials = duplicate_sorted(materials, mem);
+		flags.materialFlags = mem->allocate<unsigned int>(DB_StreamingInfo_CalcUInts(flags.materialCount));
+		for (auto i = 0u; i < flags.materialCount; i++)
+		{
+			auto streams = 0xFu;
+			for (const auto& texture : std::span(flags.materials[i]->textureTable, flags.materials[i]->textureCount))
+			{
+				const auto entry = texture.image ? image_streams.find(texture.image->name) : image_streams.end();
+				streams &= entry != image_streams.end() ? entry->second : 0xFu;
+			}
+
+			set_forced_streams(flags.materialFlags, i, streams);
+		}
+
+		return asset;
 	}
 
 	StreamingInfo* streaming_info::parse(const std::string& name, zone_memory* mem)
@@ -110,6 +171,12 @@ namespace zonetool::iw7
 		{
 			this->asset_ = db_find_x_asset_header_safe(XAssetType(this->type()), this->name().data()).streamingInfo;
 		}
+	}
+
+	void streaming_info::init(void* asset, zone_memory* mem)
+	{
+		this->asset_ = reinterpret_cast<StreamingInfo*>(asset);
+		this->name_ = this->asset_->name;
 	}
 
 	void streaming_info::prepare(zone_buffer* buf, zone_memory* mem)

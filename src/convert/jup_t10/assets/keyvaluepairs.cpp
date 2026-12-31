@@ -42,16 +42,9 @@ namespace zonetool::jup::converter::t10::keyvaluepairs
 		}
 	}
 
-	void dump(KeyValuePairs* asset)
+	std::string dump_zone(const std::string& zone_name)
 	{
 		utils::memory::allocator allocator;
-		const auto zone_name = find_zone_name(asset);
-		if (!zone_name)
-		{
-			ZONETOOL_WARNING("keyvaluepairs \"%s\": no xpak entry of its own zone, not converted", xhash_name(asset->name).data());
-			return;
-		}
-
 		std::vector<target::KeyValuePair> pairs;
 		pairs.push_back({allocator.duplicate_string(zone_name), target::KVP_XPAK_READ, 0});
 		for (const auto& pack : packs)
@@ -63,12 +56,26 @@ namespace zonetool::jup::converter::t10::keyvaluepairs
 		}
 
 		const auto result = allocator.allocate<target::KeyValuePairs>();
-		result->name.value = asset->name.value;
+		result->name.value = xhash(zone_name).value;
 		result->numVariables = static_cast<int>(pairs.size());
 		result->keyValuePairs = allocator.allocate_array<target::KeyValuePair>(pairs.size());
 		std::memcpy(result->keyValuePairs, pairs.data(), pairs.size() * sizeof(target::KeyValuePair));
 
 		target::key_value_pairs::dump(result);
-		add_csv_row(target::type_to_string(target::ASSET_TYPE_KEY_VALUE_PAIRS), target::get_asset_name(target::ASSET_TYPE_KEY_VALUE_PAIRS, result));
+		const auto name = target::get_asset_name(target::ASSET_TYPE_KEY_VALUE_PAIRS, result);
+		add_csv_row(target::type_to_string(target::ASSET_TYPE_KEY_VALUE_PAIRS), name);
+		return name;
+	}
+
+	void dump(KeyValuePairs* asset)
+	{
+		const auto zone_name = find_zone_name(asset);
+		if (!zone_name)
+		{
+			ZONETOOL_WARNING("keyvaluepairs \"%s\": no xpak entry of its own zone, not converted", xhash_name(asset->name).data());
+			return;
+		}
+
+		dump_zone(zone_name);
 	}
 }

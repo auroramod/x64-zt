@@ -109,7 +109,7 @@ namespace zonetool::iw9
 			walk_block_stream(walk, XFILE_BLOCK_UNKNOWN_12, smodels.unknownE8, 3, 4, smodels.unknown14);
 			walk_bytes(walk, smodels.unknownD8, 8 * smodels.unknown10, 3);
 			walk_bytes(walk, smodels.unknownF8, 0x48 * smodels.unknown4, 3);
-			walk_bytes(walk, smodels.unknown108, 4 * smodels.unknown0, 1);
+			walk.array(smodels.smodelSurfMatIndirection, smodels.unknown0, 1);
 			walk_bytes(walk, smodels.unknown120, 4 * smodels.unknown0, 3);
 			walk_block_stream(walk, XFILE_BLOCK_TEMP_PRELOAD, smodels.unknown1330, 3, 0x10, smodels.unknown20);
 			walk_block_stream(walk, XFILE_BLOCK_TEMP_PRELOAD, smodels.unknown1340, 3, 0x10, smodels.unknown24);
@@ -352,12 +352,12 @@ namespace zonetool::iw9
 		}
 
 		template <typename Walk>
-		void walk_unknown_2580(Walk& walk, GfxWorldUnknown2580& data)
+		void walk_decal_volumes(Walk& walk, GfxWorldDecalVolumes& data)
 		{
-			walk_asset_array(walk, ASSET_TYPE_MATERIAL, data.unknown10, data.unknown0);
-			walk_asset_array(walk, ASSET_TYPE_DECAL_VOLUME_MASK, data.unknown18, data.unknown4);
-			walk_bytes(walk, data.unknown20, 8 * data.unknown8, 3);
-			walk_block_stream(walk, XFILE_BLOCK_VIRTUAL, data.unknown28, 3, 4, data.unknown0 + data.unknown4);
+			walk_asset_array(walk, ASSET_TYPE_MATERIAL, data.materials, data.materialCount);
+			walk_asset_array(walk, ASSET_TYPE_DECAL_VOLUME_MASK, data.masks, data.maskCount);
+			walk.array(data.collections, data.collectionCount, 3);
+			walk_block_stream(walk, XFILE_BLOCK_VIRTUAL, data.materialAndMaskIndirection, 3, 4, data.materialCount + data.maskCount);
 		}
 
 		template <typename Walk>
@@ -479,7 +479,7 @@ namespace zonetool::iw9
 			walk_unknown_24e8(walk, asset.unknown24E8);
 			walk.asset(ASSET_TYPE_IMAGE, asset.unknown2538);
 			walk_unknown_2558(walk, asset.unknown2558);
-			walk_unknown_2580(walk, asset.unknown2580);
+			walk_decal_volumes(walk, asset.decalVolumes);
 
 			for (auto& zone : asset.transientZones)
 			{

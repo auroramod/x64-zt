@@ -57,13 +57,20 @@ namespace zonetool::iw7
 			std::size_t trisoup_count = 0;
 		};
 
+		struct brush_model_hull
+		{
+			convex_hull hull;
+			int contents = 0;
+			unsigned int material_crc = 0x1AB7BC33u;
+			std::uint64_t surface_flags = 0;
+		};
+
 		struct brush_model
 		{
 			unsigned int index = 0;
 			int contents = 0;
-			unsigned int material_crc = 0x1AB7BC33u;
-			std::uint64_t surface_flags = 0;
-			std::vector<convex_hull> hulls;
+			std::vector<brush_model_hull> hulls;
+			std::vector<havok_triangle> triangles;
 		};
 
 		struct source_material

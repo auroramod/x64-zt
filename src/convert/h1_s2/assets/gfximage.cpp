@@ -3,7 +3,7 @@
 #include "../include.hpp"
 #include "gfximage.hpp"
 
-#include <formats/compression.hpp>
+#include <formats/archives/compression.hpp>
 
 #pragma warning(push)
 #pragma warning(disable : 4459)
@@ -95,9 +95,19 @@ namespace zonetool::h1::converter::s2::gfximage
 			}
 		}
 
-		std::uint8_t convert_semantic(const std::uint8_t semantic)
+		bool is_loadscreen(const GfxImage* asset)
 		{
-			return semantic <= TS_SPECULAR_MAP ? semantic : TS_2D;
+			return std::string_view(asset->name).contains("loadscreen_");
+		}
+
+		std::uint8_t convert_semantic(const GfxImage* asset)
+		{
+			if (is_loadscreen(asset))
+			{
+				return TS_COLOR_MAP; // stock load zones use sRGB color maps
+			}
+
+			return asset->semantic <= TS_SPECULAR_MAP ? asset->semantic : TS_2D;
 		}
 
 		std::optional<std::string> read_stream(const XStreamFile& stream_file)
@@ -436,7 +446,7 @@ namespace zonetool::h1::converter::s2::gfximage
 			image.depth = asset->depth;
 			image.numElements = asset->numElements;
 			image.mapType = static_cast<zonetool::s2::MapType>(asset->mapType);
-			image.semantic = convert_semantic(asset->semantic);
+			image.semantic = convert_semantic(asset);
 			image.category = asset->category;
 			image.levelCount = static_cast<unsigned char>(pixels.levels);
 			image.picmip = asset->picmip.platform[0];
@@ -460,7 +470,7 @@ namespace zonetool::h1::converter::s2::gfximage
 			image.depth = 1;
 			image.numElements = 1;
 			image.mapType = zonetool::s2::MAPTYPE_2D;
-			image.semantic = convert_semantic(asset->semantic);
+			image.semantic = convert_semantic(asset);
 			image.category = asset->category;
 			image.levelCount = 1;
 			image.picmip = asset->picmip.platform[0];
@@ -629,7 +639,7 @@ namespace zonetool::h1::converter::s2::gfximage
 		}
 
 		auto format = static_cast<DXGI_FORMAT>(asset->imageFormat);
-		const auto srgb = asset->mapType == MAPTYPE_CUBE && format != DXGI_FORMAT_BC7_UNORM;
+		const auto srgb = is_loadscreen(asset) || (asset->mapType == MAPTYPE_CUBE && format != DXGI_FORMAT_BC7_UNORM);
 		auto data = read_image(asset);
 		if (data && bake_compass_map(asset, data->chains))
 		{

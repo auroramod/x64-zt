@@ -7,6 +7,13 @@ namespace zonetool::h1::converter::s2::aipaths
 {
 	namespace
 	{
+		const std::unordered_map<std::string_view, const char*> traversals
+		{
+			{"jumpdown_56", "jump_down_40"},
+			{"mantle_on_56", "step_up_40"},
+			{"step_up", "step_up_40"},
+		};
+
 		zonetool::s2::nodeType convert_type(const std::uint16_t type)
 		{
 			switch (type)
@@ -47,7 +54,7 @@ namespace zonetool::h1::converter::s2::aipaths
 			dest.script_linkName = static_cast<zonetool::s2::scr_string_t>(constant.script_linkName);
 			dest.script_noteworthy = static_cast<zonetool::s2::scr_string_t>(constant.script_noteworthy);
 			dest.target = static_cast<zonetool::s2::scr_string_t>(constant.target);
-			dest.animscript = static_cast<zonetool::s2::scr_string_t>(constant.animscript);
+			dest.animscript = convert_traversal(constant.animscript);
 			dest.animscriptfunc = constant.animscriptfunc;
 			std::memcpy(dest.vLocalOrigin, constant.vLocalOrigin, sizeof(dest.vLocalOrigin));
 			std::memcpy(&dest.orientation, &constant.___u9, sizeof(dest.orientation));
@@ -108,6 +115,13 @@ namespace zonetool::h1::converter::s2::aipaths
 			new_asset->pathDynStates = asset->pathDynStates;
 			return new_asset;
 		}
+	}
+
+	zonetool::s2::scr_string_t convert_traversal(const scr_string_t name)
+	{
+		const auto* value = name ? SL_ConvertToString(name) : nullptr;
+		const auto traversal = value ? traversals.find(value) : traversals.end();
+		return static_cast<zonetool::s2::scr_string_t>(traversal == traversals.end() ? name : SL_GetString(traversal->second));
 	}
 
 	void dump(PathData* asset)

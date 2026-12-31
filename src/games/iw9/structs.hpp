@@ -256,8 +256,13 @@ namespace zonetool::iw9
 
 	enum ScriptBundleValueType : std::uint8_t
 	{
+		SCRIPT_BUNDLE_VALUE_BOOL = 1,
+		SCRIPT_BUNDLE_VALUE_INT = 2,
+		SCRIPT_BUNDLE_VALUE_LOCALIZED = 4,
+		SCRIPT_BUNDLE_VALUE_STRING = 5,
 		SCRIPT_BUNDLE_VALUE_OBJECT = 6,
 		SCRIPT_BUNDLE_VALUE_ARRAY = 7,
+		SCRIPT_BUNDLE_VALUE_HASH = 13,
 	};
 
 	struct ScriptBundleObjectEntry;
@@ -311,6 +316,33 @@ namespace zonetool::iw9
 		char unknown8[8];
 		ScriptBundleData data;
 	}; assert_sizeof(ScriptBundle, 0x30);
+
+	struct GfxImage;
+
+	struct MapInfo
+	{
+		XHash name;
+		const char* mapName;
+		const char* displayName;
+		const char* unknown18;
+		const char* gameTypes;
+		const char* loadingImage;
+		GfxImage* image;
+		const char* unknown38;
+		float unknown40[5];
+		int unknown54[5];
+		int unknown68;
+		char unknown6C[0x4];
+		ScriptBundleData data;
+	}; assert_sizeof(MapInfo, 0x90);
+
+	struct MapTable
+	{
+		XHash name;
+		unsigned int numMaps;
+		char unknownC[4];
+		MapInfo** maps;
+	}; assert_sizeof(MapTable, 0x18);
 
 	struct RawFile
 	{
@@ -1365,9 +1397,10 @@ namespace zonetool::iw9
 		SURF_FLAG_REACTIVE_MOTION = 0x4,
 		SURF_FLAG_LIGHTMAP_COORDS = 0x8,
 		SURF_FLAG_SUBDIV = 0x10,
+		SURF_FLAG_SELF_VISIBILITY = 0x20,
 		SURF_FLAG_TENSION = 0x20,
-		SURF_FLAG_SELF_VISIBILITY = 0x40,
-		SURF_FLAG_SECONDUV = 0x80,
+		SURF_FLAG_SECONDUV = 0x40,
+		SURF_FLAG_UNKNOWN_80 = 0x80,
 		SURF_FLAG_MAYHEM_CUSTOM_CHANNELS = 0x100,
 		SURF_FLAG_MAYHEM_SELFVIS = 0x200,
 	};
@@ -1463,12 +1496,12 @@ namespace zonetool::iw9
 		unsigned int sharedTangentFrameDataOffset;
 		unsigned int sharedIndexDataOffset;
 		unsigned int sharedTriClusterDataOffset;
-		unsigned int unknown50;
-		unsigned int sharedColorDataOffset;
 		unsigned int sharedSelfVisibilityDataOffset;
-		unsigned int unknown5C;
+		unsigned int sharedColorDataOffset;
+		unsigned int sharedSecondUVDataOffset;
+		unsigned int sharedNormalTransformDataOffset;
 		unsigned int sharedLmapCoordsDataOffset;
-		unsigned int unknown64;
+		unsigned int sharedBlendVertDataOffset;
 		unsigned int unknown68;
 		unsigned int unknown6C;
 		XSurfaceShared* shared;
@@ -1480,6 +1513,7 @@ namespace zonetool::iw9
 		XSurfaceUnknownC8* unknownC8;
 	}; assert_sizeof(XSurface, 0xD0);
 	assert_offsetof(XSurface, xyzScale, 0x38);
+	assert_offsetof(XSurface, sharedSelfVisibilityDataOffset, 0x50);
 	assert_offsetof(XSurface, sharedLmapCoordsDataOffset, 0x60);
 	assert_offsetof(XSurface, shared, 0x70);
 	assert_offsetof(XSurface, surfBounds, 0xA8);
@@ -2131,9 +2165,16 @@ namespace zonetool::iw9
 	struct tacpoint_t
 	{
 		vec3_t m_Pos;
-		char unknownC[0x20];
-		int m_NextPoint;
+		short m_VerticalClearance;
+		unsigned short m_GraphIdx;
+		unsigned char m_TypeAndZone;
+		char unknown11[0x7];
+		bfx::AreaHandle m_hArea;
+		int m_SearchNext;
+		int m_SearchPrev;
 	}; assert_sizeof(tacpoint_t, 0x30);
+	assert_offsetof(tacpoint_t, m_hArea, 0x18);
+	assert_offsetof(tacpoint_t, m_SearchNext, 0x28);
 
 	struct TacVisGraphEntry
 	{
@@ -2194,11 +2235,15 @@ namespace zonetool::iw9
 		unsigned int* unknown68;
 		tacpoint_search_node_t m_SearchRoot;
 		TacticalGraphUnknown90* unknown90;
-		scr_string_t unknown98;
-		char unknown9C[0xC];
+		scr_string_t name;
+		unsigned int unknown9C;
+		int entNum;
+		bool disabled;
+		char unknownA5[3];
 	}; assert_sizeof(TacticalGraph, 0xA8);
 	assert_offsetof(TacticalGraph, unknown60, 0x60);
 	assert_offsetof(TacticalGraph, m_SearchRoot, 0x70);
+	assert_offsetof(TacticalGraph, entNum, 0xA0);
 
 	struct TacticalGraphData
 	{
@@ -2591,7 +2636,14 @@ namespace zonetool::iw9
 		GfxImageReflectionProbe* exclusiveProbeBuckets;
 	}; assert_sizeof(GfxReflectionProbeTransientData, 0x18);
 
-	struct GfxStaticDecalVolumePacked
+	enum GfxStaticDecalVolumeFlags : std::uint32_t
+	{
+		DECAL_VOLUME_FLAG_OPACITY_MASK = 0xFF,
+		DECAL_VOLUME_FLAG_MIRROR_DEPTH = 0x200,
+		DECAL_VOLUME_FLAG_MIRROR_DEPTH_2 = 0x400,
+	};
+
+	struct GfxStaticDecalVolumePacked // cs_decal_volume_generate_draw_data
 	{
 		vec3_t obbCenter;
 		unsigned int obbQuat;
@@ -2599,8 +2651,11 @@ namespace zonetool::iw9
 		unsigned int opacityParams;
 		unsigned int uvMatrixAndOffset[3];
 		unsigned int packedMaterialInfo;
-		unsigned int reserved;
-	}; assert_sizeof(GfxStaticDecalVolumePacked, 0x2C);
+		unsigned int flags;
+		unsigned short lodDistanceScale;
+		unsigned char lodGroup;
+		unsigned char unknown2F;
+	}; assert_sizeof(GfxStaticDecalVolumePacked, 0x30);
 
 	struct GfxStaticDecalVolumeUid
 	{
@@ -2794,13 +2849,14 @@ namespace zonetool::iw9
 		unsigned int decalVolumeCount;
 		unsigned short firstCollection;
 		unsigned short collectionCount;
-		char unknown8[0x1C];
+		float maxDecalArea;
+		Bounds decalBounds;
 		unsigned short unknown28Count;
 		unsigned short unknown30Count;
 		unsigned int* unknown28;
 		unsigned int* unknown30;
-		char* decalVolumes;
-		unsigned int* unknown40;
+		GfxStaticDecalVolumePacked* decalVolumes;
+		float* decalAreas;
 		char unknown48[0x8];
 		Bounds* collectionBounds;
 		char* unknown58;
@@ -3106,8 +3162,8 @@ namespace zonetool::iw9
 		unsigned int opusDataSize;
 		unsigned int frameCount;
 		unsigned int frameRate;
-		unsigned short preSkip;
-		unsigned short endPad;
+		unsigned short envelopeTime1;
+		unsigned short envelopeTime2;
 		unsigned char loadType;
 		unsigned char format;
 		unsigned char looping;
@@ -3246,6 +3302,12 @@ namespace zonetool::iw9
 		XHash name;
 		char unknown8[0x250];
 	}; assert_sizeof(CameraDef, 0x258);
+
+	struct NameplateSettings
+	{
+		XHash name;
+		char unknown8[0xD0];
+	}; assert_sizeof(NameplateSettings, 0xD8);
 
 	struct HudOutlineDef
 	{
@@ -3981,6 +4043,11 @@ namespace zonetool::iw9
 		unsigned short next;
 	}; assert_sizeof(SndIndexEntry, 0x4);
 
+	enum snd_alias_flags : std::uint8_t
+	{
+		SND_ALIAS_PRECACHED = 0x1, // flagsBytes[5] (0x35DE145)
+	};
+
 	struct SndAliasModifiers
 	{
 		char unknown0[0x10];
@@ -4304,7 +4371,7 @@ namespace zonetool::iw9
 	struct ComLightMeshVertex
 	{
 		unsigned short xyz[3]; // unorm16 in the mesh bounds
-		unsigned short unknown6;
+		unsigned short normal; // 8x8 octahedral, inward
 	}; assert_sizeof(ComLightMeshVertex, 0x8);
 
 	struct ComLightMeshes
@@ -4557,7 +4624,8 @@ namespace zonetool::iw9
 	{
 		XHash name;
 		GfxImage* blendMap;
-		char unknown10[8];
+		unsigned int sizeLog2;
+		char unknown14[4];
 	}; assert_sizeof(GfxDecalVolumeMask, 0x18);
 
 	enum MaterialGeometryType : std::uint32_t
@@ -4675,6 +4743,12 @@ namespace zonetool::iw9
 		MTL_TYPE_EFFECT_QUAD = 0x40200C,
 		MTL_TYPE_EFFECT_FLARE = 0x404004,
 		MTL_TYPE_INFO_CARRIER = 0x800000,
+	};
+
+	enum MaterialTechniqueSlot : std::uint32_t
+	{
+		TECHNIQUE_SLOT_LIT = 21,
+		TECHNIQUE_SLOT_LIT_LAST = 24,
 	};
 
 	enum MaterialTechniqueType : std::uint32_t
@@ -4915,16 +4989,38 @@ namespace zonetool::iw9
 		char unknown18[0x18];
 	}; assert_sizeof(MaterialShaderProgram, 0x30);
 
+	struct MaterialLibShaderVariant
+	{
+		XHash name;
+		const char* debugName;
+		MaterialShaderProgram prog;
+		char unknown40[8];
+	}; assert_sizeof(MaterialLibShaderVariant, 0x48);
+
 	struct MaterialLibShader
 	{
 		XHash name;
-		char unknown8[0x48];
+		const char* debugName;
+		MaterialShaderProgram prog;
+		unsigned int variantCount;
+		MaterialLibShaderVariant** variants;
 	}; assert_sizeof(MaterialLibShader, 0x50);
+
+	struct ComputeShaderVariant
+	{
+		XHash name;
+		const char* debugName;
+		MaterialShaderProgram prog;
+		char unknown40[0x10];
+	}; assert_sizeof(ComputeShaderVariant, 0x50);
 
 	struct ComputeShader
 	{
 		XHash name;
-		char unknown8[0x28];
+		const char* debugName;
+		ComputeShaderVariant* programs[2];
+		unsigned int variantCount;
+		ComputeShaderVariant** variants;
 	}; assert_sizeof(ComputeShader, 0x30);
 
 	struct MaterialVertexShader
@@ -4972,8 +5068,8 @@ namespace zonetool::iw9
 
 	enum MaterialShaderStageFlags : std::uint8_t
 	{
-		MTL_SHADER_STAGE_VS = 0x2,
-		MTL_SHADER_STAGE_PS = 0x10,
+		MTL_SHADER_STAGE_VS = 0x1,
+		MTL_SHADER_STAGE_PS = 0x2,
 	};
 
 	enum ShaderCodeConstants : std::uint16_t
@@ -5014,6 +5110,19 @@ namespace zonetool::iw9
 		GFX_RASTERIZER_CULL_BACK = 0x1,
 		GFX_RASTERIZER_CULL_FRONT = 0x2,
 		GFX_RASTERIZER_CULL_MASK = 0x3,
+		GFX_RASTERIZER_OFFSET_DECAL = 0x10,
+		GFX_RASTERIZER_OFFSET_SHADOW = 0x20,
+		GFX_RASTERIZER_OFFSET_MASK = 0x30,
+	};
+
+	enum GfxDepthBits : std::uint32_t
+	{
+		GFX_DEPTH_WRITE = 0x200,
+	};
+
+	enum GfxBlendBits : std::uint64_t
+	{
+		GFX_BLEND_NO_COLOR_WRITE = 0xFFFFFFFF00000000,
 	};
 
 	struct GfxStateBits
@@ -5100,8 +5209,7 @@ namespace zonetool::iw9
 		char unknown76[2];
 		MaterialRenderTargetFormat* renderTargetFormats;
 		char unknown80[8];
-		unsigned int unknown88; // bit 0: backface cull (0=two-sided)
-		char unknown8C[0xC];
+		GfxStateBits stateBits;
 		MaterialShaderArgument* args;
 	}; assert_sizeof(MaterialTechnique, 0xA0);
 	assert_offsetof(MaterialTechnique, argCount, 0x6D);
@@ -5307,8 +5415,10 @@ namespace zonetool::iw9
 	{
 		unsigned short unknown0;
 		unsigned short averageGloss;
-		unsigned int unknown4[2];
-		unsigned short unknownC[2];
+		unsigned short unknown4;
+		unsigned short uvRotationSpeed;
+		unsigned short uvScrollSpeed[2];
+		unsigned short uvScale[2];
 	}; assert_sizeof(MaterialLayerGlossConstant, 0x10);
 
 	enum MaterialLayerCountFlags : unsigned int
@@ -5351,14 +5461,15 @@ namespace zonetool::iw9
 		};
 		MaterialTextureDef* textureTable;
 		MaterialConstantDef* constantTable;
-		char unknown40[0x18];
-		unsigned int unknown58;
+		std::uint32_t constantMask[3]; // MSB first
+		std::uint32_t textureMask[3];
+		unsigned int packedDataSize;
 		unsigned int unknown5C;
 	}; assert_sizeof(Material, 0x60);
 	assert_offsetof(Material, sortKey, 0x15);
 	assert_offsetof(Material, textureAtlasColumnCount, 0x1C);
 	assert_offsetof(Material, textureTable, 0x30);
-	assert_offsetof(Material, unknown58, 0x58);
+	assert_offsetof(Material, packedDataSize, 0x58);
 
 	struct GfxPlacement
 	{
@@ -6588,6 +6699,11 @@ namespace zonetool::iw9
 		PARTICLE_SHADER_GRAPH_DEPTHSCAN = 0x1,
 		PARTICLE_SHADER_GRAPH_SPHERICALZ = 0x2,
 		PARTICLE_SHADER_GRAPH_OPTION_COUNT = 0x3,
+	};
+
+	enum ParticleMaterialFeature : std::uint32_t
+	{
+		PARTICLE_MATERIAL_FEATURE_FEATHER = 0x20,
 	};
 
 	struct Particle_MaterialData
@@ -11073,20 +11189,15 @@ namespace zonetool::iw9
 		SMODEL_SURF_CULL_OCCLUSION = 0x2,
 		SMODEL_SURF_CULL_FRUSTUM = 0x4,
 		SMODEL_SURF_CULL_SMALL_TRIANGLE = 0x8,
-		SMODEL_SURF_CULL_DECAL_DEPTH_BIAS = 0x10,
-		SMODEL_SURF_CULL_ENABLED = 0x20,
-		SMODEL_SURF_CULL_CLUSTER = 0x40,
-		SMODEL_SURF_CULL_DOUBLE_SIDED = 0x6E,
-		SMODEL_SURF_CULL_DECAL_DOUBLE_SIDED = 0x7E,
-		SMODEL_SURF_CULL_OPAQUE = 0xEF,
-		SMODEL_SURF_CULL_DECAL = 0xFF,
+		SMODEL_SURF_CULL_ENABLED = 0x10,
+		SMODEL_SURF_CULL_CLUSTER = 0x20,
 	};
 
 	enum GfxSModelSurfEmitType : std::uint8_t
 	{
 		SMODEL_SURF_EMIT_MAIN_VIEW = 0x1,
 		SMODEL_SURF_EMIT_SHADOW = 0x2,
-		SMODEL_SURF_EMIT_NONE = 0xC,
+		SMODEL_SURF_EMIT_NONE = 0x4,
 	};
 
 	struct GfxSModelSurfMatIndirection
@@ -11863,7 +11974,7 @@ namespace zonetool::iw9
 		char unknownF0[0x8];
 		unsigned char* unknownF8;
 		char unknown100[0x8];
-		unsigned char* unknown108;
+		GfxSModelSurfMatIndirection* smodelSurfMatIndirection;
 		char unknown110[0x10];
 		unsigned char* unknown120;
 		char unknown128[0x1208];
@@ -12348,18 +12459,18 @@ namespace zonetool::iw9
 		unsigned char* unknown20;
 	}; assert_sizeof(GfxWorldUnknown2558, 0x28);
 
-	struct GfxWorldUnknown2580
+	struct GfxWorldDecalVolumes
 	{
-		unsigned int unknown0;
-		unsigned int unknown4;
-		unsigned int unknown8;
+		unsigned int materialCount;
+		unsigned int maskCount;
+		unsigned int collectionCount;
 		char unknownC[0x4];
-		Material** unknown10;
-		GfxDecalVolumeMask** unknown18;
-		unsigned char* unknown20;
-		unsigned char* unknown28;
+		Material** materials;
+		GfxDecalVolumeMask** masks;
+		GfxDecalVolumeCollection* collections;
+		unsigned int* materialAndMaskIndirection;
 		char unknown30[0x8];
-	}; assert_sizeof(GfxWorldUnknown2580, 0x38);
+	}; assert_sizeof(GfxWorldDecalVolumes, 0x38);
 
 	struct GfxWorldUnknown55C0
 	{
@@ -12489,12 +12600,21 @@ namespace zonetool::iw9
 	}; assert_sizeof(GfxWorldUnknown5E50, 0x100);
 	assert_offsetof(GfxWorldUnknown5E50, unknown8, 0x8);
 
+	struct GfxWorldFallbackProbe
+	{
+		unsigned short sh[3][9];
+		unsigned short unknown36[2];
+		unsigned short unknown3A[3];
+	}; assert_sizeof(GfxWorldFallbackProbe, 0x40);
+
 	struct GfxWorld
 	{
 		XHash name;
 		const char* baseName;
-		char unknown10[0x10];
-		unsigned int unknown20;
+		char unknown10[0x8];
+		unsigned int checksum;
+		char unknown1C[0x4];
+		unsigned int visViewCount;
 		Bounds bounds;
 		Bounds unknown3C;
 		char unknown54[0x4];
@@ -12535,7 +12655,7 @@ namespace zonetool::iw9
 		GfxImage* unknown2538;
 		char unknown2540[0x18];
 		GfxWorldUnknown2558 unknown2558;
-		GfxWorldUnknown2580 unknown2580;
+		GfxWorldDecalVolumes decalVolumes;
 		char unknown25B8[0x4];
 		unsigned int transientZoneCount;
 		GfxWorldTransientZone* transientZones[0x600];
@@ -14650,6 +14770,29 @@ namespace zonetool::iw9
 		int size;
 		int capacityAndFlags;
 	}; assert_sizeof(hkArray, 0x10);
+
+	enum hknpConstraintType : std::uint8_t
+	{
+		HKNP_CONSTRAINT_BALL_AND_SOCKET = 0,
+		HKNP_CONSTRAINT_HINGE = 1,
+		HKNP_CONSTRAINT_LIMITED_HINGE = 2,
+		HKNP_CONSTRAINT_RAGDOLL = 4,
+		HKNP_CONSTRAINT_STIFF_SPRING = 6,
+		HKNP_CONSTRAINT_PRISMATIC = 7,
+	};
+
+	enum hknpShapeType : std::uint8_t
+	{
+		HKNP_SHAPE_CONVEX = 0,
+		HKNP_SHAPE_SPHERE = 1,
+		HKNP_SHAPE_CAPSULE = 2, // TODO: value from enum order
+		HKNP_SHAPE_CYLINDER = 3,
+		HKNP_SHAPE_TRIANGLE = 4,
+		HKNP_SHAPE_BOX = 5,
+		HKNP_SHAPE_MESH = 8,
+		HKNP_SHAPE_COMPRESSED_MESH = 9,
+		HKNP_SHAPE_COMPOUND = 12,
+	};
 
 	struct HavokPhysicsXModelLOD
 	{
@@ -17061,10 +17204,17 @@ namespace zonetool::iw9
 		GfxImage* unknown30;
 		char unknown38[0x18];
 		const char* unknown50;
+		char unknown58[0x4];
 		unsigned int numUnknown60;
-		char unknown5C[0x4];
 		std::uint64_t* unknown60;
 	}; assert_sizeof(CalloutMarkerPing, 0x68);
+
+	struct CalloutMarkerPingMetadata
+	{
+		XHash name;
+		unsigned int pingCount;
+		CalloutMarkerPing** pings;
+	}; assert_sizeof(CalloutMarkerPingMetadata, 0x18);
 
 	struct CalloutMarkerPingWheel
 	{
@@ -17414,7 +17564,7 @@ namespace zonetool::iw9
 
 	struct XCam
 	{
-		const char* name;
+		XHash name;
 		const char* parent_scene;
 		bool hideHud;
 		bool looping;
@@ -17834,6 +17984,7 @@ namespace zonetool::iw9
 		StringTable* stringTable;
 		CameraDef* cameraDef;
 		HudOutlineDef* hudOutlineDef;
+		NameplateSettings* nameplateSettings;
 		XAnimProceduralBones* proceduralBones;
 		XAnimDynamicBones* dynamicBones;
 		XAnimCurve* animCurve;

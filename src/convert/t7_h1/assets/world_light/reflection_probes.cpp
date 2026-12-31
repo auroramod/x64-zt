@@ -3,7 +3,7 @@
 #include "probe_volumes.hpp"
 #include "../gfxworld/surfaces.hpp"
 
-#include <formats/light_grid.hpp>
+#include <formats/lighting/light_grid.hpp>
 #include <iw7_h1/assets/gfximage.hpp>
 #include <t7_iw7/map_common.hpp>
 #include <t7_iw7/parallel.hpp>

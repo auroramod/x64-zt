@@ -13,6 +13,10 @@ namespace zonetool::h1::converter::s2::mapents
 	{
 		using scriptfile::h1_context;
 
+		// Stock prefab of mp_shipment_s2 and mp_sandbox_01, as offsets from the map center at ground height.
+		constexpr std::array remote_missile_spawn{512.0f, 256.0f, 3600.0f};
+		constexpr std::array remote_missile_target{2048.0f, 1024.0f, 0.0f};
+
 		int* widen_array(const short* source, const std::size_t count, utils::memory::allocator& allocator)
 		{
 			if (!source || !count)
@@ -238,9 +242,9 @@ namespace zonetool::h1::converter::s2::mapents
 			return corners;
 		}
 
-		std::string remote_missile_entities(const MapEnts* asset, const std::string& entities)
+		std::string killstreak_entities(const MapEnts* asset, const std::string& entities)
 		{
-			if (!std::string_view(asset->name).starts_with("maps/mp/") || entities.find("\"remoteMissileSpawn\"") != std::string::npos)
+			if (!std::string_view(asset->name).starts_with("maps/mp/"))
 			{
 				return {};
 			}
@@ -279,18 +283,29 @@ namespace zonetool::h1::converter::s2::mapents
 			const auto ground = std::round(heights[heights.size() / 2]);
 			const auto center_x = std::round((mins[0] + maxs[0]) * 0.5f);
 			const auto center_y = std::round((mins[1] + maxs[1]) * 0.5f);
-			const auto quarter_x = std::round((maxs[0] - mins[0]) * 0.25f);
-			const auto quarter_y = std::round((maxs[1] - mins[1]) * 0.25f);
 
 			std::string result;
+			if (entities.find("\"warbird_anchor\"") == std::string::npos)
+			{
+				result += std::format("\n{{\n\"targetname\" \"warbird_anchor\"\n\"classname\" \"script_origin\"\n\"origin\" \"{} {} {}\"\n}}",
+					center_x, center_y, ground);
+				ZONETOOL_INFO("map_ents \"%s\": added warbird_anchor at %g %g %g", asset->name, center_x, center_y, ground);
+			}
+
+			if (entities.find("\"remoteMissileSpawn\"") != std::string::npos)
+			{
+				return result;
+			}
+
 			constexpr std::array<std::array<float, 2>, 4> quadrants{{{1.0f, 1.0f}, {-1.0f, 1.0f}, {-1.0f, -1.0f}, {1.0f, -1.0f}}};
 			for (auto i = 0u; i < quadrants.size(); i++)
 			{
 				const auto target = std::format("remote_missile_target_{}", i);
 				result += std::format("\n{{\n\"targetname\" \"{}\"\n\"classname\" \"script_origin\"\n\"origin\" \"{} {} {}\"\n}}", target,
-					center_x + quadrants[i][0] * quarter_x, center_y + quadrants[i][1] * quarter_y, ground + 64.0f);
+					center_x + quadrants[i][0] * remote_missile_target[0], center_y + quadrants[i][1] * remote_missile_target[1], ground + remote_missile_target[2]);
 				result += std::format("\n{{\n\"script_noteworthy\" \"{}\"\n\"target\" \"{}\"\n\"targetname\" \"remoteMissileSpawn\"\n\"classname\" \"script_origin\"\n"
-					"\"origin\" \"{} {} {}\"\n}}", i, target, center_x, center_y, ground + 3400.0f);
+					"\"origin\" \"{} {} {}\"\n}}", i, target, center_x + quadrants[i][0] * remote_missile_spawn[0],
+					center_y + quadrants[i][1] * remote_missile_spawn[1], ground + remote_missile_spawn[2]);
 			}
 
 			ZONETOOL_INFO("map_ents \"%s\": added 4 remoteMissileSpawn ents over %g %g, ground %g", asset->name, center_x, center_y, ground);
@@ -304,7 +319,7 @@ namespace zonetool::h1::converter::s2::mapents
 
 			auto entity_string = remove_old_school_pickups(asset->name,
 				replace_entity_keys({asset->entityString, static_cast<std::size_t>(asset->numEntityChars)}));
-			const auto added = care_package_entities(asset->name) + remote_missile_entities(asset, entity_string);
+			const auto added = care_package_entities(asset->name) + killstreak_entities(asset, entity_string);
 			if (!added.empty())
 			{
 				while (entity_string.ends_with('\n'))

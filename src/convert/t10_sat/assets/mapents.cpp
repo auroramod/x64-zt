@@ -99,7 +99,7 @@ namespace zonetool::t10::converter::sat::mapents
 		result.unknown90 = source.unknown58;
 		copy_field(result.unknown98, source.unknown60);
 		copy_field(result.unknownA8, source.unknown70);
-		copy_field(result.names, source.names);
+		copy_field(result.names, source.relations);
 		copy_field(result.partition, source.partition);
 		result.unknown130 = convert_array<target::MapEntsScriptableLimits>(source.unknownF8, source.unknown100, allocator, [&](const MapEntsScriptableLimits& from, target::MapEntsScriptableLimits& to)
 		{

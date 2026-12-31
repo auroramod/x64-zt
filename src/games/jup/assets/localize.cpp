@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 #include "localize.hpp"
+#include "../zone/loader.hpp"
 
 namespace zonetool::jup
 {
@@ -43,6 +44,14 @@ namespace zonetool::jup
 	{
 		reader.push_stream(XFILE_BLOCK_VIRTUAL);
 		reader.read_string(asset->value);
+		if (asset->value)
+		{
+			const auto text = decrypt_script_string(asset->value);
+			auto* value = reader.allocate<char>(text.size() + 1);
+			std::memcpy(value, text.data(), text.size() + 1);
+			asset->value = value;
+		}
+
 		reader.pop_stream();
 	}
 

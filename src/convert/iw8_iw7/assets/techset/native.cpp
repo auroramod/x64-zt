@@ -555,7 +555,7 @@ namespace zonetool::iw8::converter::iw7::techset::native
 			if (pass.role == pass_role::lit)
 			{
 				result.vertexFormat = techset.type == geometry::world ? target::PASS_VERTEX_FORMAT_WORLD : target::PASS_VERTEX_FORMAT_MODEL_LIT;
-				technique->hdr.flags = techset.type == geometry::world ? 0 : target::TECHNIQUE_FLAG_MODEL_LIT;
+				technique->hdr.flags = techset.type == geometry::world ? 0 : target::TECHNIQUE_FLAG_OPTIONAL_STREAMS;
 			}
 
 			if (techset.type == geometry::effect_quad)
@@ -565,7 +565,7 @@ namespace zonetool::iw8::converter::iw7::techset::native
 			}
 			else if (pass.layout.effect_lightmap)
 			{
-				technique->hdr.flags = target::TECHNIQUE_FLAG_MODEL_LIT;
+				technique->hdr.flags = target::TECHNIQUE_FLAG_OPTIONAL_STREAMS;
 			}
 
 			if (pass.layout.reads_probes)

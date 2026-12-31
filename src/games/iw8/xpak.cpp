@@ -2,6 +2,7 @@
 #include "xpak.hpp"
 #include "structs.hpp"
 
+#include <shared_mutex>
 #include <io/game_files.hpp>
 #include <log.hpp>
 #include <xfile/oodle.hpp>
@@ -12,19 +13,26 @@ namespace zonetool::iw8::xpak
 	{
 		struct entry_location
 		{
-			std::string pak;
+			std::uint64_t key;
 			std::uint64_t offset;
 			std::uint64_t size;
+			std::uint32_t pak_index;
 		};
 
-		std::unordered_map<std::uint64_t, entry_location> load_index()
+		struct entry_index
+		{
+			std::vector<std::string> paks;
+			std::vector<entry_location> entries;
+		};
+
+		entry_index load_index()
 		{
 			const auto& files = game_files::get();
 
 			auto paks = files.list(".xpak");
 			std::ranges::stable_sort(paks, {}, [](const std::string& name) { return name.find_first_of("\\/") != std::string::npos; });
 
-			std::unordered_map<std::uint64_t, entry_location> index;
+			entry_index index;
 			for (const auto& pak : paks)
 			{
 				XPakFileHeader header{};
@@ -40,20 +48,49 @@ namespace zonetool::iw8::xpak
 					continue;
 				}
 
+				const auto pak_index = static_cast<std::uint32_t>(index.paks.size());
+				index.paks.emplace_back(pak);
+				index.entries.reserve(index.entries.size() + entries.size());
 				for (const auto& entry : entries)
 				{
-					index.try_emplace(entry.key, entry_location{pak, header.data.offset + entry.offset, entry.size});
+					index.entries.push_back(entry_location{
+						entry.key,
+						header.data.offset + entry.offset,
+						entry.size,
+						pak_index,
+					});
 				}
 			}
 
-			ZONETOOL_INFO("Loaded %zu xpak entries", index.size());
+			std::stable_sort(index.entries.begin(), index.entries.end(),
+				[](const entry_location& a, const entry_location& b) { return a.key < b.key; });
+
+			ZONETOOL_INFO("Loaded %zu xpak entries", index.entries.size());
 			return index;
 		}
 
-		const std::unordered_map<std::uint64_t, entry_location>& get_index()
+		std::shared_ptr<const entry_index> get_index()
 		{
-			static const auto index = load_index();
-			return index;
+			static std::shared_mutex mutex;
+			static std::uint64_t cached_id = 0;
+			static std::shared_ptr<const entry_index> cached;
+
+			const auto id = game_files::get().id();
+			{
+				std::shared_lock lock(mutex);
+				if (cached && cached_id == id)
+				{
+					return cached;
+				}
+			}
+
+			std::unique_lock lock(mutex);
+			if (!cached || cached_id != id)
+			{
+				cached = std::make_shared<entry_index>(load_index());
+				cached_id = id;
+			}
+			return cached;
 		}
 
 		void decompress_blocks(const std::string& data, std::string& output)
@@ -109,15 +146,16 @@ namespace zonetool::iw8::xpak
 
 	std::optional<std::string> read(const std::uint64_t key, const std::size_t size)
 	{
-		const auto& index = get_index();
-		const auto location = index.find(key);
-		if (location == index.end())
+		const auto index = get_index();
+		const auto location = std::lower_bound(index->entries.begin(), index->entries.end(), key,
+			[](const entry_location& e, const std::uint64_t k) { return e.key < k; });
+		if (location == index->entries.end() || location->key != key)
 		{
 			return {};
 		}
 
-		std::string data(location->second.size, '\0');
-		if (!game_files::get().read(location->second.pak, location->second.offset, data.size(), data.data()))
+		std::string data(location->size, '\0');
+		if (!game_files::get().read(index->paks[location->pak_index], location->offset, data.size(), data.data()))
 		{
 			return {};
 		}
