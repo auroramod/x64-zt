@@ -2,6 +2,7 @@
 #include "light_shape.hpp"
 
 #include <t7_iw7/assets/light_fit.hpp>
+#include <t7_iw7/assets/world_material_bake.hpp>
 #include <t7_iw7/map_common.hpp>
 
 namespace zonetool::t7::converter::h1::comworld::light_shape
@@ -16,6 +17,7 @@ namespace zonetool::t7::converter::h1::comworld::light_shape
 
 		constexpr auto min_cos = 0.03;
 		constexpr auto max_cos = 0.997;
+		constexpr auto white_level = 24.0; // of the exposed scene, the end of BO3's tone curve
 
 		vec3 add(const vec3& a, const vec3& b, const double scale)
 		{
@@ -290,6 +292,32 @@ namespace zonetool::t7::converter::h1::comworld::light_shape
 			}
 
 			return best;
+		}
+
+		double get_visible_share(const light_fit::light_receivers& receivers) // the least power that leaves the same surfaces white, H1's veil shows the rest
+		{
+			constexpr auto typical_albedo = 0.5;
+			const auto white = white_level / typical_albedo * map::bo3_light_scale * iw7::world_material::bake::get_rel_hdr_exposure();
+			const auto measure = [&](const double share)
+			{
+				auto result = 0.0;
+				for (const auto& receiver : receivers.samples)
+				{
+					result += receiver.area * std::min(receiver.target * share, white);
+				}
+
+				return result;
+			};
+
+			const auto wanted = measure(1.0) * 0.98;
+			auto low = 0.0, high = 1.0;
+			for (auto step = 0; step < 24; step++)
+			{
+				const auto middle = (low + high) * 0.5;
+				(measure(middle) < wanted ? low : high) = middle;
+			}
+
+			return high;
 		}
 
 		double get_error_on_surfaces(const GfxConfig_Light& source, const light_fit::fitter& fitter, const light_fit::light_receivers& receivers, const shape& light,
@@ -738,6 +766,7 @@ namespace zonetool::t7::converter::h1::comworld::light_shape
 			result.has_edges = image.has_edges && !result.image;
 		}
 
+		best.power *= receivers.samples.empty() ? 1.0 : get_visible_share(receivers);
 		const auto depth = receivers.samples.empty() ? static_cast<double>(source.cut_off) : receivers.lit.depth;
 		for (auto& slope : result.cone.slope)
 		{
