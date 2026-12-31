@@ -664,7 +664,7 @@ namespace zonetool::t7::converter::h1::material
 			float value;
 		};
 
-		std::map<std::pair<std::uint32_t, std::uint32_t>, std::array<float, 4>> get_fixed_constants(const source_shader& shader)
+		std::map<std::pair<std::uint32_t, std::uint32_t>, std::array<float, 4>> get_fixed_constants(const Material* asset, const source_shader& shader)
 		{
 			constexpr auto unlit_constants = std::to_array<fixed_constant>(
 			{
@@ -702,6 +702,10 @@ namespace zonetool::t7::converter::h1::material
 						if (const auto index = (offset - variable.offset) / sizeof(vec4_t); weather && variable.name == "weather" && index < weather->rows.size())
 						{
 							row = weather->rows[index];
+						}
+						else if (variable.name == "relHDRExposure" && !scene_glow)
+						{
+							row[0] = std::exp2(std::round(std::log2(bake::get_rel_hdr_exposure(asset)) * 4.0f) / 4.0f); // few shaders
 						}
 					}
 				}
@@ -876,7 +880,7 @@ namespace zonetool::t7::converter::h1::material
 				result.resolved_normal = binding->bind_point;
 			}
 
-			result.fixed_constants = get_fixed_constants(shader);
+			result.fixed_constants = get_fixed_constants(asset, shader);
 			result.falloff = get_falloff(shader).has_value();
 			result.layer_uv = find_scatter_color(shader).has_value();
 			result.script_pair = reads_script_pair(shader);
