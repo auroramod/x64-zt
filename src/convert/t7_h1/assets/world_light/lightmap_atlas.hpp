@@ -11,6 +11,7 @@ namespace zonetool::t7::converter::h1::world_light
 		unsigned int first_index;
 		std::array<vector3, 3> corners;
 		std::array<unsigned int, 3> welded;
+		std::array<vector3, 3> shading_normals;
 		vector3 normal;
 		float area;
 	};

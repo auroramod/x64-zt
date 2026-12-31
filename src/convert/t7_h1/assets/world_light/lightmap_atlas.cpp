@@ -20,6 +20,37 @@ namespace zonetool::t7::converter::h1::world_light
 			return static_cast<std::uint64_t>(static_cast<std::uint32_t>(x)) << 32 | static_cast<std::uint32_t>(y);
 		}
 
+		bool is_visible_strip(const lightmap_triangle& triangle)
+		{
+			auto longest = 0.0f;
+			for (auto corner = 0u; corner < 3; corner++)
+			{
+				longest = std::max(longest, length(triangle.corners[(corner + 1) % 3] - triangle.corners[corner]));
+			}
+
+			return triangle.area >= 24.0f && 2.0f * triangle.area >= 3.0f * longest;
+		}
+
+		bool has_hard_edge(const lightmap_triangle& a, const lightmap_triangle& b) // the light of a texel is relative to the normal of the vertices
+		{
+			constexpr auto smooth = 0.966f; // 15 degrees
+			if (!is_visible_strip(a) || !is_visible_strip(b))
+			{
+				return false;
+			}
+
+			for (auto i = 0u; i < 3; i++)
+			{
+				const auto shared = std::ranges::find(b.welded, a.welded[i]);
+				if (shared != b.welded.end() && dot(a.shading_normals[i], b.shading_normals[shared - b.welded.begin()]) < smooth)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
 		std::pair<float, float> get_range(const flat_triangle& triangle, const float x, const float y)
 		{
 			auto range = std::pair(std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest());
@@ -244,7 +275,8 @@ namespace zonetool::t7::converter::h1::world_light
 					const auto index = surface.indices[first + corner];
 					triangle.corners[corner] = to_vector(surface.vertices[index].xyz);
 					triangle.welded[corner] = ids[index];
-					vertex_normal = vertex_normal + unpack_direction(surface.vertices[index].normal.packed);
+					triangle.shading_normals[corner] = normalize(unpack_direction(surface.vertices[index].normal.packed));
+					vertex_normal = vertex_normal + triangle.shading_normals[corner];
 				}
 
 				const auto normal = cross(triangle.corners[1] - triangle.corners[0], triangle.corners[2] - triangle.corners[0]);
@@ -309,6 +341,7 @@ namespace zonetool::t7::converter::h1::world_light
 					const auto next = itr->second;
 					const auto& triangle = this->triangles_[next];
 					if (this->chart_of_[next] != unassigned || (triangle.area > 0.0f && dot(triangle.normal, chart.normal) < 0.5f)
+						|| has_hard_edge(this->triangles_[current], triangle)
 						|| (grid && !grid->add(this->flatten(chart, next))))
 					{
 						continue;
