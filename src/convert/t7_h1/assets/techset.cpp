@@ -31,13 +31,8 @@ namespace zonetool::t7::converter::h1::techset
 					: "mc_l_sm_lmpb_r0c0n0sd0om0_nfwpf";
 			}
 
-			if (source.water_depth)
-			{
-				return "wc_l_sm_lmpb_ndw_b0c0n0sd0sr0_cltrans";
-			}
-
 			return source.decal || source.blend ? "wc_l_sm_lmpb_ndw_b0c0n0sd0om0_cltrans" : source.alpha_test ? "wc_l_sm_lmpb_t0c0n0sd0om0_nfwpf"
-				: "wc_l_sm_lmpb_r0c0n0sd0sr0om0_nfwpf"; // sr: reflects the last frame
+				: "wc_l_sm_lmpb_r0c0n0sd0om0_nfwpf"; // the one with sr reflects the last frame, BO3 has that off
 		}
 
 		std::uint32_t get_arg_count(const target::MaterialPass& pass)
