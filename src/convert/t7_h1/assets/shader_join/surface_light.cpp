@@ -381,11 +381,22 @@ namespace zonetool::t7::converter::h1::shader_join
 					this->op(D3D10_SB_OPCODE_MAX, {dest(ray, 8), source(ray, "wwww"), literal(1.0f)});
 				}
 
+				this->skip_missing_box(sample.operands[4]);
 				this->op(D3D10_SB_OPCODE_MAD, {dest(ray, 7), source(ray, "wwww"), reflected, from_probe});
 				this->op(D3D10_SB_OPCODE_DP3, {dest(work, 1), source(ray, "xyzx"), source(ray, "xyzx")});
 				this->op(D3D10_SB_OPCODE_RSQ, {dest(work, 1), source(work, "xxxx")});
 				this->op(D3D10_SB_OPCODE_MUL, {dest(ray, 15), source(ray, "xyzw"), source(work, "xxxx")});
 				this->write_box_level(sample.operands[4]);
+			}
+
+			void skip_missing_box(const operand_t& level) // planes of 0 put a glossy reflection at the pixel, a rough one far away (546f6b1eda)
+			{
+				const auto ray = this->registers_.ray, work = this->registers_.work;
+				constexpr auto half_gloss = 6.0f - 6.0f * 0.5f * 17.0f / 16.0f;
+				this->op(D3D10_SB_OPCODE_LT, {dest(work, 2), literal(half_gloss), level});
+				this->op(D3D10_SB_OPCODE_MOVC, {dest(work, 2), source(work, "yyyy"), literal(1e6f), literal(0.0f)});
+				this->op(D3D10_SB_OPCODE_LT, {dest(work, 1), source(work, "wwww"), literal(0.0f)});
+				this->op(D3D10_SB_OPCODE_MOVC, {dest(ray, 8), source(work, "xxxx"), source(work, "yyyy"), source(ray, "wwww")});
 			}
 
 			void write_box_level(const operand_t& level) // a near wall is sharper, the cubes are made for a pixel at the probe
