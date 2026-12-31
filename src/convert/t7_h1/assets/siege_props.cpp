@@ -13,6 +13,7 @@
 #include <t7_iw7/assets/xmodel.hpp>
 #include <t7_iw7/assets/xmodel_mesh.hpp>
 
+#include <complex>
 #include <numbers>
 
 namespace zonetool::t7::converter::h1::siege_props
@@ -217,6 +218,224 @@ namespace zonetool::t7::converter::h1::siege_props
 			float motion_ = 0.0f;
 			std::vector<std::vector<std::pair<unsigned int, float>>> followers_; // with their error in units
 		};
+
+		class wave_fit // the strongest waves of an animation, as one motion that grows from the fixed end to the loose one
+		{
+		public:
+			wave_fit(const XModel* model, const SAnimUnknown8& frames)
+			{
+				this->wind_.motion = shader_join::wind_motion::sway;
+				const auto radii = get_radii(model, frames);
+				const auto wave_count = std::min(max_waves, (frames.frameCount - 1) / 2);
+				for (auto bone = 0u; bone < frames.boneCount; bone++)
+				{
+					if (radii[bone] > 0.0f)
+					{
+						this->add_bone(frames, bone, wave_count);
+					}
+				}
+
+				this->fit(wave_count, static_cast<float>(frames.frameCount) / frames_per_second);
+			}
+
+			const shader_join::vertex_wind& get() const
+			{
+				return this->wind_;
+			}
+
+			float get_share() const // of the motion that the waves have
+			{
+				return this->energy_ > 0.0f ? this->kept_ / this->energy_ : 0.0f;
+			}
+
+		private:
+			using number = std::complex<float>;
+			using wave = std::array<number, 3>;
+
+			struct moving_bone
+			{
+				vec3 pivot;
+				vec3 rest;
+				std::vector<wave> waves;
+				float energy;
+			};
+
+			struct reach
+			{
+				vec4 plane;
+				bool curved;
+			};
+
+			static constexpr auto max_waves = 12u;
+
+			std::vector<moving_bone> bones_;
+			shader_join::vertex_wind wind_{};
+			float energy_ = 0.0f;
+			float kept_ = 0.0f;
+
+			void add_bone(const SAnimUnknown8& frames, const std::uint32_t index, const std::uint32_t wave_count)
+			{
+				moving_bone bone{.pivot = get_pivot(frames, index), .waves = std::vector<wave>(wave_count)};
+				const auto scale = 1.0f / static_cast<float>(frames.frameCount);
+				for (auto frame = 0u; frame < frames.frameCount; frame++)
+				{
+					const auto move = get_key(frames, frames.translationOffset, index, frame);
+					for (auto axis = 0; axis < 3; axis++)
+					{
+						bone.rest[axis] += move[axis] * scale;
+						bone.energy += move[axis] * move[axis] * scale;
+						for (auto i = 0u; i < wave_count; i++)
+						{
+							bone.waves[i][axis] += std::polar(2.0f * scale * move[axis], -2.0f * std::numbers::pi_v<float> * static_cast<float>((i + 1) * frame) * scale);
+						}
+					}
+				}
+
+				this->energy_ += bone.energy;
+				this->bones_.push_back(std::move(bone));
+			}
+
+			reach get_reach(const vec3& direction, const bool curved) const
+			{
+				auto low = FLT_MAX, high = -FLT_MAX;
+				for (const auto& bone : this->bones_)
+				{
+					const auto place = std::inner_product(direction.begin(), direction.end(), bone.pivot.begin(), 0.0f);
+					low = std::min(low, place);
+					high = std::max(high, place);
+				}
+
+				const auto length = std::max(high - low, 0.01f);
+				return {{direction[0] / length, direction[1] / length, direction[2] / length, -low / length}, curved};
+			}
+
+			static float get_weight(const reach& reach, const moving_bone& bone, float* place = nullptr)
+			{
+				const auto weight = std::inner_product(bone.pivot.begin(), bone.pivot.end(), reach.plane.begin(), reach.plane[3]);
+				if (place)
+				{
+					*place = weight;
+				}
+
+				return reach.curved ? weight * weight : weight;
+			}
+
+			float fit_wave(const reach& reach, const std::uint32_t index, const float lag, wave& result) const // the energy that it takes
+			{
+				result = {};
+				auto total = 0.0f;
+				for (const auto& bone : this->bones_)
+				{
+					float place;
+					const auto weight = get_weight(reach, bone, &place);
+					const auto turned = std::polar(weight, lag * place);
+					total += weight * weight;
+					for (auto axis = 0; axis < 3; axis++)
+					{
+						result[axis] += turned * bone.waves[index][axis];
+					}
+				}
+
+				auto energy = 0.0f;
+				for (auto& value : result)
+				{
+					value /= std::max(total, 1e-6f);
+					energy += std::norm(value) * total / 2.0f;
+				}
+
+				return energy;
+			}
+
+			float fit_rest(const reach& reach, vec3& result) const
+			{
+				result = {};
+				auto total = 0.0f;
+				for (const auto& bone : this->bones_)
+				{
+					const auto weight = get_weight(reach, bone);
+					total += weight * weight;
+					for (auto axis = 0; axis < 3; axis++)
+					{
+						result[axis] += weight * bone.rest[axis];
+					}
+				}
+
+				auto energy = 0.0f;
+				for (auto& value : result)
+				{
+					value /= std::max(total, 1e-6f);
+					energy += value * value * total;
+				}
+
+				return energy;
+			}
+
+			void fit(const std::uint32_t wave_count, const float duration)
+			{
+				constexpr auto lag_step = 0.35f;
+				constexpr auto lag_steps = 18;
+				for (auto side = 0; side < 6; side++)
+				{
+					vec3 direction{};
+					direction[side / 2] = side % 2 ? 1.0f : -1.0f;
+					for (const auto curved : {false, true})
+					{
+						const auto reach = this->get_reach(direction, curved);
+						struct candidate
+						{
+							float energy;
+							shader_join::sway_wave wave;
+						};
+						std::vector<candidate> candidates;
+						for (auto i = 0u; i < wave_count; i++)
+						{
+							candidate best{};
+							for (auto step = -lag_steps; step <= lag_steps; step++)
+							{
+								wave values;
+								const auto lag = lag_step * static_cast<float>(step);
+								if (const auto energy = this->fit_wave(reach, i, lag, values); energy > best.energy)
+								{
+									best = {energy, {2.0f * std::numbers::pi_v<float> * static_cast<float>(i + 1) / duration, lag}};
+									for (auto axis = 0; axis < 3; axis++)
+									{
+										best.wave.cosine[axis] = values[axis].real();
+										best.wave.sine[axis] = -values[axis].imag();
+									}
+								}
+							}
+
+							candidates.push_back(best);
+						}
+
+						std::ranges::sort(candidates, std::greater{}, &candidate::energy);
+						candidates.resize(this->wind_.sways.size());
+						vec3 rest;
+						auto energy = this->fit_rest(reach, rest);
+						for (const auto& candidate : candidates)
+						{
+							energy += candidate.energy;
+						}
+
+						if (energy > this->kept_)
+						{
+							this->kept_ = energy;
+							this->wind_.reach = reach.plane;
+							this->wind_.curved = curved;
+							this->wind_.rest = rest;
+							std::ranges::transform(candidates, this->wind_.sways.begin(), &candidate::wave);
+						}
+					}
+				}
+			}
+		};
+
+		std::unordered_map<std::string, shader_join::vertex_wind> swaying; // by the name of the model
+
+		std::string_view get_name(const XModel* model)
+		{
+			return model->name[0] == ',' ? model->name + 1 : model->name;
+		}
 
 		std::unordered_map<const SAnim*, rig_reducer> reducers;
 
@@ -599,12 +818,6 @@ namespace zonetool::t7::converter::h1::siege_props
 			}
 
 			reducers.clear();
-			for (const auto& [name, prop] : still)
-			{
-				ZONETOOL_WARNING("siege props: %d of \"%s\" stand still, H1 has no room for more bones or entities, BO3 moves them by up to %.1f units",
-					prop.first, name.data(), prop.second);
-			}
-
 			std::set<const SAnim*> waiting;
 			for (const auto& entry : entries)
 			{
@@ -672,6 +885,23 @@ namespace zonetool::t7::converter::h1::siege_props
 				instances.erase(found);
 			}
 
+			for (const auto& entry : all_entries) // the engine has no room for the bones of these
+			{
+				const auto found = instances.find(entry.smid);
+				const auto* anim = find_anim(entry);
+				const auto* model = found == instances.end() ? nullptr : find_model(*found->second);
+				if (!anim || !model || swaying.contains(std::string(get_name(model))))
+				{
+					continue;
+				}
+
+				const wave_fit fit(model, *anim->uncompressed);
+				swaying.emplace(get_name(model), fit.get());
+				const auto& prop = still[found->second->model->name];
+				ZONETOOL_INFO("siege props: %d of \"%s\" sway in the vertex shader with %.0f%% of the motion that BO3 has, up to %.1f units",
+					prop.first, model->name, fit.get_share() * 100.0f, prop.second);
+			}
+
 			if (!placed.empty())
 			{
 				ZONETOOL_INFO("siege props: %zu static models move with %zu animations", placed.size(), anim_count);
@@ -702,6 +932,12 @@ namespace zonetool::t7::converter::h1::siege_props
 		return animated.contains(&inst);
 	}
 
+	const shader_join::vertex_wind* find_sway(const XModel* model)
+	{
+		const auto found = swaying.find(std::string(get_name(model)));
+		return found == swaying.end() ? nullptr : &found->second;
+	}
+
 	std::vector<std::string> anims(const map_source& source)
 	{
 		std::set<std::string> names;
@@ -718,6 +954,7 @@ namespace zonetool::t7::converter::h1::siege_props
 		props.clear();
 		placed.clear();
 		animated.clear();
+		swaying.clear();
 		rigs.clear();
 		is_read = false;
 	}

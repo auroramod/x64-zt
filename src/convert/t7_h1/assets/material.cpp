@@ -70,6 +70,7 @@ namespace zonetool::t7::converter::h1::material
 			bool multiplies;
 			bool bends_normal;
 			int digit;
+			const shader_join::vertex_wind* sway;
 		};
 
 		struct scene_weather
@@ -868,7 +869,7 @@ namespace zonetool::t7::converter::h1::material
 			result.specular_boost = shader.specular_boost;
 			result.alpha_test = shader.alpha_test;
 			result.model = model;
-			result.wind = wind::find(asset, model);
+			result.wind = draw.sway ? *draw.sway : wind::find(asset, model);
 			if (const auto* binding = shader.program->find_binding(resolved_normal, binding_texture))
 			{
 				result.resolved_normal = binding->bind_point;
@@ -1301,7 +1302,7 @@ namespace zonetool::t7::converter::h1::material
 			return name.starts_with("ui_3d") || name.starts_with("extracam") || name.contains("_emissive_mp4");
 		}
 
-		bool convert(const Material* asset, const std::string& name, const bool model, const int digit)
+		bool convert(const Material* asset, const std::string& name, const bool model, const int digit, const shader_join::vertex_wind* sway)
 		{
 			if (asset->cameraRegion == CAMERA_REGION_NOT_DRAWN)
 			{
@@ -1327,7 +1328,7 @@ namespace zonetool::t7::converter::h1::material
 				auto shader = get_shader(surface->shader);
 				auto constants = get_constants(asset, *surface);
 				add_uv_motion(asset, surface->technique, asset->techniqueSet->techniques[surface->technique]->drawMethods[0].vertexShader, shader, constants);
-				convert(asset, name, shader, std::move(constants), {surface->technique, surface->targets, surface->decal, false, false, surface->decal, surface->multiplies, (surface->targets & 3) == 2, digit}, model);
+				convert(asset, name, shader, std::move(constants), {surface->technique, surface->targets, surface->decal, false, false, surface->decal, surface->multiplies, (surface->targets & 3) == 2, digit, sway}, model);
 				return true;
 			}
 
@@ -1343,7 +1344,7 @@ namespace zonetool::t7::converter::h1::material
 				const auto* vertex = asset->techniqueSet->techniques[lit->technique]->drawMethods[1].vertexShader;
 				add_uv_motion(asset, lit->technique, vertex, shader, constants);
 				add_water_constants(asset, lit->technique, vertex, shader, constants);
-				convert(asset, name, shader, std::move(constants), {lit->technique, 7, false, lit->blend || shader.reads_depth, true, lit->decal, false, false, digit}, model);
+				convert(asset, name, shader, std::move(constants), {lit->technique, 7, false, lit->blend || shader.reads_depth, true, lit->decal, false, false, digit, sway}, model);
 				return true;
 			}
 
@@ -1368,7 +1369,7 @@ namespace zonetool::t7::converter::h1::material
 		return (surface && surface->decal) || (forward && forward->decal);
 	}
 
-	bool dump(const Material* asset, const std::string& name, const bool model, const int digit)
+	bool dump(const Material* asset, const std::string& name, const bool model, const int digit, const shader_join::vertex_wind* sway)
 	{
 		const auto [entry, is_new] = dumped_materials.emplace(name, false);
 		if (!is_new)
@@ -1379,7 +1380,7 @@ namespace zonetool::t7::converter::h1::material
 		const std::string techset = asset->techniqueSet && asset->techniqueSet->name ? asset->techniqueSet->name : "no techset";
 		try
 		{
-			if (convert(asset, name, model, digit))
+			if (convert(asset, name, model, digit, sway))
 			{
 				entry->second = true;
 				return true;
@@ -1615,9 +1616,9 @@ namespace zonetool::t7::converter::h1::material
 		return digits;
 	}
 
-	std::string use(const Material* asset, const std::string& name, const bool model, const int digit)
+	std::string use(const Material* asset, const std::string& name, const bool model, const int digit, const shader_join::vertex_wind* sway)
 	{
-		dump(asset, name, model, digit);
+		dump(asset, name, model, digit, sway);
 		return name;
 	}
 

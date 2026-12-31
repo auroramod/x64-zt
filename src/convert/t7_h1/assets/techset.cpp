@@ -480,6 +480,11 @@ namespace zonetool::t7::converter::h1::techset
 				}
 
 				const std::string stock_name = pass.vertexShader->name;
+				if (stock_name.starts_with("vertcol_untextured")) // wireframe
+				{
+					return false;
+				}
+
 				try
 				{
 					const auto program = zones->find_shader(target::ASSET_TYPE_VERTEXSHADER, stock_name);

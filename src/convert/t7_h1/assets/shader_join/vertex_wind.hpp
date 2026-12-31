@@ -6,6 +6,15 @@ namespace zonetool::t7::converter::h1::shader_join
 	{
 		foliage, // vertex shader bdb8c4c1: bends with the weather of the map
 		flag, // vertex shader d29fb172: waves over the texture
+		sway, // the strongest waves of a baked animation
+	};
+
+	struct sway_wave
+	{
+		float speed; // turns of the whole wave in radians
+		float lag; // of the loose end behind the fixed one
+		std::array<float, 3> sine;
+		std::array<float, 3> cosine;
 	};
 
 	struct vertex_wind
@@ -17,6 +26,10 @@ namespace zonetool::t7::converter::h1::shader_join
 		std::array<float, 2> direction{};
 		std::array<float, 2> flag{}; // time scale, time offset
 		std::array<std::array<float, 2>, 3> waves{};
+		std::array<float, 4> reach{}; // plane, 0 at the fixed end and 1 at the loose one
+		bool curved = false;
+		std::array<float, 3> rest{};
+		std::array<sway_wave, 3> sways{};
 	};
 
 	struct wind_vertex

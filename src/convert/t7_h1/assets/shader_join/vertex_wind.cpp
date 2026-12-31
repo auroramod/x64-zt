@@ -28,6 +28,7 @@ namespace zonetool::t7::converter::h1::shader_join
 		};
 
 		constexpr wind_input position_input{"SV_POSITION", 0, 15};
+		constexpr wind_input model_position_input{"SV_POSITION", 0, 7};
 		constexpr wind_input color_input{"COLOR", 0, 7};
 		constexpr wind_input uv_input{"TEXCOORD", 0, 3};
 		constexpr wind_input normal_input{"NORMAL", 0, 7};
@@ -38,6 +39,11 @@ namespace zonetool::t7::converter::h1::shader_join
 			if (wind.motion == wind_motion::flag)
 			{
 				return {position_input, color_input, uv_input, normal_input};
+			}
+
+			if (wind.motion == wind_motion::sway)
+			{
+				return {model_position_input};
 			}
 
 			return {position_input, color_input};
@@ -147,7 +153,12 @@ namespace zonetool::t7::converter::h1::shader_join
 
 			void set_inputs(signature& elements)
 			{
-				this->position_slot_ = find_element(elements, position_input)->register_;
+				this->position_slot_ = find_element(elements, model_position_input)->register_;
+				if (this->wind_.motion == wind_motion::sway)
+				{
+					return;
+				}
+
 				this->color_slot_ = find_element(elements, color_input)->register_;
 				if (this->wind_.motion == wind_motion::flag)
 				{
@@ -165,6 +176,10 @@ namespace zonetool::t7::converter::h1::shader_join
 				if (this->wind_.motion == wind_motion::flag)
 				{
 					this->wave();
+				}
+				else if (this->wind_.motion == wind_motion::sway)
+				{
+					this->sway();
 				}
 				else
 				{
@@ -347,6 +362,48 @@ namespace zonetool::t7::converter::h1::shader_join
 				{
 					this->bend_normal();
 				}
+			}
+
+			void sway()
+			{
+				const auto& waves = this->wind_.sways;
+				const auto each = [&](const auto& get)
+				{
+					return detail::create_literal_operand(get(waves[0]), get(waves[1]), get(waves[2]), 0.0f);
+				};
+
+				const auto& plane = this->wind_.reach;
+				this->op(D3D10_SB_OPCODE_DP3, reach, 1, {this->input(this->position_slot_, "xyzx"), detail::create_literal_operand(plane[0], plane[1], plane[2], 0.0f)});
+				this->op(D3D10_SB_OPCODE_ADD, reach, 1, {this->reg(reach, "xxxx"), literal(plane[3])});
+				this->op(D3D10_SB_OPCODE_MAX, reach, 1, {this->reg(reach, "xxxx"), literal(0.0f)});
+				this->op(D3D10_SB_OPCODE_MIN, reach, 1, {this->reg(reach, "xxxx"), literal(1.0f)});
+
+				this->op(D3D10_SB_OPCODE_ADD, time, 1, {this->position_.origin[0], this->position_.origin[1]}); // neighbors do not move together
+				this->op(D3D10_SB_OPCODE_MAD, time, 1, {this->reg(time, "xxxx"), literal(phase_scale), this->code_constant(this->time_row_, "wwww")});
+				this->op(D3D10_SB_OPCODE_MUL, wave_sin, 7, {this->reg(time, "xxxx"), each([](const sway_wave& wave) { return wave.speed; })});
+				this->op(D3D10_SB_OPCODE_MAD, wave_sin, 7, {this->reg(reach, "xxxx"), each([](const sway_wave& wave) { return -wave.lag; }), this->reg(wave_sin, "xyzx")});
+				this->op(D3D10_SB_OPCODE_SINCOS, wave_sin, 7, {detail::create_operand(D3D10_SB_OPERAND_TYPE_TEMP, 7u, {this->first_ + wave_cos}), this->reg(wave_sin, "xyzx")});
+				if (this->wind_.curved)
+				{
+					this->op(D3D10_SB_OPCODE_MUL, reach, 1, {this->reg(reach, "xxxx"), this->reg(reach, "xxxx")});
+				}
+
+				for (auto axis = 0u; axis < 3; axis++)
+				{
+					this->op(D3D10_SB_OPCODE_DP3, normal, 1u << axis, {this->reg(wave_sin, "xyzx"), each([&](const sway_wave& wave) { return wave.sine[axis]; })});
+					this->op(D3D10_SB_OPCODE_DP3, side, 1u << axis, {this->reg(wave_cos, "xyzx"), each([&](const sway_wave& wave) { return wave.cosine[axis]; })});
+				}
+
+				const auto& rest = this->wind_.rest;
+				this->op(D3D10_SB_OPCODE_ADD, normal, 7, {this->reg(normal, "xyzx"), this->reg(side, "xyzx")});
+				this->op(D3D10_SB_OPCODE_ADD, normal, 7, {this->reg(normal, "xyzx"), detail::create_literal_operand(rest[0], rest[1], rest[2], 0.0f)});
+				this->op(D3D10_SB_OPCODE_MUL, normal, 7, {this->reg(normal, "xyzx"), this->reg(reach, "xxxx")});
+				for (auto axis = 0u; axis < 3; axis++)
+				{
+					this->op(D3D10_SB_OPCODE_DP3, offset, 1u << axis, {this->reg(normal, "xyzx"), this->position_.rows[axis]});
+				}
+
+				this->add_offset();
 			}
 
 			void bend_normal()
@@ -541,7 +598,8 @@ namespace zonetool::t7::converter::h1::shader_join
 
 	std::string get_key(const vertex_wind& wind)
 	{
-		auto key = std::format("{}{}", wind.motion == wind_motion::flag ? "flag" : "foliage", wind.world ? "w" : "");
+		constexpr std::array names{"foliage", "flag", "sway"};
+		auto key = std::format("{}{}", names[static_cast<std::size_t>(wind.motion)], wind.world ? "w" : "");
 		const auto add = [&](const auto& values)
 		{
 			for (const auto value : values)
@@ -555,6 +613,19 @@ namespace zonetool::t7::converter::h1::shader_join
 		add(wind.direction);
 		add(wind.flag);
 		std::ranges::for_each(wind.waves, add);
+		if (wind.motion == wind_motion::sway)
+		{
+			add(wind.reach);
+			add(std::array{wind.curved ? 1.0f : 0.0f});
+			add(wind.rest);
+			for (const auto& wave : wind.sways)
+			{
+				add(std::array{wave.speed, wave.lag});
+				add(wave.sine);
+				add(wave.cosine);
+			}
+		}
+
 		return key;
 	}
 }
