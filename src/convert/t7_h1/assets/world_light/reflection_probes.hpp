@@ -12,6 +12,14 @@ namespace zonetool::t7::converter::h1::world_light
 		const GfxReflectionProbe* probe;
 	};
 
+	struct probe_mix // stands where BO3 fades from one probe to the next
+	{
+		unsigned char first;
+		unsigned char second;
+		float share; // of the second
+		vector3 position;
+	};
+
 	class probe_lookup
 	{
 	public:
@@ -21,6 +29,7 @@ namespace zonetool::t7::converter::h1::world_light
 		std::vector<std::pair<unsigned int, unsigned int>> sources_of(unsigned char probe) const; // sun volume, T7 probe
 		unsigned char find(const vector3& position) const;
 		bool reaches(unsigned char probe, const vector3& position) const;
+		std::optional<probe_mix> find_mix(const vector3& position) const;
 
 	private:
 		void sort_by_rank();

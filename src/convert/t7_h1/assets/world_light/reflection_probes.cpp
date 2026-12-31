@@ -127,9 +127,14 @@ namespace zonetool::t7::converter::h1::world_light
 				+ light[direction.z < 0.0f ? 5 : 4] * (direction.z * direction.z);
 		}
 
+		bool has_box(const GfxConfig_Probe& config)
+		{
+			return std::ranges::any_of(config.wldClipPlanes, [](const auto& plane) { return length(to_vector(plane)) > 0.0f; });
+		}
+
 		float get_box_reach(const GfxConfig_Probe& config, const vector3& direction) // 1 / distance from the probe to its box (546f6b1eda)
 		{
-			if (std::ranges::all_of(config.wldClipPlanes, [](const auto& plane) { return length(to_vector(plane)) == 0.0f; }))
+			if (!has_box(config))
 			{
 				return -1.0f; // no box
 			}
@@ -177,6 +182,16 @@ namespace zonetool::t7::converter::h1::world_light
 			return sum * (1.0f / (supersample * supersample));
 		}
 
+		void write_light_level(const DirectX::ScratchImage& image, const axis_light& light, const vector3& position) // H1 reads the levels 0 to 6 only
+		{
+			for (auto face = 0u; face < light.size(); face++)
+			{
+				const auto value = light[face] * iw7::map::bo3_light_scale;
+				const std::array<float, 4> pixel{value.x, value.y, value.z, get_axis(position, face / 2)};
+				std::memcpy(image.GetImage(cube_levels - 1, face, 0)->pixels, pixel.data(), sizeof(pixel));
+			}
+		}
+
 		std::optional<DirectX::ScratchImage> convert_probe(const probe_source& source, const std::vector<std::uint8_t>& data, const GfxImage* cubes,
 			const light_scene& scene)
 		{
@@ -222,13 +237,77 @@ namespace zonetool::t7::converter::h1::world_light
 				}
 			}
 
-			for (auto face = 0u; face < axis_light.size(); face++) // H1 reads the levels 0 to 6 only
+			write_light_level(image, axis_light, position);
+
+			return image;
+		}
+
+		float get_box_distance(const GfxConfig_Probe& config, const vector3& position, const vector3& direction)
+		{
+			auto distance = 1e6f;
+			for (const auto& plane : config.wldClipPlanes)
 			{
-				const auto value = axis_light[face] * iw7::map::bo3_light_scale;
-				const std::array<float, 4> pixel{value.x, value.y, value.z, get_axis(position, face / 2)};
-				std::memcpy(image.GetImage(cube_levels - 1, face, 0)->pixels, pixel.data(), sizeof(pixel));
+				const auto normal = to_vector(plane);
+				distance = std::min(distance, std::abs(dot(normal, position) - plane[3]) / std::max(-dot(normal, direction), 1e-7f));
 			}
 
+			return std::max(distance, 1.0f);
+		}
+
+		struct mixed_probe
+		{
+			const GfxReflectionProbe* probe;
+			iw7::probe_lighting::probe_cube cube;
+			float share;
+		};
+
+		std::optional<DirectX::ScratchImage> convert_mix(const std::array<mixed_probe, 2>& probes, const vector3& position, const light_scene& scene)
+		{
+			DirectX::ScratchImage image;
+			if (FAILED(image.InitializeCube(DXGI_FORMAT_R32G32B32A32_FLOAT, cube_size, cube_size, 1, cube_levels)))
+			{
+				return {};
+			}
+
+			const auto axis_light = get_axis_light(scene, position, std::max(get_mean_light(scene, position), 1e-4f));
+			for (auto level = 0u; level < cube_levels - 1; level++)
+			{
+				const auto gloss = std::clamp((1.0f - static_cast<float>(level) / 6.0f) * 16.0f / 17.0f, 0.0f, 1.0f);
+				const auto source_level = 5.0f * (1.0f - gloss) + std::numbers::sqrt2_v<float> - 0.8448f;
+				const auto limit_scale = get_specular_limit(gloss);
+				const auto size = cube_size >> level;
+				for (auto face = 0u; face < 6; face++)
+				{
+					auto* pixel = reinterpret_cast<float*>(image.GetImage(level, face, 0)->pixels);
+					for (auto i = 0u; i < size * size; i++, pixel += 4)
+					{
+						const auto direction = get_texel_direction(face, i, size);
+						const auto light = get_light(axis_light, direction);
+						const auto limit = limit_scale * get_luminance(light);
+						vector3 sum{};
+						auto reach = 0.0f;
+						for (const auto& source : probes)
+						{
+							const auto& config = source.probe->config;
+							const auto distance = get_box_distance(config, position, direction);
+							const auto from_probe = normalize(position + direction * distance - to_vector(config.origin));
+							const vector3 local{dot(from_probe, to_vector(config.rotation[0])), dot(from_probe, to_vector(config.rotation[1])), dot(from_probe, to_vector(config.rotation[2]))};
+							vector3 color;
+							source.cube.sample(source_level, &local.x, &color.x);
+							color = color * source.probe->exposure;
+							sum = sum + color * (limit / (limit + get_luminance(color)) * source.share);
+							reach += source.share / distance;
+						}
+
+						pixel[0] = std::clamp(sum.x / light.x, 0.0f, 65024.0f);
+						pixel[1] = std::clamp(sum.y / light.y, 0.0f, 65024.0f);
+						pixel[2] = std::clamp(sum.z / light.z, 0.0f, 65024.0f);
+						pixel[3] = reach;
+					}
+				}
+			}
+
+			write_light_level(image, axis_light, position);
 			return image;
 		}
 
@@ -410,10 +489,108 @@ namespace zonetool::t7::converter::h1::world_light
 			ZONETOOL_INFO("reflection probes: %zu planes of probe volumes", planes.size());
 		}
 
-		void select_surface_probes(gfxworld::world_build& build, const probe_lookup& lookup) // BO3 picks a probe per pixel, H1 per surface
+		using probe_groups = std::vector<std::map<unsigned char, std::vector<unsigned int>>>; // triangles of each surface
+
+		std::vector<probe_mix> add_mixes(const gfxworld::world_build& build, const probe_lookup& lookup, probe_groups& groups) // the largest fades get the free probes
+		{
+			constexpr auto cell_size = 192.0f;
+			constexpr auto steps = 4.0f;
+			struct member
+			{
+				unsigned int surface;
+				unsigned int triangle;
+			};
+
+			struct fade
+			{
+				probe_mix mix{};
+				float area{};
+				std::vector<member> members;
+			};
+
+			std::vector<std::vector<std::tuple<unsigned int, vector3, float, probe_mix>>> found(groups.size());
+			iw7::parallel_for(static_cast<std::uint32_t>(groups.size()), [&](const std::uint32_t i, std::uint32_t)
+			{
+				const auto& surface = build.surfaces[i];
+				for (const auto triangle : groups[i] | std::views::values | std::views::join)
+				{
+					std::array<vector3, 3> corners;
+					for (auto corner = 0u; corner < 3; corner++)
+					{
+						corners[corner] = to_vector(surface.vertices[surface.indices[triangle * 3 + corner]].xyz);
+					}
+
+					const auto center = (corners[0] + corners[1] + corners[2]) * (1.0f / 3.0f);
+					if (const auto mix = lookup.find_mix(center))
+					{
+						found[i].emplace_back(triangle, center, length(cross(corners[1] - corners[0], corners[2] - corners[0])), *mix);
+					}
+				}
+			});
+
+			std::map<std::array<int, 6>, fade> fades;
+			for (auto i = 0u; i < found.size(); i++)
+			{
+				for (const auto& [triangle, center, area, mix] : found[i])
+				{
+					const auto step = static_cast<int>(std::lround(mix.share * steps));
+					if (step <= 0 || step >= static_cast<int>(steps))
+					{
+						continue;
+					}
+
+					auto& entry = fades[{mix.first, mix.second, step, static_cast<int>(std::floor(center.x / cell_size)), static_cast<int>(std::floor(center.y / cell_size)),
+						static_cast<int>(std::floor(center.z / cell_size))}];
+					entry.mix.first = mix.first;
+					entry.mix.second = mix.second;
+					entry.mix.share = static_cast<float>(step) / steps;
+					entry.mix.position = entry.mix.position + center * area;
+					entry.area += area;
+					entry.members.push_back({i, triangle});
+				}
+			}
+
+			std::vector<const fade*> order;
+			std::ranges::transform(fades | std::views::values, std::back_inserter(order), [](const fade& value) { return &value; });
+			std::ranges::stable_sort(order, std::greater{}, &fade::area);
+			std::erase_if(order, [](const fade* value) { return value->area <= 0.0f; });
+			const auto total = order.size();
+			order.resize(std::min(total, 255 - lookup.probes().size()));
+			std::vector<probe_mix> mixes;
+			std::map<std::pair<unsigned int, unsigned int>, unsigned char> new_probes;
+			for (const auto* value : order)
+			{
+				auto& mix = mixes.emplace_back(value->mix);
+				mix.position = mix.position * (1.0f / value->area);
+				for (const auto& [surface, triangle] : value->members)
+				{
+					new_probes[{surface, triangle}] = static_cast<unsigned char>(lookup.probes().size() + mixes.size() - 1);
+				}
+			}
+
+			for (auto i = 0u; i < groups.size(); i++)
+			{
+				std::map<unsigned char, std::vector<unsigned int>> result;
+				for (const auto& [probe, triangles] : groups[i])
+				{
+					for (const auto triangle : triangles)
+					{
+						const auto mixed = new_probes.find({i, triangle});
+						result[mixed == new_probes.end() ? probe : mixed->second].push_back(triangle);
+					}
+				}
+
+				groups[i] = std::move(result);
+			}
+
+			ZONETOOL_INFO("reflection probes: %zu of %zu fades between probes have their own cube", mixes.size(), total);
+			return mixes;
+		}
+
+		std::vector<probe_mix> select_surface_probes(gfxworld::world_build& build, const probe_lookup& lookup) // BO3 picks a probe per pixel, H1 per surface
 		{
 			const auto surface_count = build.surfaces.size();
-			std::vector<std::map<unsigned char, std::vector<unsigned int>>> groups(surface_count);
+			probe_groups groups(surface_count);
 			iw7::parallel_for(static_cast<std::uint32_t>(surface_count), [&](const std::uint32_t i, std::uint32_t)
 			{
 				if (!build.surfaces[i].is_sky)
@@ -422,6 +599,7 @@ namespace zonetool::t7::converter::h1::world_light
 				}
 			});
 
+			auto mixes = add_mixes(build, lookup, groups);
 			for (auto i = 0u; i < surface_count; i++)
 			{
 				if (groups[i].empty())
@@ -453,6 +631,7 @@ namespace zonetool::t7::converter::h1::world_light
 			{
 				build.models[i].reflection_probe = find_model_probe(build.models[i], lookup);
 			});
+			return mixes;
 		}
 	}
 
@@ -611,22 +790,64 @@ namespace zonetool::t7::converter::h1::world_light
 		return is_reached;
 	}
 
+	std::optional<probe_mix> probe_lookup::find_mix(const vector3& position) const // the first in rank covers the next one
+	{
+		const auto volume = this->scene_.find_volume(position);
+		const auto& array = get_probe_array(this->world_, volume);
+		std::map<unsigned char, float> weights;
+		for (auto itr = this->index_of_.lower_bound({volume, 1}); itr != this->index_of_.end() && itr->first.first == volume; ++itr)
+		{
+			const auto& probe = array.configs[itr->first.second];
+			if (const auto weight = get_probe_weight(array, probe, position); weight > 0.0f && has_box(probe.config))
+			{
+				auto& value = weights[itr->second];
+				value = std::max(value, weight);
+			}
+		}
+
+		if (weights.size() < 2)
+		{
+			return {};
+		}
+
+		const auto first = weights.begin();
+		const auto second = std::next(first);
+		if (this->probes_[first->first].volume != this->probes_[second->first].volume)
+		{
+			return {};
+		}
+
+		const auto rest = (1.0f - first->second) * second->second;
+		return probe_mix{first->first, second->first, rest / (first->second + rest), position};
+	}
+
 	void reflection_probes::build(gfxworld::world_build& build, const light_scene& scene, const probe_lookup& lookup)
 	{
 		const auto& probes = lookup.probes();
+		const auto mixes = select_surface_probes(build, lookup);
+		const auto count = probes.size() + mixes.size();
 		auto& draw = build.world->draw;
-		draw.reflectionProbeCount = static_cast<unsigned int>(probes.size());
-		draw.reflectionProbes = build.allocator.allocate_array<target::GfxImage*>(probes.size());
-		draw.reflectionProbeOrigins = build.allocator.allocate_array<target::GfxReflectionProbe>(probes.size());
-		draw.reflectionProbeTextures = build.allocator.allocate_array<target::GfxRawTexture>(probes.size());
-		for (auto i = 0u; i < probes.size(); i++)
+		draw.reflectionProbeCount = static_cast<unsigned int>(count);
+		draw.reflectionProbes = build.allocator.allocate_array<target::GfxImage*>(count);
+		draw.reflectionProbeOrigins = build.allocator.allocate_array<target::GfxReflectionProbe>(count);
+		draw.reflectionProbeTextures = build.allocator.allocate_array<target::GfxRawTexture>(count);
+		for (auto i = 0u; i < count; i++)
 		{
 			draw.reflectionProbes[i] = build.allocator.allocate<target::GfxImage>();
 			draw.reflectionProbes[i]->name = build.allocator.duplicate_string(std::format("*reflection_probe{}", i));
-			std::ranges::copy(probes[i].probe->config.origin, draw.reflectionProbeOrigins[i].origin);
+			const auto origin = i < probes.size() ? to_vector(probes[i].probe->config.origin) : mixes[i - probes.size()].position;
+			std::memcpy(draw.reflectionProbeOrigins[i].origin, &origin, sizeof(origin));
 		}
 
 		std::mutex dump_mutex;
+		const auto write = [&](const std::uint32_t index, const std::optional<DirectX::ScratchImage>& image)
+		{
+			if (image)
+			{
+				std::lock_guard lock(dump_mutex);
+				gfximage::dump_chain(draw.reflectionProbes[index]->name, *image, DXGI_FORMAT_R16G16B16A16_FLOAT, target::TS_FUNCTION, target::IMG_CATEGORY_AUTO_GENERATED);
+			}
+		};
 		for (auto volume = 0u; volume < build.source.gfx_world->sunVolumeCount; volume++)
 		{
 			const auto& array = get_probe_array(build.source.gfx_world, volume);
@@ -638,17 +859,25 @@ namespace zonetool::t7::converter::h1::world_light
 					return;
 				}
 
-				if (const auto image = convert_probe(probes[index], data, array.probeImages, scene))
+				write(index, convert_probe(probes[index], data, array.probeImages, scene));
+			});
+			iw7::parallel_for(static_cast<std::uint32_t>(mixes.size()), [&](const std::uint32_t index, std::uint32_t)
+			{
+				const auto& mix = mixes[index];
+				if (probes[mix.first].volume != volume)
 				{
-					std::lock_guard lock(dump_mutex);
-					gfximage::dump_chain(draw.reflectionProbes[index]->name, *image, DXGI_FORMAT_R16G16B16A16_FLOAT, target::TS_FUNCTION,
-						target::IMG_CATEGORY_AUTO_GENERATED);
+					return;
 				}
+
+				const auto get = [&](const unsigned char probe, const float share)
+				{
+					return mixed_probe{probes[probe].probe, iw7::probe_lighting::decode_probe_cube(array.probeImages, data.data(), data.size(), probes[probe].index), share};
+				};
+				write(static_cast<std::uint32_t>(probes.size()) + index, convert_mix({get(mix.first, 1.0f - mix.share), get(mix.second, mix.share)}, mix.position, scene));
 			});
 		}
 
 		write_probe_volumes(build, lookup);
-		select_surface_probes(build, lookup);
-		ZONETOOL_INFO("reflection probes: %zu cubes", probes.size());
+		ZONETOOL_INFO("reflection probes: %zu cubes", count);
 	}
 }
