@@ -36,29 +36,105 @@ namespace zonetool::t7::converter::h1::world_light::lightmaps
 			return result;
 		}
 
-		vector3 find_direction(const vector3& normal, const std::array<vector3, fit_count>& normals, const std::array<vector3, fit_count>& light)
+		struct fit_result
+		{
+			vector3 ambient;
+			vector3 directional;
+			float error;
+		};
+
+		fit_result fit_terms(const vector3& direction, const std::array<vector3, fit_count>& normals, const std::array<vector3, fit_count>& light)
+		{
+			std::array<float, fit_count> terms;
+			auto term_sum = 0.0f, square_sum = 0.0f, largest = 0.0f;
+			vector3 light_sum{};
+			vector3 product_sum{};
+			for (auto i = 0u; i < fit_count; i++)
+			{
+				terms[i] = std::clamp(dot(normals[i], direction), 0.0f, 1.0f);
+				largest = std::max(largest, terms[i]);
+				term_sum += terms[i];
+				square_sum += terms[i] * terms[i];
+				light_sum = light_sum + light[i];
+				product_sum = product_sum + light[i] * terms[i];
+			}
+
+			fit_result result{};
+			const auto determinant = fit_count * square_sum - term_sum * term_sum;
+			for (auto axis = 0u; axis < 3; axis++)
+			{
+				const auto sum = get_axis(light_sum, axis);
+				const auto product = get_axis(product_sum, axis);
+				auto directional = determinant > 1e-6f ? (fit_count * product - term_sum * sum) / determinant : 0.0f;
+				directional = std::min(directional, product / square_sum);
+				auto ambient = std::max((sum - directional * term_sum) / fit_count, 0.0f);
+				if (ambient + directional < 0.0f) // light is never negative
+				{
+					directional = -ambient;
+				}
+
+				get_axis(result.directional, axis) = directional;
+				get_axis(result.ambient, axis) = ambient;
+			}
+
+			for (auto i = 0u; i < fit_count; i++)
+			{
+				const auto difference = result.ambient + result.directional * terms[i] - light[i];
+				result.error += dot(difference, difference);
+			}
+
+			return result;
+		}
+
+		std::array<vector3, 3> get_slopes(const vector3& normal, const std::array<vector3, fit_count>& normals, const std::array<vector3, fit_count>& light) // of each color
 		{
 			const auto u = get_side(normal);
 			const auto v = cross(normal, u);
 			auto mean_depth = 0.0f;
-			auto mean_light = 0.0f;
+			vector3 mean_light{};
 			for (auto i = 0u; i < fit_count; i++)
 			{
 				mean_depth += dot(normals[i], normal) / fit_count;
-				mean_light += get_luminance(light[i]) / fit_count;
+				mean_light = mean_light + light[i] * (1.0f / fit_count);
 			}
 
-			vector3 slope{};
+			std::array<vector3, 3> slopes{};
 			vector3 scale{};
 			for (auto i = 0u; i < fit_count; i++) // the rings make the three axes independent
 			{
 				const vector3 offset{dot(normals[i], u), dot(normals[i], v), dot(normals[i], normal) - mean_depth};
-				slope = slope + offset * (get_luminance(light[i]) - mean_light);
 				scale = scale + offset * offset;
+				const auto difference = light[i] - mean_light;
+				for (auto axis = 0u; axis < 3; axis++)
+				{
+					slopes[axis] = slopes[axis] + offset * get_axis(difference, axis);
+				}
 			}
 
-			slope = {slope.x / scale.x, slope.y / scale.y, std::max(slope.z / scale.z, 0.0f)};
-			return length(slope) > 1e-8f ? normalize(u * slope.x + v * slope.y + normal * slope.z) : normal;
+			for (auto& slope : slopes)
+			{
+				slope = u * (slope.x / scale.x) + v * (slope.y / scale.y) + normal * (slope.z / scale.z);
+			}
+
+			return slopes;
+		}
+
+		vector3 find_main_axis(const std::array<vector3, 3>& slopes)
+		{
+			auto axis = *std::ranges::max_element(slopes, {}, [](const vector3& slope) { return length(slope); });
+			for (auto step = 0; step < 8; step++)
+			{
+				axis = length(axis) > 1e-12f ? normalize(axis) : axis;
+				vector3 next{};
+				for (const auto& slope : slopes)
+				{
+					next = next + slope * dot(slope, axis);
+				}
+
+				axis = next;
+			}
+
+			return axis;
 		}
 
 		baked_light fit_light(const surface_point& point, const std::vector<std::uint16_t>& lights, const light_scene& scene, const target::ComWorld* world)
@@ -71,35 +147,39 @@ namespace zonetool::t7::converter::h1::world_light::lightmaps
 				surface_lights::add_light(world, index, scene, point.position, point.normal, normals, light);
 			}
 
-			baked_light result{};
-			const auto direction = find_direction(point.normal, normals, light);
-			result.direction = {dot(direction, point.tangent), dot(direction, point.binormal), dot(direction, point.normal)};
-
-			auto term_sum = 0.0f;
-			auto square_sum = 0.0f;
-			vector3 light_sum{};
-			vector3 product_sum{};
-			for (auto i = 0u; i < fit_count; i++)
+			auto direction = point.normal;
+			auto best = fit_terms(direction, normals, light);
+			const auto try_axis = [&](const vector3& axis, const float margin) // neighbors blend, so they keep one direction when others are hardly better
 			{
-				const auto term = std::clamp(dot(normals[i], direction), 0.0f, 1.0f);
-				term_sum += term;
-				square_sum += term * term;
-				light_sum = light_sum + light[i];
-				product_sum = product_sum + light[i] * term;
-			}
+				if (length(axis) <= 1e-12f)
+				{
+					return;
+				}
 
-			const auto determinant = fit_count * square_sum - term_sum * term_sum;
-			for (auto axis = 0u; axis < 3; axis++)
-			{
-				const auto sum = get_axis(light_sum, axis);
-				const auto product = get_axis(product_sum, axis);
-				auto directional = determinant > 1e-6f ? (fit_count * product - term_sum * sum) / determinant : 0.0f;
-				directional = std::clamp(directional, 0.0f, product / square_sum);
-				get_axis(result.directional, axis) = directional;
-				get_axis(result.ambient, axis) = std::max((sum - directional * term_sum) / fit_count, 0.0f);
-			}
+				const auto unit = normalize(axis);
+				const auto limit = best.error * margin;
+				for (const auto lean : {0.0f, 0.5f, 1.0f})
+				{
+					const auto candidate = normalize(unit + point.normal * (std::max(-dot(unit, point.normal), 0.0f) + lean)); // the image holds x and y
+					const auto fit = fit_terms(candidate, normals, light);
+					if (fit.error < std::min(best.error, limit))
+					{
+						best = fit;
+						direction = candidate;
+					}
+				}
+			};
 
-			return result;
+			const auto slopes = get_slopes(point.normal, normals, light);
+			const auto brighter = slopes[0] * 0.299f + slopes[1] * 0.587f + slopes[2] * 0.114f;
+			auto axis = find_main_axis(slopes);
+			const auto share = dot(axis, brighter);
+			const auto is_clear = std::abs(share) > 0.2f * length(axis) * (length(slopes[0]) + length(slopes[1]) + length(slopes[2])) / 3.0f;
+			axis = axis * ((is_clear ? share : axis.z) < 0.0f ? -1.0f : 1.0f);
+			try_axis(axis, 1.0f);
+			try_axis(axis * -1.0f, 0.7f);
+			try_axis(brighter, 0.7f);
+			return {best.ambient, best.directional, {dot(direction, point.tangent), dot(direction, point.binormal), dot(direction, point.normal)}};
 		}
 
 		surface_point get_point(const lightmap_atlas& atlas, const std::vector<gfxworld::world_surface>& surfaces, const chart_sample& sample)

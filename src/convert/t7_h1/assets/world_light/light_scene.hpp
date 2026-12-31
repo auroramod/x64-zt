@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../include.hpp"
+#include "../effects.hpp"
 
 #include <iw7_h1/assets/map_data/vector3.hpp>
 #include <t7_iw7/assets/light_cookies.hpp>
@@ -40,6 +40,7 @@ namespace zonetool::t7::converter::h1::world_light
 		iw7::probe_lighting::evaluator lighting_;
 		iw7::world_lightmap::sun_blockers blockers_;
 		iw7::light_cookies::sun_clouds clouds_;
+		const std::vector<effects::steady_light>& flames_;
 		vector3 sun_direction_;
 		bool has_sun_{};
 	};

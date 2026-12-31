@@ -13,6 +13,7 @@ namespace zonetool::t7::converter::h1::world_light
 		, lighting_(source.gfx_world, iw7::map::lighting_state())
 		, blockers_(source.gfx_world)
 		, clouds_(source.gfx_world)
+		, flames_(effects::find_baked_lights(source))
 	{
 		for (auto i = 0u; i < this->lighting_.volume_count(); i++)
 		{
@@ -36,6 +37,24 @@ namespace zonetool::t7::converter::h1::world_light
 		for (auto& value : light)
 		{
 			value = value * iw7::map::bo3_light_scale;
+		}
+
+		for (const auto& source : this->flames_) // without shadows, as in BO3
+		{
+			const auto offset = to_vector(source.origin.data()) - position;
+			const auto distance = length(offset);
+			if (distance >= source.radius)
+			{
+				continue;
+			}
+
+			const auto edge = std::min((source.radius - distance) / (source.radius * source.fade), 1.0f);
+			const auto falloff = std::min(source.full_distance / std::max(distance, 0.01f), 1.0f);
+			const auto level = falloff * falloff * edge * edge * (3.0f - 2.0f * edge) / std::max(distance, 0.01f);
+			for (std::size_t i = 0; i < normals.size(); i++)
+			{
+				light[i] = light[i] + to_vector(source.color.data()) * (std::max(dot(normals[i], offset), 0.0f) * level);
+			}
 		}
 	}
 

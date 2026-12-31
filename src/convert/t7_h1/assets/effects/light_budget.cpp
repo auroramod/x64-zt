@@ -5,8 +5,8 @@ namespace zonetool::t7::converter::h1::effects
 {
 	namespace
 	{
-		constexpr auto max_scene_lights = 32; // 0x1400E9430
-		constexpr auto kept_for_weapons = 4;
+		constexpr auto max_drawn_lights = 8; // 0x1405D5AC8, H1 takes the largest by radius over distance (0x1405E3B30)
+		constexpr auto kept_for_weapons = 2;
 		constexpr auto view_step = 15;
 		constexpr auto half_view = 50.0f * std::numbers::pi_v<float> / 180.0f;
 
@@ -55,7 +55,7 @@ namespace zonetool::t7::converter::h1::effects
 
 	float find_light_reach(const std::vector<placed_light>& lights)
 	{
-		constexpr std::size_t budget = max_scene_lights - kept_for_weapons;
+		constexpr std::size_t budget = max_drawn_lights - kept_for_weapons;
 		auto reach = std::numeric_limits<float>::max();
 		std::vector<float> distances;
 		for (const auto& [eye, radius] : lights)

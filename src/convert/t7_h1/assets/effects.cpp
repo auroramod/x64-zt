@@ -25,6 +25,8 @@ namespace zonetool::t7::converter::h1::effects
 		std::unordered_set<std::string> carried_loops;
 		std::unique_ptr<sprite_light> lighting;
 		float light_reach = 0.0f;
+		std::optional<std::vector<steady_light>> baked_lights;
+		std::set<std::string> baked_effects;
 
 		std::string make_name(const std::string& effect, const effect_variant& variant) // start and hash of a long name
 		{
@@ -155,6 +157,11 @@ namespace zonetool::t7::converter::h1::effects
 				std::set<effect_key> seen;
 				add_place(place, {place.effect, place.variant}, seen);
 			}
+		}
+
+		bool is_steady_light(const FxElemDef* elem)
+		{
+			return elem->elemType == FX_ELEM_TYPE_OMNI_LIGHT && is_always_there(elem) && find_light_radius(elem) > 0.0f;
 		}
 
 		std::vector<placed_light> collect_lights()
@@ -329,7 +336,7 @@ namespace zonetool::t7::converter::h1::effects
 					}
 
 					const auto same_lights = is_light(static_cast<FxElemType>(elem->elemType)) ? count_same_lights(elements(asset).subspan(index - i, source_counts[kind]), elem) : 1;
-					if (!same_lights)
+					if (!same_lights || (is_steady_light(elem) && baked_effects.contains(asset->name)))
 					{
 						continue;
 					}
@@ -507,6 +514,59 @@ namespace zonetool::t7::converter::h1::effects
 		return entry->second;
 	}
 
+	const std::vector<steady_light>& find_baked_lights(const map_source& source)
+	{
+		if (baked_lights || !source.map_ents)
+		{
+			return baked_lights ? *baked_lights : baked_lights.emplace();
+		}
+
+		constexpr auto far_enough = 20.0f; // radii
+		auto placements = read_placements(source);
+		std::set<std::string> changing;
+		std::erase_if(placements, [&](const placement& place)
+		{
+			const auto changes = !place.exploders.empty() || !place.game_modes.empty();
+			if (changes)
+			{
+				changing.insert(place.effect);
+			}
+
+			return changes;
+		});
+
+		const auto kept_places = std::exchange(places, {});
+		collect_places(placements);
+		const auto lights = collect_lights();
+		const auto reach = find_light_reach(lights);
+		auto& result = baked_lights.emplace();
+		for (const auto& [key, placed] : places)
+		{
+			const auto* asset = reach > 0.0f && reach < far_enough && !changing.contains(key.name) ? find_effect(key.name.data()) : nullptr;
+			const auto looping = asset ? elements(asset).first(asset->elemDefs ? asset->elemDefCountLooping : 0) : std::span<const FxElemDef>{};
+			for (const auto& elem : looping)
+			{
+				const auto count = is_steady_light(&elem) && is_played(&elem, key.variant) ? count_same_lights(looping, &elem) : 0;
+				const auto light = count ? make_steady_light(&elem, count) : std::nullopt;
+				for (auto i = 0u; light && i < placed.size(); i++)
+				{
+					result.push_back(*light);
+					result.back().origin = placed[i].origin;
+					baked_effects.insert(key.name);
+				}
+			}
+		}
+
+		places = kept_places;
+		if (!result.empty())
+		{
+			ZONETOOL_INFO("effects: %zu steady lights are baked without their flicker, H1 draws 8 at a time and would show them up to %.1f times their radius away",
+				result.size(), reach);
+		}
+
+		return result;
+	}
+
 	effect_loop use_loop(const FxEffectDef* effect)
 	{
 		constexpr auto endless = std::numeric_limits<int>::max();
@@ -544,7 +604,7 @@ namespace zonetool::t7::converter::h1::effects
 		light_reach = find_light_reach(lights);
 		if (light_reach > 0.0f)
 		{
-			ZONETOOL_INFO("effects: %zu lights, H1 draws 32 at a time, each one is seen up to %.1f times its radius away", lights.size(), light_reach);
+			ZONETOOL_INFO("effects: %zu lights, H1 draws 8 at a time, each one is seen up to %.1f times its radius away", lights.size(), light_reach);
 		}
 
 		write_createfx(source, placements, placed_effects(placements));
@@ -573,5 +633,7 @@ namespace zonetool::t7::converter::h1::effects
 		carried_loops.clear();
 		lighting.reset();
 		light_reach = 0.0f;
+		baked_lights.reset();
+		baked_effects.clear();
 	}
 }

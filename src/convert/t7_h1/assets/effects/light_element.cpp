@@ -28,6 +28,8 @@ namespace zonetool::t7::converter::h1::effects
 			{
 				sample.base.color[channel] = decode_srgb(source.base.color[channel]) * base_scale;
 				sample.amplitude.color[channel] = decode_srgb(source.amplitude.color[channel]) * other_scale;
+				sample.base.emissiveScale[channel] = 1.0f; // scales the color (0x140302410)
+				sample.amplitude.emissiveScale[channel] = 1.0f;
 			}
 
 			sample.base.color[3] = static_cast<float>(source.base.color[3]) / 255.0f;
@@ -59,6 +61,32 @@ namespace zonetool::t7::converter::h1::effects
 	bool is_light(const FxElemType type)
 	{
 		return type == FX_ELEM_TYPE_OMNI_LIGHT || type == FX_ELEM_TYPE_SPOT_LIGHT;
+	}
+
+	std::optional<steady_light> make_steady_light(const FxElemDef* light, const int count)
+	{
+		const auto* config = find_template(light);
+		if (!config)
+		{
+			return {};
+		}
+
+		steady_light result{};
+		result.radius = find_light_radius(light);
+		result.full_distance = std::max(config->dAttenuation, 1.0f);
+		result.fade = 1.0f - std::clamp(config->far_edge, 0.0f, 0.99f);
+		for (auto i = 0; i < light->visStateIntervalCount; i++)
+		{
+			const auto& sample = light->visSamples[i];
+			const auto level = (sample.base.intensity + sample.amplitude.intensity * 0.5f) * iw7::map::bo3_light_scale
+				* static_cast<float>(count) / static_cast<float>(light->visStateIntervalCount);
+			for (auto channel = 0; channel < 3; channel++)
+			{
+				result.color[channel] += decode_srgb(sample.base.color[channel]) * level;
+			}
+		}
+
+		return result;
 	}
 
 	bool convert_light(const element_context& context, target::FxElemDef& result)
