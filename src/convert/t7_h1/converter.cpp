@@ -13,6 +13,7 @@
 #include "assets/scripts.hpp"
 #include "assets/scripts/script_entities.hpp"
 #include "assets/siege_props.hpp"
+#include "assets/wind.hpp"
 #include "assets/sound.hpp"
 #include "assets/weapon.hpp"
 #include "assets/world_light.hpp"
@@ -362,6 +363,7 @@ namespace zonetool::convert::t7_h1
 				target::material::use_weather(map);
 				target::xmodel::merge_scene_bones(map);
 				target::xmodel::use_static_props(map.clip_map);
+				target::wind::read_weather(map);
 			}
 			else
 			{
