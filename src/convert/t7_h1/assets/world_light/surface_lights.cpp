@@ -103,17 +103,16 @@ namespace zonetool::t7::converter::h1::world_light::surface_lights
 
 		bool rounds_to_sun(const light_scene& scene, const corners& triangle, const corners& normals, const vector3& normal) // the shading of a round shape gets sun where its flat faces do not
 		{
-			const auto center = (triangle[0] + triangle[1] + triangle[2]) * (1.0f / 3.0f);
-			for (auto corner = 0u; corner < 3; corner++)
+			constexpr std::array<std::array<float, 3>, 7> places
+			{{
+				{0.9f, 0.05f, 0.05f}, {0.05f, 0.9f, 0.05f}, {0.05f, 0.05f, 0.9f}, {0.45f, 0.45f, 0.1f}, {0.1f, 0.45f, 0.45f}, {0.45f, 0.1f, 0.45f},
+				{1.0f / 3.0f, 1.0f / 3.0f, 1.0f / 3.0f}
+			}};
+			return std::ranges::any_of(places, [&](const auto& weights)
 			{
-				if (dot(normals[corner], normal) > 0.5f && dot(normals[corner], scene.sun_direction()) > 0.0f
-					&& scene.sees_sun(triangle[corner] * 0.9f + center * 0.1f, normals[corner]))
-				{
-					return true;
-				}
-			}
-
-			return false;
+				const auto ray = find_round_ray(triangle, normals, normal, weights, scene.sun_direction());
+				return ray && scene.sees_sun(ray->start, ray->normal);
+			});
 		}
 
 		light_amount measure(const target::ComWorld* world, const std::uint16_t index, const light_scene& scene, const corners& triangle,
@@ -392,6 +391,41 @@ namespace zonetool::t7::converter::h1::world_light::surface_lights
 			return amounts;
 		}
 
+		float get_visibility(const std::vector<std::uint16_t>& lights, const light_amounts& amounts, const light_amounts& unblocked)
+		{
+			auto visible = 0.0f;
+			auto all = 0.0f;
+			for (const auto index : lights)
+			{
+				visible += amounts.at(index);
+				all += unblocked.at(index);
+			}
+
+			return all > 0.0f ? std::min(visible / all, 1.0f) : 1.0f;
+		}
+
+		void bake_misfits(gfxworld::placed_model& model, const light_amounts& amounts, const light_amounts& unblocked, const float sun_amount,
+			const std::optional<float> sun_visibility)
+		{
+			constexpr auto max_error = 0.25f; // of the light that arrives
+			while (model.lights.size() > (sun_visibility ? 0u : 1u))
+			{
+				const auto visibility = sun_visibility.value_or(get_visibility(model.lights, amounts, unblocked));
+				const auto total = std::accumulate(model.lights.begin(), model.lights.end(), sun_visibility ? sun_amount : 0.0f, [&](const float sum, const auto light) { return sum + amounts.at(light); });
+				const auto misfit = std::ranges::find_if(model.lights.rbegin(), model.lights.rend(), [&](const auto light)
+				{
+					return std::abs(unblocked.at(light) * visibility - amounts.at(light)) > total * max_error;
+				});
+				if (misfit == model.lights.rend())
+				{
+					return;
+				}
+
+				model.baked_lights.push_back(*misfit);
+				model.lights.erase(std::next(misfit).base());
+			}
+		}
+
 		void light_model(const target::ComWorld* world, const light_scene& scene, const bool is_transmitting, gfxworld::placed_model& model)
 		{
 			constexpr auto sample_count = 128u;
@@ -412,14 +446,16 @@ namespace zonetool::t7::converter::h1::world_light::surface_lights
 			light_amounts amounts;
 			light_amounts unblocked;
 			auto sun_amount = 0.0f;
+			auto facing_sun = 0.0f;
 			auto samples = 0;
 			for (auto i = std::size_t{}; i < vertices.size(); i += vertices.size() / sample_count + 1, samples++)
 			{
 				const auto position = to_vector(model.origin) + rotate(vertices[i].data()) * model.scale;
 				const auto normal = normalize(rotate(vertices[i].data() + 3));
-				if (const auto level = dot(normal, scene.sun_direction()); level > 0.0f && scene.sees_sun(position, normal))
+				if (const auto level = dot(normal, scene.sun_direction()) * get_luminance(to_vector(world->primaryLights[1].color)); level > 0.0f)
 				{
-					sun_amount += level * scene.get_cloud_level(position) * get_luminance(to_vector(world->primaryLights[1].color));
+					facing_sun += level;
+					sun_amount += scene.sees_sun(position, normal) ? level * scene.get_cloud_level(position) : 0.0f;
 				}
 
 				for (const auto index : reaching)
@@ -456,16 +492,33 @@ namespace zonetool::t7::converter::h1::world_light::surface_lights
 				model.baked_lights.push_back(1);
 			}
 
-			auto visible = 0.0f;
-			auto all = 0.0f;
-			for (const auto index : model.lights)
-			{
-				visible += amounts.at(index);
-				all += unblocked.at(index);
-			}
-
-			model.light_visibility = all > 0.0f ? std::min(visible / all, 1.0f) : 1.0f;
+			const auto sun_visibility = model.sees_sun && facing_sun > 0.0f ? std::optional(sun_amount / facing_sun) : std::nullopt;
+			bake_misfits(model, amounts, unblocked, sun_amount, sun_visibility);
+			model.light_visibility = get_visibility(model.lights, amounts, unblocked);
 		}
+	}
+
+	std::optional<sun_ray> find_round_ray(const std::array<vector3, 3>& triangle, const std::array<vector3, 3>& normals, const vector3& normal,
+		const std::span<const float, 3> weights, const vector3& sun)
+	{
+		constexpr auto max_lift = 16.0f;
+		const auto position = triangle[0] * weights[0] + triangle[1] * weights[1] + triangle[2] * weights[2];
+		vector3 round_normal{};
+		vector3 lift{};
+		for (auto corner = 0u; corner < 3; corner++)
+		{
+			round_normal = round_normal + normals[corner] * weights[corner];
+			lift = lift - normals[corner] * (std::min(dot(position - triangle[corner], normals[corner]), 0.0f) * weights[corner]);
+		}
+
+		round_normal = normalize(round_normal);
+		if (dot(round_normal, normal) <= 0.5f || dot(round_normal, sun) <= 0.0f)
+		{
+			return {};
+		}
+
+		const auto height = length(lift);
+		return sun_ray{position + lift * (height > max_lift ? max_lift / height : 1.0f), round_normal};
 	}
 
 	float get_level(const target::ComPrimaryLight& light, const vector3& position, const vector3& normal)

@@ -7,6 +7,14 @@ namespace zonetool::t7::converter::h1::world_light::surface_lights
 {
 	constexpr std::size_t max_lights_in_sun = 3; // the sun has the fourth place
 
+	struct sun_ray
+	{
+		vector3 start;
+		vector3 normal;
+	};
+
+	std::optional<sun_ray> find_round_ray(const std::array<vector3, 3>& triangle, const std::array<vector3, 3>& normals, const vector3& normal,
+		std::span<const float, 3> weights, const vector3& sun); // from the round shape that the flat face stands for
 	float get_level(const target::ComPrimaryLight& light, const vector3& position, const vector3& normal);
 	bool is_shadowed(const target::ComPrimaryLight& light, const light_scene& scene, const vector3& position, const vector3& normal);
 	float get_visible_level(const target::ComWorld* world, std::uint16_t index, const light_scene& scene, const vector3& position, const vector3& normal,
