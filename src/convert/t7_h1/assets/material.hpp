@@ -45,6 +45,13 @@ namespace zonetool::t7::converter::h1::material
 	std::string use(const Material* asset, const std::string& name, bool model, int digit = 0, const shader_join::vertex_wind* sway = nullptr);
 	bool is_decal(const Material* asset); // that H1 draws
 	bool has_cutouts(const Material* asset);
+	struct probe_fade
+	{
+		std::string image; // cube of the second probe
+		std::array<std::array<float, 4>, shader_join::probe_fade_rows> planes; // product of the first half: weight of the first probe
+	};
+
+	bool use_faded(const Material* asset, const std::string& from, const std::string& name, const probe_fade& fade); // false when it reflects no cube
 	bool dump(const Material* asset, const std::string& name, bool model, int digit = 0, const shader_join::vertex_wind* sway = nullptr);
 	void use_map_probes(); // the shaders know that the cubes are made by this converter
 	void use_cloud_shadows();

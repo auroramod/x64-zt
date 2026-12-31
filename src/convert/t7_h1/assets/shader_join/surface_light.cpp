@@ -397,6 +397,68 @@ namespace zonetool::t7::converter::h1::shader_join
 				this->write_box_level(sample.operands[4]);
 			}
 
+			void write_bent_reflection(const instruction_t& instruction, const operand_t& to)
+			{
+				this->bend_reflection(instruction);
+				this->read_probe_light(instruction);
+				auto sample = instruction;
+				sample.operands[0] = to;
+				sample.operands[1] = source(this->registers_.ray, "xyzx");
+				sample.operands[4] = source(this->registers_.ray, "wwww");
+				this->out_.push_back(std::move(sample));
+			}
+
+			void write_faded_reflection(const instruction_t& instruction) // both cubes with the light at their probe
+			{
+				const auto& fade = *this->registers_.fade;
+				const auto probe = this->registers_.probe, share = fade.temps, color = share + 1, light = share + 2, work = share + 3;
+				this->write_fade_share(fade);
+				this->op(D3D10_SB_OPCODE_MOV, {dest(color, 7), literal(0.0f)});
+				this->op(D3D10_SB_OPCODE_MOV, {dest(light, 7), literal(0.0f)});
+				for (const auto is_second : {false, true})
+				{
+					auto sample = instruction;
+					sample.operands[2] = detail::create_operand(D3D10_SB_OPERAND_TYPE_RESOURCE, "xyzw", {is_second ? fade.texture : slot_of(instruction.operands[2])});
+					this->write_bent_reflection(sample, dest(work, 7));
+					this->op(D3D10_SB_OPCODE_MUL, {dest(probe, 7), source(probe, "xyzx"), source(share, is_second ? "xxxx" : "yyyy")});
+					this->op(D3D10_SB_OPCODE_MAD, {dest(color, 7), source(work, "xyzx"), source(probe, "xyzx"), source(color, "xyzx")});
+					this->op(D3D10_SB_OPCODE_ADD, {dest(light, 7), source(probe, "xyzx"), source(light, "xyzx")});
+				}
+
+				this->op(D3D10_SB_OPCODE_MAX, {dest(probe, 7), source(light, "xyzx"), literal(1e-9f)});
+				this->op(D3D10_SB_OPCODE_DIV, {dest(color, 7), source(color, "xyzx"), source(probe, "xyzx")});
+				this->op(D3D10_SB_OPCODE_MOV, {dest(color, 8), literal(1.0f)});
+				std::string components;
+				for (const auto name : instruction.operands[2].components.names)
+				{
+					components += "xyzw"[name];
+				}
+
+				this->op(D3D10_SB_OPCODE_MOV, {instruction.operands[0], source(color, components)});
+			}
+
+			void write_fade_share(const probe_fade& fade) // x: of the second probe, y: of the first
+			{
+				const auto share = fade.temps, position = share + 1;
+				const auto view = detail::create_operand(D3D10_SB_OPERAND_TYPE_INPUT, "xyzx", {this->registers_.view});
+				this->op(D3D10_SB_OPCODE_ADD, {dest(position, 7), this->registers_.eye, view});
+				this->op(D3D10_SB_OPCODE_MOV, {dest(position, 8), literal(1.0f)});
+				this->op(D3D10_SB_OPCODE_MOV, {dest(share, 3), literal(1.0f)});
+				for (auto i = 0u; i < fade.planes.size(); i++)
+				{
+					const auto is_second = i >= fade.planes.size() / 2;
+					this->op(D3D10_SB_OPCODE_DP4, {dest(share, 4), source(position, "xyzw"), fade.planes[i]});
+					this->out_.back().opcode.controls |= saturate_bit;
+					this->op(D3D10_SB_OPCODE_MUL, {dest(share, is_second ? 2 : 1), source(share, is_second ? "yyyy" : "xxxx"), source(share, "zzzz")});
+				}
+
+				this->op(D3D10_SB_OPCODE_MAD, {dest(share, 4), negated(source(share, "xxxx")), source(share, "yyyy"), source(share, "yyyy")});
+				this->op(D3D10_SB_OPCODE_ADD, {dest(share, 8), source(share, "xxxx"), source(share, "zzzz")});
+				this->op(D3D10_SB_OPCODE_MAX, {dest(share, 8), source(share, "wwww"), literal(1e-6f)});
+				this->op(D3D10_SB_OPCODE_DIV, {dest(share, 1), source(share, "zzzz"), source(share, "wwww")});
+				this->op(D3D10_SB_OPCODE_ADD, {dest(share, 2), negated(source(share, "xxxx")), literal(1.0f)});
+			}
+
 			void write_plane_distance(const instruction_t& sample) // for a pixel outside the box, 546f6b1eda: min |height| / max(-N.R, 1e-7)
 			{
 				const auto sums = this->registers_.probe, ray = this->registers_.ray, offset = this->registers_.offset, work = this->registers_.work;
@@ -581,12 +643,15 @@ namespace zonetool::t7::converter::h1::shader_join
 
 					if (this->samples(instruction, D3D10_SB_RESOURCE_DIMENSION_TEXTURECUBE))
 					{
-						this->bend_reflection(instruction);
-						this->read_probe_light(instruction);
-						auto sample = instruction;
-						sample.operands[1] = source(this->registers_.ray, "xyzx");
-						sample.operands[4] = source(this->registers_.ray, "wwww");
-						this->out_.push_back(std::move(sample));
+						if (this->registers_.fade)
+						{
+							this->write_faded_reflection(instruction);
+						}
+						else
+						{
+							this->write_bent_reflection(instruction, instruction.operands[0]);
+						}
+
 						this->remember(instruction);
 						this->cube_color_ = value{{slot_of(instruction.operands[0]), 0}, this->at_};
 						return;

@@ -4,6 +4,13 @@
 
 namespace zonetool::t7::converter::h1::shader_join
 {
+	struct probe_fade
+	{
+		std::uint32_t texture; // cube of the second probe
+		std::uint32_t temps; // four
+		std::vector<alys::shader::detail::operand_t> planes; // first half: weight of the first probe
+	};
+
 	struct light_registers
 	{
 		std::uint32_t brdf; // alpha, scale and bias of the visibility, specular occlusion
@@ -17,6 +24,7 @@ namespace zonetool::t7::converter::h1::shader_join
 		std::uint32_t view; // input, from the eye
 		alys::shader::detail::operand_t eye;
 		std::optional<std::uint32_t> screen; // reflection from the screen, w: 1 where it replaces the cube
+		std::optional<probe_fade> fade;
 		bool map_probes; // the last cube level holds the light at the probe
 		bool wraps_diffuse; // not for light that passes through (82db4d2327)
 	};

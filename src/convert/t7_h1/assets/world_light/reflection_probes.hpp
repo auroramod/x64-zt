@@ -20,6 +20,8 @@ namespace zonetool::t7::converter::h1::world_light
 		vector3 position;
 	};
 
+	using fade_plane = std::array<float, 4>; // normal and offset, 0 to 1 in the fade
+
 	class probe_lookup
 	{
 	public:
@@ -30,6 +32,7 @@ namespace zonetool::t7::converter::h1::world_light
 		unsigned char find(const vector3& position) const;
 		bool reaches(unsigned char probe, const vector3& position) const;
 		std::optional<probe_mix> find_mix(const vector3& position) const;
+		std::optional<std::vector<fade_plane>> find_planes(unsigned char probe, std::span<const vector3> positions) const; // their product is the weight there
 
 	private:
 		void sort_by_rank();

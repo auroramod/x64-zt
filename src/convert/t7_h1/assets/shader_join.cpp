@@ -337,6 +337,7 @@ namespace zonetool::t7::converter::h1::shader_join
 			std::uint32_t cone_ = 0; // of a light image
 			std::uint32_t fade_ = 0; // of a light
 			std::uint32_t cloud_ = 0;
+			std::uint32_t probe_fade_ = 0;
 			std::uint32_t cover_ = 0; // alpha of the surface, what is left of the gun, what is hidden, discarded
 			std::uint32_t gun_ = 0;
 			std::uint32_t other_temps_ = 0;
@@ -489,6 +490,8 @@ namespace zonetool::t7::converter::h1::shader_join
 				this->cover_ = this->cloud_ + 1;
 				this->gun_ = this->cover_ + 1;
 				this->end_ = this->options_.over_gun ? this->gun_ + 2 : this->cover_;
+				this->probe_fade_ = this->end_;
+				this->end_ += this->options_.probe_fade ? 4 : 0;
 
 				auto depth = 0;
 				auto open_blocks = 0;
@@ -1609,6 +1612,20 @@ namespace zonetool::t7::converter::h1::shader_join
 				c.mov(target, 12, literal(0.0f, 0.0f, 0.0f, 1.0f));
 			}
 
+			std::optional<instruction_t> find_cube_declaration()
+			{
+				for (const auto& instruction : this->light_.get_instructions())
+				{
+					const auto dimension = instruction.opcode.controls & 0x1F;
+					if (instruction.opcode.type == D3D10_SB_OPCODE_DCL_RESOURCE && dimension == D3D10_SB_RESOURCE_DIMENSION_TEXTURECUBE)
+					{
+						return instruction;
+					}
+				}
+
+				return {};
+			}
+
 			void use_surface_light()
 			{
 				if (this->options_.over_gun || this->bends_normal() || !this->slots_.normal || !this->slots_.specular || !this->light_inputs_.contains({"TEXCOORD", 5}))
@@ -1616,10 +1633,20 @@ namespace zonetool::t7::converter::h1::shader_join
 					return;
 				}
 
-				const light_registers registers{this->resolved_ + 1, this->resolved_ + 2, this->resolved_ + 3, this->resolved_ + 4,
+				light_registers registers{this->resolved_ + 1, this->resolved_ + 2, this->resolved_ + 3, this->resolved_ + 4,
 					this->resolved_ + 5, this->resolved_ + 6, this->resolved_ + 7, this->resolved_ + 8, *this->light_input("TEXCOORD", 5, 7),
 					detail::create_operand(D3D10_SB_OPERAND_TYPE_CONSTANT_BUFFER, "xyzx", {code_buffer, this->options_.eye_row}),
-					this->options_.screen_reflection ? std::optional(this->targets_ + 4) : std::nullopt, this->options_.map_probes, !this->options_.transmission};
+					this->options_.screen_reflection ? std::optional(this->targets_ + 4) : std::nullopt, {}, this->options_.map_probes, !this->options_.transmission};
+				auto cube = this->options_.probe_fade ? this->find_cube_declaration() : std::nullopt;
+				if (cube)
+				{
+					auto& fade = registers.fade.emplace(this->take_slot(this->used_textures_, 128), this->probe_fade_);
+					for (auto i = 0u; i < probe_fade_rows; i++)
+					{
+						fade.planes.push_back(detail::create_operand(D3D10_SB_OPERAND_TYPE_CONSTANT_BUFFER, "xyzw", {material_buffer, this->result_.constants_row + this->result_.constants_rows + i}));
+					}
+				}
+
 				if (auto light = use_bo3_light(this->light_.get_instructions(), registers))
 				{
 					if (this->options_.map_probes)
@@ -1630,6 +1657,12 @@ namespace zonetool::t7::converter::h1::shader_join
 					this->light_.get_instructions() = std::move(*light);
 					this->surface_light_ = registers;
 					this->result_.has_bo3_light = true;
+					if (cube)
+					{
+						index_of(cube->operands[0]) = registers.fade->texture;
+						this->declarations_.push_back(*cube);
+						this->result_.fade_texture = registers.fade->texture;
+					}
 				}
 			}
 
@@ -2242,6 +2275,7 @@ namespace zonetool::t7::converter::h1::shader_join
 				std::vector<instruction_t> out;
 				std::size_t at = 0;
 				auto declares_material_buffer = false;
+				const auto material_rows = this->result_.constants_row + this->result_.constants_rows + (this->result_.fade_texture ? probe_fade_rows : 0);
 				auto declares_code_buffer = false;
 				const auto code_rows = this->result_.code_constants.empty() ? 0 : *this->result_.code_constants.rbegin() + 1;
 				std::optional<instruction_t> temps;
@@ -2266,7 +2300,7 @@ namespace zonetool::t7::converter::h1::shader_join
 						if (declared_slot(instruction) == material_buffer)
 						{
 							declares_material_buffer = true;
-							instruction.operands[0].indices[1].value.uint32 = this->result_.constants_row + this->result_.constants_rows;
+							instruction.operands[0].indices[1].value.uint32 = material_rows;
 						}
 						if (declared_slot(instruction) == code_buffer)
 						{
@@ -2285,10 +2319,10 @@ namespace zonetool::t7::converter::h1::shader_join
 					out.push_back(instruction);
 				}
 
-				if (!declares_material_buffer && this->result_.constants_rows)
+				if (!declares_material_buffer && material_rows > this->result_.constants_row)
 				{
 					out.push_back(make(D3D10_SB_OPCODE_DCL_CONSTANT_BUFFER,
-						{detail::create_operand(D3D10_SB_OPERAND_TYPE_CONSTANT_BUFFER, "xyzw", {material_buffer, this->result_.constants_row + this->result_.constants_rows})}));
+						{detail::create_operand(D3D10_SB_OPERAND_TYPE_CONSTANT_BUFFER, "xyzw", {material_buffer, material_rows})}));
 				}
 
 				if (!declares_code_buffer && code_rows)
