@@ -333,6 +333,16 @@ namespace zonetool::t7::converter::h1::xmodel
 			asset->collSurfs = zonetool::iw7::converter::h1::clipmap::copy_vector(level.coll_surfs, allocator);
 		}
 
+		skeleton::bone_map add_root(skeleton::bone_map bones)
+		{
+			for (auto& bone : bones.to_iw7)
+			{
+				bone++;
+			}
+
+			return bones;
+		}
+
 		skeleton::bone_map shift_bones(const XModel* asset, const int first)
 		{
 			skeleton::bone_map bones;
@@ -521,7 +531,7 @@ namespace zonetool::t7::converter::h1::xmodel
 			{
 				const auto scene = scene_bones.find(base->name);
 				const auto bones = scene == scene_bones.end() ? skeleton::map_bones(base) : scene->second;
-				lods = get_lods(base, mesh_scale, root.empty() ? bones : shift_bones(base, 1), get_bone_states(base, bones), allocator);
+				lods = get_lods(base, mesh_scale, root.empty() ? bones : add_root(added.mesh_bones), get_bone_states(base, bones), allocator);
 				skeleton::convert(base, bones, new_asset, allocator);
 				bounds.add(base, {});
 				new_asset->radius = base->radius;
@@ -761,9 +771,13 @@ namespace zonetool::t7::converter::h1::xmodel
 
 	void merge_scene_bones(const MapEnts* map_ents)
 	{
+		constexpr auto max_scene_bones = 1300u;
 		std::unordered_map<const XModel*, std::vector<XAnimParts*>> anims;
+		std::unordered_map<const XModel*, std::set<std::pair<int, std::string>>> copies;
+		auto entity_count = 0;
 		for (const auto& entity : stage::map_entities::parse(map_ents ? map_ents->entityString : ""))
 		{
+			entity_count++;
 			for (const auto& spawn : scripts::scene_player::spawns(entity))
 			{
 				const auto* model = spawn.model ? find_model(spawn.model) : nullptr;
@@ -774,13 +788,33 @@ namespace zonetool::t7::converter::h1::xmodel
 					{
 						used.emplace_back(spawn.anim);
 					}
+
+					copies[model].emplace(entity_count, spawn.name);
 				}
+			}
+		}
+
+		for (auto max_error = 0.1f; max_error < 1.0f; max_error *= 1.5f)
+		{
+			std::size_t total = 0;
+			for (const auto& [model, used] : anims)
+			{
+				const auto& bones = scene_bones.insert_or_assign(model->name, skeleton::merge_bones(model, used, max_error)).first->second;
+				total += copies[model].size() * (bones.empty() ? model->numBones + model->numCosmeticBones : bones.to_bo3.size());
+			}
+
+			ZONETOOL_INFO("scenes: %zu bones when their mesh may be %.2f units off", total, max_error);
+			if (total <= max_scene_bones)
+			{
+				break;
 			}
 		}
 
 		for (const auto& [model, used] : anims)
 		{
-			scene_bones.emplace(model->name, skeleton::merge_still_bones(model, used));
+			const auto& bones = scene_bones.at(model->name);
+			ZONETOOL_INFO("XModel \"%s\": keeps %zu of %d bones, %zu copies", model->name, bones.empty() ? std::size_t{} : bones.to_bo3.size(),
+				model->numBones + model->numCosmeticBones, copies[model].size());
 		}
 	}
 
@@ -802,9 +836,9 @@ namespace zonetool::t7::converter::h1::xmodel
 		return asset && asset->name ? dump(stage::xmodel::iw7_name(asset->name) + digit_suffix(digit) + scale_suffix, asset, "", {}, mesh_scale, digit) : "";
 	}
 
-	std::string use_with_root(const XModel* asset, const float mesh_scale)
+	std::string use_with_root(const XModel* asset, const float mesh_scale, const skeleton::bone_map& mesh_bones)
 	{
-		return dump(stage::xmodel::iw7_name(asset->name), asset, "tag_origin", {}, mesh_scale);
+		return dump(stage::xmodel::iw7_name(asset->name), asset, "tag_origin", {.mesh_bones = mesh_bones}, mesh_scale);
 	}
 
 	std::string use_merged(const std::string& name, const XModel* base, const additions& added)

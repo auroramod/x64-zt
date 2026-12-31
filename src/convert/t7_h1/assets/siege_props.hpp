@@ -14,6 +14,7 @@ namespace zonetool::t7::converter::h1::siege_props
 		std::vector<unsigned char> parents;
 		std::vector<std::remove_pointer_t<decltype(XModel::tagAngles)>> angles;
 		std::vector<float> positions;
+		std::string model_name;
 		std::string anim;
 		float scale;
 	};

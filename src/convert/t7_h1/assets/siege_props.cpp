@@ -1,20 +1,27 @@
 #include <std_include.hpp>
 #include "siege_props.hpp"
 #include "xmodel.hpp"
+#include "xmodel/skeleton.hpp"
 #include "mapents/entities.hpp"
 #include "scripts/scene_player.hpp"
 
+#include <formats/cast/bone_rig.hpp>
 #include <h1/assets/xanim.hpp>
+#include <iw7_h1/assets/rig/xanim_tracks.hpp>
 #include <t7_iw7/map_common.hpp>
 #include <t7_iw7/map_entities.hpp>
 #include <t7_iw7/assets/xmodel.hpp>
 #include <t7_iw7/assets/xmodel_mesh.hpp>
+
+#include <numbers>
 
 namespace zonetool::t7::converter::h1::siege_props
 {
 	namespace
 	{
 		namespace stage = zonetool::t7::converter::iw7;
+		namespace skeleton = xmodel::skeleton;
+		namespace tracks = zonetool::iw7::converter::h1::xanim_tracks;
 
 		using vec3 = std::array<float, 3>;
 		using vec4 = std::array<float, 4>;
@@ -25,10 +32,12 @@ namespace zonetool::t7::converter::h1::siege_props
 		constexpr std::size_t skeleton_size = 262128; // of all objects in a frame (1.15 0x343200)
 		constexpr std::size_t match_size = 128000; // 18 players on Evac beside its scene models
 		constexpr std::size_t bone_size = 32;
+		constexpr std::size_t max_rig_bones = 126;
 
 		std::vector<std::unique_ptr<sway>> props;
 		std::vector<placed_sway> placed;
 		std::unordered_set<const GfxStaticModelDrawInst*> animated;
+		std::unordered_map<const SAnim*, skeleton::bone_map> rigs; // to_bo3 are the bones that stay
 		bool is_read;
 
 		bool is_loaded(const SAnim* anim)
@@ -41,7 +50,7 @@ namespace zonetool::t7::converter::h1::siege_props
 			const auto& frames = *anim->uncompressed;
 			const auto fits = [&](const std::uint32_t offset, const std::uint64_t size) { return offset + size <= frames.dataSize; };
 			const auto stream_size = static_cast<std::uint64_t>(frames.frameCount) * frames.boneCount * sizeof(std::uint16_t) * 4;
-			return frames.dataSize <= frames.stream.dataSize && frames.boneCount && frames.boneCount < 254 && frames.frameCount > 1
+			return frames.dataSize <= frames.stream.dataSize && frames.boneCount && frames.frameCount > 1
 				&& frames.rotationFormat == DXGI_FORMAT_R16G16B16A16_FLOAT && frames.translationFormat == DXGI_FORMAT_R16G16B16A16_FLOAT
 				&& frames.rotationRowSize == frames.boneCount * sizeof(std::uint16_t) * 4 && frames.translationRowSize == frames.rotationRowSize
 				&& fits(frames.pivotOffset, frames.boneCount * sizeof(vec4)) && fits(frames.rotationOffset, stream_size) && fits(frames.translationOffset, stream_size);
@@ -63,19 +72,168 @@ namespace zonetool::t7::converter::h1::siege_props
 			return result;
 		}
 
-		vec4 get_key_at(const SAnimUnknown8& frames, const std::uint32_t offset, const std::uint32_t bone, const float time)
+		std::vector<float> get_radii(const XModel* model, const SAnimUnknown8& frames) // of the mesh around each pivot
 		{
-			const auto frame = static_cast<std::uint32_t>(time);
-			const auto a = get_key(frames, offset, bone, frame % frames.frameCount);
-			const auto b = get_key(frames, offset, bone, (frame + 1) % frames.frameCount);
-			const auto is_opposite = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0.0f && offset == frames.rotationOffset;
-			vec4 result{};
-			for (auto i = 0; i < 4; i++)
+			std::vector<float> radii(frames.boneCount);
+			for (const auto& mesh : stage::xmodel::lod_meshes(model) | std::views::keys)
 			{
-				result[i] = std::lerp(a[i], is_opposite ? -b[i] : b[i], time - static_cast<float>(frame));
+				stage::xmodel_mesh::for_each_vertex(mesh, [&](const float* xyz, const stage::xmodel_mesh::vertex_bones& vertex)
+				{
+					for (const auto bone : std::span(vertex.bone).first(vertex.count))
+					{
+						if (bone < radii.size())
+						{
+							const auto pivot = get_pivot(frames, bone);
+							radii[bone] = std::max(radii[bone], std::hypot(xyz[0] - pivot[0], xyz[1] - pivot[1], xyz[2] - pivot[2]));
+						}
+					}
+				});
 			}
 
-			return result;
+			return radii;
+		}
+
+		class rig_reducer // bones whose mesh stays in place when it follows another bone
+		{
+		public:
+			rig_reducer(const XModel* model, const SAnimUnknown8& frames)
+				: bone_count_(frames.boneCount)
+			{
+				constexpr auto max_poses = 60u;
+				constexpr auto max_neighbors = 100u;
+				const auto radii = get_radii(model, frames);
+				const auto pose_count = std::min(frames.frameCount, max_poses);
+				std::vector<vec3> pivots;
+				std::vector<bone_rig::transform> poses;
+				for (auto bone = 0u; bone < this->bone_count_; bone++)
+				{
+					pivots.emplace_back(get_pivot(frames, bone));
+					for (auto i = 0u; i < pose_count; i++)
+					{
+						const auto frame = i * frames.frameCount / pose_count;
+						const auto rotation = get_key(frames, frames.rotationOffset, bone, frame);
+						const auto move = get_key(frames, frames.translationOffset, bone, frame);
+						const auto length = std::sqrt(std::inner_product(rotation.begin(), rotation.end(), rotation.begin(), 0.0f));
+						auto& pose = poses.emplace_back();
+						for (auto axis = 0; axis < 4; axis++)
+						{
+							pose.rotation.v[axis] = rotation[axis] / length;
+						}
+
+						pose.position = {{pivots[bone][0] + move[0], pivots[bone][1] + move[1], pivots[bone][2] + move[2]}};
+					}
+				}
+
+				const auto pivot_distance = [&](const unsigned int a, const unsigned int b)
+				{
+					return std::hypot(pivots[a][0] - pivots[b][0], pivots[a][1] - pivots[b][1], pivots[a][2] - pivots[b][2]);
+				};
+				this->followers_.resize(this->bone_count_);
+				for (auto bone = 0u; bone < this->bone_count_; bone++)
+				{
+					std::vector<unsigned int> neighbors(this->bone_count_);
+					std::iota(neighbors.begin(), neighbors.end(), 0u);
+					const auto count = std::min(max_neighbors, this->bone_count_);
+					std::ranges::partial_sort(neighbors, neighbors.begin() + count, {}, [&](const unsigned int other) { return pivot_distance(bone, other); });
+					for (const auto leader : std::span(neighbors).first(count))
+					{
+						auto error = 0.0f;
+						for (auto corner = 0; corner < 7 && leader != bone; corner++)
+						{
+							cast::vec3_t offset{};
+							if (corner)
+							{
+								offset.v[(corner - 1) / 2] = corner % 2 ? radii[bone] : -radii[bone];
+							}
+
+							cast::vec3_t from_leader{};
+							for (auto axis = 0; axis < 3; axis++)
+							{
+								from_leader.v[axis] = pivots[bone][axis] + offset.v[axis] - pivots[leader][axis];
+							}
+
+							for (auto i = 0u; i < pose_count; i++)
+							{
+								const auto own = bone_rig::to_world(poses[bone * pose_count + i], offset);
+								const auto led = bone_rig::to_world(poses[leader * pose_count + i], from_leader);
+								error = std::max(error, bone_rig::length(bone_rig::sub(own, led)));
+							}
+						}
+
+						this->followers_[leader].emplace_back(bone, error);
+					}
+				}
+			}
+
+			skeleton::bone_map reduce(const float max_error) const
+			{
+				std::vector<int> leaders(this->bone_count_, -1);
+				skeleton::bone_map bones;
+				for (auto left = static_cast<std::size_t>(this->bone_count_); left;)
+				{
+					const auto count_free = [&](const unsigned int leader)
+					{
+						return std::ranges::count_if(this->followers_[leader], [&](const auto& follower) { return follower.second <= max_error && leaders[follower.first] < 0; });
+					};
+					auto best = 0u;
+					auto best_count = std::ptrdiff_t{};
+					for (auto leader = 0u; leader < this->bone_count_; leader++)
+					{
+						if (const auto count = count_free(leader); count > best_count)
+						{
+							best = leader;
+							best_count = count;
+						}
+					}
+
+					for (const auto& [bone, error] : this->followers_[best])
+					{
+						if (error <= max_error && leaders[bone] < 0)
+						{
+							leaders[bone] = static_cast<int>(bones.to_bo3.size());
+							left--;
+						}
+					}
+
+					bones.to_bo3.emplace_back(static_cast<std::uint16_t>(best));
+				}
+
+				std::ranges::transform(leaders, std::back_inserter(bones.to_iw7), [](const int leader) { return static_cast<std::uint16_t>(leader); });
+				return bones;
+			}
+
+		private:
+			std::uint32_t bone_count_;
+			std::vector<std::vector<std::pair<unsigned int, float>>> followers_; // with their error in units
+		};
+
+		const skeleton::bone_map& get_rig(const XModel* model, const SAnim* anim)
+		{
+			const auto [entry, is_new] = rigs.try_emplace(anim);
+			if (!is_new)
+			{
+				return entry->second;
+			}
+
+			auto& bones = entry->second;
+			const auto& frames = *anim->uncompressed;
+			if (frames.boneCount <= max_rig_bones + 1)
+			{
+				bones.to_iw7.resize(frames.boneCount);
+				std::iota(bones.to_iw7.begin(), bones.to_iw7.end(), std::uint16_t{});
+				bones.to_bo3 = bones.to_iw7;
+				return bones;
+			}
+
+			const rig_reducer reducer(model, frames);
+			auto max_error = 0.125f;
+			for (bones = reducer.reduce(max_error); bones.to_bo3.size() > max_rig_bones; bones = reducer.reduce(max_error))
+			{
+				max_error *= 1.25f;
+			}
+
+			ZONETOOL_INFO("siege props: \"%s\" moves with %zu of %u bones, up to %.2f units off", anim->name, bones.to_bo3.size(), frames.boneCount, max_error);
+			return bones;
 		}
 
 		std::string get_scale_suffix(const float scale)
@@ -86,109 +244,40 @@ namespace zonetool::t7::converter::h1::siege_props
 		std::string dump_anim(const SAnim* anim, const sway& prop, const std::string& name)
 		{
 			const auto& frames = *anim->uncompressed;
-			const auto bone_count = frames.boneCount;
-			constexpr auto max_count = static_cast<std::uint32_t>(std::numeric_limits<unsigned short>::max());
-			const auto key_limit = std::min(256u, (max_count / bone_count - 1) / 2);
-			const auto last_key = std::min(frames.frameCount, key_limit - 1); // the last key is the first one again
-
-			std::vector<char> bytes;
-			std::vector<short> counts;
-			std::vector<int> ranges;
-			std::vector<short> keys;
-			const auto add_indices = [&]
+			const auto& bones = rigs.at(anim).to_bo3;
+			std::vector<tracks::bone_track> moves;
+			for (auto i = 0u; i < bones.size(); i++)
 			{
-				counts.emplace_back(static_cast<short>(last_key));
-				for (auto key = 0u; key <= last_key; key++)
-				{
-					bytes.emplace_back(static_cast<char>(key));
-				}
-			};
-
-			const auto get_time = [&](const std::uint32_t key)
-			{
-				return static_cast<float>(key % last_key) * static_cast<float>(frames.frameCount) / static_cast<float>(last_key);
-			};
-
-			for (auto bone = 0u; bone < bone_count; bone++)
-			{
-				add_indices();
+				auto& move = moves.emplace_back();
+				move.name = SL_ConvertToString(prop.bone_names[i + 1]);
 				vec4 previous{0.0f, 0.0f, 0.0f, 1.0f};
-				for (auto key = 0u; key <= last_key; key++)
+				for (auto frame = 0u; frame <= frames.frameCount; frame++) // the last key is the first one again
 				{
-					auto rotation = get_key_at(frames, frames.rotationOffset, bone, get_time(key));
+					const auto rotation = get_key(frames, frames.rotationOffset, bones[i], frame % frames.frameCount);
+					const auto translation = get_key(frames, frames.translationOffset, bones[i], frame % frames.frameCount);
 					const auto length = std::sqrt(std::inner_product(rotation.begin(), rotation.end(), rotation.begin(), 0.0f));
 					const auto sign = std::inner_product(rotation.begin(), rotation.end(), previous.begin(), 0.0f) < 0.0f ? -1.0f : 1.0f;
-					for (auto& value : rotation)
-					{
-						value *= sign / length;
-						keys.emplace_back(zonetool::QuatInt16::ToInt16(value));
-					}
-
-					previous = rotation;
+					auto& turn = move.rotation.emplace_back(frame, cast::quat_t{}).second;
+					std::ranges::transform(rotation, turn.v, [&](const float value) { return value * sign / length; });
+					std::ranges::transform(rotation, previous.begin(), [&](const float value) { return value * sign; });
+					move.translation.emplace_back(frame, bone_rig::scale({{translation[0], translation[1], translation[2]}}, prop.scale)); // H1 adds the rest position
 				}
 			}
 
-			for (auto bone = 0u; bone < bone_count; bone++)
-			{
-				bytes.emplace_back(static_cast<char>(bone));
-				add_indices();
-				std::vector<vec3> positions;
-				vec3 mins{FLT_MAX, FLT_MAX, FLT_MAX}, maxs{-FLT_MAX, -FLT_MAX, -FLT_MAX};
-				for (auto key = 0u; key <= last_key; key++)
-				{
-					const auto translation = get_key_at(frames, frames.translationOffset, bone, get_time(key));
-					auto& position = positions.emplace_back();
-					for (auto axis = 0; axis < 3; axis++)
-					{
-						position[axis] = translation[axis] * prop.scale; // H1 adds the rest position
-						mins[axis] = std::min(mins[axis], position[axis]);
-						maxs[axis] = std::max(maxs[axis], position[axis]);
-					}
-				}
-
-				vec3 steps{};
-				for (auto axis = 0; axis < 3; axis++)
-				{
-					ranges.emplace_back(std::bit_cast<int>(mins[axis]));
-					steps[axis] = (maxs[axis] - mins[axis]) / static_cast<float>(max_count);
-				}
-
-				std::ranges::transform(steps, std::back_inserter(ranges), [](const float step) { return std::bit_cast<int>(step); });
-				for (const auto& position : positions)
-				{
-					for (auto axis = 0; axis < 3; axis++)
-					{
-						const auto value = steps[axis] > 0.0f ? std::clamp((position[axis] - mins[axis]) / steps[axis], 0.0f, static_cast<float>(max_count)) : 0.0f;
-						keys.emplace_back(static_cast<short>(static_cast<unsigned short>(std::lround(value))));
-					}
-				}
-			}
-
+			utils::memory::allocator allocator;
 			target::XAnimParts parts{};
 			parts.name = name.data();
-			parts.dataByteCount = static_cast<unsigned short>(bytes.size());
-			parts.dataShortCount = static_cast<unsigned short>(counts.size());
-			parts.dataIntCount = static_cast<unsigned short>(ranges.size());
-			parts.randomDataShortCount = static_cast<unsigned int>(keys.size());
-			parts.numframes = static_cast<unsigned short>(last_key);
+			parts.numframes = static_cast<unsigned short>(frames.frameCount);
 			parts.flags = target::ANIM_LOOP;
-			parts.boneCount[NormalRotatedBoneCount] = static_cast<unsigned char>(bone_count);
-			parts.boneCount[PreciseTranslatedBoneCount] = static_cast<unsigned char>(bone_count);
-			parts.boneCount[TotalBoneCount] = static_cast<unsigned char>(bone_count);
-			parts.framerate = frames_per_second * static_cast<float>(last_key) / static_cast<float>(frames.frameCount);
+			parts.framerate = frames_per_second;
 			parts.frequency = frames_per_second / static_cast<float>(frames.frameCount);
-			auto names = prop.bone_names;
-			parts.names = reinterpret_cast<target::scr_string_t*>(names.data() + 1);
-			parts.dataByte = bytes.data();
-			parts.dataShort = counts.data();
-			parts.dataInt = ranges.data();
-			parts.randomDataShort = keys.data();
+			tracks::encode(&parts, moves, allocator);
 			target::xanim_parts::dump(&parts);
 			add_csv_row("xanim", name);
 			return name;
 		}
 
-		bool add_bone_bounds(const XModel* model, sway& prop)
+		bool add_bone_bounds(const XModel* model, const skeleton::bone_map& bones, sway& prop)
 		{
 			auto is_valid = true;
 			for (const auto& mesh : stage::xmodel::lod_meshes(model) | std::views::keys)
@@ -197,13 +286,13 @@ namespace zonetool::t7::converter::h1::siege_props
 				{
 					for (const auto index : std::span(vertex.bone).first(vertex.count))
 					{
-						const auto bone = index + 1u;
-						if (bone >= prop.bone_info.size())
+						if (index >= bones.to_iw7.size())
 						{
 							is_valid = false;
 							return;
 						}
 
+						const auto bone = bones.to_iw7[index] + 1u;
 						auto& info = prop.bone_info[bone];
 						auto distance = 0.0f;
 						for (auto axis = 0; axis < 3; axis++)
@@ -226,13 +315,14 @@ namespace zonetool::t7::converter::h1::siege_props
 		{
 			auto prop = std::make_unique<sway>();
 			const auto& frames = *anim->uncompressed;
+			const auto& bones = get_rig(model, anim);
 			prop->scale = scale;
 			prop->bone_names.emplace_back(static_cast<ScrString_t>(SL_GetString("tag_origin")));
 			auto& root = prop->base_mats.emplace_back();
 			root.quat[3] = 1.0f;
 			root.transWeight = 2.0f;
 			prop->bone_info.emplace_back();
-			for (auto bone = 0u; bone < frames.boneCount; bone++)
+			for (auto bone = 0u; bone < bones.to_bo3.size(); bone++)
 			{
 				prop->bone_names.emplace_back(static_cast<ScrString_t>(SL_GetString(std::format("siege_{}", bone).data())));
 				prop->parents.emplace_back(static_cast<unsigned char>(bone + 1));
@@ -240,7 +330,7 @@ namespace zonetool::t7::converter::h1::siege_props
 				auto& mat = prop->base_mats.emplace_back();
 				mat.quat[3] = 1.0f;
 				mat.transWeight = 2.0f;
-				const auto pivot = get_pivot(frames, bone);
+				const auto pivot = get_pivot(frames, bones.to_bo3[bone]);
 				auto& info = prop->bone_info.emplace_back();
 				for (auto axis = 0; axis < 3; axis++)
 				{
@@ -251,7 +341,7 @@ namespace zonetool::t7::converter::h1::siege_props
 				}
 			}
 
-			if (!add_bone_bounds(model, *prop))
+			if (!add_bone_bounds(model, bones, *prop))
 			{
 				ZONETOOL_WARNING("static model \"%s\" does not move, \"%s\" has only %u bones", model->name, anim->name, frames.boneCount);
 				return nullptr;
@@ -298,6 +388,7 @@ namespace zonetool::t7::converter::h1::siege_props
 				result.maxs[axis] = std::max(model->maxs[axis], anim->maxs[axis]) * scale;
 			}
 
+			prop->model_name = xmodel::use_with_root(&result, scale, bones);
 			return prop;
 		}
 
@@ -312,9 +403,62 @@ namespace zonetool::t7::converter::h1::siege_props
 			return nearest;
 		}
 
-		std::size_t count_object_bones(const map_source& source) // scenes and script models
+		class view_load // the bones in each view, H1 poses only what a view shows (1.15 0x65D0AF)
 		{
-			std::size_t count = 0;
+		public:
+			view_load(const std::vector<vec3>& spawns)
+				: spawns_(spawns), bones_(spawns.size() * view_count)
+			{
+			}
+
+			bool add(const float* origin, const float radius, const std::size_t bones, const std::size_t max_bones)
+			{
+				std::vector<std::size_t> shown;
+				for (std::size_t spawn = 0; spawn < this->spawns_.size(); spawn++)
+				{
+					const auto x = origin[0] - this->spawns_[spawn][0];
+					const auto y = origin[1] - this->spawns_[spawn][1];
+					const auto distance = std::hypot(x, y);
+					const auto half_width = distance > radius ? std::asin(radius / distance) : std::numbers::pi_v<float>;
+					for (auto view = 0; view < view_count; view++)
+					{
+						const auto turn = std::remainder(std::atan2(y, x) - static_cast<float>(view) * 2.0f * std::numbers::pi_v<float> / view_count, 2.0f * std::numbers::pi_v<float>);
+						if (std::abs(turn) <= half_view + half_width)
+						{
+							shown.emplace_back(spawn * view_count + view);
+						}
+					}
+				}
+
+				if (std::ranges::any_of(shown, [&](const std::size_t view) { return this->bones_[view] + bones > max_bones; }))
+				{
+					return false;
+				}
+
+				for (const auto view : shown)
+				{
+					this->bones_[view] += bones;
+				}
+
+				return true;
+			}
+
+			std::size_t get_most_bones() const
+			{
+				return this->bones_.empty() ? 0 : std::ranges::max(this->bones_);
+			}
+
+		private:
+			static constexpr auto view_count = 24;
+			static constexpr auto half_view = 1.05f; // cg_fov 90 on a wide screen
+
+			std::vector<vec3> spawns_;
+			std::vector<std::size_t> bones_;
+		};
+
+		void add_objects(const map_source& source, view_load& load) // scenes and script models
+		{
+			constexpr auto unlimited = std::numeric_limits<std::size_t>::max();
 			std::unordered_set<const XModel*> unplaced;
 			for (const auto& ent : stage::map_entities::parse(source.map_ents ? source.map_ents->entityString : ""))
 			{
@@ -325,24 +469,27 @@ namespace zonetool::t7::converter::h1::siege_props
 					objects.emplace(spawn.name, spawn.model);
 				}
 
-				for (const auto& [name, model] : objects)
+				vec3 origin{};
+				const auto* place = ent.get("origin");
+				const auto is_placed = place && !is_unplaced && std::sscanf(place->data(), "%f %f %f", &origin[0], &origin[1], &origin[2]) == 3;
+				const auto add = [&](const XModel* model, const std::size_t bones)
 				{
-					count += model && (!is_unplaced || unplaced.insert(model).second) ? xmodel::count_scene_bones(model) : 0;
+					load.add(origin.data(), is_placed ? model->radius : FLT_MAX, bones, unlimited);
+				};
+				for (const auto* model : objects | std::views::values)
+				{
+					if (model && (!is_unplaced || unplaced.insert(model).second))
+					{
+						add(model, xmodel::count_scene_bones(model));
+					}
 				}
 
 				const auto* name = ent.is("classname", "script_model") ? ent.get("model") : nullptr;
-				const auto* model = name ? stage::find_asset<XModel>(ASSET_TYPE_XMODEL, name->data()) : nullptr;
-				count += model ? model->numBones : 0;
+				if (const auto* model = name ? stage::find_asset<XModel>(ASSET_TYPE_XMODEL, name->data()) : nullptr)
+				{
+					add(model, model->numBones);
+				}
 			}
-
-			return count;
-		}
-
-		std::size_t get_max_bones(const map_source& source) // leaves a fifth of the skeleton memory free
-		{
-			const auto used = match_size + count_object_bones(source) * bone_size;
-			const auto size = skeleton_size / 5 * 4;
-			return size > used ? (size - used) / bone_size : 0;
 		}
 
 		void read(const map_source& source)
@@ -362,33 +509,44 @@ namespace zonetool::t7::converter::h1::siege_props
 			const auto count_bones = [&](const auto& entry) -> std::size_t
 			{
 				const auto* anim = entry.worldSanimIndex < world->numSiegeAnims ? world->siegeAnims[entry.worldSanimIndex] : nullptr;
-				return is_loaded(anim) ? anim->uncompressed->boneCount + 2 : 0; // the root and the head of the skeleton
+				return is_loaded(anim) ? std::min<std::size_t>(anim->uncompressed->boneCount, max_rig_bones) + 2 : 0; // the root and the head of the skeleton
 			};
-			const auto max_bones = get_max_bones(source);
-			const auto total_bones = std::transform_reduce(entries.begin(), entries.end(), std::size_t{}, std::plus{}, count_bones);
-			if (entries.size() > max_props || total_bones > max_bones)
+			constexpr auto max_bones = (skeleton_size / 5 * 4 - match_size) / bone_size; // leaves a fifth of the skeleton memory free
+			const auto spawns = mapents::find_spawns(source);
+			view_load load(spawns);
+			add_objects(source, load);
+			const auto object_bones = load.get_most_bones();
+			std::ranges::stable_sort(entries, {}, [&](const auto& entry)
 			{
-				const auto spawns = mapents::find_spawns(source);
-				std::ranges::stable_sort(entries, {}, [&](const auto& entry)
-				{
-					const auto inst = instances.find(entry.smid);
-					return inst == instances.end() ? FLT_MAX : (spawn_distance(spawns, inst->second->placement.origin) + 200.0f) * static_cast<float>(count_bones(entry));
-				});
+				const auto inst = instances.find(entry.smid);
+				return inst == instances.end() ? FLT_MAX : (spawn_distance(spawns, inst->second->placement.origin) + 200.0f) * static_cast<float>(count_bones(entry));
+			});
 
-				std::vector<std::remove_const_t<std::remove_pointer_t<decltype(world->siegeAnimsAutoPlay)>>> kept;
-				std::size_t bones = 0;
-				for (const auto& entry : entries)
+			std::size_t kept = 0;
+			std::map<std::string, int> still;
+			std::erase_if(entries, [&](const auto& entry)
+			{
+				const auto inst = instances.find(entry.smid);
+				if (inst == instances.end() || !count_bones(entry))
 				{
-					if (const auto entry_bones = count_bones(entry); kept.size() < max_props && bones + entry_bones <= max_bones)
-					{
-						kept.emplace_back(entry);
-						bones += entry_bones;
-					}
+					return false;
 				}
 
-				ZONETOOL_WARNING("siege props: %zu of %zu props stand still, H1 has room for %zu props with %zu bones, small ones near the spawn points move",
-					entries.size() - kept.size(), entries.size(), max_props, max_bones);
-				entries = std::move(kept);
+				const auto& placed_inst = *inst->second;
+				if (kept < max_props && load.add(placed_inst.placement.origin, placed_inst.model->radius * placed_inst.placement.scale, count_bones(entry), max_bones))
+				{
+					kept++;
+					return false;
+				}
+
+				still[placed_inst.model->name]++;
+				return true;
+			});
+
+			ZONETOOL_INFO("siege props: a view shows up to %zu bones of scenes, %zu with the moving props, H1 has room for %zu", object_bones, load.get_most_bones(), max_bones);
+			for (const auto& [name, count] : still)
+			{
+				ZONETOOL_WARNING("siege props: %d of \"%s\" stand still, their view has no room for more bones", count, name.data());
 			}
 
 			std::set<const SAnim*> waiting;
@@ -416,7 +574,7 @@ namespace zonetool::t7::converter::h1::siege_props
 
 				if (!is_loaded(anim))
 				{
-					ZONETOOL_WARNING("static model \"%s\" does not move, its animation \"%s\" is not loaded", found->second->model->name, anim && anim->name ? anim->name : "");
+					ZONETOOL_WARNING("static model \"%s\" does not move, no loaded zone holds its animation \"%s\"", found->second->model->name, anim && anim->name ? anim->name : "");
 					continue;
 				}
 
@@ -433,7 +591,7 @@ namespace zonetool::t7::converter::h1::siege_props
 				const auto [prop, is_new] = made.try_emplace({model, anim, thousandths});
 				if (is_new)
 				{
-					if (auto made_prop = make(model, anim, static_cast<float>(thousandths) / 1000.0f); made_prop && !xmodel::use_with_root(&made_prop->model, made_prop->scale).empty())
+					if (auto made_prop = make(model, anim, static_cast<float>(thousandths) / 1000.0f); made_prop && !made_prop->model_name.empty())
 					{
 						waiting.erase(anim);
 						if (!scaled_names.contains(thousandths) && (scaled_names.empty() || anim_count + waiting.size() < max_anims))
@@ -497,6 +655,7 @@ namespace zonetool::t7::converter::h1::siege_props
 		props.clear();
 		placed.clear();
 		animated.clear();
+		rigs.clear();
 		is_read = false;
 	}
 }

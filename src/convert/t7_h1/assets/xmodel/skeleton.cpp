@@ -17,7 +17,6 @@ namespace zonetool::t7::converter::h1::xmodel::skeleton
 		namespace tracks = zonetool::iw7::converter::h1::xanim_tracks;
 
 		constexpr auto max_bones = 254;
-		constexpr auto max_motion = 0.1f; // units
 
 		int get_bone_count(const XModel* asset)
 		{
@@ -180,14 +179,16 @@ namespace zonetool::t7::converter::h1::xmodel::skeleton
 			return bones;
 		}
 
-		bone_rig::transform get_local(const XModel* asset, const int parent, const int bone)
+		bone_rig::transform get_world(const XModel* asset, const int bone)
 		{
-			const auto get_world = [&](const int index) -> bone_rig::transform
-			{
-				const auto& mat = asset->baseMat[index];
-				return {{mat.quat[0], mat.quat[1], mat.quat[2], mat.quat[3]}, {mat.trans[0], mat.trans[1], mat.trans[2]}};
-			};
-			return bone_rig::compose(bone_rig::invert(get_world(parent)), get_world(bone));
+			const auto& mat = asset->baseMat[bone];
+			return {{mat.quat[0], mat.quat[1], mat.quat[2], mat.quat[3]}, {mat.trans[0], mat.trans[1], mat.trans[2]}};
+		}
+
+		bone_rig::transform get_bind(const XModel* asset, const int parent, const int bone)
+		{
+			const auto world = get_world(asset, bone);
+			return parent < 0 ? world : bone_rig::compose(bone_rig::invert(get_world(asset, parent)), world);
 		}
 
 		std::vector<float> get_radii(const XModel* asset) // of the mesh around each bone, negative without one
@@ -205,35 +206,83 @@ namespace zonetool::t7::converter::h1::xmodel::skeleton
 			return radii;
 		}
 
-		float get_motion(const tracks::bone_track& track, const bone_rig::transform& rest, const float radius) // units the mesh leaves its rest place
+		std::vector<std::vector<bone_rig::transform>> get_poses(const XModel* asset, const std::vector<int>& parents, const std::vector<XAnimParts*>& anims) // of each bone
 		{
-			const cast::quat_t identity{{0.0f, 0.0f, 0.0f, 1.0f}};
-			auto angle = 0.0f;
-			auto distance = 0.0f;
-			const auto add_rotation = [&](const cast::quat_t& rotation)
+			constexpr auto poses_per_anim = 60u;
+			const auto count = get_bone_count(asset);
+			std::vector<std::vector<bone_rig::transform>> poses(count);
+			utils::memory::allocator allocator;
+			for (auto* anim : anims)
 			{
-				const auto& a = rotation.v;
-				const auto& b = rest.rotation.v;
-				const auto dot = std::abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
-				angle = std::max(angle, 2.0f * std::acos(std::min(dot, 1.0f)));
-			};
+				const auto* parts = stage::xanim::convert(anim, allocator);
+				std::unordered_map<std::string, tracks::bone_track> moves;
+				for (auto& track : tracks::decode(parts))
+				{
+					moves.try_emplace(track.name, std::move(track));
+				}
 
-			if (track.rotation.empty())
-			{
-				add_rotation(identity);
+				std::unordered_map<std::string, bone_rig::bone_keys> keys;
+				for (auto i = 0; i < count; i++)
+				{
+					const std::string name = SL_ConvertToString(asset->boneNames[i]);
+					const auto move = moves.find(name);
+					if (move == moves.end())
+					{
+						continue;
+					}
+
+					auto& bone = keys[name];
+					bone.rotation = move->second.rotation;
+					bone.translation = move->second.translation;
+					if (bone.rotation.empty())
+					{
+						bone.rotation.emplace_back(0, cast::quat_t{});
+					}
+
+					for (auto& position : bone.translation | std::views::values)
+					{
+						position = bone_rig::add(position, get_bind(asset, parents[i], i).position); // the keys count from the rest position
+					}
+				}
+
+				const auto pose_count = std::min<unsigned int>(parts->numframes + 1u, poses_per_anim);
+				for (auto pose = 0u; pose < pose_count; pose++)
+				{
+					const auto frame = pose * parts->numframes / std::max(pose_count - 1, 1u);
+					for (auto i = 0; i < count; i++)
+					{
+						const auto local = bone_rig::sample_local(keys, SL_ConvertToString(asset->boneNames[i]), get_bind(asset, parents[i], i), frame);
+						poses[i].emplace_back(parents[i] < 0 ? local : bone_rig::compose(poses[parents[i]].back(), local));
+					}
+				}
 			}
 
-			for (const auto& rotation : track.rotation | std::views::values)
+			return poses;
+		}
+
+		float get_error(const XModel* asset, const std::vector<std::vector<bone_rig::transform>>& poses, const float radius, const int bone, const int leader) // units, when the mesh of a bone follows another one
+		{
+			auto error = 0.0f;
+			const auto rest = get_world(asset, bone);
+			const auto from_leader = bone_rig::compose(bone_rig::invert(get_world(asset, leader)), rest);
+			for (auto corner = 0; corner < 7; corner++)
 			{
-				add_rotation(rotation);
+				cast::vec3_t offset{};
+				if (corner)
+				{
+					offset.v[(corner - 1) / 2] = corner % 2 ? radius : -radius;
+				}
+
+				const auto led_offset = bone_rig::to_world(from_leader, offset);
+				for (auto pose = 0u; pose < poses[bone].size(); pose++)
+				{
+					const auto own = bone_rig::to_world(poses[bone][pose], offset);
+					const auto led = bone_rig::to_world(poses[leader][pose], led_offset);
+					error = std::max(error, bone_rig::length(bone_rig::sub(own, led)));
+				}
 			}
 
-			for (const auto& translation : track.translation | std::views::values)
-			{
-				distance = std::max(distance, bone_rig::length(translation));
-			}
-
-			return distance + 2.0f * std::sin(angle * 0.5f) * radius;
+			return error;
 		}
 	}
 
@@ -297,67 +346,52 @@ namespace zonetool::t7::converter::h1::xmodel::skeleton
 		return bones;
 	}
 
-	bone_map merge_still_bones(const XModel* asset, const std::vector<XAnimParts*>& anims)
+	bone_map merge_bones(const XModel* asset, const std::vector<XAnimParts*>& anims, const float max_error)
 	{
 		const auto count = get_bone_count(asset);
 		const auto parents = get_parents(asset);
-		auto radii = get_radii(asset);
-		std::vector<int> child_counts(count);
-		std::vector<std::vector<tracks::bone_track>> moves(count);
-		std::unordered_map<std::string, int> indices;
+		const auto radii = get_radii(asset);
+		const auto poses = get_poses(asset, parents, anims);
+		std::vector<std::vector<int>> children(count);
 		for (auto i = 0; i < count; i++)
 		{
-			indices.emplace(SL_ConvertToString(asset->boneNames[i]), i);
+			if (parents[i] >= i)
+			{
+				return map_bones(asset);
+			}
+
 			if (parents[i] >= 0)
 			{
-				child_counts[parents[i]]++;
-			}
-		}
-
-		utils::memory::allocator allocator;
-		for (auto* anim : anims)
-		{
-			for (auto& track : tracks::decode(stage::xanim::convert(anim, allocator)))
-			{
-				if (const auto entry = indices.find(track.name); entry != indices.end())
-				{
-					moves[entry->second].emplace_back(std::move(track));
-				}
+				children[parents[i]].emplace_back(i);
 			}
 		}
 
 		std::vector<int> merged(count, -1);
-		for (auto i = count - 1; i >= 0; i--)
+		for (auto i = 0; i < count; i++)
 		{
-			const auto parent = parents[i];
-			if (parent < 0 || parent >= i || child_counts[i] || std::string_view(SL_ConvertToString(asset->boneNames[i])).starts_with("tag_"))
+			if (parents[i] < 0 || merged[i] >= 0)
 			{
 				continue;
 			}
 
-			const auto rest = get_local(asset, parent, i);
-			const auto is_still = std::ranges::all_of(moves[i], [&](const tracks::bone_track& track) { return get_motion(track, rest, radii[i]) <= max_motion; });
-			if (radii[i] >= 0.0f && !is_still)
+			std::vector branch{i};
+			auto can_merge = true;
+			for (std::size_t next = 0; next < branch.size() && can_merge; next++)
 			{
-				continue;
+				const auto bone = branch[next];
+				branch.insert(branch.end(), children[bone].begin(), children[bone].end());
+				can_merge = !std::string_view(SL_ConvertToString(asset->boneNames[bone])).starts_with("tag_")
+					&& (radii[bone] < 0.0f || get_error(asset, poses, radii[bone], bone, parents[i]) <= max_error);
 			}
 
-			merged[i] = parent;
-			child_counts[parent]--;
-			if (radii[i] >= 0.0f)
+			for (const auto bone : can_merge ? branch : std::vector<int>{})
 			{
-				radii[parent] = std::max(radii[parent], radii[i] + bone_rig::length(rest.position));
+				merged[bone] = parents[bone];
 			}
 		}
 
 		const auto bones = make_map(merged);
-		if (bones.to_bo3.size() > max_bones)
-		{
-			return map_bones(asset);
-		}
-
-		ZONETOOL_INFO("XModel \"%s\": keeps %zu of %d bones, the others never move", asset->name, bones.to_bo3.size(), count);
-		return bones;
+		return bones.to_bo3.size() > max_bones ? map_bones(asset) : bones;
 	}
 
 	void make_root(const XModel* asset, target::XModel* new_asset, utils::memory::allocator& allocator)
