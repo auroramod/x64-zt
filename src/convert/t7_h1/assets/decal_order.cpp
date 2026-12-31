@@ -49,6 +49,11 @@ namespace zonetool::t7::converter::h1::decal_order
 
 		int get_pass(const Material* material) // BO3 lights the surface and its projected decals before the transparent regions
 		{
+			if (material->techniqueSet && (material->techniqueSet->renderFlags & TECHSET_FLAG_DEFERRED))
+			{
+				return 0; // the G-buffer list, whatever its region (0x141CF5350)
+			}
+
 			return material->cameraRegion >= CAMERA_REGION_LIT_TRANS && material->cameraRegion < CAMERA_REGION_COUNT ? 0x200 : 0;
 		}
 
