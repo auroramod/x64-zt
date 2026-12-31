@@ -453,6 +453,9 @@ init_scene_object()
         self show_first_frame();
     else
     {
+        if ( isdefined( self.def.idle_model ) && isdefined( self.model ) )
+            self.model setmodel( self.def.idle_model );
+
         if ( isdefined( self.def.init ) )
             self play_scene_anim( self.def.init, self.def.init_min, self.def.init_max );
 
@@ -620,6 +623,10 @@ play_scene_anim( name, delay_min, delay_max )
     model = self.model;
     place = self find_scene_place();
     data = level.scene_anims[name];
+
+    if ( isdefined( self.def.idle_model ) && !data.loops )
+        model setmodel( self.def.model );
+
     model notify( "scene_state" );
     model.script_noteworthy = name;
     model scriptmodelclearanim();
@@ -780,6 +787,15 @@ play_scene_anim( name, delay_min, delay_max )
 					ZONETOOL_WARNING("map script: animation \"%s\" of scene model \"%s\" is left out, it did not convert", anim->name, object.model->name);
 				}
 			};
+			const auto is_idle = [](const XAnimParts* anim) { return !anim || anim->bLoop; };
+			if (object.main && !object.main->bLoop && (object.init || object.init_loop) && is_idle(object.init) && is_idle(object.init_loop))
+			{
+				if (const auto idle = xmodel::use_idle(object.model); !idle.empty())
+				{
+					text += std::format("    precachemodel( \"{0}\" );\n    object.idle_model = \"{0}\";\n", idle);
+				}
+			}
+
 			add_anim("main", object.main);
 			add_anim("init", object.init);
 			add_anim("init_loop", object.init_loop);

@@ -42,6 +42,8 @@ namespace zonetool::t7::converter::h1::xmodel
 		std::unordered_map<std::string, std::string> names;
 		std::unordered_set<std::string> physics_models;
 		std::unordered_map<std::string, skeleton::bone_map> scene_bones;
+		std::unordered_map<std::string, skeleton::bone_map> idle_bones;
+		constexpr std::string_view idle_suffix = "_idle";
 		std::unordered_set<std::string> static_props;
 		std::unordered_set<std::string> traced_models;
 		std::uint32_t converted_models;
@@ -529,8 +531,9 @@ namespace zonetool::t7::converter::h1::xmodel
 			auto is_own_mesh = is_merged || mesh_scale != 1.0f || !root.empty();
 			if (base)
 			{
-				const auto scene = scene_bones.find(base->name);
-				const auto bones = scene == scene_bones.end() ? skeleton::map_bones(base) : scene->second;
+				const auto& merged = name.ends_with(idle_suffix) && idle_bones.contains(base->name) ? idle_bones : scene_bones;
+				const auto scene = merged.find(base->name);
+				const auto bones = scene == merged.end() ? skeleton::map_bones(base) : scene->second;
 				lods = get_lods(base, mesh_scale, root.empty() ? bones : add_root(added.mesh_bones), get_bone_states(base, bones), allocator);
 				skeleton::convert(base, bones, new_asset, allocator);
 				bounds.add(base, {});
@@ -774,6 +777,7 @@ namespace zonetool::t7::converter::h1::xmodel
 		const auto* map_ents = source.map_ents;
 		constexpr auto max_scene_bones = 1300u;
 		std::unordered_map<const XModel*, std::vector<XAnimParts*>> anims;
+		std::unordered_map<const XModel*, std::vector<XAnimParts*>> idles;
 		std::unordered_map<const XModel*, std::set<std::pair<int, std::string>>> copies;
 		auto entity_count = 0;
 		for (const auto& entity : stage::map_entities::parse(map_ents ? map_ents->entityString : ""))
@@ -788,6 +792,10 @@ namespace zonetool::t7::converter::h1::xmodel
 					if (std::ranges::find(used, spawn.anim) == used.end())
 					{
 						used.emplace_back(spawn.anim);
+						if (spawn.anim->bLoop)
+						{
+							idles[model].emplace_back(spawn.anim);
+						}
 					}
 
 					copies[model].emplace(entity_count, spawn.name);
@@ -795,11 +803,20 @@ namespace zonetool::t7::converter::h1::xmodel
 			}
 		}
 
-		for (auto max_error = 0.1f; max_error < 2.0f; max_error *= 1.5f)
+		std::erase_if(idles, [&](const auto& idle) { return idle.second.size() == anims.at(idle.first).size(); });
+		for (auto max_error = 0.1f; max_error < 3.0f; max_error *= 1.5f)
 		{
 			for (const auto& [model, used] : anims)
 			{
 				scene_bones.insert_or_assign(model->name, skeleton::merge_bones(model, used, max_error));
+			}
+
+			for (const auto& [model, used] : idles)
+			{
+				if (auto bones = skeleton::merge_bones(model, used, max_error * 2.0f); !bones.empty())
+				{
+					idle_bones.insert_or_assign(model->name, std::move(bones));
+				}
 			}
 
 			const auto bones = siege_props::count_viewed_object_bones(source);
@@ -813,8 +830,8 @@ namespace zonetool::t7::converter::h1::xmodel
 		for (const auto& [model, used] : anims)
 		{
 			const auto& bones = scene_bones.at(model->name);
-			ZONETOOL_INFO("XModel \"%s\": keeps %zu of %d bones, %zu copies", model->name, bones.empty() ? std::size_t{} : bones.to_bo3.size(),
-				model->numBones + model->numCosmeticBones, copies[model].size());
+			ZONETOOL_INFO("XModel \"%s\": keeps %zu of %d bones, %zu while it idles, %zu copies", model->name, bones.empty() ? std::size_t{} : bones.to_bo3.size(),
+				model->numBones + model->numCosmeticBones, count_scene_bones(model), copies[model].size());
 		}
 	}
 
@@ -826,6 +843,11 @@ namespace zonetool::t7::converter::h1::xmodel
 			return 0;
 		}
 
+		if (const auto idle = idle_bones.find(model->name); idle != idle_bones.end())
+		{
+			return idle->second.to_bo3.size();
+		}
+
 		const auto scene = scene_bones.find(model->name);
 		return scene == scene_bones.end() || scene->second.empty() ? model->numBones + model->numCosmeticBones : scene->second.to_bo3.size();
 	}
@@ -834,6 +856,12 @@ namespace zonetool::t7::converter::h1::xmodel
 	{
 		const auto scale_suffix = mesh_scale == 1.0f ? "" : std::format("_s{:.0f}", mesh_scale * 1000.0f);
 		return asset && asset->name ? dump(stage::xmodel::iw7_name(asset->name) + digit_suffix(digit) + scale_suffix, asset, "", {}, mesh_scale, digit) : "";
+	}
+
+	std::string use_idle(const XModel* asset)
+	{
+		const auto* model = asset && asset->name ? find_model(asset) : nullptr;
+		return model && idle_bones.contains(model->name) ? dump(stage::xmodel::iw7_name(asset->name) + std::string(idle_suffix), asset, "", {}) : "";
 	}
 
 	std::string use_with_root(const XModel* asset, const float mesh_scale, const skeleton::bone_map& mesh_bones)
@@ -947,6 +975,7 @@ namespace zonetool::t7::converter::h1::xmodel
 		names.clear();
 		physics_models.clear();
 		scene_bones.clear();
+		idle_bones.clear();
 		static_props.clear();
 		traced_models.clear();
 		converted_models = 0;
