@@ -101,6 +101,21 @@ namespace zonetool::t7::converter::h1::world_light::surface_lights
 				&& std::ranges::any_of(subdivide(triangle), [&](const corners& part) { return sees_sun(scene, part, normal); });
 		}
 
+		bool rounds_to_sun(const light_scene& scene, const corners& triangle, const corners& normals, const vector3& normal) // the shading of a round shape gets sun where its flat faces do not
+		{
+			const auto center = (triangle[0] + triangle[1] + triangle[2]) * (1.0f / 3.0f);
+			for (auto corner = 0u; corner < 3; corner++)
+			{
+				if (dot(normals[corner], normal) > 0.5f && dot(normals[corner], scene.sun_direction()) > 0.0f
+					&& scene.sees_sun(triangle[corner] * 0.9f + center * 0.1f, normals[corner]))
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
 		light_amount measure(const target::ComWorld* world, const std::uint16_t index, const light_scene& scene, const corners& triangle,
 			const vector3& normal, const bool is_transmitting)
 		{
@@ -136,19 +151,21 @@ namespace zonetool::t7::converter::h1::world_light::surface_lights
 			for (auto first = 0u; first + 2 < surface.indices.size(); first += 3)
 			{
 				corners triangle{};
+				corners normals{};
 				vector3 normal{};
 				for (auto corner = 0u; corner < 3; corner++)
 				{
 					const auto& vertex = surface.vertices[surface.indices[first + corner]];
 					triangle[corner] = to_vector(vertex.xyz);
-					normal = normal + unpack_direction(vertex.normal.packed);
+					normals[corner] = normalize(unpack_direction(vertex.normal.packed));
+					normal = normal + normals[corner];
 				}
 
 				normal = normalize(normal);
 				auto& lit = result.emplace_back();
 				lit.first_index = first;
 				lit.center = (triangle[0] + triangle[1] + triangle[2]) * (1.0f / 3.0f);
-				lit.sees_sun = scene.has_sun() && (sees_sun(scene, triangle, normal) || (surface.transmits_light && sees_sun(scene, triangle, normal * -1.0f)));
+				lit.sees_sun = scene.has_sun() && (sees_sun(scene, triangle, normal) || rounds_to_sun(scene, triangle, normals, normal) || (surface.transmits_light && sees_sun(scene, triangle, normal * -1.0f)));
 				for (const auto light : reaching)
 				{
 					const auto amount = measure(world, light, scene, triangle, normal, surface.transmits_light);
