@@ -188,6 +188,17 @@ namespace zonetool::t7
 			return luminance(cookie, y * cookie.width + x);
 		}
 
+		double filtered_luminance(const slice& cookie, const double u, const double v)
+		{
+			const auto x = u * cookie.width - 0.5, y = v * cookie.height - 0.5;
+			const auto left = std::floor(x), top = std::floor(y);
+			const auto at = [&](const double column, const double row)
+			{
+				return luminance_at(cookie, (column + 0.5) / cookie.width, (row + 0.5) / cookie.height);
+			};
+			return std::lerp(std::lerp(at(left, top), at(left + 1.0, top), x - left), std::lerp(at(left, top + 1.0), at(left + 1.0, top + 1.0), x - left), y - top);
+		}
+
 		double mean_luminance(const slice& cookie)
 		{
 			auto sum = 0.0;
@@ -306,6 +317,71 @@ namespace zonetool::t7
 			keys += std::format("cloudShadowLowThreshold \"{:.3f}\"\n", low);
 			keys += std::format("cloudShadowHighThreshold \"{:.3f}\"\n", high);
 			return keys;
+		}
+
+		sun_clouds::sun_clouds(const GfxWorld* world)
+		{
+			if (!world || !world->sunVolumes || !world->sunVolumeCount)
+			{
+				return;
+			}
+
+			const auto& sun = world->sunVolumes[map::main_sun_volume(world)].sun.settings[map::lighting_state()];
+			if (!sun.sunCookieIndex || sun.sunCookieIntensity <= 0.0f || sun.sunCookieScale <= 0.0f)
+			{
+				return;
+			}
+
+			this->cookie_ = decode(world->draw.cookieArray, static_cast<int>(sun.sunCookieIndex) - 1);
+			if (!this->cookie_)
+			{
+				ZONETOOL_WARNING("sun clouds: cookie %u \"%s\" does not decode, the sun gets no cloud shadows", sun.sunCookieIndex, sun.sunCookieLightDefName);
+				return;
+			}
+
+			constexpr auto to_radians = std::numbers::pi_v<float> / 180.0f;
+			const auto pitch = sun.pitch * to_radians;
+			const auto yaw = sun.yaw * to_radians;
+			const vec3 travel{ std::cos(pitch) * std::cos(yaw), std::cos(pitch) * std::sin(yaw), -std::sin(pitch) };
+			const auto side = perpendicular(travel);
+			const auto across = cross(travel, side);
+			const auto sin_angle = std::sin(sun.sunCookieAngle * to_radians) * sun.sunCookieScale;
+			const auto cos_angle = std::cos(sun.sunCookieAngle * to_radians) * sun.sunCookieScale;
+			for (auto i = 0; i < 3; i++)
+			{
+				this->u_axis_[i] = cos_angle * across[i] + sin_angle * side[i];
+				this->v_axis_[i] = sin_angle * across[i] - cos_angle * side[i];
+			}
+
+			this->offset_ = { sun.sunCookieOffset[0], sun.sunCookieOffset[1] };
+			this->intensity_ = sun.sunCookieIntensity;
+			this->is_moving_ = sun.sunCookieScroll[0] != 0.0f || sun.sunCookieScroll[1] != 0.0f || sun.sunCookieRotation != 0.0f;
+			this->mean_ = static_cast<float>(mean_luminance(*this->cookie_));
+			if (this->is_moving_)
+			{
+				ZONETOOL_WARNING("sun clouds: \"%s\" moves, the sun gets its mean level %g", sun.sunCookieLightDefName, this->mean_);
+			}
+			else
+			{
+				ZONETOOL_INFO("sun clouds: \"%s\" shades the sun", sun.sunCookieLightDefName);
+			}
+		}
+
+		float sun_clouds::level_at(const float position[3]) const
+		{
+			if (!this->cookie_)
+			{
+				return 1.0f;
+			}
+
+			auto level = this->mean_;
+			if (!this->is_moving_)
+			{
+				const vec3 point{ position[0], position[1], position[2] };
+				level = static_cast<float>(filtered_luminance(*this->cookie_, dot(point, this->u_axis_) + this->offset_[0], dot(point, this->v_axis_) + this->offset_[1]));
+			}
+
+			return std::lerp(1.0f, level, this->intensity_);
 		}
 	}
 }

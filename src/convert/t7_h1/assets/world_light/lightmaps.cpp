@@ -212,7 +212,8 @@ namespace zonetool::t7::converter::h1::world_light::lightmaps
 					const auto faces_sun = dot(triangle.normal, scene.sun_direction()) > 0.0f;
 					const auto is_lit = scene.has_sun() && (faces_sun || surface.transmits_light)
 						&& scene.sees_sun(position, faces_sun ? triangle.normal : triangle.normal * -1.0f);
-					image->GetPixels()[static_cast<std::size_t>(sample.y) * width + sample.x] = is_lit ? 255 : 0;
+					image->GetPixels()[static_cast<std::size_t>(sample.y) * width + sample.x] = is_lit
+						? static_cast<std::uint8_t>(std::min(scene.get_cloud_level(position), 1.0f) * 255.0f + 0.5f) : 0;
 				}
 			});
 

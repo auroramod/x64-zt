@@ -402,7 +402,7 @@ namespace zonetool::t7::converter::h1::world_light::surface_lights
 				const auto normal = normalize(rotate(vertices[i].data() + 3));
 				if (const auto level = dot(normal, scene.sun_direction()); level > 0.0f && scene.sees_sun(position, normal))
 				{
-					sun_amount += level * get_luminance(to_vector(world->primaryLights[1].color));
+					sun_amount += level * scene.get_cloud_level(position) * get_luminance(to_vector(world->primaryLights[1].color));
 				}
 
 				for (const auto index : reaching)
@@ -485,7 +485,7 @@ namespace zonetool::t7::converter::h1::world_light::surface_lights
 		{
 			for (std::size_t i = 0; i < normals.size() && scene.sees_sun(position, normal); i++)
 			{
-				result[i] = result[i] + to_vector(light.color) * std::max(dot(normals[i], scene.sun_direction()), 0.0f);
+				result[i] = result[i] + to_vector(light.color) * (std::max(dot(normals[i], scene.sun_direction()), 0.0f) * scene.get_cloud_level(position));
 			}
 
 			return;

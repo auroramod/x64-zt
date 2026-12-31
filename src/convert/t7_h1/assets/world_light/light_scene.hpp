@@ -3,6 +3,7 @@
 #include "../../include.hpp"
 
 #include <iw7_h1/assets/map_data/vector3.hpp>
+#include <t7_iw7/assets/light_cookies.hpp>
 #include <t7_iw7/assets/probe_lighting.hpp>
 #include <t7_iw7/assets/world_lightmap.hpp>
 
@@ -29,6 +30,7 @@ namespace zonetool::t7::converter::h1::world_light
 		bool has_sun() const;
 		const vector3& sun_direction() const;
 		bool sees_sun(const vector3& position, const vector3& normal) const;
+		float get_cloud_level(const vector3& position) const;
 		bool is_blocked(const vector3& from, const vector3& to) const;
 		std::optional<float> find_roof(const vector3& ground, float sky) const; // the highest solid surface
 
@@ -36,6 +38,7 @@ namespace zonetool::t7::converter::h1::world_light
 		const map_source& source_;
 		iw7::probe_lighting::evaluator lighting_;
 		iw7::world_lightmap::sun_blockers blockers_;
+		iw7::light_cookies::sun_clouds clouds_;
 		vector3 sun_direction_;
 		bool has_sun_{};
 	};

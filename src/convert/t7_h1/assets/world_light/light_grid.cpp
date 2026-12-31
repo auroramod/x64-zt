@@ -99,7 +99,7 @@ namespace zonetool::t7::converter::h1::world_light
 			std::ranges::sort(order, std::greater{});
 			std::vector<std::uint16_t> result;
 			const vector3 up{0.0f, 0.0f, 1.0f};
-			if (scene.has_sun() && (scene.sees_sun(position, up) || scene.sees_sun(position + up * 32.0f, up)))
+			if (scene.has_sun() && scene.get_cloud_level(position) >= 0.5f && (scene.sees_sun(position, up) || scene.sees_sun(position + up * 32.0f, up)))
 			{
 				result.push_back(1);
 			}
@@ -402,7 +402,7 @@ namespace zonetool::t7::converter::h1::world_light
 		{
 			direction_colors sum{};
 			std::array<float, direction_count> weights{};
-			auto lit = 0u;
+			auto lit = 0.0f;
 			auto facing_sun = 0u;
 			const auto count = std::min<std::size_t>(vertices.size(), 24);
 			for (auto i = 0u; i < count; i++)
@@ -428,7 +428,7 @@ namespace zonetool::t7::converter::h1::world_light
 				if (scene.has_sun() && dot(normal, scene.sun_direction()) > 0.0f)
 				{
 					facing_sun++;
-					lit += scene.sees_sun(position, normal);
+					lit += scene.sees_sun(position, normal) ? scene.get_cloud_level(position) : 0.0f;
 				}
 			}
 
@@ -437,7 +437,8 @@ namespace zonetool::t7::converter::h1::world_light
 				scene.diffuse(to_vector(model.lighting_origin), get_directions(), sum);
 				weights.fill(1.0f);
 				facing_sun = 1;
-				lit = scene.sees_sun(to_vector(model.lighting_origin), {0.0f, 0.0f, 1.0f});
+				const auto origin = to_vector(model.lighting_origin);
+				lit = scene.sees_sun(origin, {0.0f, 0.0f, 1.0f}) ? scene.get_cloud_level(origin) : 0.0f;
 			}
 
 			for (auto k = 0u; k < direction_count; k++)
@@ -446,7 +447,7 @@ namespace zonetool::t7::converter::h1::world_light
 			}
 
 			color = to_palette(sum);
-			model.lighting.ambientLightingInfo.primaryLightWeight = !model.sees_sun ? model.light_visibility : facing_sun ? static_cast<float>(lit) / static_cast<float>(facing_sun) : 0.0f;
+			model.lighting.ambientLightingInfo.primaryLightWeight = !model.sees_sun ? model.light_visibility : facing_sun ? lit / static_cast<float>(facing_sun) : 0.0f;
 		}
 
 		void light_models(gfxworld::world_build& build, const light_scene& scene, light_palette& palette)
