@@ -78,6 +78,7 @@ namespace zonetool::t7::converter::h1::world_light
 		unsigned int get_page_count() const;
 		const std::vector<lightmap_chart>& get_charts() const;
 		const lightmap_triangle& get_triangle(unsigned int index) const;
+		std::vector<chart_sample> spread(const lightmap_chart& chart, unsigned int count) const; // even over the area
 		std::vector<chart_sample> rasterize(const lightmap_chart& chart, unsigned int resolution) const; // samples for each texel side
 		void write_coordinates(std::vector<gfxworld::world_surface>& surfaces) const;
 
@@ -98,6 +99,7 @@ namespace zonetool::t7::converter::h1::world_light
 		void measure_charts(const light_scene& scene);
 		float size_charts(float scale); // needed pages
 		void fit_charts();
+		void refine_charts(unsigned int page_count);
 		void assign_pages(unsigned int page_count);
 		bool pack_charts(unsigned int page_count);
 		unsigned int pack_page(unsigned int page); // used height, 0 if the page is too small

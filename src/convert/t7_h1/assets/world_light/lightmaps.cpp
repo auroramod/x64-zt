@@ -137,14 +137,29 @@ namespace zonetool::t7::converter::h1::world_light::lightmaps
 			return axis;
 		}
 
-		baked_light fit_light(const surface_point& point, const std::vector<std::uint16_t>& lights, const light_scene& scene, const target::ComWorld* world)
+		bool is_covered(const light_scene& scene, const vector3& position, const vector3& normal) // by another wall
+		{
+			constexpr auto reach = 24.0f;
+			return scene.is_blocked(position + normal * 0.5f, position + normal * reach);
+		}
+
+		baked_light fit_light(const surface_point& point, const std::vector<vector3>& positions, const std::vector<std::uint16_t>& lights, const light_scene& scene, const target::ComWorld* world)
 		{
 			const auto normals = get_fit_normals(point.normal);
 			std::array<vector3, fit_count> light{};
-			scene.diffuse(point.position, normals, light);
-			for (const auto index : lights)
+			for (const auto& position : positions)
 			{
-				surface_lights::add_light(world, index, scene, point.position, point.normal, normals, light);
+				std::array<vector3, fit_count> here{};
+				scene.diffuse(position, normals, here);
+				for (const auto index : lights)
+				{
+					surface_lights::add_light(world, index, scene, position, point.normal, normals, here);
+				}
+
+				for (auto i = 0u; i < fit_count; i++)
+				{
+					light[i] = light[i] + here[i] * (1.0f / static_cast<float>(positions.size()));
+				}
 			}
 
 			auto direction = point.normal;
@@ -203,6 +218,73 @@ namespace zonetool::t7::converter::h1::world_light::lightmaps
 			return result;
 		}
 
+		std::vector<std::vector<vector3>> find_places(const lightmap_atlas& atlas, const std::vector<gfxworld::world_surface>& surfaces, const lightmap_chart& chart,
+			const std::vector<chart_sample>& samples, const light_scene& scene) // whose light each texel gets
+		{
+			struct place
+			{
+				vector3 position;
+				bool is_covered;
+			};
+
+			const auto make_place = [&](const chart_sample& sample)
+			{
+				const auto point = get_point(atlas, surfaces, sample);
+				return place{point.position, is_covered(scene, point.position, atlas.get_triangle(sample.triangle).normal)};
+			};
+
+			std::vector<place> places;
+			std::ranges::transform(chart.is_single_texel() ? atlas.spread(chart, 12) : samples, std::back_inserter(places), make_place);
+			const auto gather = [&](auto&& is_used)
+			{
+				std::vector<vector3> result;
+				for (std::size_t i = 0; i < places.size(); i++)
+				{
+					if (!places[i].is_covered && is_used(i))
+					{
+						result.push_back(places[i].position);
+					}
+				}
+
+				return result;
+			};
+
+			std::vector<std::vector<vector3>> result;
+			std::map<std::pair<unsigned int, unsigned int>, std::size_t> texels;
+			const auto has_covered = !chart.is_single_texel() && std::ranges::any_of(places, &place::is_covered);
+			for (std::size_t i = 0; i < samples.size() && has_covered; i++)
+			{
+				texels.emplace(std::pair(samples[i].x, samples[i].y), i);
+			}
+
+			for (std::size_t i = 0; i < samples.size(); i++)
+			{
+				std::vector<vector3> used;
+				if (chart.is_single_texel())
+				{
+					used = gather([](std::size_t) { return true; });
+				}
+				else if (places[i].is_covered)
+				{
+					for (auto y = -1; y <= 1; y++)
+					{
+						for (auto x = -1; x <= 1; x++)
+						{
+							const auto found = texels.find({samples[i].x + x, samples[i].y + y});
+							if (found != texels.end() && !places[found->second].is_covered)
+							{
+								used.push_back(places[found->second].position);
+							}
+						}
+					}
+				}
+
+				result.push_back(used.empty() ? std::vector{places[std::min(i, places.size() - 1)].position} : std::move(used));
+			}
+
+			return result;
+		}
+
 		std::optional<DirectX::ScratchImage> make_image(const DXGI_FORMAT format, const unsigned int width, const unsigned int height)
 		{
 			DirectX::ScratchImage image;
@@ -244,9 +326,11 @@ namespace zonetool::t7::converter::h1::world_light::lightmaps
 				}
 
 				const auto samples = atlas.rasterize(chart, 1);
-				for (const auto& sample : samples)
+				const auto places = find_places(atlas, surfaces, chart, samples, scene);
+				for (std::size_t i = 0; i < samples.size(); i++)
 				{
-					const auto light = fit_light(get_point(atlas, surfaces, sample), surfaces[atlas.get_triangle(sample.triangle).surface].baked_lights, scene, world);
+					const auto& sample = samples[i];
+					const auto light = fit_light(get_point(atlas, surfaces, sample), places[i], surfaces[atlas.get_triangle(sample.triangle).surface].baked_lights, scene, world);
 					write(sample.x, sample.y, light.ambient, light.direction.x);
 					write(sample.x, sample.y + atlas.get_height(), light.directional, light.direction.y);
 				}
@@ -283,7 +367,7 @@ namespace zonetool::t7::converter::h1::world_light::lightmaps
 					return;
 				}
 
-				for (const auto& sample : atlas.rasterize(chart, sun_resolution))
+				const auto measure = [&](const chart_sample& sample) // light, clouds
 				{
 					const auto& triangle = atlas.get_triangle(sample.triangle);
 					const auto position = triangle.corners[0] * sample.weights[0] + triangle.corners[1] * sample.weights[1]
@@ -291,9 +375,7 @@ namespace zonetool::t7::converter::h1::world_light::lightmaps
 					const auto& surface = surfaces[triangle.surface];
 					if (!surface.sees_sun)
 					{
-						const auto visible = surface_lights::get_visibility(surface.lights, scene, world, position, triangle.normal, surface.transmits_light);
-						write(sample, visible, 1.0f);
-						continue;
+						return std::pair(surface_lights::get_visibility(surface.lights, scene, world, position, triangle.normal, surface.transmits_light), 1.0f);
 					}
 
 					const auto faces_sun = dot(triangle.normal, scene.sun_direction()) > 0.0f;
@@ -302,8 +384,37 @@ namespace zonetool::t7::converter::h1::world_light::lightmaps
 						|| (round_ray && scene.sees_sun(round_ray->start, round_ray->normal))
 						|| (!faces_sun && surface.transmits_light && scene.sees_sun(position, triangle.normal * -1.0f)));
 					const auto cloud = std::min(scene.get_cloud_level(position), 1.0f);
-					write(sample, is_lit ? cloud : 0.0f, cloud);
+					return std::pair(is_lit ? cloud : 0.0f, cloud);
+				};
+
+				auto samples = atlas.rasterize(chart, sun_resolution);
+				if (!chart.is_single_texel())
+				{
+					for (const auto& sample : samples)
+					{
+						const auto [sun, cloud] = measure(sample);
+						write(sample, sun, cloud);
+					}
+
+					return;
 				}
+
+				const auto texels = samples;
+				const auto covered = std::ranges::stable_partition(samples, [&](const chart_sample& sample)
+				{
+					return !is_covered(scene, get_point(atlas, surfaces, sample).position, atlas.get_triangle(sample.triangle).normal);
+				});
+				samples.resize(covered.begin() == samples.begin() ? samples.size() : covered.begin() - samples.begin());
+				auto sun_sum = 0.0f, cloud_sum = 0.0f;
+				for (const auto& sample : samples)
+				{
+					const auto [sun, cloud] = measure(sample);
+					sun_sum += sun;
+					cloud_sum += cloud;
+				}
+
+				const auto count = static_cast<float>(samples.size());
+				std::ranges::for_each(texels, [&](const chart_sample& texel) { write(texel, sun_sum / count, cloud_sum / count); });
 			});
 
 			return gfximage::dump_chain(std::format("*lightmap{}_primary", page), *image, scene.has_clouds() ? DXGI_FORMAT_BC5_UNORM : DXGI_FORMAT_BC4_UNORM, target::TS_FUNCTION, target::IMG_CATEGORY_LIGHTMAP);
