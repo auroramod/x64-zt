@@ -866,6 +866,7 @@ namespace zonetool::t7::converter::h1::material
 			result.forward = draw.forward;
 			result.emission = shader.emission;
 			result.only_emission = shader.only_emission;
+			result.no_fog = shader.only_emission && std::string_view(asset->techniqueSet->name).contains("_nofog");
 			result.specular_boost = shader.specular_boost;
 			result.alpha_test = shader.alpha_test;
 			result.model = model;
@@ -943,6 +944,7 @@ namespace zonetool::t7::converter::h1::material
 			key += result.weapon_buffer ? "w" : "";
 			key += result.alpha_scales_glow ? "s" : "";
 			key += result.adds_glow ? "a" : "";
+			key += result.no_fog ? "f" : "";
 			key += result.multiplies ? "x" : "";
 			key += result.writes_occlusion ? "" : "k";
 			key += result.writes_normal ? "" : "v";

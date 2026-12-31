@@ -304,6 +304,7 @@ namespace zonetool::t7::converter::h1::techset
 				this->options_.forward = this->source_.forward;
 				this->options_.emission = this->source_.emission;
 				this->options_.only_emission = this->source_.only_emission;
+				this->options_.no_fog = this->source_.no_fog;
 				this->options_.falloff = this->source_.falloff;
 				this->options_.layer_uv = this->source_.layer_uv;
 				this->options_.script_pair = this->source_.script_pair;
