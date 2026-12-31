@@ -276,9 +276,13 @@ namespace zonetool::t7::converter::h1::gfxworld
 		const auto get_weight = [&](const std::size_t i)
 		{
 			const auto& inst = placed[candidates[i]];
-			return errors[i] * inst.model->radius * inst.placement.scale;
+			const auto radius = inst.model->radius * inst.placement.scale;
+			const auto triangles = count_triangles(stage::xmodel::lod_meshes(inst.model).front(), false);
+			return errors[i] * radius * radius / static_cast<float>(std::max<std::size_t>(triangles, 1));
 		};
-		std::ranges::stable_sort(order, std::ranges::greater{}, get_weight);
+		std::vector<float> weights(candidates.size());
+		std::ranges::transform(order, weights.begin(), get_weight);
+		std::ranges::stable_sort(order, std::ranges::greater{}, [&](const std::size_t i) { return weights[i]; });
 
 		std::unordered_set<unsigned int> result;
 		std::size_t triangles = 0, surfaces = 0, uneven = 0;
