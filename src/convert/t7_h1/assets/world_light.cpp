@@ -47,6 +47,7 @@ namespace zonetool::t7::converter::h1::world_light
 
 	void bake_lightmaps(gfxworld::world_build& build)
 	{
+		reflection_probes::split_fades(build, get_probes(build));
 		surface_lights::assign(build, get_scene(build));
 		lightmaps::bake(build, get_scene(build));
 	}

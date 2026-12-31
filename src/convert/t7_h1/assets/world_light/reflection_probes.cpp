@@ -19,6 +19,7 @@ namespace zonetool::t7::converter::h1::world_light
 		constexpr auto cube_size = 128u;
 		constexpr auto cube_levels = 8u;
 		constexpr auto supersample = 4u;
+		constexpr auto mix_steps = 4.0f;
 
 		const GfxReflectionProbeArray& get_probe_array(const GfxWorld* world, const unsigned int volume)
 		{
@@ -539,10 +540,132 @@ namespace zonetool::t7::converter::h1::world_light
 
 		using probe_groups = std::vector<std::map<unsigned char, std::vector<unsigned int>>>; // triangles of each surface
 
+		std::array<int, 3> get_fade_state(const probe_lookup& lookup, const vector3& position)
+		{
+			const auto mix = lookup.find_mix(position);
+			const auto step = mix ? static_cast<int>(std::lround(mix->share * mix_steps)) : 0;
+			if (step <= 0 || step >= static_cast<int>(mix_steps))
+			{
+				return {lookup.find(position)};
+			}
+
+			return {mix->first, mix->second, step};
+		}
+
+		target::GfxWorldVertex get_middle(const target::GfxWorldVertex& a, const target::GfxWorldVertex& b)
+		{
+			auto result = a;
+			for (auto axis = 0u; axis < 3; axis++)
+			{
+				result.xyz[axis] = (a.xyz[axis] + b.xyz[axis]) * 0.5f;
+			}
+
+			for (auto channel = 0u; channel < 4; channel++)
+			{
+				result.color.array[channel] = static_cast<unsigned char>((a.color.array[channel] + b.color.array[channel] + 1) / 2);
+			}
+
+			for (auto axis = 0u; axis < 2; axis++)
+			{
+				result.texCoord[axis] = (a.texCoord[axis] + b.texCoord[axis]) * 0.5f;
+				result.lmapCoord[axis] = (a.lmapCoord[axis] + b.lmapCoord[axis]) * 0.5f;
+			}
+
+			const auto mix = [](const std::uint32_t first, const std::uint32_t second)
+			{
+				const auto sum = unpack_direction(first) + unpack_direction(second);
+				const auto direction = normalize(length(sum) > 0.01f ? sum : unpack_direction(first));
+				return gfxworld::pack_unit_vector(&direction.x, first >> 30);
+			};
+			result.normal.packed = mix(a.normal.packed, b.normal.packed);
+			result.tangent.packed = mix(a.tangent.packed, b.tangent.packed);
+			return result;
+		}
+
+		bool split_edges(gfxworld::world_surface& surface, const probe_lookup& lookup) // the choice depends on the edge alone, so neighbors stay closed
+		{
+			constexpr auto shortest = 32.0f;
+			std::map<std::pair<unsigned short, unsigned short>, std::optional<unsigned short>> middles;
+			const auto vertex_count = surface.vertices.size();
+			const auto find_middle = [&](const unsigned short a, const unsigned short b) -> std::optional<unsigned short>
+			{
+				const auto [entry, is_new] = middles.try_emplace(std::minmax(a, b));
+				if (is_new)
+				{
+					const auto first = to_vector(surface.vertices[a].xyz), second = to_vector(surface.vertices[b].xyz);
+					if (length(second - first) > shortest)
+					{
+						const auto middle = get_fade_state(lookup, (first + second) * 0.5f);
+						if (middle != get_fade_state(lookup, first * 0.9f + second * 0.1f) || middle != get_fade_state(lookup, first * 0.1f + second * 0.9f))
+						{
+							entry->second = static_cast<unsigned short>(surface.vertices.size());
+							surface.vertices.push_back(get_middle(surface.vertices[a], surface.vertices[b]));
+						}
+					}
+				}
+
+				return entry->second;
+			};
+
+			std::vector<unsigned short> indices;
+			for (std::size_t first = 0; first + 2 < surface.indices.size(); first += 3)
+			{
+				const std::array corners{surface.indices[first], surface.indices[first + 1], surface.indices[first + 2]};
+				std::array<std::optional<unsigned short>, 3> middle;
+				for (auto i = 0u; i < 3; i++)
+				{
+					middle[i] = find_middle(corners[i], corners[(i + 1) % 3]);
+				}
+
+				if (surface.vertices.size() > std::numeric_limits<unsigned short>::max() - 3u)
+				{
+					surface.vertices.resize(vertex_count);
+					return false;
+				}
+
+				const auto count = std::ranges::count_if(middle, [](const auto& value) { return value.has_value(); });
+				const auto add = [&](const unsigned short a, const unsigned short b, const unsigned short c) { indices.insert(indices.end(), {a, b, c}); };
+				if (!count)
+				{
+					add(corners[0], corners[1], corners[2]);
+				}
+				else if (count == 3)
+				{
+					add(corners[0], *middle[0], *middle[2]);
+					add(*middle[0], corners[1], *middle[1]);
+					add(*middle[2], *middle[1], corners[2]);
+					add(*middle[0], *middle[1], *middle[2]);
+				}
+				else
+				{
+					const auto start = static_cast<unsigned int>(std::ranges::find_if(middle, [&](const auto& value) // one: it is split, two: it is whole
+					{
+						return value.has_value() == (count == 1);
+					}) - middle.begin());
+					const auto a = corners[start], b = corners[(start + 1) % 3], c = corners[(start + 2) % 3];
+					if (count == 1)
+					{
+						add(a, *middle[start], c);
+						add(*middle[start], b, c);
+					}
+					else
+					{
+						const auto from_b = *middle[(start + 1) % 3], from_c = *middle[(start + 2) % 3];
+						add(from_c, from_b, c);
+						add(a, b, from_b);
+						add(a, from_b, from_c);
+					}
+				}
+			}
+
+			const auto is_changed = indices.size() != surface.indices.size();
+			surface.indices = std::move(indices);
+			return is_changed;
+		}
+
 		std::vector<probe_mix> add_mixes(const gfxworld::world_build& build, const probe_lookup& lookup, probe_groups& groups) // the largest fades get the free probes
 		{
 			constexpr auto cell_size = 192.0f;
-			constexpr auto steps = 4.0f;
 			struct member
 			{
 				unsigned int surface;
@@ -581,8 +704,8 @@ namespace zonetool::t7::converter::h1::world_light
 			{
 				for (const auto& [triangle, center, area, mix] : found[i])
 				{
-					const auto step = static_cast<int>(std::lround(mix.share * steps));
-					if (step <= 0 || step >= static_cast<int>(steps))
+					const auto step = static_cast<int>(std::lround(mix.share * mix_steps));
+					if (step <= 0 || step >= static_cast<int>(mix_steps))
 					{
 						continue;
 					}
@@ -591,7 +714,7 @@ namespace zonetool::t7::converter::h1::world_light
 						static_cast<int>(std::floor(center.z / cell_size))}];
 					entry.mix.first = mix.first;
 					entry.mix.second = mix.second;
-					entry.mix.share = static_cast<float>(step) / steps;
+					entry.mix.share = static_cast<float>(step) / mix_steps;
 					entry.mix.position = entry.mix.position + center * area;
 					entry.area += area;
 					entry.members.push_back({i, triangle});
@@ -867,6 +990,23 @@ namespace zonetool::t7::converter::h1::world_light
 
 		const auto rest = (1.0f - first->second) * second->second;
 		return probe_mix{first->first, second->first, rest / (first->second + rest), position};
+	}
+
+	void reflection_probes::split_fades(gfxworld::world_build& build, const probe_lookup& lookup) // a triangle has one probe
+	{
+		constexpr auto max_rounds = 6u;
+		std::atomic<std::size_t> before{}, after{};
+		iw7::parallel_for(static_cast<std::uint32_t>(build.surfaces.size()), [&](const std::uint32_t i, std::uint32_t)
+		{
+			auto& surface = build.surfaces[i];
+			before += surface.indices.size() / 3;
+			for (auto round = 0u; round < max_rounds && !surface.is_sky && split_edges(surface, lookup); round++)
+			{
+			}
+
+			after += surface.indices.size() / 3;
+		});
+		ZONETOOL_INFO("reflection probes: %zu triangles, %zu after the split at the fades", before.load(), after.load());
 	}
 
 	void reflection_probes::build(gfxworld::world_build& build, const light_scene& scene, const probe_lookup& lookup)
