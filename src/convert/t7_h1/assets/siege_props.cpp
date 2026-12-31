@@ -207,33 +207,26 @@ namespace zonetool::t7::converter::h1::siege_props
 			std::vector<std::vector<std::pair<unsigned int, float>>> followers_; // with their error in units
 		};
 
-		const skeleton::bone_map& get_rig(const XModel* model, const SAnim* anim)
-		{
-			const auto [entry, is_new] = rigs.try_emplace(anim);
-			if (!is_new)
-			{
-				return entry->second;
-			}
+		std::unordered_map<const SAnim*, rig_reducer> reducers;
 
-			auto& bones = entry->second;
+		void set_rig(const XModel* model, const SAnim* anim, const float allowed_error)
+		{
+			auto& bones = rigs[anim];
 			const auto& frames = *anim->uncompressed;
-			if (frames.boneCount <= max_rig_bones + 1)
+			if (allowed_error <= 0.0f && frames.boneCount <= max_rig_bones + 1)
 			{
 				bones.to_iw7.resize(frames.boneCount);
 				std::iota(bones.to_iw7.begin(), bones.to_iw7.end(), std::uint16_t{});
 				bones.to_bo3 = bones.to_iw7;
-				return bones;
+				return;
 			}
 
-			const rig_reducer reducer(model, frames);
-			auto max_error = 0.125f;
+			const auto& reducer = reducers.try_emplace(anim, model, frames).first->second;
+			auto max_error = std::max(allowed_error, 0.125f);
 			for (bones = reducer.reduce(max_error); bones.to_bo3.size() > max_rig_bones; bones = reducer.reduce(max_error))
 			{
 				max_error *= 1.25f;
 			}
-
-			ZONETOOL_INFO("siege props: \"%s\" moves with %zu of %u bones, up to %.2f units off", anim->name, bones.to_bo3.size(), frames.boneCount, max_error);
-			return bones;
 		}
 
 		std::string get_scale_suffix(const float scale)
@@ -315,7 +308,7 @@ namespace zonetool::t7::converter::h1::siege_props
 		{
 			auto prop = std::make_unique<sway>();
 			const auto& frames = *anim->uncompressed;
-			const auto& bones = get_rig(model, anim);
+			const auto& bones = rigs.at(anim);
 			prop->scale = scale;
 			prop->bone_names.emplace_back(static_cast<ScrString_t>(SL_GetString("tag_origin")));
 			auto& root = prop->base_mats.emplace_back();
@@ -492,6 +485,11 @@ namespace zonetool::t7::converter::h1::siege_props
 			}
 		}
 
+		const XModel* find_model(const GfxStaticModelDrawInst& inst)
+		{
+			return inst.model->name[0] == ',' ? stage::find_asset<XModel>(ASSET_TYPE_XMODEL, inst.model->name + 1) : inst.model;
+		}
+
 		void read(const map_source& source)
 		{
 			const auto* world = source.gfx_world;
@@ -506,44 +504,78 @@ namespace zonetool::t7::converter::h1::siege_props
 
 			const std::span all_entries(world->siegeAnimsAutoPlay, world->siegeAnimsAutoPlay ? world->numSiegeAnimsAutoPlay : 0);
 			std::vector entries(all_entries.begin(), all_entries.end());
-			const auto count_bones = [&](const auto& entry) -> std::size_t
+			const auto find_anim = [&](const auto& entry) -> const SAnim*
 			{
 				const auto* anim = entry.worldSanimIndex < world->numSiegeAnims ? world->siegeAnims[entry.worldSanimIndex] : nullptr;
-				return is_loaded(anim) ? std::min<std::size_t>(anim->uncompressed->boneCount, max_rig_bones) + 2 : 0; // the root and the head of the skeleton
+				return is_loaded(anim) ? anim : nullptr;
+			};
+			const auto count_bones = [&](const auto& entry) -> std::size_t
+			{
+				const auto rig = rigs.find(find_anim(entry));
+				return rig == rigs.end() ? 0 : rig->second.to_bo3.size() + 2; // the root and the head of the skeleton
 			};
 			constexpr auto max_bones = (skeleton_size / 5 * 4 - match_size) / bone_size; // leaves a fifth of the skeleton memory free
 			const auto spawns = mapents::find_spawns(source);
-			view_load load(spawns);
-			add_objects(source, load);
-			const auto object_bones = load.get_most_bones();
-			std::ranges::stable_sort(entries, {}, [&](const auto& entry)
+			view_load objects(spawns);
+			add_objects(source, objects);
+			std::map<const SAnim*, const XModel*> moved;
+			for (const auto& entry : entries)
 			{
 				const auto inst = instances.find(entry.smid);
-				return inst == instances.end() ? FLT_MAX : (spawn_distance(spawns, inst->second->placement.origin) + 200.0f) * static_cast<float>(count_bones(entry));
-			});
+				const auto* anim = find_anim(entry);
+				const auto* model = inst == instances.end() ? nullptr : find_model(*inst->second);
+				if (anim && model)
+				{
+					moved.emplace(anim, model);
+				}
+			}
 
-			std::size_t kept = 0;
 			std::map<std::string, int> still;
-			std::erase_if(entries, [&](const auto& entry)
+			for (const auto allowed_error : {0.0f, 0.25f, 0.5f, 1.0f, 1.5f, 2.0f})
 			{
-				const auto inst = instances.find(entry.smid);
-				if (inst == instances.end() || !count_bones(entry))
+				for (const auto& [anim, model] : moved)
 				{
-					return false;
+					set_rig(model, anim, allowed_error);
 				}
 
-				const auto& placed_inst = *inst->second;
-				if (kept < max_props && load.add(placed_inst.placement.origin, placed_inst.model->radius * placed_inst.placement.scale, count_bones(entry), max_bones))
+				entries.assign(all_entries.begin(), all_entries.end());
+				std::ranges::stable_sort(entries, {}, [&](const auto& entry)
 				{
-					kept++;
-					return false;
+					const auto inst = instances.find(entry.smid);
+					return inst == instances.end() ? FLT_MAX : (spawn_distance(spawns, inst->second->placement.origin) + 200.0f) * static_cast<float>(count_bones(entry));
+				});
+
+				auto load = objects;
+				std::size_t kept = 0;
+				still.clear();
+				std::erase_if(entries, [&](const auto& entry)
+				{
+					const auto inst = instances.find(entry.smid);
+					if (inst == instances.end() || !count_bones(entry))
+					{
+						return false;
+					}
+
+					const auto& placed_inst = *inst->second;
+					if (kept < max_props && load.add(placed_inst.placement.origin, placed_inst.model->radius * placed_inst.placement.scale, count_bones(entry), max_bones))
+					{
+						kept++;
+						return false;
+					}
+
+					still[placed_inst.model->name]++;
+					return true;
+				});
+
+				ZONETOOL_INFO("siege props: a view shows up to %zu bones of scenes, %zu with %zu moving props whose mesh may be %.2f units off, H1 has room for %zu",
+					objects.get_most_bones(), load.get_most_bones(), kept, allowed_error, max_bones);
+				if (still.empty())
+				{
+					break;
 				}
+			}
 
-				still[placed_inst.model->name]++;
-				return true;
-			});
-
-			ZONETOOL_INFO("siege props: a view shows up to %zu bones of scenes, %zu with the moving props, H1 has room for %zu", object_bones, load.get_most_bones(), max_bones);
+			reducers.clear();
 			for (const auto& [name, count] : still)
 			{
 				ZONETOOL_WARNING("siege props: %d of \"%s\" stand still, their view has no room for more bones", count, name.data());
@@ -579,7 +611,7 @@ namespace zonetool::t7::converter::h1::siege_props
 				}
 
 				const auto& inst = *found->second;
-				const auto* model = inst.model->name[0] == ',' ? stage::find_asset<XModel>(ASSET_TYPE_XMODEL, inst.model->name + 1) : inst.model;
+				const auto* model = find_model(inst);
 				const auto thousandths = std::lround(inst.placement.scale * 1000.0f);
 				auto& scaled_names = anim_names[anim];
 				if (!model || (scaled_names.empty() && anim_count >= max_anims))
