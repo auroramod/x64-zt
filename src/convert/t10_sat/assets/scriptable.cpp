@@ -257,7 +257,7 @@ namespace zonetool::t10::converter::sat::scriptable
 		{
 			result.unknown0 = source.unknown0;
 			result.unknown8 = source.unknown8;
-			result.unknownC = source.unknown10;
+			result.unknownC = source.numServerEvents | source.numClientEvents << 16;
 			convert_events(source.events, source.numEvents, result.events, result.numEvents, context);
 			result.type = static_cast<target::ScriptableStateType>(source.type);
 			if (source.type == SCRIPTABLE_STATE_HEALTH)

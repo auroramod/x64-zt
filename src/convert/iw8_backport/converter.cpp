@@ -130,8 +130,13 @@ namespace zonetool::iw8::converter::backport
 
 	void add_csv_row(const std::string_view type, const std::string_view name)
 	{
+		static std::unordered_set<std::string> csv_row_set;
+		if (csv_rows.empty())
+		{
+			csv_row_set.clear();
+		}
 		auto row = std::format("{},{}", type, name);
-		if (std::ranges::find(csv_rows, row) == csv_rows.end())
+		if (csv_row_set.emplace(row).second)
 		{
 			csv_rows.emplace_back(std::move(row));
 		}
@@ -164,6 +169,7 @@ namespace zonetool::iw8::converter::backport
 			inserted = true;
 		};
 
+		const std::unordered_set<std::string> csv_row_lookup(csv_rows.begin(), csv_rows.end());
 		for (auto row : utils::string::split(source, '\n'))
 		{
 			if (!row.empty() && row.back() == '\r')
@@ -171,7 +177,7 @@ namespace zonetool::iw8::converter::backport
 				row.pop_back();
 			}
 
-			if (row.empty() || removed_csv_rows.contains(row) || std::ranges::find(csv_rows, row) != csv_rows.end() || std::ranges::find(csv_rows, unreferenced_row(row)) != csv_rows.end())
+			if (row.empty() || removed_csv_rows.contains(row) || csv_row_lookup.contains(row) || csv_row_lookup.contains(unreferenced_row(row)))
 			{
 				continue;
 			}

@@ -442,20 +442,6 @@ zt_refresh_player_sunshadow()
 			}
 		}
 
-		target::DynEntityDef make_spawned_dynent(const unsigned int instance, const unsigned int index, const unsigned int part_count)
-		{
-			target::DynEntityDef dynent{};
-			dynent.type = target::DYNENT_TYPE_SCRIPTABLEINST;
-			dynent.pose.quat[3] = 1.0f;
-			dynent.spawnActive = true;
-			dynent.instanceIndex = static_cast<short>(instance);
-			dynent.unk4 = static_cast<short>(index);
-			dynent.unk5 = static_cast<short>(part_count);
-			dynent.unk6 = 0x666; // stock value
-			dynent.spawnEnabled = true;
-			return dynent;
-		}
-
 		void write_dynents(const std::vector<target::DynEntityDef>& dynents, target::MapEnts* converted, utils::memory::allocator& allocator)
 		{
 			const auto count = static_cast<unsigned short>(dynents.size());
@@ -479,43 +465,10 @@ zt_refresh_player_sunshadow()
 			std::fill_n(&converted->dynEntPhysicsSetupTail[0][0], 4, static_cast<unsigned short>(0xFFFF));
 		}
 
-		void angles_to_quat(const float* angles, float* quat)
-		{
-			const auto half_radians = [&](const int axis)
-			{
-				return angles[axis] * std::numbers::pi_v<float> / 360.0f;
-			};
-
-			const auto sp = std::sin(half_radians(0));
-			const auto cp = std::cos(half_radians(0));
-			const auto sy = std::sin(half_radians(1));
-			const auto cy = std::cos(half_radians(1));
-			const auto sr = std::sin(half_radians(2));
-			const auto cr = std::cos(half_radians(2));
-
-			quat[0] = sr * cp * cy - cr * sp * sy;
-			quat[1] = cr * sp * cy + sr * cp * sy;
-			quat[2] = cr * cp * sy - sr * sp * cy;
-			quat[3] = cr * cp * cy + sr * sp * sy;
-		}
-
-		void write_instance_context(const ScriptableInstance& source, target::ScriptableDef* def, const unsigned int part_index,
-			const unsigned int stream_size, target::ScriptableInstanceContext& context, utils::memory::allocator& allocator)
-		{
-			context.def = def;
-			std::ranges::copy(source.initialOrigin, context.initialOrigin);
-			std::ranges::copy(source.initialAngles, context.initialAngles);
-			std::ranges::copy(source.initialOrigin, context.origin);
-			std::ranges::copy(source.initialAngles, context.angles);
-			context.partStateIndex = part_index;
-			context.eventStreamBufferSize = stream_size;
-			context.eventStreamBuffer = allocator.allocate_array<char>(stream_size);
-		}
-
 		void convert_scriptables(const MapEnts* asset, target::MapEnts* converted, utils::memory::allocator& allocator)
 		{
 			std::unordered_map<const ScriptableDef*, target::ScriptableDef*> defs;
-			std::vector<std::pair<const ScriptableInstance*, target::ScriptableDef*>> instances;
+			std::vector<target::map_ents_builder::scriptable_placement> placements;
 			for (auto i = 0u; i < asset->scriptableMapEnts.mapInstanceCount; i++)
 			{
 				const auto& instance = asset->scriptableMapEnts.mapInstances[i];
@@ -527,82 +480,19 @@ zt_refresh_player_sunshadow()
 
 				if (def->second)
 				{
-					instances.emplace_back(&instance, def->second);
+					placements.push_back(
+					{
+						.def = def->second,
+						.origin = std::to_array(instance.initialOrigin),
+						.angles = std::to_array(instance.initialAngles),
+						.targetname = static_cast<target::scr_string_t>(instance.targetname),
+					});
 				}
 			}
 
-			std::ranges::stable_partition(instances, [](const auto& instance) { return instance.second->serverInstancedPartCount != 0; });
-
-			auto& scriptables = converted->scriptableMapEnts;
-			scriptables.runtimeInstanceCount = 500; // stock count
-			scriptables.totalInstanceCount = scriptables.runtimeInstanceCount + static_cast<unsigned int>(instances.size());
-			scriptables.instances = allocator.allocate_array<target::ScriptableInstance>(scriptables.totalInstanceCount);
-
-			std::vector<target::DynEntityDef> dynents;
-			auto server_parts = 0u;
-			auto client_parts = 0u;
-			auto server_instances = 0u;
-			for (auto i = 0u; i < instances.size(); i++)
-			{
-				const auto& [source, def] = instances[i];
-				const auto index = scriptables.runtimeInstanceCount + i;
-				auto& instance = scriptables.instances[index];
-				write_instance_context(*source, def, server_parts, def->eventStreamSizeRequiredServer, instance.contextHeader.context, allocator);
-				std::fill_n(instance.contextHeader.unk02, 2, -1);
-				for (auto& header : instance.contextHeaderLocalClient)
-				{
-					write_instance_context(*source, def, client_parts, def->eventStreamSize, header.context, allocator);
-					std::fill_n(header.unk02, 3, -1);
-				}
-
-				instance.targetname = static_cast<target::scr_string_t>(source->targetname);
-				instance.debugName = "";
-				server_parts += def->serverInstancedPartCount;
-				client_parts += def->partCount;
-				scriptables.ffMemCost += def->ffMemCost;
-
-				if (def->serverInstancedPartCount)
-				{
-					server_instances++;
-				}
-				else
-				{
-					auto& dynent = dynents.emplace_back();
-					dynent.type = target::DYNENT_TYPE_HINGE; // scriptable base in stock zones
-					angles_to_quat(source->initialAngles, dynent.pose.quat);
-					std::ranges::copy(source->initialOrigin, dynent.pose.origin);
-					dynent.instanceIndex = static_cast<short>(index);
-					dynent.unk5 = static_cast<short>(def->maxNumDynEntPartsBase);
-				}
-
-				for (auto j = 0u; j < def->maxNumDynEntsRequired; j++)
-				{
-					dynents.emplace_back(make_spawned_dynent(index, j, def->maxNumDynEntPartsForSpawning));
-				}
-			}
-
-			scriptables.reservedInstanceCount = scriptables.runtimeInstanceCount + server_instances;
-			scriptables.runtimeData.partRuntimeCount = static_cast<int>(server_parts);
-			scriptables.runtimeData.partRuntime = allocator.allocate_array<target::ScriptablePartRuntime>(server_parts);
-			scriptables.runtimeData.partRuntimeLocalClientCount = static_cast<int>(client_parts);
-			for (auto& runtime : scriptables.runtimeData.partRuntimeLocalClient)
-			{
-				runtime = allocator.allocate_array<target::ScriptablePartRuntime>(client_parts);
-			}
-
-			for (auto i = 0u; i < 64u; i++)
-			{
-				dynents.emplace_back(make_spawned_dynent(scriptables.totalInstanceCount, i, 4)); // stock part count
-			}
-
-			for (auto& reserved : scriptables.reservedDynents)
-			{
-				reserved.numReservedDynents = 64u;
-				reserved.reservedDynents = allocator.allocate_array<target::ScriptableReservedDynent>(64u);
-			}
-
+			const auto dynents = target::map_ents_builder::place_scriptables(placements, converted->scriptableMapEnts, allocator);
 			write_dynents(dynents, converted, allocator);
-			ZONETOOL_INFO("mapents \"%s\": converted %zu of %u scriptable instances and %zu dynents", asset->name, instances.size(),
+			ZONETOOL_INFO("mapents \"%s\": converted %zu of %u scriptable instances and %zu dynents", asset->name, placements.size(),
 				asset->scriptableMapEnts.mapInstanceCount, dynents.size() - 64u);
 		}
 	}

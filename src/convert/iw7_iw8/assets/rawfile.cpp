@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "../include.hpp"
+#include "gfximage.hpp"
 #include "gradingclut.hpp"
 #include "rawfile.hpp"
 
@@ -223,11 +224,123 @@ namespace zonetool::iw7::converter::iw8::rawfile
 			return std::clamp(read_vision_float(values, "volumetricAbsorption"), std::min(brightness, 1.0f), 1.0f);
 		}
 
+		std::array<float, 3> read_fog_radiance(const std::unordered_map<std::string, std::string>& values, const std::string& color, const std::string& intensity)
+		{
+			auto radiance = read_vision_vector(values, color, {});
+			const auto scale = read_vision_float(values, intensity, 1.0f);
+			std::ranges::transform(radiance, radiance.begin(), [&](const float value) { return gfximage::srgb_to_linear(value) * scale; });
+			return radiance;
+		}
+
+		std::array<float, 2> fit_phase_weights(const std::vector<float>& rayleigh, const std::vector<float>& mie, const std::vector<float>& target, float& error)
+		{
+			const auto dot = [](const std::vector<float>& a, const std::vector<float>& b)
+			{
+				return std::inner_product(a.begin(), a.end(), b.begin(), 0.0);
+			};
+
+			const auto rr = dot(rayleigh, rayleigh);
+			const auto mm = dot(mie, mie);
+			const auto rm = dot(rayleigh, mie);
+			const auto rt = dot(rayleigh, target);
+			const auto mt = dot(mie, target);
+			const auto determinant = rr * mm - rm * rm;
+
+			std::vector<std::array<double, 2>> solutions{{rt / rr, 0.0}, {0.0, mt / mm}};
+			const std::array<double, 2> both{(rt * mm - mt * rm) / determinant, (mt * rr - rt * rm) / determinant};
+			if (both[0] >= 0.0 && both[1] >= 0.0)
+			{
+				solutions.push_back(both);
+			}
+
+			const auto get_error = [&](const std::array<double, 2>& weights)
+			{
+				return weights[0] * weights[0] * rr + weights[1] * weights[1] * mm + 2.0 * (weights[0] * weights[1] * rm - weights[0] * rt - weights[1] * mt);
+			};
+
+			const auto best = std::ranges::min(solutions, {}, get_error);
+			error += static_cast<float>(get_error(best));
+			return {static_cast<float>(best[0]), static_cast<float>(best[1])};
+		}
+
+		fog_scattering fit_fog_scattering(const std::unordered_map<std::string, std::string>& values) // least squares over the angle to the sun
+		{
+			constexpr auto samples = 256u;
+			const auto fog = read_fog_radiance(values, "fogColor", "fogColorIntensity");
+			const auto sun = read_vision_float(values, "fogSunDensity") > 0.0f ? read_fog_radiance(values, "fogSunColor", "fogSunColorIntensity") : fog;
+			const auto get_angle_cosine = [&](const std::string& name)
+			{
+				return std::cos(read_vision_float(values, name) * std::numbers::pi_v<float> / 180.0f);
+			};
+
+			const auto fade_begin = get_angle_cosine("fogSunBeginFadeAngle");
+			const auto fade_end = get_angle_cosine("fogSunEndFadeAngle");
+
+			std::vector<float> rayleigh(samples);
+			std::vector<float> mie(samples);
+			std::array<std::vector<float>, 3> targets;
+			targets.fill(std::vector<float>(samples));
+			const auto get_cosine = [&](const std::uint32_t sample)
+			{
+				return (static_cast<float>(sample) + 0.5f) / (samples / 2.0f) - 1.0f;
+			};
+
+			for (auto i = 0u; i < samples; i++)
+			{
+				const auto cosine = get_cosine(i);
+				const auto fade = fade_begin > fade_end ? std::clamp((cosine - fade_end) / (fade_begin - fade_end), 0.0f, 1.0f) : 0.0f;
+				rayleigh[i] = 3.0f / (16.0f * std::numbers::pi_v<float>) * (1.0f + cosine * cosine);
+				for (auto channel = 0u; channel < 3; channel++)
+				{
+					targets[channel][i] = std::lerp(fog[channel], sun[channel], fade);
+				}
+			}
+
+			fog_scattering result{};
+			auto best_error = std::numeric_limits<float>::max();
+			for (auto step = 0u; step < 96; step++)
+			{
+				fog_scattering current{};
+				current.anisotropy = static_cast<float>(step) / 100.0f;
+				for (auto i = 0u; i < samples; i++)
+				{
+					const auto falloff = 1.0f - current.anisotropy * get_cosine(i);
+					mie[i] = (1.0f - current.anisotropy * current.anisotropy) / (4.0f * std::numbers::pi_v<float> * falloff * falloff);
+				}
+
+				auto error = 0.0f;
+				for (auto channel = 0u; channel < 3; channel++)
+				{
+					const auto weights = fit_phase_weights(rayleigh, mie, targets[channel], error);
+					current.rayleigh[channel] = weights[0];
+					current.mie[channel] = weights[1];
+				}
+
+				if (error < best_error)
+				{
+					best_error = error;
+					result = current;
+				}
+			}
+
+			return result;
+		}
+
+		std::string format_albedo(const std::array<float, 3>& radiance, const float scale)
+		{
+			const auto encode = [&](const float value)
+			{
+				const auto linear = std::clamp(value / scale, 0.0f, 1.0f);
+				return linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
+			};
+
+			return std::format("\"{} {} {}\"", encode(radiance[0]), encode(radiance[1]), encode(radiance[2]));
+		}
+
 		std::optional<std::string> convert_atmosphere_value(const std::string_view name, const std::unordered_map<std::string, std::string>& values)
 		{
 			const auto density = read_vision_float(values, "fogDensity");
-			const auto color = values.find("fogColor");
-			if (density <= 0.0f || color == values.end())
+			if (density <= 0.0f || !values.contains("fogColor"))
 			{
 				return {};
 			}
@@ -253,18 +366,25 @@ namespace zonetool::iw7::converter::iw8::rawfile
 				return std::format("\"{}\"", read_vision_float(values, "fogStartDist") + get_opacity_distance(opacity * read_vision_float(values, "fogSkyIntensity")));
 			}
 
-			if (name == "fogInscatteringEv")
+			if (name == "fogInscatteringEv" || name == "fogRayleighAlbedo" || name == "fogMieAlbedo" || name == "fogMieAnisotropy")
 			{
-				const auto power = read_vision_float(values, "fogColorIntensity", 1.0f) * 4.0f * std::numbers::pi_v<float> / 0.001f;
-				return std::format("\"{}\"", std::clamp(2.84f + std::log2(std::max(power, 0.0001f)), -10.0f, 30.0f));
+				const auto scattering = fit_fog_scattering(values);
+				const auto scale = std::max({std::ranges::max(scattering.rayleigh), std::ranges::max(scattering.mie), 0.0000001f});
+				if (name == "fogInscatteringEv")
+				{
+					return std::format("\"{}\"", std::clamp(2.84f + std::log2(scale * 2.0f / 0.001f), -10.0f, 30.0f)); // fogMieBlendStrength 0.5
+				}
+
+				return name == "fogMieAnisotropy" ? std::format("\"{}\"", scattering.anisotropy)
+					: format_albedo(name == "fogMieAlbedo" ? scattering.mie : scattering.rayleigh, scale);
 			}
 
-			if (name == "fogMieAlbedo")
+			if (name == "fogMieBlendStrength")
 			{
-				return color->second;
+				return "\"0.5\"";
 			}
 
-			if (name == "fogMieBlendStrength" || name == "fogExtinctionDesaturation")
+			if (name == "fogExtinctionDesaturation")
 			{
 				return "\"1\"";
 			}
@@ -274,7 +394,7 @@ namespace zonetool::iw7::converter::iw8::rawfile
 				return "\"1000000\"";
 			}
 
-			if (name == "fogMieAnisotropy" || name == "fogHeightFogBaseHeight" || name == "fogHeightFogMaximumOffset" || name == "fogHeightFogAdditionalFog")
+			if (name == "fogHeightFogBaseHeight" || name == "fogHeightFogMaximumOffset" || name == "fogHeightFogAdditionalFog")
 			{
 				return "\"0\"";
 			}

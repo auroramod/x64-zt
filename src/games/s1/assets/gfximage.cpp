@@ -6,9 +6,9 @@
 #include <DirectXTex.h>
 #pragma warning( pop )
 
-#include <formats/iwi/iwi.hpp>
+#include <formats/images/iwi.hpp>
 
-#include <formats/compression.hpp>
+#include <formats/archives/compression.hpp>
 
 #include <utils/cryptography.hpp>
 #include <utils/flags.hpp>

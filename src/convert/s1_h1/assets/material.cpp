@@ -48,8 +48,11 @@ namespace zonetool::s1
 				new_asset->layerCount = asset->layerCount;
 				new_asset->assetFlags = asset->assetFlags; // convert?
 
-				new_asset->techniqueSet = allocator.allocate<zonetool::h1::MaterialTechniqueSet>();
-				new_asset->techniqueSet->name = allocator.duplicate_string(game::add_source_postfix(asset->techniqueSet->name, game::s1));
+				if (asset->techniqueSet)
+				{
+					new_asset->techniqueSet = allocator.allocate<zonetool::h1::MaterialTechniqueSet>();
+					new_asset->techniqueSet->name = allocator.duplicate_string(game::add_source_postfix(asset->techniqueSet->name, game::s1));
+				}
 
 				REINTERPRET_CAST_SAFE(textureTable);
 				REINTERPRET_CAST_SAFE(constantTable);

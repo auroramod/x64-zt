@@ -9,6 +9,7 @@ namespace zonetool::t9::converter::iw8
 	namespace
 	{
 		std::vector<std::string> csv_rows;
+		std::unordered_set<std::string> csv_row_set;
 		std::filesystem::path target_folder;
 	}
 
@@ -30,7 +31,7 @@ namespace zonetool::t9::converter::iw8
 	void add_csv_row(const std::string_view type, const std::string_view name)
 	{
 		auto row = std::format("{},{}", type, name);
-		if (std::ranges::find(csv_rows, row) == csv_rows.end())
+		if (csv_row_set.emplace(row).second)
 		{
 			csv_rows.emplace_back(std::move(row));
 		}
@@ -65,6 +66,7 @@ namespace zonetool::t9::converter::iw8
 		csv.write(text);
 		csv.close();
 		csv_rows.clear();
+		csv_row_set.clear();
 	}
 }
 

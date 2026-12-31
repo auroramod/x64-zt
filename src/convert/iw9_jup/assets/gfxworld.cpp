@@ -210,9 +210,9 @@ namespace zonetool::iw9::converter::jup::gfxworld
 			planes.nodes = reinterpret_cast<unsigned char*>(nodes);
 			planes.nodeCount += 2;
 
-			add_dpvs_list(planes, 0, world->unknown20, world->unknown1540.primaryLightCount, allocator);
+			add_dpvs_list(planes, 0, world->unknown1540.lastSunPrimaryLightIndex + 1, world->unknown1540.primaryLightCount, allocator);
 			add_dpvs_list(planes, 1, 0, world->reflectionProbes.unknown68, allocator);
-			add_dpvs_list(planes, 2, 0, world->unknown2580.unknown8, allocator);
+			add_dpvs_list(planes, 2, 0, world->decalVolumes.collectionCount, allocator);
 		}
 
 		void convert_dpvs_planes(const GfxWorldDpvsPlanes& planes, target::GfxWorldDpvsPlanes& result, utils::memory::allocator& allocator)
@@ -463,6 +463,52 @@ namespace zonetool::iw9::converter::jup::gfxworld
 			return result;
 		}
 
+		unsigned int convert_decal_opacity(const unsigned int packed)
+		{
+			const auto opacity = static_cast<float>(packed >> 16 & 0xFF) / 255.0f;
+			return static_cast<unsigned int>(half_float::float_to_half(opacity)) << 16 | (packed & 0xFFFF);
+		}
+
+		unsigned int convert_decal_material(const unsigned int packed)
+		{
+			const auto material = packed & 0x7FF;
+			const auto mask = std::min(packed >> 11 & 0x7FF, 0x3FFu);
+			return (packed & 0xFFC00000) | mask << 12 | material;
+		}
+
+		target::GfxTransientDecalVolumes* convert_decal_volumes(const GfxTransientDecalVolumes* source, utils::memory::allocator& allocator)
+		{
+			static_assert(sizeof(target::GfxTransientDecalVolumes) == sizeof(GfxTransientDecalVolumes));
+			if (!source)
+			{
+				return nullptr;
+			}
+
+			const auto result = allocator.allocate<target::GfxTransientDecalVolumes>();
+			std::memcpy(result, source, sizeof(*result));
+			if (!source->decalVolumes)
+			{
+				return result;
+			}
+
+			const auto volumes = allocator.allocate_array<target::GfxDecalVolume>(source->decalVolumeCount);
+			for (auto i = 0u; i < source->decalVolumeCount; i++)
+			{
+				const auto& volume = source->decalVolumes[i];
+				auto& converted = volumes[i];
+				std::memcpy(&converted, &volume, sizeof(converted));
+				converted.unknown14 = convert_decal_opacity(volume.opacityParams);
+				converted.unknown24[0] = convert_decal_material(volume.packedMaterialInfo);
+
+				const auto lod_scale = volume.lodDistanceScale ? volume.lodDistanceScale : half_float::float_to_half(1.0f);
+				const auto opacity_parameter = volume.opacityParams >> 24;
+				converted.unknown24[2] = opacity_parameter << 24 | volume.lodGroup << 16 | lod_scale;
+			}
+
+			result->decalVolumes = reinterpret_cast<char*>(volumes);
+			return result;
+		}
+
 		void convert_draw_verts(const GfxWorldTransientZone* asset, const std::string& owner, target::GfxTransientDrawVerts& result,
 			utils::memory::allocator& allocator)
 		{
@@ -514,7 +560,7 @@ namespace zonetool::iw9::converter::jup::gfxworld
 			result->lightGrid.atlas = reinterpret_cast<target::GfxLightGridAtlas*>(grid.atlas);
 
 			result->reflectionProbes = convert_reflection_probes(asset->reflectionProbes, name, allocator);
-			result->decalVolumes = reinterpret_cast<target::GfxTransientDecalVolumes*>(asset->decalVolumes);
+			result->decalVolumes = convert_decal_volumes(asset->decalVolumes, allocator);
 			result->sunShadow = reinterpret_cast<target::GfxTransientSunShadow*>(asset->sunShadow);
 			result->unknown98 = reinterpret_cast<target::GfxTransientUnknown98*>(asset->unknown98);
 			result->unknownA0 = reinterpret_cast<target::GfxTransientUnknownA0*>(asset->unknownA0);
@@ -559,8 +605,8 @@ namespace zonetool::iw9::converter::jup::gfxworld
 				auto queued_collections = 0u;
 				for (auto i = 0u; i < smodels.unknown8; i++)
 				{
-					queued_collections += (collections[i].flags & target::STATIC_MODEL_COLLECTION_FLAG_UNKNOWN_40) != 0;
-					collections[i].flags &= ~target::STATIC_MODEL_COLLECTION_FLAG_UNKNOWN_40;
+					queued_collections += (collections[i].flags & target::STATIC_MODEL_COLLECTION_FLAG_SPLINED) != 0;
+					collections[i].flags &= ~target::STATIC_MODEL_COLLECTION_FLAG_SPLINED;
 				}
 				result.collections = reinterpret_cast<unsigned char*>(collections);
 
@@ -600,8 +646,8 @@ namespace zonetool::iw9::converter::jup::gfxworld
 			result.unknown8 = data.unknown8;
 			result.unknownC = data.unknownC;
 			result.unknown10 = data.unknown10;
-			std::memcpy(result.unknown18, data.unknown18, 0x3C);
-			std::memcpy(result.unknown18 + 0x3C, data.unknown18 + 0x44, 4); // TODO: survey of one map
+			std::memcpy(&result.info, data.unknown18, offsetof(target::GfxCompressedSunShadowInfo, flags));
+			std::memcpy(&result.info.flags, data.unknown18 + 0x44, 4); // TODO: survey of one map
 			result.unknown58 = data.unknown60;
 			result.unknown60 = data.unknown68;
 			result.unknown68 = data.unknown70;
@@ -726,7 +772,7 @@ namespace zonetool::iw9::converter::jup::gfxworld
 		void convert_world_reflection_probes(const GfxWorldReflectionProbes& source, target::GfxWorldReflectionProbes& result,
 			utils::memory::allocator& allocator)
 		{
-			result.unknown0[0] = source.unknown0[0];
+			result.transientImages = source.unknown0[0] != 0;
 			result.unknown4 = source.unknown4;
 
 			if (source.unknown8 && source.unknown10)
@@ -921,7 +967,7 @@ namespace zonetool::iw9::converter::jup::gfxworld
 			result->unknown1598 = reinterpret_cast<target::GfxImage*>(asset->unknown2538);
 			copy_same(result->unknown15A0, asset->unknown2540);
 			copy_same(result->unknown15B8, asset->unknown2558);
-			copy_same(result->unknown15E0, asset->unknown2580);
+			copy_same(result->unknown15E0, asset->decalVolumes);
 			bool found_zone = false;
 			bool has_volumes = false;
 			bool has_chunks = false;

@@ -12,8 +12,10 @@ namespace zonetool::s2
 		std::uintptr_t m_assetbase;
 		std::string name_;
 		std::vector<std::shared_ptr<asset_interface>> m_assets;
+		std::unordered_map<std::int32_t, std::unordered_map<std::string, std::size_t>> m_asset_lookup;
 		std::shared_ptr<zone_memory> m_zonemem;
 
+		void push_asset(const std::shared_ptr<asset_interface>& asset);
 		std::vector<XStreamFileKey> collect_image_stream_keys(std::vector<image_pak::image_streams>& images) const;
 
 	public:

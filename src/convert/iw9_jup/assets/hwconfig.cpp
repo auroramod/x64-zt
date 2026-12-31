@@ -16,11 +16,12 @@ namespace zonetool::iw9::converter::jup::hwconfig
 			{
 				const auto& value = source.valueStrings[i];
 				const auto string = allocator.allocate<target::HwConfigValueString>();
-				std::memcpy(string->unknown0, value.unknown0, sizeof(string->unknown0));
-				string->hasUnknown10 = value.unknown10 != nullptr;
+				std::memcpy(&string->dvar, &value.unknown0[0], sizeof(string->dvar));
+				std::memcpy(&string->dvarType, &value.unknown0[8], sizeof(string->dvarType));
+				string->hasValue = value.unknown10 != nullptr;
 				string->hasUnknown18 = value.unknown18 != nullptr;
 				string->hasUnknown20 = value.unknown20 != nullptr;
-				string->unknown10 = value.unknown10;
+				string->value = value.unknown10;
 				string->unknown18 = value.unknown18;
 				string->unknown20 = value.unknown20;
 				result[i].type = target::HW_CONFIG_VALUE_STRING;
@@ -90,8 +91,7 @@ namespace zonetool::iw9::converter::jup::hwconfig
 		target::HwConfig converted;
 		std::memcpy(&converted, asset, sizeof(converted));
 
-		constexpr std::uint32_t jup_version = 4;
-		std::memcpy(&converted.unknown8, &jup_version, sizeof(jup_version));
+		converted.kind = target::HW_CONFIG_KIND_MAP;
 		converted.groups = convert_groups(asset->groups, asset->groupCount, allocator);
 		converted.nodes = convert_nodes(asset->nodes, asset->nodeCount, allocator);
 

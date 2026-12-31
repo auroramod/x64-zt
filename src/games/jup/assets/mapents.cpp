@@ -166,10 +166,10 @@ namespace zonetool::jup
 				walk_unknown_18(walk, *unknown);
 			}
 
-			walk_bytes(walk, data.unknown110, 0x10 * data.unknown108, 3);
-			walk_bytes(walk, data.unknown120, 0x10 * data.unknown118, 3);
-			walk_bytes(walk, data.unknown130, 8 * data.unknown128, 3);
-			walk_bytes(walk, data.unknown140, 8 * data.unknown138, 3);
+			walk_bytes(walk, data.lightSets, sizeof(MapEntsScriptableLightSet) * data.lightSetCount, 3);
+			walk_bytes(walk, data.relations, sizeof(MapEntsScriptableRelation) * data.relationCount, 3);
+			walk_bytes(walk, data.links, sizeof(MapEntsScriptableLink) * data.linkCount, 3);
+			walk_bytes(walk, data.nodes, sizeof(MapEntsScriptableNode) * data.nodeCount, 3);
 
 			if (const auto records = walk.array(data.unknown150, data.unknown160, 7))
 			{
@@ -424,7 +424,7 @@ namespace zonetool::jup
 		void walk_map_ents(Walk walk, MapEnts& asset)
 		{
 			walk_entity_table(walk, asset.entityTable);
-			walk_map_ents_unknown_48(walk, asset.unknown48);
+			walk_map_ents_triggers(walk, asset.triggers);
 			walk_bytes(walk, asset.unknownA8.unknown8, 0x20 * asset.unknownA8.unknown0, 3);
 			walk_spawn_list(walk, asset.spawnList);
 			walk_spline_list(walk, asset.splineList);

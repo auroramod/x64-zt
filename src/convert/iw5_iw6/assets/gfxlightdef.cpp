@@ -14,8 +14,7 @@ namespace zonetool::iw5::converter::iw6
 			iw6_asset->name = asset->name.get();
 			if (asset->attenuation.image && asset->attenuation.image->name.get() && *asset->attenuation.image->name.get())
 			{
-				iw6_asset->attenuation.image = mem.allocate<zonetool::iw6::GfxImage>();
-				iw6_asset->attenuation.image->name = asset->attenuation.image->name.get();
+				iw6_asset->attenuation.image = name_reference<zonetool::iw6::GfxImage>(native(asset->attenuation.image), mem);
 			}
 			else
 			{
@@ -23,11 +22,7 @@ namespace zonetool::iw5::converter::iw6
 				iw6_asset->attenuation.image->name = "default";
 			}
 			iw6_asset->attenuation.samplerState = asset->attenuation.samplerState;
-			if (asset->cucoloris.image)
-			{
-				iw6_asset->cucoloris.image = mem.allocate<zonetool::iw6::GfxImage>();
-				iw6_asset->cucoloris.image->name = asset->cucoloris.image->name.get();
-			}
+			iw6_asset->cucoloris.image = name_reference<zonetool::iw6::GfxImage>(native(asset->cucoloris.image), mem);
 			iw6_asset->cucoloris.samplerState = asset->cucoloris.samplerState;
 			iw6_asset->lmapLookupStart = asset->lmapLookupStart;
 			return iw6_asset;

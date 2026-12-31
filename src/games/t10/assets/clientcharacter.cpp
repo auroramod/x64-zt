@@ -6,9 +6,7 @@ namespace zonetool::t10
 	template <typename Walk>
 	void client_character::walk(Walk walk, ClientCharacter& asset)
 	{
-		walk.asset(ASSET_TYPE_SCRIPTABLE, asset.scriptableDef);
-		walk.string(asset.animFileName);
-		walk.string(asset.animTreeName);
+		walk.asset(ASSET_TYPE_SCRIPTABLE, asset.unknown8);
 	}
 
 	template class walked_asset<client_character, ClientCharacter, ASSET_TYPE_CLIENT_CHARACTER>;

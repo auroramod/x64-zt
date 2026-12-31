@@ -12,7 +12,7 @@ namespace zonetool::s1
 	{
 		namespace sound
 		{
-			zonetool::h1::snd_alias_list_t* convert(snd_alias_list_t* asset, utils::memory::allocator& allocator)
+			zonetool::h1::snd_alias_list_t* convert(snd_alias_list_t* asset, utils::memory::allocator& allocator, const bool extract_streamed)
 			{
 				const auto new_asset = allocator.allocate<zonetool::h1::snd_alias_list_t>();
 
@@ -29,8 +29,11 @@ namespace zonetool::s1
 					new_head->secondaryAliasName = head->secondaryAliasName;
 					new_head->chainAliasName = head->chainAliasName;
 
-					new_head->soundFile = allocator.allocate<zonetool::h1::SoundFile>();
-					std::memcpy(new_head->soundFile, head->soundFile, sizeof(zonetool::s1::SoundFile));
+					if (head->soundFile)
+					{
+						new_head->soundFile = allocator.allocate<zonetool::h1::SoundFile>();
+						std::memcpy(new_head->soundFile, head->soundFile, sizeof(zonetool::s1::SoundFile));
+					}
 
 					new_head->squelchName = head->squelchName;
 					new_head->polyCount = head->polyCount == 142 ? 174 : head->polyCount;
@@ -161,7 +164,7 @@ namespace zonetool::s1
 						return true;
 					};
 
-					if (head->soundFile)
+					if (extract_streamed && head->soundFile)
 					{
 						if (head->soundFile->type == SAT_STREAMED)
 						{

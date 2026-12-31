@@ -6,7 +6,7 @@
 #include <utils/io.hpp>
 #include <utils/cryptography.hpp>
 #include <utils/flags.hpp>
-#include <formats/imagefile.hpp>
+#include <formats/archives/imagefile.hpp>
 #include <parallel.hpp>
 #include <timing.hpp>
 
@@ -850,6 +850,7 @@ namespace zonetool::iw7
 		{
 			// declare asset interfaces
 			ADD_ASSET_PTR(ASSET_TYPE_LOCALIZE_ENTRY, localize);
+			ADD_ASSET_PTR(ASSET_TYPE_STREAMING_INFO, streaming_info);
 		}
 		catch (std::exception& ex)
 		{
@@ -976,6 +977,33 @@ namespace zonetool::iw7
 			ZONETOOL_FATAL("A fatal exception occured while adding asset \"%s\" of type %s, exception was: \n%s",
 				name.data(), type_to_string(XAssetType(type)), ex.what());
 		}
+	}
+
+	void zone_interface::add_streaming_info(const std::string& name)
+	{
+		std::vector<GfxImage*> images;
+		std::vector<Material*> materials;
+		for (const auto& asset : this->m_assets)
+		{
+			if (asset->referenced())
+			{
+				continue;
+			}
+
+			if (asset->type() == ASSET_TYPE_IMAGE)
+			{
+				if (auto* image = static_cast<GfxImage*>(asset->pointer()); image->streamed)
+				{
+					images.emplace_back(image);
+				}
+			}
+			else if (asset->type() == ASSET_TYPE_MATERIAL)
+			{
+				materials.emplace_back(static_cast<Material*>(asset->pointer()));
+			}
+		}
+
+		this->add_asset_of_type_by_pointer(ASSET_TYPE_STREAMING_INFO, streaming_info::create(name, images, materials, this->m_zonemem.get()));
 	}
 
 	std::int32_t zone_interface::get_type_by_name(const std::string& type)

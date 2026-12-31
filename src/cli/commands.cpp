@@ -25,16 +25,19 @@ namespace zonetool::cli
 			option{"-dds", "write images as DDS too"},
 			option{"-dump_streamed_image", "read & write imagefile*.pak (streamed images)"},
 			option{"-stream_images <file>", "write the loaded images named in <file> as streamed images (H1)"},
+			option{"-stream_path <folder>", "adds the .xpak files of a second install of the source game (jup)"},
 			option{"-dump_streamed_sound", "writes soundfile*.pak streams as loaded sounds (h1)"},
+			option{"-dump_shaders", "writes the DXIL of each technique to techsets/<stage>/ (jup, t10 and sat)"},
 			option{"-castdump", "writes .cast next to each xmodel/xanim"},
 			option{"-lambert", "uses stock lambert techsets (iw8 -> iw7)"},
+			option{"-stock_techsets", "uses stock techsets instead of the source shaders (iw8 -> iw9 -> jup -> t10)"},
 			option{"-max_image_size <n>", "limits images to pixels on the longest side (H1 -> IW7, T9 -> T7 and IW7+ only)"},
 			option{"-no_gpu", "compresses BC6H and BC7 images on CPU (iw7 -> iw8)"},
 			option{"-display_name <name>", "map name shown in game (t9 -> t7)"},
 			option{"-look <name=value,...>", "changes the matched light values: sky_red, sky_green, sky_blue, sun_red, sun_green, sun_blue, shade, shade_limit, sun_haze, highlight_knee, highlight_range, mist, mist_light (t9 -> t7)"},
 			option{"-reference_map <zone>", "stock BO3 map with the same layout, fills game mode data that T9 lacks (t9 -> t7)"},
 			option{"-convert_only <type>", "converts only one asset group (e.g. fx for t7 -> iw7)"},
-			option{"-separate_static_models", "keeps each static model separate, for a zone that goes on to H1 (t7 -> iw7)"},
+			option{"-separate_static_models", "leaves out the IW7 static model limits, for a zone that goes on to H1 (t7 -> iw7)"},
 			option{"-h1_shaders", "keeps the BO3 vertices of surfaces that t7 -> h1 draws (t7 -> iw7)"},
 			option{"-direct <modules>", "converts only these parts of a map, joined with + (t7 -> h1)"},
 			option{"-camos <sets>", "converts only these camo sets of a weapon, joined with + (t7 -> h1)"},
@@ -49,10 +52,13 @@ namespace zonetool::cli
 		const std::array build_options
 		{
 			option{"-use_usermaps", "writes zone to usermaps/<zone>/ (t7: usermaps/<zone>/zone/) instead of zone/"},
-			option{"-copy_to <folder>", "copies .ff, .pak, .xpak and .xsub to folder"},
+			option{"-copy_to <folder>", "copies .ff, .pak, _soundfile.pak, .xpak and .xsub to folder"},
 			option{"-more_memory", "doubles zone memory limit"},
 			option{"-keep_mp_traverse_nodes", "keeps invalid mp traverse nodes in aipaths (h2)"},
-			option{"-uncompressed", "writes zone without compression (iw8)"},
+			option{"-uncompressed", "writes zone without compression (iw8/iw9/jup/t10)"},
+			option{"-compression <level>", "Oodle level: superfast, veryfast, fast (default), normal, optimal, optimal2"},
+			option{"-fast", "uses SuperFast Oodle compression (fastest builds)"},
+			option{"-optimal", "uses Optimal1 Oodle compression (smallest .ff, slower)"},
 		};
 	}
 
@@ -63,9 +69,10 @@ namespace zonetool::cli
 			option{"-game <name>", "source game"},
 			option{"-path <folder>", "source game folder"},
 			option{"-target_path <folder>", "target game folder"},
-			option{"-cache_path <folder>", "cache folder (overrides %LOCALAPPDATA%/zonetool)"},
+			option{"-cache_path <folder>", "cache folder (overrides %LOCALAPPDATA%/zonetool; also used for chain scratch)"},
 			option{"-no_cache", "ignores cache and writes all files"},
-			option{"-quiet", "suppresses info logs (warnings and errors still print)"},
+			option{"-no_ram_chain", "disables in-RAM intermediate zones during multi-hop chain ports"},
+			option{"-quiet", "suppresses info logs and progress bar (warnings and errors still print)"},
 			option{"-threads <n>", "limit worker threads"},
 		};
 
@@ -77,8 +84,8 @@ namespace zonetool::cli
 		static const std::array list
 		{
 			command{"inspect", "inspect <zone> | inspect --all", "Shows the fastfile header and container data", inspect},
-			command{"dumpzone", "dumpzone <zone> [--target <game>]", "Writes assets of a zone to dump/<zone>/", dump_zone, dump_options},
-			command{"dumpmap", "dumpmap <map> [--target <game>] [--skip-common]", "Writes map zones to dump/<map>/ (h1, h2, iw6, s1)",
+			command{"dumpzone", "dumpzone <zone> [--target <game>]", "Writes assets of a zone to dump/<zone>/ (supports multi-hop chains e.g. iw7 -> t10)", dump_zone, dump_options},
+			command{"dumpmap", "dumpmap <map> [--target <game>] [--skip-common]", "Writes map zones to dump/<map>/ (h1, h2, iw6, s1, iw3/iw4/iw5 -> h1)",
 				dump_map, dump_options},
 			command{"dumpasset", "dumpasset <type> <name|*> <zone> [--target <game>]", "Writes one asset (* = all of the type) to dump/assets/",
 				dump_asset, dump_options},

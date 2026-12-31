@@ -2,12 +2,17 @@
 
 #include "../include.hpp"
 #include "streaminginfo.hpp"
+#include "gfximage.hpp"
+#include "mapents.hpp"
+#include "xanim.hpp"
 
 namespace zonetool::jup::converter::t10::streaminginfo
 {
 	namespace
 	{
 		namespace target = zonetool::t10;
+
+		StreamingInfo* pending_info{};
 
 		std::uint16_t convert_image_flags(const std::uint8_t flags)
 		{
@@ -22,35 +27,83 @@ namespace zonetool::jup::converter::t10::streaminginfo
 			return result;
 		}
 
-		void convert_flag_set(const AlwaysloadedFlagSet& set, target::AlwaysloadedFlagSet& converted, const std::string& name,
-			utils::memory::allocator& allocator)
+		void add_image_flags(const AlwaysloadedFlagSet& set, std::map<std::uint64_t, std::uint8_t>& flags)
 		{
-			const auto image_total = set.imageCount + set.unknown2C;
-			converted.imageCount = set.imageCount;
-			converted.unknown24 = set.unknown2C;
-			converted.unknown20 = 1;
-			if (set.images && image_total)
+			const auto source = reinterpret_cast<const std::uint8_t*>(set.imageFlags);
+			for (auto i = 0u; set.images && source && i < set.imageCount; i++)
 			{
-				converted.images = allocator.allocate_array<target::GfxImage*>(image_total);
-				for (auto i = 0u; i < image_total; i++)
+				if (set.images[i] && gfximage::is_dumped(set.images[i]->name.value))
 				{
-					if (set.images[i])
+					flags[bare_hash(set.images[i]->name.value)] |= source[i];
+				}
+			}
+		}
+
+		target::AlwaysloadedTypedAssets convert_animations(const AlwaysloadedTypedAssets& source, utils::memory::allocator& allocator)
+		{
+			target::AlwaysloadedTypedAssets result{};
+			result.type = target::ASSET_TYPE_XANIMPARTS;
+			result.assets = allocator.allocate_array<void*>(source.count);
+			for (auto i = 0u; i < source.count; i++)
+			{
+				const auto* animation = static_cast<const XAnimParts*>(source.assets[i]);
+				if (animation && xanim::is_supported(animation))
+				{
+					result.assets[result.count++] = name_reference<target::XAnimParts>(animation->name.value, allocator);
+				}
+			}
+			return result;
+		}
+
+		void convert_flag_set(const AlwaysloadedFlagSet& set, target::AlwaysloadedFlagSet& converted,
+			std::map<std::uint64_t, std::uint8_t> shared_flags, const std::string& name, utils::memory::allocator& allocator)
+		{
+			const auto source_flags = reinterpret_cast<const std::uint8_t*>(set.imageFlags);
+			std::vector<target::GfxImage*> images;
+			std::vector<std::uint16_t> flags;
+			for (auto i = 0u; set.images && i < set.imageCount; i++)
+			{
+				auto image_flags = source_flags ? source_flags[i] : std::uint8_t{};
+				if (set.images[i])
+				{
+					if (const auto shared = shared_flags.find(bare_hash(set.images[i]->name.value)); shared != shared_flags.end())
 					{
-						converted.images[i] = name_reference<target::GfxImage>(set.images[i]->name.value, allocator);
+						image_flags |= shared->second;
+						shared_flags.erase(shared);
 					}
+				}
+
+				images.emplace_back(set.images[i] ? name_reference<target::GfxImage>(set.images[i]->name.value, allocator) : nullptr);
+				flags.emplace_back(convert_image_flags(image_flags));
+			}
+
+			for (const auto& [image, image_flags] : shared_flags)
+			{
+				images.emplace_back(name_reference<target::GfxImage>(image, allocator));
+				flags.emplace_back(convert_image_flags(image_flags));
+			}
+
+			converted.imageCount = static_cast<unsigned int>(images.size());
+			for (auto i = set.imageCount; set.images && i < set.imageCount + set.unknown2C; i++)
+			{
+				if (set.images[i] && !shared_flags.contains(bare_hash(set.images[i]->name.value)))
+				{
+					images.emplace_back(name_reference<target::GfxImage>(set.images[i]->name.value, allocator));
 				}
 			}
 
-			if (set.imageFlags && set.imageCount)
+			converted.unknown24 = static_cast<unsigned int>(images.size()) - converted.imageCount;
+			converted.unknown20 = 1;
+			if (!images.empty())
 			{
-				const auto source = reinterpret_cast<const std::uint8_t*>(set.imageFlags);
-				const auto words = (16 * set.imageCount + 31) >> 5;
-				converted.imageFlags = allocator.allocate_array<unsigned int>(words);
-				const auto flags = reinterpret_cast<std::uint16_t*>(converted.imageFlags);
-				for (auto i = 0u; i < set.imageCount; i++)
-				{
-					flags[i] = convert_image_flags(source[i]);
-				}
+				converted.images = allocator.allocate_array<target::GfxImage*>(images.size());
+				std::ranges::copy(images, converted.images);
+			}
+
+			if (!flags.empty())
+			{
+				converted.imageFlags = allocator.allocate_array<unsigned int>((16 * flags.size() + 31) >> 5);
+				std::ranges::copy(flags, reinterpret_cast<std::uint16_t*>(converted.imageFlags));
 			}
 
 			std::vector<target::AlwaysloadedTypedAssets> typed;
@@ -71,6 +124,12 @@ namespace zonetool::jup::converter::t10::streaminginfo
 
 			for (auto i = 0u; set.typedAssets && i < set.typedAssetCount; i++)
 			{
+				if (set.typedAssets[i].type == ASSET_TYPE_XANIMPARTS)
+				{
+					typed.emplace_back(convert_animations(set.typedAssets[i], allocator));
+					continue;
+				}
+
 				ZONETOOL_WARNING("streaminginfo \"%s\": %u alwaysloaded %s assets are not converted", name.data(), set.typedAssets[i].count,
 					zonetool::jup::type_to_string(set.typedAssets[i].type));
 			}
@@ -81,6 +140,80 @@ namespace zonetool::jup::converter::t10::streaminginfo
 				converted.typedAssets = allocator.allocate_array<target::AlwaysloadedTypedAssets>(typed.size());
 				std::memcpy(converted.typedAssets, typed.data(), typed.size() * sizeof(target::AlwaysloadedTypedAssets));
 			}
+		}
+
+		target::TransientWorldGridTileMap* convert_tile_maps(const TransientInfo& info, utils::memory::allocator& allocator)
+		{
+			const auto result = allocator.allocate_array<target::TransientWorldGridTileMap>(info.transientWorldGridTileMapCount);
+			for (auto i = 0u; i < info.transientWorldGridTileMapCount; i++)
+			{
+				const auto& source = info.transientWorldGridTileMaps[i];
+				auto& map = result[i];
+				map.entryCount = source.entryCount;
+				if (source.entries && source.entryCount)
+				{
+					map.entries = allocator.allocate_array<target::TransientWorldGridTileMapEntry>(source.entryCount);
+					std::memcpy(map.entries, source.entries, source.entryCount * sizeof(target::TransientWorldGridTileMapEntry));
+				}
+				std::memcpy(&map.bounds, &source.bounds, sizeof(map.bounds));
+				for (auto axis = 0; axis < 2; axis++)
+				{
+					map.extent.mins[axis] = source.mins[axis];
+					map.extent.maxs[axis] = source.maxs[axis];
+				}
+				map.extent.mins[2] = source.bounds.midPoint[2] - source.bounds.halfSize[2];
+				map.extent.maxs[2] = source.bounds.midPoint[2] + source.bounds.halfSize[2];
+				map.parentRegion = 0xFFFF;
+				map.files[0] = source.files[0];
+				map.files[1] = source.files[1];
+				map.files[2] = source.files[3] ? source.files[3] : source.files[2];
+				map.lodCount = map.files[2] ? 3 : 2;
+				map.unknown40 = 0xFF;
+				map.unknown46[0] = 1;
+				map.unknown46[1] = 2;
+			}
+			return result;
+		}
+
+		target::SpatialPartition_Tree* convert_tile_tree(const SpatialPartition_Tree* source, utils::memory::allocator& allocator)
+		{
+			const auto result = mapents::convert_spatial_tree(source, allocator);
+			if (!result)
+			{
+				return nullptr;
+			}
+
+			for (auto i = 0u; i < result->alwaysListLength; i++)
+			{
+				result->alwaysList[i]--; // zero based in sub_2269240
+			}
+
+			const auto words = reinterpret_cast<unsigned int*>(result->tree);
+			std::vector<unsigned int> nodes;
+			if (result->treeSize)
+			{
+				nodes.push_back(0);
+			}
+
+			while (!nodes.empty())
+			{
+				const auto node = nodes.back();
+				nodes.pop_back();
+				const auto is_leaf = (words[node] & 0x80000000) != 0;
+				const auto count = words[node] & 0x7FFFFFFF;
+				for (auto i = 1u; i <= count; i++)
+				{
+					if (is_leaf)
+					{
+						words[node + i]--;
+					}
+					else
+					{
+						nodes.push_back(node + words[node + i]);
+					}
+				}
+			}
+			return result;
 		}
 
 		target::TransientInfo* convert_transient_info(const TransientInfo* info, const std::string& name, utils::memory::allocator& allocator)
@@ -99,14 +232,26 @@ namespace zonetool::jup::converter::t10::streaminginfo
 				for (auto i = 0u; i < info->transientFileCount; i++)
 				{
 					result->transientFiles[i].name = info->transientFiles[i].name ? allocator.duplicate_string(info->transientFiles[i].name) : nullptr;
-					std::memcpy(result->transientFiles[i].unknown8, &info->transientFiles[i].nameHash, sizeof(XHash));
+					target::TransientFileKey key{};
+					key.nameHash = info->transientFiles[i].nameHash.value;
+					std::memcpy(result->transientFiles[i].unknown8, &key, sizeof(key));
 				}
 			}
 
-			if (info->transientSets.count || info->forcedStubAssetCount || info->transientAssetCount || info->transientWorldGridTileMapCount
-				|| info->transientCosts.transientCostCount)
+			if (info->transientWorldGridTileMaps && info->transientWorldGridTileMapCount)
 			{
-				ZONETOOL_WARNING("streaminginfo \"%s\": transient sets, costs, stub assets and world grid tiles are not converted", name.data());
+				const float distances[]{-1.0f, -1.0f, 6000.0f, -1.0f, -1.0f, 4000.0f};
+				static_assert(sizeof(distances) == sizeof(result->unknown68));
+				std::memcpy(result->unknown68, distances, sizeof(distances));
+				result->transientWorldGridTileMapCount = info->transientWorldGridTileMapCount;
+				result->transientWorldGridTileMaps = convert_tile_maps(*info, allocator);
+				result->transientWorldGridSpatial = convert_tile_tree(info->transientWorldGridSpatial, allocator);
+				result->unknownDC |= target::TRANSIENT_INFO_SINGLE_FASTFILE;
+			}
+
+			if (info->transientSets.count || info->forcedStubAssetCount || info->transientAssetCount || info->transientCosts.transientCostCount)
+			{
+				ZONETOOL_WARNING("streaminginfo \"%s\": transient sets, costs and stub assets are not converted", name.data());
 			}
 
 			return result;
@@ -115,16 +260,38 @@ namespace zonetool::jup::converter::t10::streaminginfo
 
 	void dump(StreamingInfo* asset)
 	{
+		pending_info = asset;
+	}
+
+	void dump_pending()
+	{
+		const auto* asset = std::exchange(pending_info, nullptr);
+		if (!asset)
+		{
+			return;
+		}
+
+		std::array<std::map<std::uint64_t, std::uint8_t>, std::size(StreamingInfo{}.alwaysloadedFlagSets)> shared_flags;
+		visit_common_assets(ASSET_TYPE_STREAMING_INFO, [] { return false; }, [&](void* header)
+		{
+			for (auto i = 0u; i < shared_flags.size(); i++)
+			{
+				add_image_flags(static_cast<const StreamingInfo*>(header)->alwaysloadedFlagSets[i], shared_flags[i]);
+			}
+		});
+
 		utils::memory::allocator allocator;
 		const auto name = xhash_name(asset->name);
 		const auto result = allocator.allocate<target::StreamingInfo>();
 		result->name.value = asset->name.value;
 		for (auto i = 0u; i < std::size(result->alwaysloadedFlagSets); i++)
 		{
-			convert_flag_set(asset->alwaysloadedFlagSets[i], result->alwaysloadedFlagSets[i], name, allocator);
+			convert_flag_set(asset->alwaysloadedFlagSets[i], result->alwaysloadedFlagSets[i], shared_flags[i], name, allocator);
 		}
 
 		result->transientInfo = convert_transient_info(asset->transientInfo, name, allocator);
+		ZONETOOL_INFO("streaminginfo \"%s\": %u of %u alwaysloaded images come from shared zones", name.data(),
+			result->alwaysloadedFlagSets[0].imageCount - asset->alwaysloadedFlagSets[0].imageCount, result->alwaysloadedFlagSets[0].imageCount);
 		target::streaming_info::dump(result);
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_STREAMING_INFO), target::get_asset_name(target::ASSET_TYPE_STREAMING_INFO, result));
 	}

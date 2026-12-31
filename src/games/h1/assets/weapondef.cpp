@@ -294,6 +294,7 @@ namespace zonetool::h1
 			json_reflect::manual("stateTimers"),
 			json_reflect::manual("stateTimersAkimbo"),
 			json_reflect::nested(&WeaponDef::overlay, overlay_fields),
+			&WeaponDef::overlayInterface,
 			json_reflect::manual("accuracy_graph"),
 			json_reflect::manual("stowTag"),
 			&WeaponDef::altWeapon,

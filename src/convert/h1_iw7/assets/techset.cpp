@@ -16,7 +16,7 @@
 #include <iw7/zone/loader.hpp>
 
 #include <utils/io.hpp>
-#include <formats/dxbc.hpp>
+#include <formats/shaders/dxbc.hpp>
 #include <mutex>
 namespace zonetool::h1
 {

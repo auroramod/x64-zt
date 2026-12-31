@@ -61,13 +61,12 @@ namespace zonetool::iw8::converter::iw9::sound
 			unsigned int seek_table_size{};
 			unsigned int opus_data_size{};
 			unsigned int frame_count{};
-			unsigned short pre_skip{};
-			unsigned short end_pad{};
 		};
 
 		std::vector<SndBank*> map_banks;
 		std::vector<std::string> required_aliases;
 		std::unordered_set<std::string> required_alias_set;
+		std::unordered_set<std::string> script_aliases;
 
 		std::optional<sab_source> open_sab(std::function<bool(std::uint64_t, std::size_t, void*)> read, const char* label)
 		{
@@ -448,7 +447,7 @@ namespace zonetool::iw8::converter::iw9::sound
 			}
 
 			std::vector<std::uint32_t> seek_table;
-			seek_table.reserve(packets.size() + 1);
+			seek_table.reserve(packets.size());
 			std::vector<std::uint8_t> opus_stream;
 			for (const auto& pkt : packets)
 			{
@@ -463,7 +462,6 @@ namespace zonetool::iw8::converter::iw9::sound
 				opus_stream.push_back(static_cast<std::uint8_t>((len >> 8) & 0xFF));
 				opus_stream.insert(opus_stream.end(), pkt.begin(), pkt.end());
 			}
-			seek_table.push_back(static_cast<std::uint32_t>(opus_stream.size()));
 
 			const auto seek_bytes = static_cast<unsigned int>(seek_table.size() * sizeof(std::uint32_t));
 			const auto opus_bytes = static_cast<unsigned int>(opus_stream.size());
@@ -474,7 +472,7 @@ namespace zonetool::iw8::converter::iw9::sound
 			header.dataPtr = 1;
 			header.dataSize = payload_bytes;
 
-			job.resident_blob.resize(sizeof(header) + payload_bytes);
+			job.resident_blob.resize((sizeof(header) + payload_bytes + 15) & ~static_cast<std::size_t>(15));
 			std::memcpy(job.resident_blob.data(), &header, sizeof(header));
 			std::memcpy(job.resident_blob.data() + sizeof(header), seek_table.data(), seek_bytes);
 			std::memcpy(job.resident_blob.data() + sizeof(header) + seek_bytes, opus_stream.data(), opus_bytes);
@@ -482,39 +480,52 @@ namespace zonetool::iw8::converter::iw9::sound
 			const std::uint64_t total_samples = static_cast<std::uint64_t>(packets.size()) * IW9_OPUS_FRAME_SAMPLES;
 			job.seek_table_size = seek_bytes;
 			job.opus_data_size = opus_bytes;
-			job.pre_skip = pre_skip;
 			if (last_granule > pre_skip && last_granule <= total_samples)
 			{
 				job.frame_count = static_cast<unsigned int>(last_granule - pre_skip);
-				job.end_pad = static_cast<unsigned short>(std::min<std::uint64_t>(total_samples - last_granule, 0xFFFF));
 			}
 			else
 			{
 				job.frame_count = static_cast<unsigned int>(total_samples);
-				job.end_pad = 0;
 			}
 
 			job.ok = true;
 			return true;
 		}
 
-		unsigned char convert_volmod(const int iw8_index)
+		template <std::size_t N>
+		std::optional<unsigned char> find_name(const std::string_view (&names)[N], const std::string_view name)
 		{
-			if (iw8_index < 0 || static_cast<std::size_t>(iw8_index) >= std::size(volmod_names))
+			const auto found = std::ranges::find(names, name);
+			if (name.empty() || found == std::end(names))
 			{
-				return 0xFF;
+				return {};
+			}
+			return static_cast<unsigned char>(found - std::begin(names));
+		}
+
+		unsigned char convert_volmod(const int index, const char* alias_name)
+		{
+			const auto name = index >= 0 && index < static_cast<int>(std::size(volmod_names)) ? volmod_names[index] : std::string_view("default");
+			if (const auto found = find_name(target::volmod_names, name))
+			{
+				return *found;
 			}
 
-			const auto name = volmod_names[iw8_index];
-			for (std::size_t i = 0; i < std::size(target::volmod_names); i++)
+			ZONETOOL_WARNING("sound alias \"%s\": volmod \"%s\" does not exist in IW9", alias_name, name.data());
+			return *find_name(target::volmod_names, "default");
+		}
+
+		unsigned char convert_entchannel(const unsigned int index, const char* alias_name)
+		{
+			const auto name = index < std::size(entchannel_names) ? entchannel_names[index] : std::string_view{};
+			if (const auto found = find_name(target::entchannel_names, name))
 			{
-				if (target::volmod_names[i] == name)
-				{
-					return static_cast<unsigned char>(i);
-				}
+				return *found;
 			}
 
-			return 0xFF;
+			ZONETOOL_WARNING("sound alias \"%s\": entchannel %u \"%s\" does not exist in IW9", alias_name, index, name.data());
+			return *find_name(target::entchannel_names, "scn_fx_unres_3d");
 		}
 
 		void fill_modifiers(target::SndAliasModifiers& mod, const SndAlias& src, const bool looping, const unsigned int frame_count)
@@ -522,22 +533,30 @@ namespace zonetool::iw8::converter::iw9::sound
 			std::memset(&mod, 0, sizeof(mod));
 			mod.modifier = nullptr;
 
-			const unsigned char vmod = convert_volmod(src.volModIndex);
+			const auto volmod = convert_volmod(src.volModIndex, src.aliasName);
+			const auto volmod_name = target::volmod_names[volmod];
+			const auto entchannel = convert_entchannel(std::bit_cast<SndAliasFlags>(src.flags).channel, src.aliasName);
+			const auto is_ambience = target::entchannel_names[entchannel].starts_with("amb_");
 
-			if (vmod == 9)
+			if (volmod_name == "element")
 			{
-				constexpr unsigned char element_flags[8] = {0x1E, 0x1C, 0x1B, 0x1D, 0x1D, 0xE1, 0x00, 0x00};
+				constexpr unsigned char element_flags[8] = {0x1E, 0x1C, 0x1B, 0x1D, 0x1D, 0xE0, 0x00, 0x00};
 				std::memcpy(mod.flagsBytes, element_flags, sizeof(element_flags));
 			}
 			else if (looping)
 			{
-				constexpr unsigned char loop_flags[8] = {0x22, 0x1C, 0x1B, 0x1D, 0x1D, 0xE1, 0x00, 0x00};
+				constexpr unsigned char loop_flags[8] = {0x22, 0x1C, 0x1B, 0x1D, 0x1D, 0xE0, 0x00, 0x00};
 				std::memcpy(mod.flagsBytes, loop_flags, sizeof(loop_flags));
 			}
 			else
 			{
-				constexpr unsigned char oneshot_flags[8] = {0x3E, 0x1C, 0x1B, 0x1D, 0x1D, 0xE1, 0x00, 0x00};
+				constexpr unsigned char oneshot_flags[8] = {0x3E, 0x1C, 0x1B, 0x1D, 0x1D, 0xE0, 0x00, 0x00};
 				std::memcpy(mod.flagsBytes, oneshot_flags, sizeof(oneshot_flags));
+			}
+
+			if (std::bit_cast<SndAliasFlags>(src.flags).precached || script_aliases.contains(utils::string::to_lower(src.aliasName)))
+			{
+				mod.flagsBytes[5] |= target::SND_ALIAS_PRECACHED;
 			}
 
 			const float dist_min = src.distMin > 0.0f ? src.distMin : 64.0f;
@@ -578,46 +597,15 @@ namespace zonetool::iw8::converter::iw9::sound
 				mod.maxDurationDsec = static_cast<unsigned short>(std::min<unsigned int>(dsec, 0xFFFF));
 			}
 
-			if (vmod == 7 && looping)
-			{
-				constexpr unsigned char amb_tail[0x20] = {
-					0x62, 0x62, 0x00, 0x1E, 0x00, 0x00, 0x00, 0x2E,
-					0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00,
-					0x07, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
-					0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
-				};
-				std::memcpy(mod.tailBytes, amb_tail, sizeof(amb_tail));
-			}
-			else if (vmod == 9)
-			{
-				constexpr unsigned char elem_tail[0x20] = {
-					0x6A, 0x6A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2F,
-					0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00,
-					0x09, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
-					0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
-				};
-				std::memcpy(mod.tailBytes, elem_tail, sizeof(elem_tail));
-			}
-			else if (vmod == 11)
-			{
-				constexpr unsigned char phys_tail[0x20] = {
-					0xCE, 0xCE, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2E,
-					0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-					0x0B, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-					0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
-				};
-				std::memcpy(mod.tailBytes, phys_tail, sizeof(phys_tail));
-			}
-			else
-			{
-				unsigned char emt_tail[0x20] = {
-					0xC1, 0xC1, 0x00, static_cast<unsigned char>(looping ? 0x2D : 0x00), 0x00, 0x00, 0x00, 0x2E,
-					0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-					vmod, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
-					0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
-				};
-				std::memcpy(mod.tailBytes, emt_tail, sizeof(emt_tail));
-			}
+			mod.tailBytes[0] = entchannel;
+			mod.tailBytes[1] = entchannel;
+			mod.tailBytes[3] = src.stereoSpreadMaxAngle;
+			mod.tailBytes[7] = volmod;
+			mod.tailBytes[9] = 1;
+			mod.tailBytes[13] = is_ambience ? 6 : 0;
+			mod.tailBytes[16] = is_ambience && !target::entchannel_names[entchannel].starts_with("amb_bed") ? *find_name(target::occlusion_names, "ambient") : 0xFF;
+			mod.tailBytes[17] = 1;
+			mod.tailBytes[18] = 1;
 		}
 
 		void build_alias_index(const target::SndAliasList* lists, const unsigned int count, target::SndIndexEntry* index)
@@ -668,6 +656,7 @@ namespace zonetool::iw8::converter::iw9::sound
 			map_banks.clear();
 			required_aliases.clear();
 			required_alias_set.clear();
+			script_aliases.clear();
 		}
 	}
 
@@ -700,6 +689,12 @@ namespace zonetool::iw8::converter::iw9::sound
 		{
 			required_aliases.emplace_back(std::move(lower));
 		}
+	}
+
+	void require_script_alias(const std::string_view alias)
+	{
+		require_alias(alias);
+		script_aliases.insert(utils::string::to_lower(std::string(alias)));
 	}
 
 	void dump(SndBankResident* asset)
@@ -998,6 +993,7 @@ namespace zonetool::iw8::converter::iw9::sound
 		}
 
 		std::size_t transcoded_ok = 0;
+		std::uint64_t resident_bytes = 0;
 		for (auto& job : jobs)
 		{
 			if (!job.ok)
@@ -1015,8 +1011,8 @@ namespace zonetool::iw8::converter::iw9::sound
 			snd.opusDataSize = job.opus_data_size;
 			snd.frameCount = job.frame_count;
 			snd.frameRate = IW9_OPUS_FRAME_RATE;
-			snd.preSkip = job.pre_skip;
-			snd.endPad = job.end_pad;
+			snd.envelopeTime1 = job.entry.EnvelopeTime1;
+			snd.envelopeTime2 = job.entry.EnvelopeTime2;
 			snd.loadType = IW9_SND_LOAD_LOADED;
 			snd.format = IW9_SND_FORMAT_OPUS;
 			snd.looping = job.looping ? 1 : 0;
@@ -1035,6 +1031,7 @@ namespace zonetool::iw8::converter::iw9::sound
 			zonetool::iw9::snd_asset::dump(&snd);
 			add_csv_row("sndasset", job.iw9_name);
 			transcoded_ok++;
+			resident_bytes += job.resident_blob.size();
 		}
 
 		utils::memory::allocator allocator;
@@ -1111,7 +1108,7 @@ namespace zonetool::iw8::converter::iw9::sound
 			list.distMax = list_dist_max;
 			list.count = static_cast<unsigned short>(aliases.size());
 			list.sequence = 0xFFFF;
-			list.looping = list_looping ? 1 : 0;
+			list.looping = list_looping ? 2 : 0;
 			out_lists.push_back(list);
 		}
 
@@ -1141,6 +1138,8 @@ namespace zonetool::iw8::converter::iw9::sound
 		bank.alias = list_array;
 		bank.aliasIndex = reinterpret_cast<unsigned int*>(index_array);
 		bank.unknown170[8] = 1;
+		bank.tables.unknown0 = alias_hash(merged_stem);
+		bank.unknown160 = resident_bytes;
 
 		zonetool::iw9::sound_bank::dump(&bank);
 		add_csv_row("soundbank", bank_name);

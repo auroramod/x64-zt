@@ -939,9 +939,18 @@ namespace zonetool::t10
 		walk_bytes(walk, asset.unknown4A8, 0x18, 3);
 		if (const auto names = walk.array(asset.names, 1, 3)) // sub_285D560
 		{
-			walk.script_string(names->unknown0);
-			walk.script_string(names->unknown3C0);
-			walk.script_string(names->unknown780);
+			for (auto& entry : names->unknown0)
+			{
+				walk.script_string(entry.name);
+			}
+			for (auto& entry : names->unknown3C0)
+			{
+				walk.script_string(entry.name);
+			}
+			for (auto& entry : names->unknown780)
+			{
+				walk.script_string(entry.name);
+			}
 		}
 		walk_bytes(walk, asset.unknown4B8, 0x60, 3);
 		walk_bytes(walk, asset.unknown4C0, 0x20, 3);

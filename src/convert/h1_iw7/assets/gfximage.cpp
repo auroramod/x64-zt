@@ -11,8 +11,8 @@
 #include <utils/flags.hpp>
 #include <utils/io.hpp>
 #include <utils/string.hpp>
-#include <formats/compression.hpp>
-#include <formats/image_compress.hpp>
+#include <formats/archives/compression.hpp>
+#include <formats/images/image_compress.hpp>
 
 #pragma warning( push )
 #pragma warning( disable : 4459 )
@@ -36,6 +36,7 @@ namespace zonetool::h1
 				std::unordered_set<std::string> g_in_flight;
 				std::mutex g_pak_mutex;
 				std::unordered_map<std::string, HANDLE> g_pak_handles;
+				stream_reader_t g_stream_reader;
 
 				void clear_pak_handles()
 				{
@@ -614,8 +615,18 @@ namespace zonetool::h1
 				return new_asset;
 			}
 
+			void set_stream_reader(const stream_reader_t reader)
+			{
+				g_stream_reader = reader;
+			}
+
 			std::optional<std::string> read_stream_pixels(const GfxImage* image, const unsigned int stream)
 			{
+				if (g_stream_reader)
+				{
+					return g_stream_reader(image, stream);
+				}
+
 				const auto& stream_file = get_image_stream_files(image)[stream];
 				if (stream_file.offset == 0 || stream_file.offsetEnd == 0)
 				{

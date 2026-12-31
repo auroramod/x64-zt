@@ -16,8 +16,12 @@ namespace zonetool::t10
 	template <typename Walk>
 	void cinematic_motion::walk(Walk walk, CinematicMotionDef& asset)
 	{
-		walk_shake(walk, asset.camera_shake_rotation);
-		walk_shake(walk, asset.camera_shake_translation);
+		walk.asset(ASSET_TYPE_RUMBLE_GRAPH, asset.unknown8);
+		walk.asset(ASSET_TYPE_RUMBLE_GRAPH, asset.unknown48);
+		walk.asset(ASSET_TYPE_RUMBLE_GRAPH, asset.unknownB8);
+		walk.asset(ASSET_TYPE_RUMBLE_GRAPH, asset.unknownF8);
+		walk_keyed_curve(walk, asset.unknown378);
+		walk.asset(ASSET_TYPE_IMPULSEMOTION, asset.unknown398);
 	}
 
 	template <typename Walk>

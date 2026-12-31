@@ -33,8 +33,8 @@ namespace zonetool::t10
 			}
 		}
 
-		walk.array(asset.unknown60, asset.unknown60Count, 1);
-		walk.array(asset.unknown70, asset.unknown70Count, 3);
+		walk.array(asset.cutoutTileIndices, asset.cutoutTileIndexCount, 1);
+		walk.array(asset.cutoutBits, asset.cutoutBitsCount, 3);
 	}
 
 	template class walked_asset<vtm_data, VtmData, ASSET_TYPE_VTMDATA>;

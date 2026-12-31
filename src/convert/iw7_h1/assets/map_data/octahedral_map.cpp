@@ -4,7 +4,7 @@
 #include "octahedral_map.hpp"
 #include "texture.hpp"
 
-#include <formats/image_compress.hpp>
+#include <formats/images/image_compress.hpp>
 #include <parallel.hpp>
 
 namespace zonetool::iw7::converter::h1::map_data

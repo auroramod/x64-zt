@@ -14,9 +14,11 @@
 #include "gfxworld.hpp"
 #include "gfxworldtransientzone.hpp"
 #include "glassworld.hpp"
+#include "level_script.hpp"
 #include "lightstate.hpp"
 #include "map_objects.hpp"
 #include "mapents.hpp"
+#include "mapinfo.hpp"
 #include "mapvoxelizedstateformat.hpp"
 #include "material.hpp"
 #include "misc.hpp"
@@ -32,6 +34,7 @@
 #include "sound_misc.hpp"
 #include "st_terrain.hpp"
 #include "streaminginfo.hpp"
+#include "tacgraph.hpp"
 #include "techset_catalog.hpp"
 #include "terrain.hpp"
 #include "vectorfield.hpp"
@@ -63,6 +66,7 @@
 	x(ASSET_TYPE_KEY_VALUE_PAIRS, misc, KeyValuePairs) \
 	x(ASSET_TYPE_LIGHTSTATE, lightstate, LightState) \
 	x(ASSET_TYPE_MAPVOXELIZEDSTATEFORMAT, mapvoxelizedstateformat, MapVoxelizedStateFormat) \
+	x(ASSET_TYPE_MAPINFO, mapinfo, MapInfo) \
 	x(ASSET_TYPE_MAP_ENTS, mapents, MapEnts) \
 	x(ASSET_TYPE_MAP_ENTS_TRZONE, mapents, MapEntsTrZone) \
 	x(ASSET_TYPE_MAP_FX_OBJECTS, map_objects, MapFxObjects) \
@@ -92,6 +96,7 @@
 	x(ASSET_TYPE_SOUND_BANK_TRANSIENT, sound, SndBankTransient) \
 	x(ASSET_TYPE_STREAMING_INFO, streaminginfo, StreamingInfo) \
 	x(ASSET_TYPE_ST_TERRAIN, st_terrain, StTerrain) \
+	x(ASSET_TYPE_TACGRAPH, tacgraph, TacticalGraphData) \
 	x(ASSET_TYPE_VECTORFIELD, vectorfield, VectorField) \
 	x(ASSET_TYPE_VFX, vfx, ParticleSystemDef) \
 	x(ASSET_TYPE_VHMDATA, terrain, VHMData) \

@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "iw7.hpp"
 #include "level_builder.hpp"
+#include "zone/loader.hpp"
 
 #include <utils/compression.hpp>
 #include <utils/string.hpp>
@@ -496,6 +497,37 @@ namespace zonetool::iw7
 			FxWorld asset{};
 			asset.name = name;
 			fx_world::dump(&asset);
+		}
+
+		stock_map load_stock_map(const std::filesystem::path& iw7_folder)
+		{
+			stock_map result{};
+			const auto path = iw7_folder / "zone" / "mp_geneva.ff"; // 11 stock maps share its tables
+			if (!std::filesystem::exists(path))
+			{
+				ZONETOOL_WARNING("Stock map \"%s\" does not exist", path.string().data());
+				return result;
+			}
+
+			result.assets = db_create();
+			const db_scope scope(*result.assets);
+			result.zone = load_zone(path);
+			return result;
+		}
+
+		void dump_impact_table(const stock_map& stock_map, const std::string& map)
+		{
+			const auto* source = stock_map.find<FxImpactTable>(ASSET_TYPE_IMPACT_FX);
+			if (!source)
+			{
+				ZONETOOL_WARNING("Map \"%s\" gets no bullet impact effects", map.data());
+				return;
+			}
+
+			const db_scope scope(*stock_map.assets);
+			auto table = *source;
+			table.name = map.data();
+			impact_fx::dump(&table);
 		}
 
 		void dump_script(const std::string& name, const std::string& source)

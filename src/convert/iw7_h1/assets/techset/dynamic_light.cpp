@@ -4,8 +4,9 @@
 #include "dynamic_light.hpp"
 
 #include "args.hpp"
-#include "light_term.hpp"
 #include "lit_pixel.hpp"
+
+#include <formats/shaders/light_term.hpp>
 
 namespace zonetool::iw7::converter::h1::techset::native
 {

@@ -3,7 +3,7 @@
 #include "../gfxworld.hpp"
 #include "light_scene.hpp"
 
-#include <formats/light_grid.hpp>
+#include <formats/lighting/light_grid.hpp>
 
 namespace zonetool::t7::converter::h1::world_light
 {

@@ -104,26 +104,24 @@ namespace zonetool
 
 		char* duplicate_string(const std::string& name)
 		{
-			std::lock_guard<std::recursive_mutex> g(this->mutex_);
 			return this->duplicate_string(name.data());
 		}
 
 		template <typename T>
 		T* allocate(std::size_t count = 1)
 		{
-			std::lock_guard<std::recursive_mutex> g(this->mutex_);
 			return this->manual_allocate<T>(sizeof(T), count);
 		}
 
 		template <typename T>
 		T* manual_allocate(std::size_t size, std::size_t count = 1)
 		{
-			std::lock_guard<std::recursive_mutex> g(this->mutex_);
-
 			if (count <= 0)
 			{
 				return nullptr;
 			}
+
+			std::lock_guard<std::recursive_mutex> g(this->mutex_);
 
 			const auto total = size * count;
 			if (this->mem_pos_ + total > this->memory_size_)
@@ -135,7 +133,6 @@ namespace zonetool
 			this->ensure_committed(this->mem_pos_ + total);
 
 			auto pointer = reinterpret_cast<char*>(this->memory_pool_) + this->mem_pos_;
-			memset(pointer, 0, total);
 			this->mem_pos_ += total;
 
 			return reinterpret_cast<T*>(pointer);

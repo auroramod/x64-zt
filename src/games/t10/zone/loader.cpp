@@ -733,7 +733,7 @@ namespace zonetool::t10
 
 	std::uint32_t add_script_string_key(const char* name)
 	{
-		if (!name || !*name)
+		if (!name)
 		{
 			return 0;
 		}

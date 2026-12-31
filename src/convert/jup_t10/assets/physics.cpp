@@ -2,6 +2,7 @@
 
 #include "../include.hpp"
 #include "havok.hpp"
+#include "fxworld.hpp"
 #include "physics.hpp"
 #include "xmodel.hpp"
 
@@ -12,6 +13,9 @@ namespace zonetool::jup::converter::t10::physics
 	namespace
 	{
 		namespace target = zonetool::t10;
+
+		std::unordered_set<std::uint64_t> requested_assets;
+		std::unordered_set<std::uint64_t> requested_detail_collisions;
 
 		template <typename T>
 		T* name_reference(const std::uint64_t name, utils::memory::allocator& allocator)
@@ -43,7 +47,7 @@ namespace zonetool::jup::converter::t10::physics
 			target::FxCombinedDef converted{};
 			if (effect.particleSystemDef)
 			{
-				converted.particleSystemDef = name_reference<target::ParticleSystemDef>(effect.particleSystemDef->name.value, allocator);
+				converted.particleSystemDef = fxworld::reference(effect.particleSystemDef, allocator);
 			}
 
 			return converted;
@@ -88,64 +92,134 @@ namespace zonetool::jup::converter::t10::physics
 			strings.try_emplace(xmodel::bone_hash_32("tag_origin"), "tag_origin");
 			return strings;
 		}
+
+		template <typename T>
+		void dump_missing(const XAssetType type, const target::XAssetType target_type, std::unordered_set<std::uint64_t>& requested)
+		{
+			std::erase_if(requested, [&](const std::uint64_t hash)
+			{
+				return has_csv_row(target::type_to_string(target_type), xhash_name(XHash{hash}));
+			});
+
+			visit_common_assets(type, [&] { return requested.empty(); }, [&](void* header)
+			{
+				const auto asset = static_cast<T*>(header);
+				if (requested.erase(bare_hash(asset->name.value)))
+				{
+					dump(asset);
+				}
+			});
+
+			for (const auto hash : requested)
+			{
+				ZONETOOL_WARNING("%s \"%s\" was not found in the JUP common zones", target::type_to_string(target_type), xhash_name(XHash{hash}).data());
+			}
+
+			requested.clear();
+		}
+	}
+
+	namespace
+	{
+		target::PhysicsAsset convert(PhysicsAsset* asset, utils::memory::allocator& allocator)
+		{
+			const auto name = get_asset_name(ASSET_TYPE_PHYSICSASSET, asset);
+
+			target::PhysicsAsset converted{};
+			converted.name.value = asset->name.value;
+			converted.havokData = convert_havok_data(asset->havokData, asset->havokDataSize, converted.havokDataSize, name, allocator);
+			std::memcpy(converted.unknown34, &converted.havokDataSize, sizeof(converted.unknown34));
+			converted.numRigidBodies = asset->numRigidBodies;
+			if (asset->bodyContents && asset->numRigidBodies)
+			{
+				converted.bodyContents = allocator.allocate_array<unsigned int>(asset->numRigidBodies);
+				std::memcpy(converted.bodyContents, asset->bodyContents, sizeof(unsigned int) * asset->numRigidBodies);
+			}
+			if (asset->simulationCategories && asset->numRigidBodies)
+			{
+				converted.simulationCategories = allocator.allocate_array<unsigned char>(asset->numRigidBodies);
+				for (auto i = 0; i < asset->numRigidBodies; i++)
+				{
+					converted.simulationCategories[i] = static_cast<unsigned char>(asset->simulationCategories[i]);
+				}
+			}
+
+			converted.sfxEventAssets = name_references<target::PhysicsSFXEventAsset>(asset->sfxEventAssets, asset->numSFXEventAssets, allocator);
+			converted.vfxEventAssets = name_references<target::PhysicsVFXEventAsset>(asset->vfxEventAssets, asset->numVFXEventAssets, allocator);
+			converted.sfxEventAssets2 = name_references<target::PhysicsSFXEventAsset>(asset->sfxEventAssets2, asset->numSFXEventAssets2, allocator);
+			converted.vfxEventAssets2 = name_references<target::PhysicsVFXEventAsset>(asset->vfxEventAssets2, asset->numVFXEventAssets2, allocator);
+			converted.numSFXEventAssets = asset->numSFXEventAssets;
+			converted.numVFXEventAssets = asset->numVFXEventAssets;
+			converted.numSFXEventAssets2 = asset->numSFXEventAssets2;
+			converted.numVFXEventAssets2 = asset->numVFXEventAssets2;
+			if (asset->effects && asset->effectCount > 0)
+			{
+				converted.effectCount = asset->effectCount;
+				converted.effects = allocator.allocate_array<target::PhysicsAssetEffect>(asset->effectCount);
+				for (auto i = 0; i < asset->effectCount; i++)
+				{
+					const auto& effect = asset->effects[i];
+					auto& target_effect = converted.effects[i];
+					target_effect.effectCount = effect.effectCount;
+					if (effect.effects && effect.effectCount > 0)
+					{
+						target_effect.effects = allocator.allocate_array<target::FxCombinedDef>(effect.effectCount);
+						for (auto j = 0; j < effect.effectCount; j++)
+						{
+							target_effect.effects[j] = convert_effect_def(effect.effects[j], allocator);
+						}
+					}
+
+					target_effect.effect10 = convert_effect_def(effect.effect10, allocator);
+					target_effect.effect18 = convert_effect_def(effect.effect18, allocator);
+				}
+			}
+			converted.useCategory = static_cast<unsigned char>(asset->useCategory);
+			converted.unknown81 = asset->unknown7C;
+			return converted;
+		}
+	}
+
+	target::PhysicsAsset* reference(const PhysicsAsset* asset, utils::memory::allocator& allocator)
+	{
+		requested_assets.insert(bare_hash(asset->name.value));
+		return name_reference<target::PhysicsAsset>(asset->name.value, allocator);
+	}
+
+	target::XModelDetailCollision* reference(const XModelDetailCollision* asset, utils::memory::allocator& allocator)
+	{
+		requested_detail_collisions.insert(bare_hash(asset->name.value));
+		return name_reference<target::XModelDetailCollision>(asset->name.value, allocator);
+	}
+
+	void dump_missing_jup_collision()
+	{
+		dump_missing<PhysicsAsset>(ASSET_TYPE_PHYSICSASSET, target::ASSET_TYPE_PHYSICSASSET, requested_assets);
+		dump_missing<XModelDetailCollision>(ASSET_TYPE_XMODEL_DETAIL_COLLISION, target::ASSET_TYPE_XMODEL_DETAIL_COLLISION, requested_detail_collisions);
 	}
 
 	void dump(PhysicsAsset* asset)
 	{
 		utils::memory::allocator allocator;
-		const auto name = get_asset_name(ASSET_TYPE_PHYSICSASSET, asset);
+		auto converted = convert(asset, allocator);
+		target::physics_asset::dump(&converted);
+		add_row(target::ASSET_TYPE_PHYSICSASSET, &converted);
+	}
 
-		target::PhysicsAsset converted{};
-		converted.name.value = asset->name.value;
-		converted.havokData = convert_havok_data(asset->havokData, asset->havokDataSize, converted.havokDataSize, name, allocator);
+	void dump(PhysicsAsset* asset, const std::uint64_t name, const havok::shape_list& shapes, const unsigned short shape_index)
+	{
+		utils::memory::allocator allocator;
+		auto converted = convert(asset, allocator);
+		converted.name.value = name;
+
+		auto data = shapes.replace_shape(std::string_view(converted.havokData, converted.havokDataSize), shape_index);
+		converted.havokData = data.data();
+		converted.havokDataSize = static_cast<unsigned int>(data.size());
 		std::memcpy(converted.unknown34, &converted.havokDataSize, sizeof(converted.unknown34));
-		converted.numRigidBodies = asset->numRigidBodies;
-		if (asset->bodyContents && asset->numRigidBodies)
+		for (auto i = 0u; converted.bodyContents && i < converted.numRigidBodies; i++)
 		{
-			converted.bodyContents = allocator.allocate_array<unsigned int>(asset->numRigidBodies);
-			std::memcpy(converted.bodyContents, asset->bodyContents, sizeof(unsigned int) * asset->numRigidBodies);
+			converted.bodyContents[i] |= target::PHYSICS_CONTENTS_PLAYER;
 		}
-		if (asset->simulationCategories && asset->numRigidBodies)
-		{
-			converted.simulationCategories = allocator.allocate_array<unsigned char>(asset->numRigidBodies);
-			for (auto i = 0; i < asset->numRigidBodies; i++)
-			{
-				converted.simulationCategories[i] = static_cast<unsigned char>(asset->simulationCategories[i]);
-			}
-		}
-
-		converted.sfxEventAssets = name_references<target::PhysicsSFXEventAsset>(asset->sfxEventAssets, asset->numSFXEventAssets, allocator);
-		converted.vfxEventAssets = name_references<target::PhysicsVFXEventAsset>(asset->vfxEventAssets, asset->numVFXEventAssets, allocator);
-		converted.sfxEventAssets2 = name_references<target::PhysicsSFXEventAsset>(asset->sfxEventAssets2, asset->numSFXEventAssets2, allocator);
-		converted.vfxEventAssets2 = name_references<target::PhysicsVFXEventAsset>(asset->vfxEventAssets2, asset->numVFXEventAssets2, allocator);
-		converted.numSFXEventAssets = asset->numSFXEventAssets;
-		converted.numVFXEventAssets = asset->numVFXEventAssets;
-		converted.numSFXEventAssets2 = asset->numSFXEventAssets2;
-		converted.numVFXEventAssets2 = asset->numVFXEventAssets2;
-		if (asset->effects && asset->effectCount > 0)
-		{
-			converted.effectCount = asset->effectCount;
-			converted.effects = allocator.allocate_array<target::PhysicsAssetEffect>(asset->effectCount);
-			for (auto i = 0; i < asset->effectCount; i++)
-			{
-				const auto& effect = asset->effects[i];
-				auto& target_effect = converted.effects[i];
-				target_effect.effectCount = effect.effectCount;
-				if (effect.effects && effect.effectCount > 0)
-				{
-					target_effect.effects = allocator.allocate_array<target::FxCombinedDef>(effect.effectCount);
-					for (auto j = 0; j < effect.effectCount; j++)
-					{
-						target_effect.effects[j] = convert_effect_def(effect.effects[j], allocator);
-					}
-				}
-
-				target_effect.effect10 = convert_effect_def(effect.effect10, allocator);
-				target_effect.effect18 = convert_effect_def(effect.effect18, allocator);
-			}
-		}
-		converted.useCategory = static_cast<unsigned char>(asset->useCategory);
-		converted.unknown81 = asset->unknown7C;
 
 		target::physics_asset::dump(&converted);
 		add_row(target::ASSET_TYPE_PHYSICSASSET, &converted);

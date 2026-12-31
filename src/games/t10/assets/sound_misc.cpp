@@ -324,4 +324,12 @@ namespace zonetool::t10
 
 	template class walked_asset<weather_environment_sfx_package, WeatherEnvironmentSfxPackage, ASSET_TYPE_WEATHERENVIRONMENTSFXPACKAGE>;
 	template class walked_asset<weather_sound_thresholds, WeatherSoundThresholds, ASSET_TYPE_WEATHERSOUNDTHRESHOLDS>;
+
+	template <typename Walk>
+	void snd_full_occlusion::walk(Walk walk, SndFullOcclusion& asset)
+	{
+		walk.array(asset.unknown8, asset.unknown8Size, 0);
+	}
+
+	template class walked_asset<snd_full_occlusion, SndFullOcclusion, ASSET_TYPE_SNDFULLOCCLUSION>;
 }

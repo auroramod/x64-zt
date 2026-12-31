@@ -12,39 +12,61 @@ namespace zonetool::iw6
 	{
 		namespace rawfile
 		{
-			namespace
+			std::string read_rawfile(const RawFile* asset)
 			{
-				std::string read_rawfile(const RawFile* asset)
+				if (asset->compressedLen > 0)
 				{
-					if (asset->compressedLen > 0)
-					{
-						std::string uncompressed;
-						uncompressed.resize(asset->len);
+					std::string uncompressed;
+					uncompressed.resize(asset->len);
 
-						auto size = static_cast<uLongf>(uncompressed.size());
-						if (uncompress(reinterpret_cast<Bytef*>(uncompressed.data()), &size,
-							reinterpret_cast<const Bytef*>(asset->buffer), asset->compressedLen) != Z_OK)
-						{
-							ZONETOOL_WARNING("rawfile \"%s\" could not be decompressed", asset->name);
-							return "";
-						}
-
-						uncompressed.resize(size);
-						return uncompressed;
-					}
-					else if (asset->len > 0)
+					auto size = static_cast<uLongf>(uncompressed.size());
+					if (uncompress(reinterpret_cast<Bytef*>(uncompressed.data()), &size,
+						reinterpret_cast<const Bytef*>(asset->buffer), asset->compressedLen) != Z_OK)
 					{
-						return std::string(asset->buffer, static_cast<std::size_t>(asset->len));
+						ZONETOOL_WARNING("rawfile \"%s\" could not be decompressed", asset->name);
+						return "";
 					}
 
-					return "";
+					uncompressed.resize(size);
+					return uncompressed;
+				}
+				else if (asset->len > 0)
+				{
+					return std::string(asset->buffer, static_cast<std::size_t>(asset->len));
 				}
 
+				return "";
+			}
+
+			namespace
+			{
 				using color_t = std::array<float, 3>;
 
 				std::string tint_to_string(const color_t& tint)
 				{
 					return utils::string::va("%g %g %g", tint[0], tint[1], tint[2]);
+				}
+
+				std::string get_fog_values(const std::string& data, const std::string& vision)
+				{
+					const std::regex regex(std::format("create_vision_set_fog\\(\\s*\"{}\"[^;]*;", vision));
+					std::smatch match;
+					if (!std::regex_search(data, match, regex))
+					{
+						return "";
+					}
+
+					const auto values = match.suffix().str();
+					return values.substr(0, values.rfind("ent =", values.find("create_vision_set_fog")));
+				}
+
+				zonetool::h1::RawFile* create_fog_file(const std::string& name, const std::string& data, utils::memory::allocator& allocator)
+				{
+					auto* asset = allocator.allocate<zonetool::h1::RawFile>();
+					asset->name = allocator.duplicate_string(std::format("maps/createart/{}_fog_hdr.gsc", name));
+					asset->buffer = allocator.duplicate_string(data);
+					asset->len = static_cast<int>(data.size());
+					return asset;
 				}
 			}
 
@@ -101,6 +123,28 @@ namespace zonetool::iw6
 
 				const auto value = intensity[0];
 				return {value * tint[0], value * tint[1], value * tint[2], value};
+			}
+
+			void add_film_defaults(std::unordered_map<std::string, std::string>& values)
+			{
+				if (const auto desaturation = values.find("r_filmDesaturation"); desaturation != values.end())
+				{
+					values.try_emplace("r_filmDesaturationDark", std::string(desaturation->second));
+				}
+
+				const auto light_tint = values.find("r_filmLightTint");
+				const auto dark_tint = values.find("r_filmDarkTint");
+				if (light_tint == values.end() || dark_tint == values.end())
+				{
+					return;
+				}
+
+				const auto light = parse_vector(light_tint->second);
+				const auto dark = parse_vector(dark_tint->second);
+				if (light.size() == 3 && dark.size() == 3)
+				{
+					values.try_emplace("r_filmMediumTint", utils::string::va("%g %g %g", (light[0] + dark[0]) * 0.5f, (light[1] + dark[1]) * 0.5f, (light[2] + dark[2]) * 0.5f));
+				}
 			}
 
 			std::string convert_vision_file(const std::string& name, const std::string& data, utils::memory::allocator&)
@@ -161,6 +205,11 @@ namespace zonetool::iw6
 					? db_find_x_asset_header_safe(ASSET_TYPE_COLORIZATIONSET, colorization_name->second).colorizationSet : nullptr;
 
 				const auto film = tonemapping::get_film_values(name, colorization_set);
+				const auto is_graded = values.contains("colorizationSet") || values.contains("toneMapping");
+				if (!is_graded)
+				{
+					add_film_defaults(values);
+				}
 
 				write_value("r_filmEnable", "1");
 				write_value("r_filmContrast", "1", colorization_set != nullptr);
@@ -168,9 +217,9 @@ namespace zonetool::iw6
 				write_value("r_filmDesaturation", utils::string::va("%g", film.desaturation), colorization_set != nullptr);
 				write_value("r_filmDesaturationDark", utils::string::va("%g", film.desaturation), colorization_set != nullptr);
 				write_value("r_filmInvert", "0");
-				write_value("r_filmLightTint", tint_to_string(film.light), true);
-				write_value("r_filmMediumTint", tint_to_string(film.medium), true);
-				write_value("r_filmDarkTint", tint_to_string(film.dark), true);
+				write_value("r_filmLightTint", tint_to_string(film.light), is_graded);
+				write_value("r_filmMediumTint", tint_to_string(film.medium), is_graded);
+				write_value("r_filmDarkTint", tint_to_string(film.dark), is_graded);
 				separator();
 				write_value("r_primaryLightUseTweaks", "0");
 				write_value("r_primaryLightTweakDiffuseStrength", "0");
@@ -216,7 +265,7 @@ namespace zonetool::iw6
 				return buffer;
 			}
 
-			std::string convert_fog_file(const std::string& name, const std::string& data, utils::memory::allocator& allocator)
+			std::string convert_fog_values(const std::string& data)
 			{
 				const auto lines = utils::string::split(data, '\n');
 
@@ -325,16 +374,31 @@ namespace zonetool::iw6
 					}
 				}
 
-				const std::string hdr_name = utils::string::va("maps/createart/%s_fog_hdr.gsc", name.data());
-				const auto new_asset = allocator.allocate<zonetool::h1::RawFile>();
-				new_asset->name = allocator.duplicate_string(hdr_name);
-				new_asset->buffer = allocator.duplicate_string(buffer);
-				new_asset->len = static_cast<int>(buffer.size());
-				new_asset->compressedLen = 0;
-				zonetool::h1::rawfile::dump(new_asset);
-				add_csv_row("rawfile", hdr_name);
-
 				return buffer;
+			}
+
+			std::string convert_fog_file(const std::string& name, const std::string& data, utils::memory::allocator& allocator)
+			{
+				const auto values = convert_fog_values(data);
+				auto* hdr_asset = create_fog_file(name, values, allocator);
+				zonetool::h1::rawfile::dump(hdr_asset);
+				add_csv_row("rawfile", hdr_asset->name);
+				return values;
+			}
+
+			zonetool::h1::RawFile* convert_fog(RawFile* asset, const std::string& vision, utils::memory::allocator& allocator)
+			{
+				const auto data = read_rawfile(asset);
+				auto values = get_fog_values(data, vision);
+
+				static const std::regex override_regex("ent\\.HDROverride\\s*=\\s*\"([^\"]+)\"");
+				std::smatch match;
+				if (std::regex_search(values, match, override_regex))
+				{
+					values = get_fog_values(data, match[1].str());
+				}
+
+				return create_fog_file(vision, convert_fog_values(std::format("ent = maps\\mp\\_art::create_vision_set_fog( \"{}\" );{}", vision, values)), allocator);
 			}
 
 			using convert_cb_t = std::function<std::string(const std::string&, const std::string&, utils::memory::allocator&)>;

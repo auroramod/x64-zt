@@ -1,10 +1,63 @@
 #include <std_include.hpp>
 #include "behaviortree.hpp"
+#include "rawfile.hpp"
 
 namespace zonetool::sat
 {
 	namespace
 	{
+		template <typename Walk, typename T>
+		void walk_array(Walk& walk, BotBtArray<T>& array, const std::uint32_t alignment)
+		{
+			walk.array(array.entries, array.count, alignment);
+		}
+
+		template <typename Walk>
+		void walk_bundles(Walk& walk, BotBtArray<BotBtBundle>& array)
+		{
+			if (const auto entries = walk.array(array.entries, array.count, 7))
+			{
+				for (auto i = 0ull; i < array.count; i++)
+				{
+					walk_bundle_data(walk, entries[i].data);
+				}
+			}
+		}
+
+		template <typename Walk>
+		void walk_groups(Walk& walk, BotBtArray<BotBtGroup>& array)
+		{
+			if (const auto groups = walk.array(array.entries, array.count, 7))
+			{
+				for (auto i = 0ull; i < array.count; i++)
+				{
+					auto& group = groups[i];
+					if (const auto entries = walk.array(group.entries.entries, group.entries.count, 7))
+					{
+						for (auto j = 0ull; j < group.entries.count; j++)
+						{
+							walk_bundle_data(walk, entries[j].data);
+						}
+					}
+
+					walk_bundle_data(walk, group.data);
+				}
+			}
+		}
+
+		template <typename Walk>
+		void walk_curve(Walk& walk, BotBtCurve& curve)
+		{
+			if (const auto entries = walk.array(curve.entries, curve.count, 7))
+			{
+				for (auto i = 0u; i < curve.count; i++)
+				{
+					walk.array(entries[i].unknown0, entries[i].unknown0Count, 3);
+					walk.array(entries[i].unknown10, entries[i].unknown10Size, 0);
+				}
+			}
+		}
+
 		template <typename Walk>
 		void walk_params(Walk& walk, BehaviorTreeParam*& field, const unsigned int count)
 		{
@@ -216,4 +269,76 @@ namespace zonetool::sat
 	template class walked_asset<ai_event_list, AIEventList, ASSET_TYPE_AI_EVENTLIST>;
 	template class walked_asset<behavior_sequencer, BehaviorSequencer, ASSET_TYPE_BEHAVIORSEQUENCER>;
 	template class walked_asset<behavior_tree, BehaviorTree, ASSET_TYPE_BEHAVIOR_TREE>;
+
+	template <typename Walk>
+	void bot_bt_constants::walk(Walk walk, BotBtConstants& asset)
+	{
+		walk_bundles(walk, asset.unknown28);
+		walk_groups(walk, asset.unknown38);
+		walk_bundles(walk, asset.unknown48);
+		walk_bundles(walk, asset.unknown58);
+		walk_bundles(walk, asset.unknown70);
+		walk_bundles(walk, asset.unknown80);
+		walk_array(walk, asset.unknownA0, 3);
+		walk_bundles(walk, asset.unknownB0);
+		walk_bundles(walk, asset.unknownC0);
+		walk_array(walk, asset.unknownE0, 7);
+		walk_bundles(walk, asset.unknown100);
+		walk_bundles(walk, asset.unknown120);
+		walk_array(walk, asset.unknown158.unknown0, 7);
+		walk_array(walk, asset.unknown158.unknown10, 7);
+		walk_bundles(walk, asset.unknown180);
+		walk_bundles(walk, asset.unknown190);
+		walk_groups(walk, asset.unknown1A0);
+		walk_bundles(walk, asset.unknown1B0);
+		walk_bundles(walk, asset.unknown1C0);
+		walk_bundles(walk, asset.unknown1D8);
+		walk_array(walk, asset.unknown1F8, 7);
+		walk_bundles(walk, asset.unknown210);
+		walk_bundles(walk, asset.unknown228);
+		walk_bundles(walk, asset.unknown240);
+		walk_bundles(walk, asset.unknown250);
+		walk_bundles(walk, asset.unknown260);
+		walk_array(walk, asset.unknown278, 7);
+		walk_bundles(walk, asset.unknown288);
+		walk_bundles(walk, asset.unknown298);
+		walk_bundles(walk, asset.unknown2A8);
+		walk_bundles(walk, asset.unknown2B8);
+		walk_bundles(walk, asset.unknown2C8);
+		walk_bundles(walk, asset.unknown2D8);
+		walk_bundles(walk, asset.unknown2E8);
+		walk_bundles(walk, asset.unknown2F8);
+		walk_bundles(walk, asset.unknown308);
+		walk_bundles(walk, asset.unknown318);
+		walk_bundles(walk, asset.unknown328);
+		walk_bundles(walk, asset.unknown338);
+		walk_array(walk, asset.unknown348, 3);
+		walk_array(walk, asset.unknown368, 7);
+		walk_bundles(walk, asset.unknown390);
+		walk_bundles(walk, asset.unknown3A0);
+		walk_bundles(walk, asset.unknown3B0);
+		walk_bundles(walk, asset.unknown3C0);
+		walk_bundles(walk, asset.unknown3D0);
+		walk_bundles(walk, asset.unknown3E8);
+		walk_array(walk, asset.unknown450, 3);
+		walk_array(walk, asset.unknown460, 3);
+		walk_bundles(walk, asset.unknown480);
+		walk_bundles(walk, asset.unknown490);
+		walk_bundles(walk, asset.unknown4A0);
+		walk_bundles(walk, asset.unknown580);
+		walk_bundles(walk, asset.unknown598);
+		walk_array(walk, asset.unknown5E0, 3);
+		walk_array(walk, asset.unknown5F8, 3);
+		walk_curve(walk, asset.unknown638);
+		walk_curve(walk, asset.unknown650);
+		walk_curve(walk, asset.unknown660);
+		walk_curve(walk, asset.unknown670);
+		walk_curve(walk, asset.unknown6B8);
+		walk_curve(walk, asset.unknown6F0);
+		walk_curve(walk, asset.unknown700);
+		walk_array(walk, asset.unknown788, 3);
+		walk_bundle_data(walk, asset.data);
+	}
+
+	template class walked_asset<bot_bt_constants, BotBtConstants, ASSET_TYPE_BOTBTCONSTANTS>;
 }

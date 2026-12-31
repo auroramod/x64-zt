@@ -18,6 +18,7 @@ namespace zonetool::jup::converter::t10::netconststrings
 			case NETCONSTSTRINGTYPE_ANIMCLASS:
 			case NETCONSTSTRINGTYPE_ACCESSORY:
 			case NETCONSTSTRINGTYPE_BEM:
+			case NETCONSTSTRINGTYPE_QED: // scripts that T10 links (sub_5BA7910)
 				return {};
 			case NETCONSTSTRINGTYPE_NMS: return target::NETCONSTSTRINGTYPE_NMS;
 			case NETCONSTSTRINGTYPE_LUI: return target::NETCONSTSTRINGTYPE_LUI;
@@ -41,7 +42,6 @@ namespace zonetool::jup::converter::t10::netconststrings
 			case NETCONSTSTRINGTYPE_CARRYOBJECT: return target::NETCONSTSTRINGTYPE_CARRYOBJECT;
 			case NETCONSTSTRINGTYPE_STICKER: return target::NETCONSTSTRINGTYPE_STICKER;
 			case NETCONSTSTRINGTYPE_VEHICLE_CAMO: return target::NETCONSTSTRINGTYPE_VEHICLE_CAMO;
-			case NETCONSTSTRINGTYPE_QED: return target::NETCONSTSTRINGTYPE_QED;
 			case NETCONSTSTRINGTYPE_CUR: return target::NETCONSTSTRINGTYPE_CUR;
 			case NETCONSTSTRINGTYPE_XCA: return target::NETCONSTSTRINGTYPE_XCA;
 			case NETCONSTSTRINGTYPE_TRE: return target::NETCONSTSTRINGTYPE_TRE;
@@ -129,7 +129,7 @@ namespace zonetool::jup::converter::t10::netconststrings
 		{
 			if (asset->entryCount)
 			{
-				ZONETOOL_WARNING("netconststrings \"%s\" type %d has no T10 type, %u entries dropped",
+				ZONETOOL_WARNING("netconststrings \"%s\" type %d does not convert to T10, %u entries dropped",
 					get_asset_name(ASSET_TYPE_NET_CONST_STRINGS, asset).data(), asset->stringType, asset->entryCount);
 			}
 

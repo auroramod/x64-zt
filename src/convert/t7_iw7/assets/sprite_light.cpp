@@ -7,8 +7,8 @@
 #include "world_lightgrid.hpp"
 #include "../map_common.hpp"
 
-#include <formats/lightgrid/probes.hpp>
-#include <formats/lightgrid/sh.hpp>
+#include <formats/lighting/lightgrid/probes.hpp>
+#include <formats/lighting/lightgrid/sh.hpp>
 
 namespace zonetool::t7
 {

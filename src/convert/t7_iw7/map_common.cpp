@@ -29,6 +29,7 @@
 #include <utils/io.hpp>
 #include <utils/string.hpp>
 #include "assets/static_model_clusters.hpp"
+#include "assets/weather_grime.hpp"
 #include "parallel.hpp"
 
 #include <iw7/assets/gfximage.hpp>
@@ -1810,6 +1811,7 @@ rotate_object()
 				}
 				auto* render_world = split_static_models(gfx_world, model_memory, split);
 				const auto& exposure = exposure_zones::build(gfx_world);
+				weather_grime::prepare(render_world);
 				gfxworld::dump(render_world);
 				world_material::dump_all(render_world);
 
@@ -1874,7 +1876,7 @@ rotate_object()
 				const std::unordered_set<const XModel*> placed_static(statics.begin(), statics.end());
 				const auto needed = [&](const XModel* model)
 				{
-					return by_entity.contains(model) || split_collision.contains(model) || !static_model_clusters::only_clustered(model);
+					return by_entity.contains(model) || split_collision.contains(model) || static_model_clusters::drawn(model);
 				};
 
 				const auto name = bsp_name(gfx_world->name);
@@ -1906,22 +1908,22 @@ rotate_object()
 					model_rows.emplace_back("xmodel," + xmodel::collision_name(model));
 				}
 
-				auto only_merged = 0u;
+				auto not_drawn = 0u;
 				for (const auto* model : placed)
 				{
 					if (!needed(model))
 					{
-						only_merged++;
+						not_drawn++;
 						continue;
 					}
 					model_rows.emplace_back("xmodel," + xmodel::iw7_name(model->name));
 				}
-				for (const auto& merged : static_model_clusters::model_names())
+				for (const auto& generated_name : static_model_clusters::model_names())
 				{
-					model_rows.emplace_back("xmodel," + merged);
+					model_rows.emplace_back("xmodel," + generated_name);
 				}
 				std::sort(model_rows.begin(), model_rows.end());
-				ZONETOOL_INFO("xmodels: %u models placed only inside merged static models get no row", only_merged);
+				ZONETOOL_INFO("xmodels: %u models placed only posed or as water get no row", not_drawn);
 
 				const auto base = map_name(gfx_world->name);
 				const auto clut_name = dump_bo3_clut(gfx_world, base);
@@ -2350,6 +2352,18 @@ rotate_object()
 				}
 			}
 			return out;
+		}
+
+		const PhysPreset* dynent_physics_preset(const XModel* model)
+		{
+			for (const auto* def : placed_dynents().props)
+			{
+				if (loaded_model(def->xModel) == model)
+				{
+					return def->physPreset ? def->physPreset : model->physPreset;
+				}
+			}
+			return nullptr;
 		}
 
 		std::vector<std::string> supercar_companions(const std::string& model_name)

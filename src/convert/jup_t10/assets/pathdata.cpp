@@ -9,11 +9,17 @@ namespace zonetool::jup::converter::t10::pathdata
 
 		target::pathlink_s* convert_links(const pathnode_constant_t& node, utils::memory::allocator& allocator)
 		{
+			if (!node.Links || !node.totalLinkCount)
+			{
+				return nullptr;
+			}
+
 			const auto result = allocator.allocate_array<target::pathlink_s>(node.totalLinkCount);
 			for (auto i = 0u; i < node.totalLinkCount; i++)
 			{
 				result[i].fDist = node.Links[i].fDist;
 				result[i].nodeNum = node.Links[i].nodeNum;
+				std::memcpy(result[i].unknown8, node.Links[i].unknown8, sizeof(result[i].unknown8));
 			}
 
 			return result;
@@ -21,6 +27,11 @@ namespace zonetool::jup::converter::t10::pathdata
 
 		target::pathnode_t* convert_nodes(const pathnode_t* nodes, const unsigned int count, utils::memory::allocator& allocator)
 		{
+			if (!nodes || !count)
+			{
+				return nullptr;
+			}
+
 			const auto result = allocator.allocate_array<target::pathnode_t>(count);
 			for (auto i = 0u; i < count; i++)
 			{
@@ -39,6 +50,8 @@ namespace zonetool::jup::converter::t10::pathdata
 				converted.minUseDistSq = node.minUseDistSq;
 				converted.overlapNode[0] = node.overlapNode[0];
 				converted.overlapNode[1] = node.overlapNode[1];
+				converted.tacpointRef.m_PointID = node.tacpointRef.m_PointID;
+				converted.tacpointRef.m_GraphIDPlusOne = node.tacpointRef.m_GraphIDPlusOne;
 				converted.Links = convert_links(node, allocator);
 				converted.totalLinkCount = node.totalLinkCount;
 				converted.type = node.type;
@@ -89,6 +102,7 @@ namespace zonetool::jup::converter::t10::pathdata
 			result->unknown68 = convert_tree(asset->unknown50, allocator);
 			result->fixedNodeCount = asset->fixedNodeCount;
 			result->maxDynamicSpawnedNodeCount = asset->maxDynamicSpawnedNodeCount;
+			result->unknown88 = asset->ttlosSize;
 
 			if (asset->dynamicNodeGroupCount)
 			{
@@ -96,6 +110,7 @@ namespace zonetool::jup::converter::t10::pathdata
 				result->dynamicNodeGroups = allocator.allocate_array<target::PathDynamicNodeGroup>(asset->dynamicNodeGroupCount);
 				for (auto i = 0; i < asset->dynamicNodeGroupCount; i++)
 				{
+					result->dynamicNodeGroups[i].parentIndex = static_cast<unsigned short>(asset->dynamicNodeGroups[i].unknown0);
 					result->dynamicNodeGroups[i].nodeTree = convert_tree(asset->dynamicNodeGroups[i].nodeTree, allocator);
 				}
 			}
@@ -108,7 +123,31 @@ namespace zonetool::jup::converter::t10::pathdata
 	{
 		utils::memory::allocator allocator;
 		const auto converted = convert(asset, allocator);
+		if (converted->unknown88)
+		{
+			if (const auto ttlos = static_cast<TTLOS*>(db_find_asset(ASSET_TYPE_TTLOS, xhash_name({bare_hash(asset->ttlos.value)}))))
+			{
+				dump(ttlos);
+			}
+			else
+			{
+				ZONETOOL_WARNING("PathData \"%s\" has no TTLOS \"%s\"", xhash_name(asset->name).data(), xhash_name(asset->ttlos).data());
+				converted->unknown88 = 0;
+			}
+		}
+
 		target::path_data::dump(converted);
 		add_server_asset(target::type_to_string(target::ASSET_TYPE_PATHDATA), target::get_asset_name(target::ASSET_TYPE_PATHDATA, converted));
+	}
+
+	void dump(TTLOS* asset)
+	{
+		static_assert(sizeof(target::TTLOS) == sizeof(TTLOS));
+		target::TTLOS converted{};
+		converted.name.value = asset->name.value;
+		converted.dataSize = asset->dataSize;
+		converted.data = asset->data;
+		target::ttlos::dump(&converted);
+		add_server_ttlos(target::get_asset_name(target::ASSET_TYPE_TTLOS, &converted));
 	}
 }

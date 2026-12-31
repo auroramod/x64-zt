@@ -13,4 +13,15 @@ namespace zonetool::jup
 	}
 
 	template class walked_asset<volumetric_heightmap, VolumetricHeightmap, ASSET_TYPE_VOLUMETRICHEIGHTMAP>;
+
+	template <typename Walk>
+	void volumetric_cloud::walk(Walk walk, VolumetricCloud& asset) // sub_3B15790
+	{
+		for (auto& image : asset.images)
+		{
+			walk.asset(ASSET_TYPE_IMAGE, image);
+		}
+	}
+
+	template class walked_asset<volumetric_cloud, VolumetricCloud, ASSET_TYPE_VOLUMETRICCLOUD>;
 }

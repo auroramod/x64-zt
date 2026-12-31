@@ -1,6 +1,6 @@
 #pragma once
 
-#include <formats/iw7_iw8_shader.hpp>
+#include <formats/shaders/iw7_iw8_shader.hpp>
 
 namespace zonetool::iw8::converter::iw7::techset::native
 {

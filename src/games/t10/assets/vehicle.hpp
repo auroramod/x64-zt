@@ -47,4 +47,16 @@ namespace zonetool::t10
 	extern template class walked_asset<vehicle_trick, VehicleTrick, ASSET_TYPE_VEHICLETRICK>;
 	extern template class walked_asset<skeleton_constraints, SkeletonConstraints, ASSET_TYPE_SKELETONCONSTRAINTS>;
 	extern template class walked_asset<trigger_effect, TriggerEffect, ASSET_TYPE_TRIGGEREFFECT>;
+
+	class vehicle_tunables : public walked_asset<vehicle_tunables, VehicleTunables, ASSET_TYPE_VEHICLETUNABLES>
+	{
+	public:
+		static constexpr auto folder = "vehicletunables";
+		static constexpr auto extension = ".vehicletunablesb";
+
+		template <typename Walk>
+		static void walk(Walk walk, VehicleTunables& asset);
+	};
+
+	extern template class walked_asset<vehicle_tunables, VehicleTunables, ASSET_TYPE_VEHICLETUNABLES>;
 }

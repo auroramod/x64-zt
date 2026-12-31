@@ -1,7 +1,7 @@
 #pragma once
 #include "../include.hpp"
 
-#include <formats/dxbc_analysis.hpp>
+#include <formats/shaders/dxbc_analysis.hpp>
 
 namespace zonetool::iw8::converter::h1::surface_shader
 {

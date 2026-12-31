@@ -121,4 +121,27 @@ namespace zonetool::iw9
 	}
 
 	template class walked_asset<script_bundle, ScriptBundle, ASSET_TYPE_SCRIPT_BUNDLE>;
+
+	template <typename Walk>
+	void map_info::walk(Walk walk, MapInfo& asset)
+	{
+		walk.string(asset.mapName);
+		walk.string(asset.displayName);
+		walk.string(asset.unknown18);
+		walk.string(asset.gameTypes);
+		walk.string(asset.loadingImage);
+		walk.asset(ASSET_TYPE_IMAGE, asset.image);
+		walk.string(asset.unknown38);
+		walk_script_bundle_data(walk, asset.data);
+	}
+
+	template class walked_asset<map_info, MapInfo, ASSET_TYPE_MAPINFO>;
+
+	template <typename Walk>
+	void map_table::walk(Walk walk, MapTable& asset)
+	{
+		walk_asset_array(walk, ASSET_TYPE_MAPINFO, asset.maps, asset.numMaps);
+	}
+
+	template class walked_asset<map_table, MapTable, ASSET_TYPE_MAPTABLE>;
 }

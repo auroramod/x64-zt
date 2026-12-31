@@ -5,7 +5,7 @@
 
 #include <utils/io.hpp>
 #include <utils/string.hpp>
-#include <formats/compression.hpp>
+#include <formats/archives/compression.hpp>
 
 #pragma warning( push )
 #pragma warning( disable : 4459 )

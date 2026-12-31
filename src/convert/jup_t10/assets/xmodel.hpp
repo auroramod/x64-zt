@@ -10,4 +10,6 @@ namespace zonetool::jup::converter::t10::xmodel
 	zonetool::t10::XModel* reference(const XModel* asset, utils::memory::allocator& allocator);
 	zonetool::t10::XModel* convert(XModel* asset, utils::memory::allocator& allocator);
 	void dump(XModel* asset);
+	void request_source_model(std::string_view name);
+	void dump_requested_models();
 }

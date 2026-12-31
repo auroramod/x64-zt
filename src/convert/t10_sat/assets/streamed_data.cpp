@@ -4,7 +4,7 @@
 #include <sat/xpak.hpp>
 #include <t10/xpak.hpp>
 
-#include <formats/xpak.hpp>
+#include <formats/archives/xpak.hpp>
 #include <io/game_files.hpp>
 #include <utils/io.hpp>
 
@@ -20,7 +20,7 @@ namespace zonetool::t10::converter::sat::streamed_data
 		void write_entry(const std::uint64_t key, const std::string_view data)
 		{
 			const auto path = get_entry_path(key);
-			if (!std::filesystem::exists(path) && !utils::io::write_file(path, std::string(data)))
+			if (!std::filesystem::exists(path) && !utils::io::write_file_bytes(path, data.data(), data.size()))
 			{
 				ZONETOOL_WARNING("Cannot write \"%s\"", path.data());
 			}
@@ -45,11 +45,11 @@ namespace zonetool::t10::converter::sat::streamed_data
 			const auto _ = gsl::finally([&] { target_files = game_files::exchange(std::move(source_files)); });
 			return function();
 		}
+	}
 
-		std::optional<std::string> read_target(const std::uint64_t key)
-		{
-			return with_target_files([key] { return target::xpak::read(key); });
-		}
+	std::optional<std::string> read_target(const std::uint64_t key)
+	{
+		return with_target_files([key] { return target::xpak::read(key); });
 	}
 
 	std::optional<std::string> read(const std::uint64_t key)

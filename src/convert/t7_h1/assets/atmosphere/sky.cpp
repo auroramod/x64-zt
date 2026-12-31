@@ -2,7 +2,7 @@
 #include "sky.hpp"
 #include "fog.hpp"
 
-#include <formats/image_compress.hpp>
+#include <formats/images/image_compress.hpp>
 #include <iw7_h1/assets/gfximage.hpp>
 #include <iw7_h1/assets/techset.hpp>
 #include <t7_iw7/map_common.hpp>

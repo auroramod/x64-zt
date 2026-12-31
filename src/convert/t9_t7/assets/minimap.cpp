@@ -12,7 +12,7 @@
 #include "xmodel.hpp"
 
 #include <t9/assets/gfxworld.hpp>
-#include <formats/image_compress.hpp>
+#include <formats/images/image_compress.hpp>
 
 namespace zonetool::t9::converter::t7::minimap
 {

@@ -350,4 +350,27 @@ namespace zonetool::sat
 
 	template class walked_asset<weather_environment_sfx_package, WeatherEnvironmentSfxPackage, ASSET_TYPE_WEATHERENVIRONMENTSFXPACKAGE>;
 	template class walked_asset<weather_sound_thresholds, WeatherSoundThresholds, ASSET_TYPE_WEATHERSOUNDTHRESHOLDS>;
+
+	template <typename Walk>
+	void snd_timescale::walk(Walk walk, SndTimescale& asset)
+	{
+		walk.array(asset.unknown8, asset.unknown8Count, 3);
+	}
+
+	template class walked_asset<snd_timescale, SndTimescale, ASSET_TYPE_SNDTIMESCALE>;
+
+	template <typename Walk>
+	void snd_full_occlusion::walk(Walk walk, SndFullOcclusion& asset)
+	{
+		walk.array(asset.unknown8, asset.unknown8Size, 0);
+	}
+
+	template class walked_asset<snd_full_occlusion, SndFullOcclusion, ASSET_TYPE_SNDFULLOCCLUSION>;
+
+	template <typename Walk>
+	void whizby_sfx::walk(Walk, WhizbySfx&)
+	{
+	}
+
+	template class walked_asset<whizby_sfx, WhizbySfx, ASSET_TYPE_WHIZBYSFX>;
 }

@@ -65,7 +65,7 @@ namespace zonetool::t7
 
 			bool append_placed(XModelMesh* asset, unsigned int surface, const surface_transform& transform, const float* origin,
 				const float (*axis)[3], float scale, const float* center, std::vector<zonetool::iw7::GfxPackedVertex>& verts,
-				std::vector<zonetool::iw7::Face>& faces, float visibility = 1.0f);
+				std::vector<zonetool::iw7::Face>& faces);
 
 			bool append_placed_world(XModelMesh* asset, unsigned int surface, unsigned int first_triangle, unsigned int triangle_count,
 				const float* origin, const float (*axis)[3], float scale, std::vector<zonetool::iw7::GfxWorldVertex>& verts,

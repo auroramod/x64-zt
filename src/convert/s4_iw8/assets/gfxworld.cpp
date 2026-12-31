@@ -11,7 +11,7 @@
 #include <iw8/assets/gfxworld.hpp>
 #include <iw8/assets/gfxworldtransientzone.hpp>
 
-#include <formats/umbra_tome.hpp>
+#include <formats/maps/umbra_tome.hpp>
 
 namespace zonetool::s4::converter::iw8::gfxworld
 {

@@ -82,10 +82,12 @@ namespace zonetool::t10::converter::sat::st_terrain
 			result.unknown30Count = source.unknown30Count;
 			result.unknown38 = source.unknown38;
 			result.unknown38Count = source.unknown38Count;
-			copy_field(result.unknown48, source.unknown48);
+			const std::array<unsigned int, 3> node_limits{source.nodesPerBlob, source.highLODVariantCount, source.unknown50};
+			copy_field(result.unknown48, node_limits);
 			result.highLODIndices = source.highLODIndices;
 			result.highLODIndexCount = source.highLODIndexCount;
-			copy_field(result.unknown58, source.unknown58);
+			const std::array<unsigned int, 2> vertex_limits{source.unknown58, source.gridVertexCount};
+			copy_field(result.unknown58, vertex_limits);
 			copy_field(result.unknown68, source.unknown68);
 
 			std::unordered_map<const unsigned short*, unsigned short*> image_indices;
@@ -112,10 +114,11 @@ namespace zonetool::t10::converter::sat::st_terrain
 			result.clutterMaterialCount = source.clutterMaterialCount;
 			result.clutterMaterials = convert_array<target::StTerrainClutterMaterial>(source.clutterMaterials, source.clutterMaterialCount, allocator, convert_clutter_material);
 
-			copy_field(result.unknownF8, source.unknown100);
+			std::memcpy(result.unknownF8, source.unknown100, sizeof(source.unknown100));
+			std::memcpy(result.unknownF8 + sizeof(source.unknown100), &source.layerSetLevelCount, sizeof(source.layerSetLevelCount));
 			result.unknown148 = source.unknown150;
 			result.unknown148Count = source.unknown150Count;
-			copy_field(result.unknown150, source.unknown158);
+			copy_field(result.unknown150, source.heightLevelCount);
 			result.unknown158 = source.unknown160;
 			result.unknown158Count = source.unknown160Count;
 			result.unknown160 = source.unknown168;

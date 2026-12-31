@@ -4,7 +4,7 @@
 #include "gfximage.hpp"
 #include "streamed_data.hpp"
 
-#include <formats/xpak.hpp>
+#include <formats/archives/xpak.hpp>
 
 #include <DirectXTex.h>
 
@@ -181,7 +181,7 @@ namespace zonetool::iw9::converter::jup::gfximage
 
 		std::uint32_t get_max_size_level(const GfxImage* image)
 		{
-			const auto max_size = std::stoull(utils::flags::get_flag("max_image_size").value_or("0"));
+			static const auto max_size = std::stoull(utils::flags::get_flag("max_image_size").value_or("0"));
 			if (!max_size)
 			{
 				return 0;

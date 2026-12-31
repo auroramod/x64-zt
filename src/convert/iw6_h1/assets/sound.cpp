@@ -3,7 +3,7 @@
 #include "sound.hpp"
 
 #include <h1/assets/sound.hpp>
-#include <io/game_files.hpp>
+#include <iw6/assets/sound.hpp>
 
 
 namespace zonetool::iw6
@@ -122,6 +122,11 @@ namespace zonetool::iw6
 				false, //SND_CHANNEL_ANNOUNCER,
 				false, //SND_CHANNEL_SHELLSHOCK,
 			};
+
+			bool is_3d_channel(const SoundChannel channel)
+			{
+				return channel_is_3d[channel];
+			}
 
 			zonetool::h1::SoundDspBus channel_to_dspbus_index[zonetool::iw6::SoundChannel::SND_CHANNEL_COUNT]
 			{
@@ -562,35 +567,14 @@ namespace zonetool::iw6
 						return false;
 					}
 
-					const auto soundfile_index = asset->soundFile->u.streamSnd.filename.fileIndex;
-					if (!soundfile_index)
+					const auto snd_data = zonetool::iw6::sound::read_stream_file(asset->soundFile->u.streamSnd.filename);
+					if (!snd_data)
 					{
 						ZONETOOL_ERROR("Could not convert streamed data for sound %s", alias_name);
 						return false;
 					}
 
-					std::string soundfile_path = utils::string::va("soundfile%d.pak", soundfile_index);
-					if (asset->soundFile->u.streamSnd.filename.isLocalized)
-					{
-						soundfile_path = utils::string::va("%s/%s_%s",
-							filesystem::get_language_name().data(),
-							filesystem::get_language_code().data(),
-							soundfile_path.data());
-					}
-
-					const auto offset = asset->soundFile->u.streamSnd.filename.info.packed.offset;
-					const auto length = asset->soundFile->u.streamSnd.filename.info.packed.length;
-
-					std::vector<std::uint8_t> snd_data;
-					snd_data.resize(length);
-
-					if (!game_files::read(game_files::get().path(soundfile_path), offset, length, snd_data.data()))
-					{
-						ZONETOOL_ERROR("could not read %s", soundfile_path.data());
-						return false;
-					}
-
-					if (std::strncmp(reinterpret_cast<char*>(snd_data.data()), "fLaC", 4))
+					if (!snd_data->starts_with("fLaC"))
 					{
 						ZONETOOL_FATAL("streamed sound data for sound %s is not in fLaC format!", alias_name);
 						return false;
@@ -616,7 +600,7 @@ namespace zonetool::iw6
 
 					auto file = filesystem::file(path);
 					file.open("wb");
-					file.write(snd_data.data(), snd_data.size(), 1);
+					file.write(*snd_data);
 					file.close();
 
 					// convert sound

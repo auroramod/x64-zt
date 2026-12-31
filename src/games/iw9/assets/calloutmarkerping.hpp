@@ -26,4 +26,16 @@ namespace zonetool::iw9
 	};
 
 	extern template class walked_asset<callout_marker_ping_wheel, CalloutMarkerPingWheel, ASSET_TYPE_CALLOUTMARKERPINGWHEEL>;
+
+	class callout_marker_ping_metadata : public walked_asset<callout_marker_ping_metadata, CalloutMarkerPingMetadata, ASSET_TYPE_CALLOUTMARKERPINGMETADATA>
+	{
+	public:
+		static constexpr auto folder = "calloutmarkerpingmetadata";
+		static constexpr auto extension = ".calloutmarkerpingmetadatab";
+
+		template <typename Walk>
+		static void walk(Walk walk, CalloutMarkerPingMetadata& asset);
+	};
+
+	extern template class walked_asset<callout_marker_ping_metadata, CalloutMarkerPingMetadata, ASSET_TYPE_CALLOUTMARKERPINGMETADATA>;
 }

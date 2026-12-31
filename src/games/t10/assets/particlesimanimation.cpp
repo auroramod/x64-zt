@@ -4,7 +4,7 @@
 namespace zonetool::t10
 {
 	template <typename Walk>
-	void particle_sim_animation::walk(Walk walk, FxParticleSimAnimation& asset)
+	void particle_sim_animation::walk(Walk walk, FxParticleSimAnimation& asset) // sub_2870120
 	{
 		const auto& header = asset.header;
 		walk.asset(ASSET_TYPE_MATERIAL, asset.material);

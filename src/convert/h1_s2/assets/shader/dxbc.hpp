@@ -1,6 +1,6 @@
 #pragma once
 
-#include <formats/dxbc.hpp>
+#include <formats/shaders/dxbc.hpp>
 
 #include "shader.hpp"
 

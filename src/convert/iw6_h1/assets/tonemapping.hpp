@@ -29,6 +29,7 @@ namespace zonetool::iw6
 			};
 
 			film_values get_film_values(const std::string& vision, const ColorizationSet* set);
+			zonetool::h1::Clut* convert_grade(const std::string& vision, utils::memory::allocator& allocator);
 			zonetool::h1::StringTable* convert(ToneMapping* asset, utils::memory::allocator& allocator);
 			void dump(ToneMapping* asset);
 		}
