@@ -42,6 +42,7 @@ namespace zonetool::t7::converter::h1::world_light
 
 	namespace reflection_probes
 	{
+		void split_fades(gfxworld::world_build& build, const probe_lookup& lookup);
 		void build(gfxworld::world_build& build, const light_scene& scene, const probe_lookup& lookup);
 	}
 }
