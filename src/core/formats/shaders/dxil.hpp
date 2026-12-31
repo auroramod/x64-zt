@@ -66,7 +66,7 @@ namespace dxil
 		std::uint32_t element_offset;
 	};
 
-	struct signature_element
+	struct signature_record
 	{
 		std::uint32_t stream;
 		std::uint32_t name_offset;
@@ -345,7 +345,7 @@ namespace dxil
 		std::vector<std::uint64_t> operands;
 	};
 
-	struct instruction
+	struct bitcode_instruction
 	{
 		std::uint32_t code;
 		std::vector<std::uint64_t> operands; // absolute value ids
@@ -359,8 +359,8 @@ namespace dxil
 		std::uint64_t global_value_count;
 		std::vector<metadata_entry> metadata;
 		std::unordered_map<std::string, std::vector<std::uint64_t>> named_metadata;
-		std::unordered_map<std::uint64_t, instruction> instructions; // by value id
-		std::vector<instruction> void_calls;
+		std::unordered_map<std::uint64_t, bitcode_instruction> instructions; // by value id
+		std::vector<bitcode_instruction> void_calls;
 	};
 
 	using struct_annotations = std::unordered_map<std::uint64_t, const metadata_entry*>;
