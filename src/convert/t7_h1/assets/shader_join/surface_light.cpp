@@ -130,6 +130,14 @@ namespace zonetool::t7::converter::h1::shader_join
 			std::uint32_t reflection_count_ = 0;
 			std::optional<value> cube_color_;
 
+			struct reflection
+			{
+				value cube;
+				operand_t color; // with the light
+			};
+
+			std::optional<reflection> reflection_;
+
 			void op(const std::uint32_t opcode, std::vector<operand_t> operands)
 			{
 				auto instruction = detail::create_instruction(opcode);
@@ -449,6 +457,44 @@ namespace zonetool::t7::converter::h1::shader_join
 
 				this->op(D3D10_SB_OPCODE_MUL, {to, source(work, placed), source(limit, "zzzz")});
 				this->reflection_count_++;
+				this->reflection_ = reflection{this->value_of(cube), to};
+			}
+
+			bool write_screen_reflection(const instruction_t& instruction) // screen - cube * light, H1 adds it by its place on the screen
+			{
+				if (!this->reflection_ || !this->registers_.normal || instruction.opcode.type != D3D10_SB_OPCODE_MAD || std::popcount(instruction.operands[0].components.mask) != 3)
+				{
+					return false;
+				}
+
+				const auto& cube = instruction.operands[1];
+				const auto& screen = instruction.operands[3];
+				const auto& [cube_color, color] = *this->reflection_;
+				if (!is_temp(cube) || cube.extensions.empty() || slot_of(cube) != cube_color.first.first || !is_temp(screen) || color.components.mask != 7)
+				{
+					return false;
+				}
+
+				constexpr auto least_slope = 0.7f; // stock uses it on floors
+				const auto scratch = this->registers_.scratch;
+				const auto& to = instruction.operands[0];
+				std::string names;
+				for (auto i = 0u; i < 4; i++)
+				{
+					names += "xyzw"[cube.components.names[i]];
+				}
+
+				auto difference = detail::create_operand(D3D10_SB_OPERAND_TYPE_TEMP, "xyzw", {slot_of(to)});
+				this->op(D3D10_SB_OPCODE_MUL, {to, screen, source(this->registers_.brdf, "wwww")});
+				this->op(D3D10_SB_OPCODE_ADD, {to, difference, negated(source(slot_of(color), names))});
+				auto slope = detail::create_instruction(D3D10_SB_OPCODE_MAD);
+				slope.opcode.controls |= saturate_bit;
+				slope.operands = {dest(scratch, 1), detail::create_operand(D3D10_SB_OPERAND_TYPE_INPUT, "zzzz", {*this->registers_.normal}),
+					literal(1.0f / (1.0f - least_slope) * 1.5f), literal(-least_slope / (1.0f - least_slope) * 1.5f)};
+				this->out_.push_back(std::move(slope));
+				this->op(D3D10_SB_OPCODE_MUL, {to, difference, source(scratch, "xxxx")});
+				this->reflection_.reset();
+				return true;
 			}
 
 			std::optional<operand_t> find_cube_factor(const instruction_t& instruction) const
@@ -514,6 +560,12 @@ namespace zonetool::t7::converter::h1::shader_join
 				{
 					this->op(D3D10_SB_OPCODE_MAD, {instruction.operands[0], *cosine, source(this->registers_.brdf, "yyyy"), source(this->registers_.brdf, "zzzz")});
 					this->visibility_count_ += std::popcount(instruction.operands[0].components.mask);
+					this->remember(instruction);
+					return;
+				}
+
+				if (this->write_screen_reflection(instruction))
+				{
 					this->remember(instruction);
 					return;
 				}

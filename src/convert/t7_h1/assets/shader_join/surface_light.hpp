@@ -15,6 +15,7 @@ namespace zonetool::t7::converter::h1::shader_join
 		std::uint32_t ray; // from the probe to the reflected point
 		std::uint32_t offset; // of the pixel from the probe
 		std::uint32_t view; // input, from the eye
+		std::optional<std::uint32_t> normal; // input, of the vertex
 		alys::shader::detail::operand_t eye;
 		bool map_probes; // the last cube level holds the light at the probe
 		bool wraps_diffuse; // not for light that passes through (82db4d2327)
