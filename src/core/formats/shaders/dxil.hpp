@@ -66,7 +66,7 @@ namespace dxil
 		std::uint32_t element_offset;
 	};
 
-	struct signature_entry
+	struct signature_record
 	{
 		std::uint32_t stream;
 		std::uint32_t name_offset;

@@ -92,6 +92,7 @@ namespace zonetool::xfile::oodle
 
 				decompress_ = reinterpret_cast<decompress_function>(GetProcAddress(library, "OodleLZ_Decompress"));
 				compress_ = reinterpret_cast<compress_function>(GetProcAddress(library, "OodleLZ_Compress"));
+				scratch_bound_ = reinterpret_cast<scratch_bound_function>(GetProcAddress(library, "OodleLZ_GetCompressScratchMemBound"));
 				if (decompress_ && compress_)
 				{
 					return true;

@@ -37,7 +37,7 @@ namespace zonetool::cli
 			option{"-look <name=value,...>", "changes the matched light values: sky_red, sky_green, sky_blue, sun_red, sun_green, sun_blue, shade, shade_limit, sun_haze, highlight_knee, highlight_range, mist, mist_light (t9 -> t7)"},
 			option{"-reference_map <zone>", "stock BO3 map with the same layout, fills game mode data that T9 lacks (t9 -> t7)"},
 			option{"-convert_only <type>", "converts only one asset group (e.g. fx for t7 -> iw7)"},
-			option{"-separate_static_models", "keeps each static model separate, for a zone that goes on to H1 (t7 -> iw7)"},
+			option{"-separate_static_models", "leaves out the IW7 static model limits, for a zone that goes on to H1 (t7 -> iw7)"},
 			option{"-h1_shaders", "keeps the BO3 vertices of surfaces that t7 -> h1 draws (t7 -> iw7)"},
 			option{"-direct <modules>", "converts only these parts of a map, joined with + (t7 -> h1)"},
 			option{"-camos <sets>", "converts only these camo sets of a weapon, joined with + (t7 -> h1)"},

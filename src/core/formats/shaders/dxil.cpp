@@ -1393,7 +1393,7 @@ namespace dxil
 			const auto info = read_struct<signature_header>(signature, part.size, 0);
 			for (auto element = 0u; element < info.element_count; element++)
 			{
-				const auto entry = read_struct<signature_entry>(signature, part.size, info.element_offset + element * sizeof(signature_entry));
+				const auto entry = read_struct<signature_record>(signature, part.size, info.element_offset + element * sizeof(signature_record));
 				const auto name_size = entry.name_offset < part.size ? part.size - entry.name_offset : 0;
 				const auto* name = reinterpret_cast<const char*>(signature + entry.name_offset);
 				if (entry.semantic_index == semantic_index && std::string_view(name, strnlen(name, name_size)) == semantic)

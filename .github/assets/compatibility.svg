@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1540" height="1313" viewBox="0 0 1540 1313" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="1278" viewBox="0 0 1480 1278" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
 	<style>
 		text { fill: #e6edf3; font-size: 14px }
 		.code { font-size: 14px; font-weight: 600; text-anchor: middle }
@@ -9,415 +9,382 @@
 		.work { fill: none; stroke: #d29922; stroke-width: 2.5 }
 		.no { stroke: #484f58; stroke-width: 2; stroke-linecap: round }
 	</style>
-	<rect width="1540" height="1313" rx="12" fill="#0d1117"/>
+	<rect width="1480" height="1278" rx="12" fill="#0d1117"/>
 	<text x="538" y="50" class="code">World</text>
-	<text x="618" y="50" class="code">Lights</text>
-	<text x="698" y="50" class="code">Collision</text>
-	<text x="778" y="50" class="code">Entities</text>
-	<text x="858" y="50" class="code">Materials</text>
-	<text x="938" y="50" class="code">Models</text>
-	<text x="1018" y="50" class="code">Anims</text>
-	<text x="1098" y="50" class="code">Effects</text>
-	<text x="1178" y="50" class="code">Sound</text>
-	<text x="1258" y="50" class="code">Scripts</text>
-	<text x="1338" y="50" class="code">Weapons</text>
-	<text x="1448" y="50" class="code">Done</text>
+	<text x="622" y="50" class="code">Lights</text>
+	<text x="706" y="50" class="code">Collision</text>
+	<text x="790" y="50" class="code">Entities</text>
+	<text x="874" y="50" class="code">Materials</text>
+	<text x="958" y="50" class="code">Models</text>
+	<text x="1042" y="50" class="code">Anims</text>
+	<text x="1126" y="50" class="code">Effects</text>
+	<text x="1210" y="50" class="code">Sound</text>
+	<text x="1294" y="50" class="code">Scripts</text>
+	<text x="1378" y="50" class="code">Weapons</text>
 	<text x="60" y="88" class="group">To MW Remastered</text>
-	<path d="M60 98H1480" stroke="#30363d"/>
+	<path d="M60 98H1420" stroke="#30363d"/>
 	<circle cx="68" cy="119" r="5" fill="#d29922"/><text x="88" y="124" class="route">T7 → H1</text><text x="200" y="124" class="label">Black Ops III → MW Remastered</text>
 	<path d="M531 119l5 5l9 -10" class="yes"/>
-	<path d="M611 119l5 5l9 -10" class="yes"/>
-	<path d="M691 119l5 5l9 -10" class="yes"/>
-	<path d="M771 119l5 5l9 -10" class="yes"/>
-	<path d="M851 119l5 5l9 -10" class="yes"/>
-	<path d="M931 119l5 5l9 -10" class="yes"/>
-	<path d="M1011 119l5 5l9 -10" class="yes"/>
-	<circle cx="1098" cy="119" r="6" class="work"/>
-	<path d="M1171 119l5 5l9 -10" class="yes"/>
-	<path d="M1251 119l5 5l9 -10" class="yes"/>
-	<circle cx="1338" cy="119" r="6" class="work"/>
-	<text x="1448" y="124" class="code" style="fill:#d29922">90 %</text>
+	<path d="M615 119l5 5l9 -10" class="yes"/>
+	<path d="M699 119l5 5l9 -10" class="yes"/>
+	<path d="M783 119l5 5l9 -10" class="yes"/>
+	<path d="M867 119l5 5l9 -10" class="yes"/>
+	<path d="M951 119l5 5l9 -10" class="yes"/>
+	<path d="M1035 119l5 5l9 -10" class="yes"/>
+	<circle cx="1126" cy="119" r="6" class="work"/>
+	<path d="M1203 119l5 5l9 -10" class="yes"/>
+	<path d="M1287 119l5 5l9 -10" class="yes"/>
+	<circle cx="1378" cy="119" r="6" class="work"/>
 	<circle cx="68" cy="149" r="5" fill="#3fb950"/><text x="88" y="154" class="route">IW3 → H1</text><text x="200" y="154" class="label">Call of Duty 4 → MW Remastered</text>
 	<path d="M531 149l5 5l9 -10" class="yes"/>
-	<path d="M611 149l5 5l9 -10" class="yes"/>
-	<path d="M691 149l5 5l9 -10" class="yes"/>
-	<path d="M771 149l5 5l9 -10" class="yes"/>
-	<path d="M851 149l5 5l9 -10" class="yes"/>
-	<path d="M931 149l5 5l9 -10" class="yes"/>
-	<path d="M1011 149l5 5l9 -10" class="yes"/>
-	<path d="M1091 149l5 5l9 -10" class="yes"/>
-	<path d="M1173 149h10" class="no"/>
-	<path d="M1253 149h10" class="no"/>
-	<path d="M1333 149h10" class="no"/>
-	<text x="1448" y="154" class="code" style="fill:#3fb950">~73 %</text>
+	<path d="M615 149l5 5l9 -10" class="yes"/>
+	<path d="M699 149l5 5l9 -10" class="yes"/>
+	<path d="M783 149l5 5l9 -10" class="yes"/>
+	<path d="M867 149l5 5l9 -10" class="yes"/>
+	<path d="M951 149l5 5l9 -10" class="yes"/>
+	<path d="M1035 149l5 5l9 -10" class="yes"/>
+	<path d="M1119 149l5 5l9 -10" class="yes"/>
+	<path d="M1203 149l5 5l9 -10" class="yes"/>
+	<circle cx="1294" cy="149" r="6" class="work"/>
+	<path d="M1373 149h10" class="no"/>
 	<circle cx="68" cy="179" r="5" fill="#3fb950"/><text x="88" y="184" class="route">IW4 → H1</text><text x="200" y="184" class="label">Modern Warfare 2 → MW Remastered</text>
 	<path d="M531 179l5 5l9 -10" class="yes"/>
-	<path d="M611 179l5 5l9 -10" class="yes"/>
-	<path d="M691 179l5 5l9 -10" class="yes"/>
-	<path d="M771 179l5 5l9 -10" class="yes"/>
-	<path d="M851 179l5 5l9 -10" class="yes"/>
-	<path d="M931 179l5 5l9 -10" class="yes"/>
-	<path d="M1011 179l5 5l9 -10" class="yes"/>
-	<path d="M1091 179l5 5l9 -10" class="yes"/>
-	<path d="M1171 179l5 5l9 -10" class="yes"/>
-	<path d="M1253 179h10" class="no"/>
-	<path d="M1333 179h10" class="no"/>
-	<text x="1448" y="184" class="code" style="fill:#3fb950">~82 %</text>
+	<path d="M615 179l5 5l9 -10" class="yes"/>
+	<path d="M699 179l5 5l9 -10" class="yes"/>
+	<path d="M783 179l5 5l9 -10" class="yes"/>
+	<path d="M867 179l5 5l9 -10" class="yes"/>
+	<path d="M951 179l5 5l9 -10" class="yes"/>
+	<path d="M1035 179l5 5l9 -10" class="yes"/>
+	<path d="M1119 179l5 5l9 -10" class="yes"/>
+	<path d="M1203 179l5 5l9 -10" class="yes"/>
+	<circle cx="1294" cy="179" r="6" class="work"/>
+	<path d="M1373 179h10" class="no"/>
 	<circle cx="68" cy="209" r="5" fill="#3fb950"/><text x="88" y="214" class="route">IW5 → H1</text><text x="200" y="214" class="label">Modern Warfare 3 → MW Remastered</text>
 	<path d="M531 209l5 5l9 -10" class="yes"/>
-	<path d="M611 209l5 5l9 -10" class="yes"/>
-	<path d="M691 209l5 5l9 -10" class="yes"/>
-	<path d="M771 209l5 5l9 -10" class="yes"/>
-	<path d="M851 209l5 5l9 -10" class="yes"/>
-	<path d="M931 209l5 5l9 -10" class="yes"/>
-	<path d="M1011 209l5 5l9 -10" class="yes"/>
-	<path d="M1091 209l5 5l9 -10" class="yes"/>
-	<path d="M1171 209l5 5l9 -10" class="yes"/>
-	<path d="M1253 209h10" class="no"/>
-	<path d="M1331 209l5 5l9 -10" class="yes"/>
-	<text x="1448" y="214" class="code" style="fill:#3fb950">~91 %</text>
+	<path d="M615 209l5 5l9 -10" class="yes"/>
+	<path d="M699 209l5 5l9 -10" class="yes"/>
+	<path d="M783 209l5 5l9 -10" class="yes"/>
+	<path d="M867 209l5 5l9 -10" class="yes"/>
+	<path d="M951 209l5 5l9 -10" class="yes"/>
+	<path d="M1035 209l5 5l9 -10" class="yes"/>
+	<path d="M1119 209l5 5l9 -10" class="yes"/>
+	<path d="M1203 209l5 5l9 -10" class="yes"/>
+	<path d="M1287 209l5 5l9 -10" class="yes"/>
+	<path d="M1371 209l5 5l9 -10" class="yes"/>
 	<circle cx="68" cy="239" r="5" fill="#3fb950"/><text x="88" y="244" class="route">IW6 → H1</text><text x="200" y="244" class="label">Ghosts → MW Remastered</text>
 	<path d="M531 239l5 5l9 -10" class="yes"/>
-	<path d="M611 239l5 5l9 -10" class="yes"/>
-	<path d="M691 239l5 5l9 -10" class="yes"/>
-	<path d="M771 239l5 5l9 -10" class="yes"/>
-	<path d="M851 239l5 5l9 -10" class="yes"/>
-	<path d="M931 239l5 5l9 -10" class="yes"/>
-	<path d="M1011 239l5 5l9 -10" class="yes"/>
-	<path d="M1091 239l5 5l9 -10" class="yes"/>
-	<path d="M1171 239l5 5l9 -10" class="yes"/>
-	<path d="M1251 239l5 5l9 -10" class="yes"/>
-	<path d="M1331 239l5 5l9 -10" class="yes"/>
-	<text x="1448" y="244" class="code" style="fill:#3fb950">~95 %</text>
+	<path d="M615 239l5 5l9 -10" class="yes"/>
+	<path d="M699 239l5 5l9 -10" class="yes"/>
+	<path d="M783 239l5 5l9 -10" class="yes"/>
+	<path d="M867 239l5 5l9 -10" class="yes"/>
+	<path d="M951 239l5 5l9 -10" class="yes"/>
+	<path d="M1035 239l5 5l9 -10" class="yes"/>
+	<path d="M1119 239l5 5l9 -10" class="yes"/>
+	<path d="M1203 239l5 5l9 -10" class="yes"/>
+	<path d="M1287 239l5 5l9 -10" class="yes"/>
+	<path d="M1371 239l5 5l9 -10" class="yes"/>
 	<circle cx="68" cy="269" r="5" fill="#3fb950"/><text x="88" y="274" class="route">IW7 → H1</text><text x="200" y="274" class="label">Infinite Warfare → MW Remastered</text>
 	<path d="M531 269l5 5l9 -10" class="yes"/>
-	<path d="M611 269l5 5l9 -10" class="yes"/>
-	<path d="M691 269l5 5l9 -10" class="yes"/>
-	<path d="M771 269l5 5l9 -10" class="yes"/>
-	<path d="M851 269l5 5l9 -10" class="yes"/>
-	<path d="M931 269l5 5l9 -10" class="yes"/>
-	<path d="M1011 269l5 5l9 -10" class="yes"/>
-	<path d="M1091 269l5 5l9 -10" class="yes"/>
-	<path d="M1171 269l5 5l9 -10" class="yes"/>
-	<path d="M1251 269l5 5l9 -10" class="yes"/>
-	<path d="M1331 269l5 5l9 -10" class="yes"/>
-	<text x="1448" y="274" class="code" style="fill:#3fb950">~95 %</text>
+	<path d="M615 269l5 5l9 -10" class="yes"/>
+	<path d="M699 269l5 5l9 -10" class="yes"/>
+	<path d="M783 269l5 5l9 -10" class="yes"/>
+	<path d="M867 269l5 5l9 -10" class="yes"/>
+	<path d="M951 269l5 5l9 -10" class="yes"/>
+	<path d="M1035 269l5 5l9 -10" class="yes"/>
+	<path d="M1119 269l5 5l9 -10" class="yes"/>
+	<path d="M1203 269l5 5l9 -10" class="yes"/>
+	<path d="M1287 269l5 5l9 -10" class="yes"/>
+	<path d="M1371 269l5 5l9 -10" class="yes"/>
 	<circle cx="68" cy="299" r="5" fill="#3fb950"/><text x="88" y="304" class="route">S1 → H1</text><text x="200" y="304" class="label">Advanced Warfare → MW Remastered</text>
 	<path d="M531 299l5 5l9 -10" class="yes"/>
-	<path d="M611 299l5 5l9 -10" class="yes"/>
-	<path d="M691 299l5 5l9 -10" class="yes"/>
-	<path d="M771 299l5 5l9 -10" class="yes"/>
-	<path d="M851 299l5 5l9 -10" class="yes"/>
-	<path d="M931 299l5 5l9 -10" class="yes"/>
-	<path d="M1011 299l5 5l9 -10" class="yes"/>
-	<path d="M1091 299l5 5l9 -10" class="yes"/>
-	<path d="M1171 299l5 5l9 -10" class="yes"/>
-	<path d="M1251 299l5 5l9 -10" class="yes"/>
-	<path d="M1333 299h10" class="no"/>
-	<text x="1448" y="304" class="code" style="fill:#3fb950">~91 %</text>
+	<path d="M615 299l5 5l9 -10" class="yes"/>
+	<path d="M699 299l5 5l9 -10" class="yes"/>
+	<path d="M783 299l5 5l9 -10" class="yes"/>
+	<path d="M867 299l5 5l9 -10" class="yes"/>
+	<path d="M951 299l5 5l9 -10" class="yes"/>
+	<path d="M1035 299l5 5l9 -10" class="yes"/>
+	<path d="M1119 299l5 5l9 -10" class="yes"/>
+	<path d="M1203 299l5 5l9 -10" class="yes"/>
+	<path d="M1287 299l5 5l9 -10" class="yes"/>
+	<path d="M1373 299h10" class="no"/>
 	<circle cx="68" cy="329" r="5" fill="#d29922"/><text x="88" y="334" class="route">S2 → H1</text><text x="200" y="334" class="label">WWII → MW Remastered</text>
 	<path d="M531 329l5 5l9 -10" class="yes"/>
-	<path d="M611 329l5 5l9 -10" class="yes"/>
-	<path d="M691 329l5 5l9 -10" class="yes"/>
-	<path d="M771 329l5 5l9 -10" class="yes"/>
-	<path d="M851 329l5 5l9 -10" class="yes"/>
-	<path d="M931 329l5 5l9 -10" class="yes"/>
-	<path d="M1011 329l5 5l9 -10" class="yes"/>
-	<path d="M1091 329l5 5l9 -10" class="yes"/>
-	<path d="M1171 329l5 5l9 -10" class="yes"/>
-	<path d="M1251 329l5 5l9 -10" class="yes"/>
-	<path d="M1333 329h10" class="no"/>
-	<text x="1448" y="334" class="code" style="fill:#d29922">~77 %</text>
+	<path d="M615 329l5 5l9 -10" class="yes"/>
+	<path d="M699 329l5 5l9 -10" class="yes"/>
+	<path d="M783 329l5 5l9 -10" class="yes"/>
+	<path d="M867 329l5 5l9 -10" class="yes"/>
+	<path d="M951 329l5 5l9 -10" class="yes"/>
+	<path d="M1035 329l5 5l9 -10" class="yes"/>
+	<path d="M1119 329l5 5l9 -10" class="yes"/>
+	<path d="M1203 329l5 5l9 -10" class="yes"/>
+	<path d="M1287 329l5 5l9 -10" class="yes"/>
+	<path d="M1373 329h10" class="no"/>
 	<circle cx="68" cy="359" r="5" fill="#3fb950"/><text x="88" y="364" class="route">H2 → H1</text><text x="200" y="364" class="label">MW2 Remastered → MW Remastered</text>
 	<path d="M531 359l5 5l9 -10" class="yes"/>
-	<path d="M611 359l5 5l9 -10" class="yes"/>
-	<path d="M691 359l5 5l9 -10" class="yes"/>
-	<path d="M771 359l5 5l9 -10" class="yes"/>
-	<path d="M851 359l5 5l9 -10" class="yes"/>
-	<path d="M931 359l5 5l9 -10" class="yes"/>
-	<path d="M1011 359l5 5l9 -10" class="yes"/>
-	<path d="M1091 359l5 5l9 -10" class="yes"/>
-	<path d="M1171 359l5 5l9 -10" class="yes"/>
-	<path d="M1251 359l5 5l9 -10" class="yes"/>
-	<path d="M1331 359l5 5l9 -10" class="yes"/>
-	<text x="1448" y="364" class="code" style="fill:#3fb950">~95 %</text>
+	<path d="M615 359l5 5l9 -10" class="yes"/>
+	<path d="M699 359l5 5l9 -10" class="yes"/>
+	<path d="M783 359l5 5l9 -10" class="yes"/>
+	<path d="M867 359l5 5l9 -10" class="yes"/>
+	<path d="M951 359l5 5l9 -10" class="yes"/>
+	<path d="M1035 359l5 5l9 -10" class="yes"/>
+	<path d="M1119 359l5 5l9 -10" class="yes"/>
+	<path d="M1203 359l5 5l9 -10" class="yes"/>
+	<path d="M1287 359l5 5l9 -10" class="yes"/>
+	<path d="M1371 359l5 5l9 -10" class="yes"/>
 	<circle cx="68" cy="389" r="5" fill="#f85149"/><text x="88" y="394" class="route">IW8 → H1</text><text x="200" y="394" class="label">Modern Warfare 2019 → MW Remastered</text>
 	<circle cx="538" cy="389" r="6" class="work"/>
-	<circle cx="618" cy="389" r="6" class="work"/>
-	<circle cx="698" cy="389" r="6" class="work"/>
-	<circle cx="778" cy="389" r="6" class="work"/>
-	<circle cx="858" cy="389" r="6" class="work"/>
-	<circle cx="938" cy="389" r="6" class="work"/>
-	<path d="M1013 389h10" class="no"/>
-	<path d="M1093 389h10" class="no"/>
-	<path d="M1173 389h10" class="no"/>
-	<path d="M1253 389h10" class="no"/>
-	<path d="M1333 389h10" class="no"/>
-	<text x="1448" y="394" class="code" style="fill:#f85149">~16 %</text>
-	<text x="60" y="431" class="group">From MW Remastered</text>
-	<path d="M60 441H1480" stroke="#30363d"/>
-	<circle cx="68" cy="462" r="5" fill="#3fb950"/><text x="88" y="467" class="route">H1 → H2</text><text x="200" y="467" class="label">MW Remastered → MW2 Remastered</text>
-	<path d="M531 462l5 5l9 -10" class="yes"/>
-	<path d="M611 462l5 5l9 -10" class="yes"/>
-	<path d="M691 462l5 5l9 -10" class="yes"/>
-	<path d="M771 462l5 5l9 -10" class="yes"/>
-	<path d="M851 462l5 5l9 -10" class="yes"/>
-	<path d="M931 462l5 5l9 -10" class="yes"/>
-	<path d="M1011 462l5 5l9 -10" class="yes"/>
-	<path d="M1091 462l5 5l9 -10" class="yes"/>
-	<path d="M1171 462l5 5l9 -10" class="yes"/>
-	<path d="M1251 462l5 5l9 -10" class="yes"/>
-	<path d="M1331 462l5 5l9 -10" class="yes"/>
-	<text x="1448" y="467" class="code" style="fill:#3fb950">~95 %</text>
-	<circle cx="68" cy="492" r="5" fill="#3fb950"/><text x="88" y="497" class="route">H1 → S2</text><text x="200" y="497" class="label">MW Remastered → WWII</text>
-	<path d="M531 492l5 5l9 -10" class="yes"/>
-	<path d="M611 492l5 5l9 -10" class="yes"/>
-	<path d="M691 492l5 5l9 -10" class="yes"/>
-	<path d="M771 492l5 5l9 -10" class="yes"/>
-	<path d="M851 492l5 5l9 -10" class="yes"/>
-	<path d="M931 492l5 5l9 -10" class="yes"/>
-	<path d="M1011 492l5 5l9 -10" class="yes"/>
-	<path d="M1091 492l5 5l9 -10" class="yes"/>
-	<path d="M1171 492l5 5l9 -10" class="yes"/>
-	<path d="M1251 492l5 5l9 -10" class="yes"/>
-	<path d="M1331 492l5 5l9 -10" class="yes"/>
-	<text x="1448" y="497" class="code" style="fill:#3fb950">~95 %</text>
-	<circle cx="68" cy="522" r="5" fill="#d29922"/><text x="88" y="527" class="route">H1 → IW7</text><text x="200" y="527" class="label">MW Remastered → Infinite Warfare</text>
-	<path d="M531 522l5 5l9 -10" class="yes"/>
-	<path d="M611 522l5 5l9 -10" class="yes"/>
-	<path d="M691 522l5 5l9 -10" class="yes"/>
-	<path d="M771 522l5 5l9 -10" class="yes"/>
-	<path d="M851 522l5 5l9 -10" class="yes"/>
-	<path d="M931 522l5 5l9 -10" class="yes"/>
-	<path d="M1013 522h10" class="no"/>
-	<path d="M1091 522l5 5l9 -10" class="yes"/>
-	<path d="M1171 522l5 5l9 -10" class="yes"/>
-	<path d="M1251 522l5 5l9 -10" class="yes"/>
-	<path d="M1333 522h10" class="no"/>
-	<text x="1448" y="527" class="code" style="fill:#d29922">~70 %</text>
-	<text x="60" y="564" class="group">To Ghosts, MW2 Remastered and WWII</text>
-	<path d="M60 574H1480" stroke="#30363d"/>
-	<circle cx="68" cy="595" r="5" fill="#3fb950"/><text x="88" y="600" class="route">IW5 → IW6</text><text x="200" y="600" class="label">Modern Warfare 3 → Ghosts</text>
-	<path d="M531 595l5 5l9 -10" class="yes"/>
-	<path d="M611 595l5 5l9 -10" class="yes"/>
-	<path d="M691 595l5 5l9 -10" class="yes"/>
-	<path d="M771 595l5 5l9 -10" class="yes"/>
-	<path d="M851 595l5 5l9 -10" class="yes"/>
-	<path d="M931 595l5 5l9 -10" class="yes"/>
-	<path d="M1011 595l5 5l9 -10" class="yes"/>
-	<path d="M1091 595l5 5l9 -10" class="yes"/>
-	<path d="M1171 595l5 5l9 -10" class="yes"/>
-	<path d="M1251 595l5 5l9 -10" class="yes"/>
-	<path d="M1333 595h10" class="no"/>
-	<text x="1448" y="600" class="code" style="fill:#3fb950">~91 %</text>
-	<circle cx="68" cy="625" r="5" fill="#3fb950"/><text x="88" y="630" class="route">S1 → H2</text><text x="200" y="630" class="label">Advanced Warfare → MW2 Remastered</text>
-	<path d="M531 625l5 5l9 -10" class="yes"/>
-	<path d="M611 625l5 5l9 -10" class="yes"/>
-	<path d="M691 625l5 5l9 -10" class="yes"/>
-	<path d="M771 625l5 5l9 -10" class="yes"/>
-	<path d="M851 625l5 5l9 -10" class="yes"/>
-	<path d="M931 625l5 5l9 -10" class="yes"/>
-	<path d="M1011 625l5 5l9 -10" class="yes"/>
-	<path d="M1091 625l5 5l9 -10" class="yes"/>
-	<path d="M1171 625l5 5l9 -10" class="yes"/>
-	<path d="M1251 625l5 5l9 -10" class="yes"/>
-	<path d="M1331 625l5 5l9 -10" class="yes"/>
-	<text x="1448" y="630" class="code" style="fill:#3fb950">~95 %</text>
-	<circle cx="68" cy="655" r="5" fill="#3fb950"/><text x="88" y="660" class="route">S1 → S2</text><text x="200" y="660" class="label">Advanced Warfare → WWII</text>
-	<path d="M531 655l5 5l9 -10" class="yes"/>
-	<path d="M611 655l5 5l9 -10" class="yes"/>
-	<path d="M691 655l5 5l9 -10" class="yes"/>
-	<path d="M771 655l5 5l9 -10" class="yes"/>
-	<path d="M851 655l5 5l9 -10" class="yes"/>
-	<path d="M931 655l5 5l9 -10" class="yes"/>
-	<path d="M1013 655h10" class="no"/>
-	<path d="M1093 655h10" class="no"/>
-	<path d="M1173 655h10" class="no"/>
-	<path d="M1253 655h10" class="no"/>
-	<path d="M1333 655h10" class="no"/>
-	<text x="1448" y="660" class="code" style="fill:#3fb950">~55 %</text>
-	<text x="60" y="697" class="group">To Infinite Warfare</text>
-	<path d="M60 707H1480" stroke="#30363d"/>
-	<circle cx="68" cy="728" r="5" fill="#d29922"/><text x="88" y="733" class="route">IW5 → IW7</text><text x="200" y="733" class="label">Modern Warfare 3 → Infinite Warfare</text>
-	<path d="M531 728l5 5l9 -10" class="yes"/>
-	<path d="M611 728l5 5l9 -10" class="yes"/>
-	<path d="M691 728l5 5l9 -10" class="yes"/>
-	<path d="M771 728l5 5l9 -10" class="yes"/>
-	<path d="M851 728l5 5l9 -10" class="yes"/>
-	<path d="M931 728l5 5l9 -10" class="yes"/>
-	<path d="M1011 728l5 5l9 -10" class="yes"/>
-	<path d="M1091 728l5 5l9 -10" class="yes"/>
-	<path d="M1171 728l5 5l9 -10" class="yes"/>
-	<path d="M1251 728l5 5l9 -10" class="yes"/>
-	<path d="M1333 728h10" class="no"/>
-	<text x="1448" y="733" class="code" style="fill:#d29922">~77 %</text>
-	<circle cx="68" cy="758" r="5" fill="#f85149"/><text x="88" y="763" class="route">IW6 → IW7</text><text x="200" y="763" class="label">Ghosts → Infinite Warfare</text>
-	<path d="M531 758l5 5l9 -10" class="yes"/>
-	<path d="M611 758l5 5l9 -10" class="yes"/>
-	<path d="M691 758l5 5l9 -10" class="yes"/>
-	<path d="M771 758l5 5l9 -10" class="yes"/>
-	<path d="M851 758l5 5l9 -10" class="yes"/>
-	<path d="M931 758l5 5l9 -10" class="yes"/>
-	<path d="M1013 758h10" class="no"/>
-	<path d="M1091 758l5 5l9 -10" class="yes"/>
-	<path d="M1171 758l5 5l9 -10" class="yes"/>
-	<path d="M1253 758h10" class="no"/>
-	<path d="M1333 758h10" class="no"/>
-	<text x="1448" y="763" class="code" style="fill:#f85149">~44 %</text>
-	<circle cx="68" cy="788" r="5" fill="#d29922"/><text x="88" y="793" class="route">T7 → IW7</text><text x="200" y="793" class="label">Black Ops III → Infinite Warfare</text>
-	<path d="M531 788l5 5l9 -10" class="yes"/>
-	<path d="M611 788l5 5l9 -10" class="yes"/>
-	<path d="M691 788l5 5l9 -10" class="yes"/>
-	<path d="M771 788l5 5l9 -10" class="yes"/>
-	<path d="M851 788l5 5l9 -10" class="yes"/>
-	<path d="M931 788l5 5l9 -10" class="yes"/>
-	<path d="M1011 788l5 5l9 -10" class="yes"/>
-	<path d="M1091 788l5 5l9 -10" class="yes"/>
-	<path d="M1171 788l5 5l9 -10" class="yes"/>
-	<path d="M1251 788l5 5l9 -10" class="yes"/>
-	<path d="M1333 788h10" class="no"/>
-	<text x="1448" y="793" class="code" style="fill:#d29922">~77 %</text>
-	<circle cx="68" cy="818" r="5" fill="#d29922"/><text x="88" y="823" class="route">IW8 → IW7</text><text x="200" y="823" class="label">Modern Warfare 2019 → Infinite Warfare</text>
-	<path d="M531 818l5 5l9 -10" class="yes"/>
-	<path d="M611 818l5 5l9 -10" class="yes"/>
-	<path d="M691 818l5 5l9 -10" class="yes"/>
-	<path d="M771 818l5 5l9 -10" class="yes"/>
-	<path d="M851 818l5 5l9 -10" class="yes"/>
-	<path d="M931 818l5 5l9 -10" class="yes"/>
-	<path d="M1011 818l5 5l9 -10" class="yes"/>
-	<path d="M1091 818l5 5l9 -10" class="yes"/>
-	<path d="M1171 818l5 5l9 -10" class="yes"/>
-	<path d="M1253 818h10" class="no"/>
-	<path d="M1331 818l5 5l9 -10" class="yes"/>
-	<text x="1448" y="823" class="code" style="fill:#d29922">~77 %</text>
-	<text x="60" y="860" class="group">To Black Ops III</text>
-	<path d="M60 870H1480" stroke="#30363d"/>
-	<circle cx="68" cy="891" r="5" fill="#d29922"/><text x="88" y="896" class="route">T9 → T7</text><text x="200" y="896" class="label">Black Ops Cold War → Black Ops III</text>
-	<path d="M531 891l5 5l9 -10" class="yes"/>
-	<path d="M611 891l5 5l9 -10" class="yes"/>
-	<path d="M691 891l5 5l9 -10" class="yes"/>
-	<path d="M771 891l5 5l9 -10" class="yes"/>
-	<path d="M851 891l5 5l9 -10" class="yes"/>
-	<path d="M931 891l5 5l9 -10" class="yes"/>
-	<path d="M1011 891l5 5l9 -10" class="yes"/>
-	<path d="M1091 891l5 5l9 -10" class="yes"/>
-	<path d="M1171 891l5 5l9 -10" class="yes"/>
-	<path d="M1251 891l5 5l9 -10" class="yes"/>
-	<circle cx="1338" cy="891" r="6" class="work"/>
-	<text x="1448" y="896" class="code" style="fill:#d29922">75 %</text>
-	<circle cx="68" cy="921" r="5" fill="#f85149"/><text x="88" y="926" class="route">T8 → T7</text><text x="200" y="926" class="label">Black Ops 4 → Black Ops III</text>
-	<circle cx="538" cy="921" r="6" class="work"/>
-	<circle cx="618" cy="921" r="6" class="work"/>
-	<circle cx="698" cy="921" r="6" class="work"/>
-	<circle cx="778" cy="921" r="6" class="work"/>
-	<circle cx="858" cy="921" r="6" class="work"/>
-	<circle cx="938" cy="921" r="6" class="work"/>
-	<path d="M1013 921h10" class="no"/>
-	<circle cx="1098" cy="921" r="6" class="work"/>
-	<circle cx="1178" cy="921" r="6" class="work"/>
-	<path d="M1253 921h10" class="no"/>
-	<path d="M1333 921h10" class="no"/>
-	<text x="1448" y="926" class="code" style="fill:#f85149">~22 %</text>
-	<text x="60" y="963" class="group">To Modern Warfare 2019</text>
-	<path d="M60 973H1480" stroke="#30363d"/>
-	<circle cx="68" cy="994" r="5" fill="#3fb950"/><text x="88" y="999" class="route">IW7 → IW8</text><text x="200" y="999" class="label">Infinite Warfare → Modern Warfare 2019</text>
-	<path d="M531 994l5 5l9 -10" class="yes"/>
-	<path d="M611 994l5 5l9 -10" class="yes"/>
-	<path d="M691 994l5 5l9 -10" class="yes"/>
-	<path d="M771 994l5 5l9 -10" class="yes"/>
-	<path d="M851 994l5 5l9 -10" class="yes"/>
-	<path d="M931 994l5 5l9 -10" class="yes"/>
-	<path d="M1011 994l5 5l9 -10" class="yes"/>
-	<path d="M1091 994l5 5l9 -10" class="yes"/>
-	<path d="M1171 994l5 5l9 -10" class="yes"/>
-	<path d="M1251 994l5 5l9 -10" class="yes"/>
-	<path d="M1331 994l5 5l9 -10" class="yes"/>
-	<text x="1448" y="999" class="code" style="fill:#3fb950">~95 %</text>
-	<circle cx="68" cy="1024" r="5" fill="#d29922"/><text x="88" y="1029" class="route">S4 → IW8</text><text x="200" y="1029" class="label">Vanguard → Modern Warfare 2019</text>
-	<path d="M531 1024l5 5l9 -10" class="yes"/>
-	<path d="M611 1024l5 5l9 -10" class="yes"/>
-	<path d="M691 1024l5 5l9 -10" class="yes"/>
-	<path d="M771 1024l5 5l9 -10" class="yes"/>
-	<path d="M851 1024l5 5l9 -10" class="yes"/>
-	<path d="M931 1024l5 5l9 -10" class="yes"/>
-	<path d="M1011 1024l5 5l9 -10" class="yes"/>
-	<path d="M1091 1024l5 5l9 -10" class="yes"/>
-	<path d="M1173 1024h10" class="no"/>
-	<path d="M1251 1024l5 5l9 -10" class="yes"/>
-	<path d="M1333 1024h10" class="no"/>
-	<text x="1448" y="1029" class="code" style="fill:#d29922">~70 %</text>
-	<circle cx="68" cy="1054" r="5" fill="#f85149"/><text x="88" y="1059" class="route">T9 → IW8</text><text x="200" y="1059" class="label">Black Ops Cold War → Modern Warfare 2019</text>
-	<path d="M531 1054l5 5l9 -10" class="yes"/>
-	<path d="M611 1054l5 5l9 -10" class="yes"/>
-	<path d="M691 1054l5 5l9 -10" class="yes"/>
-	<path d="M771 1054l5 5l9 -10" class="yes"/>
-	<path d="M851 1054l5 5l9 -10" class="yes"/>
-	<path d="M931 1054l5 5l9 -10" class="yes"/>
-	<path d="M1013 1054h10" class="no"/>
-	<path d="M1093 1054h10" class="no"/>
-	<path d="M1173 1054h10" class="no"/>
-	<path d="M1251 1054l5 5l9 -10" class="yes"/>
-	<path d="M1333 1054h10" class="no"/>
-	<text x="1448" y="1059" class="code" style="fill:#f85149">~38 %</text>
-	<text x="60" y="1096" class="group">Newer games</text>
-	<path d="M60 1106H1480" stroke="#30363d"/>
-	<circle cx="68" cy="1127" r="5" fill="#3fb950"/><text x="88" y="1132" class="route">IW8 → IW9</text><text x="200" y="1132" class="label">Modern Warfare 2019 → Modern Warfare II</text>
-	<path d="M531 1127l5 5l9 -10" class="yes"/>
-	<path d="M611 1127l5 5l9 -10" class="yes"/>
-	<path d="M691 1127l5 5l9 -10" class="yes"/>
-	<path d="M771 1127l5 5l9 -10" class="yes"/>
-	<path d="M851 1127l5 5l9 -10" class="yes"/>
-	<path d="M931 1127l5 5l9 -10" class="yes"/>
-	<path d="M1011 1127l5 5l9 -10" class="yes"/>
-	<path d="M1091 1127l5 5l9 -10" class="yes"/>
-	<path d="M1171 1127l5 5l9 -10" class="yes"/>
-	<path d="M1251 1127l5 5l9 -10" class="yes"/>
-	<path d="M1331 1127l5 5l9 -10" class="yes"/>
-	<text x="1448" y="1132" class="code" style="fill:#3fb950">~95 %</text>
-	<circle cx="68" cy="1157" r="5" fill="#d29922"/><text x="88" y="1162" class="route">IW9 → JUP</text><text x="200" y="1162" class="label">Modern Warfare II → Modern Warfare III</text>
-	<path d="M531 1157l5 5l9 -10" class="yes"/>
-	<path d="M611 1157l5 5l9 -10" class="yes"/>
-	<path d="M691 1157l5 5l9 -10" class="yes"/>
-	<path d="M771 1157l5 5l9 -10" class="yes"/>
-	<path d="M851 1157l5 5l9 -10" class="yes"/>
-	<path d="M931 1157l5 5l9 -10" class="yes"/>
-	<path d="M1011 1157l5 5l9 -10" class="yes"/>
-	<path d="M1091 1157l5 5l9 -10" class="yes"/>
-	<path d="M1171 1157l5 5l9 -10" class="yes"/>
-	<path d="M1253 1157h10" class="no"/>
-	<path d="M1333 1157h10" class="no"/>
-	<text x="1448" y="1162" class="code" style="fill:#d29922">~70 %</text>
-	<circle cx="68" cy="1187" r="5" fill="#f85149"/><text x="88" y="1192" class="route">JUP → T10</text><text x="200" y="1192" class="label">Modern Warfare III → Black Ops 6</text>
-	<path d="M531 1187l5 5l9 -10" class="yes"/>
-	<path d="M611 1187l5 5l9 -10" class="yes"/>
-	<path d="M691 1187l5 5l9 -10" class="yes"/>
-	<path d="M771 1187l5 5l9 -10" class="yes"/>
-	<path d="M851 1187l5 5l9 -10" class="yes"/>
-	<path d="M931 1187l5 5l9 -10" class="yes"/>
-	<path d="M1011 1187l5 5l9 -10" class="yes"/>
-	<path d="M1091 1187l5 5l9 -10" class="yes"/>
-	<path d="M1171 1187l5 5l9 -10" class="yes"/>
-	<path d="M1253 1187h10" class="no"/>
-	<path d="M1333 1187h10" class="no"/>
-	<text x="1448" y="1192" class="code" style="fill:#f85149">~49 %</text>
-	<circle cx="68" cy="1217" r="5" fill="#f85149"/><text x="88" y="1222" class="route">T10 → SAT</text><text x="200" y="1222" class="label">Black Ops 6 → Black Ops 7</text>
-	<path d="M531 1217l5 5l9 -10" class="yes"/>
-	<path d="M611 1217l5 5l9 -10" class="yes"/>
-	<path d="M691 1217l5 5l9 -10" class="yes"/>
-	<path d="M771 1217l5 5l9 -10" class="yes"/>
-	<path d="M851 1217l5 5l9 -10" class="yes"/>
-	<path d="M931 1217l5 5l9 -10" class="yes"/>
-	<path d="M1011 1217l5 5l9 -10" class="yes"/>
-	<path d="M1091 1217l5 5l9 -10" class="yes"/>
-	<path d="M1171 1217l5 5l9 -10" class="yes"/>
-	<path d="M1253 1217h10" class="no"/>
-	<path d="M1333 1217h10" class="no"/>
-	<text x="1448" y="1222" class="code" style="fill:#f85149">~49 %</text>
-	<path d="M60 1253l5 5l9 -10" class="yes"/><text x="86" y="1258" class="label">converted</text>
-	<circle cx="196" cy="1253" r="6" class="work"/><text x="212" y="1258" class="label">in work</text>
-	<path d="M290 1253h10" class="no"/><text x="310" y="1258" class="label">not converted</text>
-	<circle cx="470" cy="1253" r="5" fill="#3fb950"/><text x="484" y="1258" class="label">supported</text>
-	<circle cx="590" cy="1253" r="5" fill="#d29922"/><text x="604" y="1258" class="label">partial</text>
-	<circle cx="690" cy="1253" r="5" fill="#f85149"/><text x="704" y="1258" class="label">experimental</text>
-	<text x="60" y="1287" class="label">~ is an estimate: the share of asset types that convert, times 1 (supported), 0.85 (partial) or 0.6 (experimental), at most 95. S1 → H2 and S1 → S2 go through H1. Without ~ it is judged on maps tested in the game.</text>
+	<circle cx="622" cy="389" r="6" class="work"/>
+	<circle cx="706" cy="389" r="6" class="work"/>
+	<circle cx="790" cy="389" r="6" class="work"/>
+	<circle cx="874" cy="389" r="6" class="work"/>
+	<circle cx="958" cy="389" r="6" class="work"/>
+	<path d="M1037 389h10" class="no"/>
+	<path d="M1121 389h10" class="no"/>
+	<path d="M1205 389h10" class="no"/>
+	<path d="M1289 389h10" class="no"/>
+	<path d="M1373 389h10" class="no"/>
+	<text x="60" y="430" class="group">From MW Remastered</text>
+	<path d="M60 440H1420" stroke="#30363d"/>
+	<circle cx="68" cy="461" r="5" fill="#3fb950"/><text x="88" y="466" class="route">H1 → H2</text><text x="200" y="466" class="label">MW Remastered → MW2 Remastered</text>
+	<path d="M531 461l5 5l9 -10" class="yes"/>
+	<path d="M615 461l5 5l9 -10" class="yes"/>
+	<path d="M699 461l5 5l9 -10" class="yes"/>
+	<path d="M783 461l5 5l9 -10" class="yes"/>
+	<path d="M867 461l5 5l9 -10" class="yes"/>
+	<path d="M951 461l5 5l9 -10" class="yes"/>
+	<path d="M1035 461l5 5l9 -10" class="yes"/>
+	<path d="M1119 461l5 5l9 -10" class="yes"/>
+	<path d="M1203 461l5 5l9 -10" class="yes"/>
+	<path d="M1287 461l5 5l9 -10" class="yes"/>
+	<path d="M1371 461l5 5l9 -10" class="yes"/>
+	<circle cx="68" cy="491" r="5" fill="#3fb950"/><text x="88" y="496" class="route">H1 → S2</text><text x="200" y="496" class="label">MW Remastered → WWII</text>
+	<path d="M531 491l5 5l9 -10" class="yes"/>
+	<path d="M615 491l5 5l9 -10" class="yes"/>
+	<path d="M699 491l5 5l9 -10" class="yes"/>
+	<path d="M783 491l5 5l9 -10" class="yes"/>
+	<path d="M867 491l5 5l9 -10" class="yes"/>
+	<path d="M951 491l5 5l9 -10" class="yes"/>
+	<path d="M1035 491l5 5l9 -10" class="yes"/>
+	<path d="M1119 491l5 5l9 -10" class="yes"/>
+	<path d="M1203 491l5 5l9 -10" class="yes"/>
+	<path d="M1287 491l5 5l9 -10" class="yes"/>
+	<path d="M1371 491l5 5l9 -10" class="yes"/>
+	<circle cx="68" cy="521" r="5" fill="#d29922"/><text x="88" y="526" class="route">H1 → IW7</text><text x="200" y="526" class="label">MW Remastered → Infinite Warfare</text>
+	<path d="M531 521l5 5l9 -10" class="yes"/>
+	<path d="M615 521l5 5l9 -10" class="yes"/>
+	<path d="M699 521l5 5l9 -10" class="yes"/>
+	<path d="M783 521l5 5l9 -10" class="yes"/>
+	<path d="M867 521l5 5l9 -10" class="yes"/>
+	<path d="M951 521l5 5l9 -10" class="yes"/>
+	<path d="M1035 521l5 5l9 -10" class="yes"/>
+	<path d="M1119 521l5 5l9 -10" class="yes"/>
+	<path d="M1203 521l5 5l9 -10" class="yes"/>
+	<path d="M1287 521l5 5l9 -10" class="yes"/>
+	<path d="M1373 521h10" class="no"/>
+	<text x="60" y="562" class="group">To Ghosts, MW2 Remastered and WWII</text>
+	<path d="M60 572H1420" stroke="#30363d"/>
+	<circle cx="68" cy="593" r="5" fill="#3fb950"/><text x="88" y="598" class="route">IW5 → IW6</text><text x="200" y="598" class="label">Modern Warfare 3 → Ghosts</text>
+	<path d="M531 593l5 5l9 -10" class="yes"/>
+	<path d="M615 593l5 5l9 -10" class="yes"/>
+	<path d="M699 593l5 5l9 -10" class="yes"/>
+	<path d="M783 593l5 5l9 -10" class="yes"/>
+	<path d="M867 593l5 5l9 -10" class="yes"/>
+	<path d="M951 593l5 5l9 -10" class="yes"/>
+	<path d="M1035 593l5 5l9 -10" class="yes"/>
+	<path d="M1119 593l5 5l9 -10" class="yes"/>
+	<path d="M1203 593l5 5l9 -10" class="yes"/>
+	<path d="M1287 593l5 5l9 -10" class="yes"/>
+	<path d="M1373 593h10" class="no"/>
+	<circle cx="68" cy="623" r="5" fill="#3fb950"/><text x="88" y="628" class="route">S1 → H2</text><text x="200" y="628" class="label">Advanced Warfare → MW2 Remastered</text>
+	<path d="M531 623l5 5l9 -10" class="yes"/>
+	<path d="M615 623l5 5l9 -10" class="yes"/>
+	<path d="M699 623l5 5l9 -10" class="yes"/>
+	<path d="M783 623l5 5l9 -10" class="yes"/>
+	<path d="M867 623l5 5l9 -10" class="yes"/>
+	<path d="M951 623l5 5l9 -10" class="yes"/>
+	<path d="M1035 623l5 5l9 -10" class="yes"/>
+	<path d="M1119 623l5 5l9 -10" class="yes"/>
+	<path d="M1203 623l5 5l9 -10" class="yes"/>
+	<path d="M1287 623l5 5l9 -10" class="yes"/>
+	<path d="M1371 623l5 5l9 -10" class="yes"/>
+	<circle cx="68" cy="653" r="5" fill="#3fb950"/><text x="88" y="658" class="route">S1 → S2</text><text x="200" y="658" class="label">Advanced Warfare → WWII</text>
+	<path d="M531 653l5 5l9 -10" class="yes"/>
+	<path d="M615 653l5 5l9 -10" class="yes"/>
+	<path d="M699 653l5 5l9 -10" class="yes"/>
+	<path d="M783 653l5 5l9 -10" class="yes"/>
+	<path d="M867 653l5 5l9 -10" class="yes"/>
+	<path d="M951 653l5 5l9 -10" class="yes"/>
+	<path d="M1037 653h10" class="no"/>
+	<path d="M1121 653h10" class="no"/>
+	<path d="M1205 653h10" class="no"/>
+	<path d="M1289 653h10" class="no"/>
+	<path d="M1373 653h10" class="no"/>
+	<text x="60" y="694" class="group">To Infinite Warfare</text>
+	<path d="M60 704H1420" stroke="#30363d"/>
+	<circle cx="68" cy="725" r="5" fill="#d29922"/><text x="88" y="730" class="route">IW5 → IW7</text><text x="200" y="730" class="label">Modern Warfare 3 → Infinite Warfare</text>
+	<path d="M531 725l5 5l9 -10" class="yes"/>
+	<path d="M615 725l5 5l9 -10" class="yes"/>
+	<path d="M699 725l5 5l9 -10" class="yes"/>
+	<path d="M783 725l5 5l9 -10" class="yes"/>
+	<path d="M867 725l5 5l9 -10" class="yes"/>
+	<path d="M951 725l5 5l9 -10" class="yes"/>
+	<path d="M1035 725l5 5l9 -10" class="yes"/>
+	<path d="M1119 725l5 5l9 -10" class="yes"/>
+	<path d="M1203 725l5 5l9 -10" class="yes"/>
+	<path d="M1287 725l5 5l9 -10" class="yes"/>
+	<path d="M1373 725h10" class="no"/>
+	<circle cx="68" cy="755" r="5" fill="#d29922"/><text x="88" y="760" class="route">IW6 → IW7</text><text x="200" y="760" class="label">Ghosts → Infinite Warfare</text>
+	<path d="M531 755l5 5l9 -10" class="yes"/>
+	<path d="M615 755l5 5l9 -10" class="yes"/>
+	<path d="M699 755l5 5l9 -10" class="yes"/>
+	<path d="M783 755l5 5l9 -10" class="yes"/>
+	<path d="M867 755l5 5l9 -10" class="yes"/>
+	<path d="M951 755l5 5l9 -10" class="yes"/>
+	<path d="M1035 755l5 5l9 -10" class="yes"/>
+	<path d="M1119 755l5 5l9 -10" class="yes"/>
+	<path d="M1203 755l5 5l9 -10" class="yes"/>
+	<path d="M1287 755l5 5l9 -10" class="yes"/>
+	<path d="M1373 755h10" class="no"/>
+	<circle cx="68" cy="785" r="5" fill="#d29922"/><text x="88" y="790" class="route">T7 → IW7</text><text x="200" y="790" class="label">Black Ops III → Infinite Warfare</text>
+	<path d="M531 785l5 5l9 -10" class="yes"/>
+	<path d="M615 785l5 5l9 -10" class="yes"/>
+	<path d="M699 785l5 5l9 -10" class="yes"/>
+	<path d="M783 785l5 5l9 -10" class="yes"/>
+	<path d="M867 785l5 5l9 -10" class="yes"/>
+	<path d="M951 785l5 5l9 -10" class="yes"/>
+	<path d="M1035 785l5 5l9 -10" class="yes"/>
+	<path d="M1119 785l5 5l9 -10" class="yes"/>
+	<path d="M1203 785l5 5l9 -10" class="yes"/>
+	<path d="M1287 785l5 5l9 -10" class="yes"/>
+	<path d="M1373 785h10" class="no"/>
+	<circle cx="68" cy="815" r="5" fill="#d29922"/><text x="88" y="820" class="route">IW8 → IW7</text><text x="200" y="820" class="label">Modern Warfare 2019 → Infinite Warfare</text>
+	<path d="M531 815l5 5l9 -10" class="yes"/>
+	<path d="M615 815l5 5l9 -10" class="yes"/>
+	<path d="M699 815l5 5l9 -10" class="yes"/>
+	<path d="M783 815l5 5l9 -10" class="yes"/>
+	<path d="M867 815l5 5l9 -10" class="yes"/>
+	<path d="M951 815l5 5l9 -10" class="yes"/>
+	<path d="M1035 815l5 5l9 -10" class="yes"/>
+	<path d="M1121 815h10" class="no"/>
+	<path d="M1203 815l5 5l9 -10" class="yes"/>
+	<path d="M1289 815h10" class="no"/>
+	<path d="M1371 815l5 5l9 -10" class="yes"/>
+	<text x="60" y="856" class="group">To Black Ops III</text>
+	<path d="M60 866H1420" stroke="#30363d"/>
+	<circle cx="68" cy="887" r="5" fill="#d29922"/><text x="88" y="892" class="route">T9 → T7</text><text x="200" y="892" class="label">Black Ops Cold War → Black Ops III</text>
+	<path d="M531 887l5 5l9 -10" class="yes"/>
+	<path d="M615 887l5 5l9 -10" class="yes"/>
+	<path d="M699 887l5 5l9 -10" class="yes"/>
+	<path d="M783 887l5 5l9 -10" class="yes"/>
+	<path d="M867 887l5 5l9 -10" class="yes"/>
+	<path d="M951 887l5 5l9 -10" class="yes"/>
+	<path d="M1035 887l5 5l9 -10" class="yes"/>
+	<path d="M1119 887l5 5l9 -10" class="yes"/>
+	<path d="M1203 887l5 5l9 -10" class="yes"/>
+	<path d="M1287 887l5 5l9 -10" class="yes"/>
+	<circle cx="1378" cy="887" r="6" class="work"/>
+	<circle cx="68" cy="917" r="5" fill="#f85149"/><text x="88" y="922" class="route">T8 → T7</text><text x="200" y="922" class="label">Black Ops 4 → Black Ops III</text>
+	<circle cx="538" cy="917" r="6" class="work"/>
+	<circle cx="622" cy="917" r="6" class="work"/>
+	<circle cx="706" cy="917" r="6" class="work"/>
+	<circle cx="790" cy="917" r="6" class="work"/>
+	<circle cx="874" cy="917" r="6" class="work"/>
+	<circle cx="958" cy="917" r="6" class="work"/>
+	<path d="M1037 917h10" class="no"/>
+	<circle cx="1126" cy="917" r="6" class="work"/>
+	<circle cx="1210" cy="917" r="6" class="work"/>
+	<path d="M1289 917h10" class="no"/>
+	<path d="M1373 917h10" class="no"/>
+	<text x="60" y="958" class="group">To Modern Warfare 2019</text>
+	<path d="M60 968H1420" stroke="#30363d"/>
+	<circle cx="68" cy="989" r="5" fill="#3fb950"/><text x="88" y="994" class="route">IW7 → IW8</text><text x="200" y="994" class="label">Infinite Warfare → Modern Warfare 2019</text>
+	<path d="M531 989l5 5l9 -10" class="yes"/>
+	<path d="M615 989l5 5l9 -10" class="yes"/>
+	<path d="M699 989l5 5l9 -10" class="yes"/>
+	<path d="M783 989l5 5l9 -10" class="yes"/>
+	<path d="M867 989l5 5l9 -10" class="yes"/>
+	<path d="M951 989l5 5l9 -10" class="yes"/>
+	<path d="M1035 989l5 5l9 -10" class="yes"/>
+	<path d="M1119 989l5 5l9 -10" class="yes"/>
+	<path d="M1203 989l5 5l9 -10" class="yes"/>
+	<path d="M1287 989l5 5l9 -10" class="yes"/>
+	<path d="M1371 989l5 5l9 -10" class="yes"/>
+	<circle cx="68" cy="1019" r="5" fill="#d29922"/><text x="88" y="1024" class="route">S4 → IW8</text><text x="200" y="1024" class="label">Vanguard → Modern Warfare 2019</text>
+	<path d="M531 1019l5 5l9 -10" class="yes"/>
+	<path d="M615 1019l5 5l9 -10" class="yes"/>
+	<path d="M699 1019l5 5l9 -10" class="yes"/>
+	<path d="M783 1019l5 5l9 -10" class="yes"/>
+	<path d="M867 1019l5 5l9 -10" class="yes"/>
+	<path d="M951 1019l5 5l9 -10" class="yes"/>
+	<path d="M1035 1019l5 5l9 -10" class="yes"/>
+	<path d="M1119 1019l5 5l9 -10" class="yes"/>
+	<path d="M1205 1019h10" class="no"/>
+	<path d="M1287 1019l5 5l9 -10" class="yes"/>
+	<path d="M1373 1019h10" class="no"/>
+	<circle cx="68" cy="1049" r="5" fill="#f85149"/><text x="88" y="1054" class="route">T9 → IW8</text><text x="200" y="1054" class="label">Black Ops Cold War → Modern Warfare 2019</text>
+	<path d="M531 1049l5 5l9 -10" class="yes"/>
+	<path d="M615 1049l5 5l9 -10" class="yes"/>
+	<path d="M699 1049l5 5l9 -10" class="yes"/>
+	<path d="M783 1049l5 5l9 -10" class="yes"/>
+	<path d="M867 1049l5 5l9 -10" class="yes"/>
+	<path d="M951 1049l5 5l9 -10" class="yes"/>
+	<path d="M1037 1049h10" class="no"/>
+	<path d="M1121 1049h10" class="no"/>
+	<path d="M1205 1049h10" class="no"/>
+	<path d="M1287 1049l5 5l9 -10" class="yes"/>
+	<path d="M1373 1049h10" class="no"/>
+	<text x="60" y="1090" class="group">Newer games</text>
+	<path d="M60 1100H1420" stroke="#30363d"/>
+	<circle cx="68" cy="1121" r="5" fill="#3fb950"/><text x="88" y="1126" class="route">IW8 → IW9</text><text x="200" y="1126" class="label">Modern Warfare 2019 → Modern Warfare II</text>
+	<path d="M531 1121l5 5l9 -10" class="yes"/>
+	<path d="M615 1121l5 5l9 -10" class="yes"/>
+	<path d="M699 1121l5 5l9 -10" class="yes"/>
+	<path d="M783 1121l5 5l9 -10" class="yes"/>
+	<path d="M867 1121l5 5l9 -10" class="yes"/>
+	<path d="M951 1121l5 5l9 -10" class="yes"/>
+	<path d="M1035 1121l5 5l9 -10" class="yes"/>
+	<path d="M1119 1121l5 5l9 -10" class="yes"/>
+	<path d="M1203 1121l5 5l9 -10" class="yes"/>
+	<path d="M1287 1121l5 5l9 -10" class="yes"/>
+	<path d="M1371 1121l5 5l9 -10" class="yes"/>
+	<circle cx="68" cy="1151" r="5" fill="#d29922"/><text x="88" y="1156" class="route">IW9 → JUP</text><text x="200" y="1156" class="label">Modern Warfare II → Modern Warfare III</text>
+	<path d="M531 1151l5 5l9 -10" class="yes"/>
+	<path d="M615 1151l5 5l9 -10" class="yes"/>
+	<path d="M699 1151l5 5l9 -10" class="yes"/>
+	<path d="M783 1151l5 5l9 -10" class="yes"/>
+	<path d="M867 1151l5 5l9 -10" class="yes"/>
+	<path d="M951 1151l5 5l9 -10" class="yes"/>
+	<path d="M1035 1151l5 5l9 -10" class="yes"/>
+	<path d="M1119 1151l5 5l9 -10" class="yes"/>
+	<path d="M1203 1151l5 5l9 -10" class="yes"/>
+	<path d="M1289 1151h10" class="no"/>
+	<path d="M1373 1151h10" class="no"/>
+	<circle cx="68" cy="1181" r="5" fill="#f85149"/><text x="88" y="1186" class="route">JUP → T10</text><text x="200" y="1186" class="label">Modern Warfare III → Black Ops 6</text>
+	<path d="M531 1181l5 5l9 -10" class="yes"/>
+	<path d="M615 1181l5 5l9 -10" class="yes"/>
+	<path d="M699 1181l5 5l9 -10" class="yes"/>
+	<path d="M783 1181l5 5l9 -10" class="yes"/>
+	<path d="M867 1181l5 5l9 -10" class="yes"/>
+	<path d="M951 1181l5 5l9 -10" class="yes"/>
+	<path d="M1035 1181l5 5l9 -10" class="yes"/>
+	<path d="M1119 1181l5 5l9 -10" class="yes"/>
+	<path d="M1203 1181l5 5l9 -10" class="yes"/>
+	<path d="M1289 1181h10" class="no"/>
+	<path d="M1373 1181h10" class="no"/>
+	<circle cx="68" cy="1211" r="5" fill="#f85149"/><text x="88" y="1216" class="route">T10 → SAT</text><text x="200" y="1216" class="label">Black Ops 6 → Black Ops 7</text>
+	<path d="M531 1211l5 5l9 -10" class="yes"/>
+	<path d="M615 1211l5 5l9 -10" class="yes"/>
+	<path d="M699 1211l5 5l9 -10" class="yes"/>
+	<path d="M783 1211l5 5l9 -10" class="yes"/>
+	<path d="M867 1211l5 5l9 -10" class="yes"/>
+	<path d="M951 1211l5 5l9 -10" class="yes"/>
+	<path d="M1035 1211l5 5l9 -10" class="yes"/>
+	<path d="M1119 1211l5 5l9 -10" class="yes"/>
+	<path d="M1203 1211l5 5l9 -10" class="yes"/>
+	<path d="M1289 1211h10" class="no"/>
+	<path d="M1373 1211h10" class="no"/>
+	<path d="M60 1248l5 5l9 -10" class="yes"/><text x="86" y="1252" class="label">converted</text><circle cx="196" cy="1248" r="6" class="work"/><text x="212" y="1252" class="label">in work</text><path d="M290 1248h10" class="no"/><text x="310" y="1252" class="label">not converted</text>
+	<circle cx="470" cy="1248" r="5" fill="#3fb950"/><text x="484" y="1252" class="label">supported</text>
+	<circle cx="590" cy="1248" r="5" fill="#d29922"/><text x="604" y="1252" class="label">partial</text>
+	<circle cx="690" cy="1248" r="5" fill="#f85149"/><text x="704" y="1252" class="label">experimental</text>
 </svg>

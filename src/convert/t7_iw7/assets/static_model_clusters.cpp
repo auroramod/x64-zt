@@ -334,7 +334,7 @@ namespace zonetool::t7
 				{
 					scripted++;
 				}
-				else if (info.eligible && !info.meshes[0].second.empty() && std::ranges::all_of(info.meshes[0].second, water_layers::layered))
+				else if (!keep_separate() && info.eligible && !info.meshes[0].second.empty() && std::ranges::all_of(info.meshes[0].second, water_layers::layered))
 				{
 					p.waters.push_back(i);
 					p.iw7_index[i] = ~0u;
@@ -872,7 +872,7 @@ namespace zonetool::t7
 				{
 					const auto& src = asset->dpvs.smodelDrawInsts[i];
 					if (current_plan.iw7_index[i] >= current_plan.proxy_begin || src.numPosedBones || src.posedBones || !src.model
-						|| single_layouts.contains(src.model))
+						|| keep_separate() || single_layouts.contains(src.model))
 					{
 						continue;
 					}
@@ -1258,7 +1258,7 @@ namespace zonetool::t7
 
 		bool collides_with_world(const XModel* model)
 		{
-			return planned_world && !own_collision.contains(model);
+			return planned_world && !keep_separate() && !own_collision.contains(model);
 		}
 
 		bool drawn(const XModel* model)
