@@ -81,7 +81,7 @@ namespace zonetool::t7::converter::h1::shader_join
 
 	constexpr std::uint32_t weapon_values_offset = 0xB0;
 	constexpr std::uint32_t weapon_value_rows = 5;
-	constexpr std::uint32_t probe_fade_rows = 8; // follow the other constants
+	constexpr std::uint32_t probe_fade_rows = 12; // follow the other constants
 	constexpr std::uint32_t code_buffer = 2;
 	constexpr std::uint32_t material_buffer = 3;
 

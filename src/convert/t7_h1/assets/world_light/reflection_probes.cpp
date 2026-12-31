@@ -947,8 +947,12 @@ namespace zonetool::t7::converter::h1::world_light
 				unsigned char second;
 				std::array<fade_plane, shader_join::probe_fade_rows> planes;
 				std::vector<unsigned int> triangles;
+				vector3 center{};
+				float area{};
+				float edge{};
 			};
 
+			constexpr std::size_t max_materials = 1200;
 			std::vector<std::vector<candidate>> candidates(groups.size());
 			iw7::parallel_for(static_cast<std::uint32_t>(groups.size()), [&](const std::uint32_t i, std::uint32_t)
 			{
@@ -966,6 +970,27 @@ namespace zonetool::t7::converter::h1::world_light
 						pairs[*pair].push_back(triangle);
 					}
 				}
+
+				const auto measure = [&](candidate& value, const unsigned int triangle)
+				{
+					std::array<vector3, 3> corners;
+					for (auto corner = 0u; corner < 3; corner++)
+					{
+						corners[corner] = to_vector(surface.vertices[surface.indices[triangle * 3 + corner]].xyz);
+					}
+
+					const auto center = (corners[0] + corners[1] + corners[2]) * (1.0f / 3.0f);
+					const auto normal = cross(corners[1] - corners[0], corners[2] - corners[0]);
+					const auto area = length(normal);
+					const auto mix = lookup.find_mix(center);
+					if (mix && area > 0.0f)
+					{
+						const auto along = normalize(corners[1] - corners[0]);
+						value.center = value.center + center * area;
+						value.area += area;
+						value.edge += area * get_fade_slope(lookup, *mix, center, {along, normalize(cross(normal, along))});
+					}
+				};
 
 				for (auto& [pair, triangles] : pairs)
 				{
@@ -987,12 +1012,58 @@ namespace zonetool::t7::converter::h1::world_light
 						std::ranges::copy(*first, entry.planes.begin());
 						std::ranges::copy(*second, entry.planes.begin() + half);
 						entry.triangles = std::move(triangles);
+						for (const auto triangle : entry.triangles)
+						{
+							measure(entry, triangle);
+						}
 					}
 				}
 			});
 
+			using fade_key = std::tuple<std::string, unsigned char, std::array<fade_plane, shader_join::probe_fade_rows>>;
+			const contrast_meter contrasts(build.source.gfx_world, lookup);
+			const gfxworld::play_area floor(build.source.navmesh);
+			std::map<std::pair<unsigned char, unsigned char>, float> pair_contrasts;
+			std::map<fade_key, float> ranks;
+			for (auto i = 0u; i < candidates.size(); i++)
+			{
+				for (const auto& value : candidates[i])
+				{
+					if (value.area <= 0.0f)
+					{
+						continue;
+					}
+
+					const auto [contrast, is_new] = pair_contrasts.try_emplace({value.first, value.second});
+					if (is_new)
+					{
+						contrast->second = contrasts.measure(value.first, value.second);
+					}
+
+					constexpr auto eye_height = 60.0f, least_distance = 64.0f;
+					const auto center = value.center * (1.0f / value.area);
+					const auto distance = std::max(floor.nearest({center.x, center.y, center.z - eye_height}), least_distance);
+					ranks[{build.surfaces[i].material, value.second, value.planes}] += value.edge * contrast->second / distance;
+				}
+			}
+
+			std::vector<std::pair<float, const fade_key*>> order;
+			for (const auto& [key, rank] : ranks)
+			{
+				order.emplace_back(rank, &key);
+			}
+
+			std::ranges::stable_sort(order, std::greater{}, &std::pair<float, const fade_key*>::first);
+			const auto wanted = order.size();
+			order.resize(std::min(wanted, max_materials));
+			std::set<fade_key> chosen;
+			for (const auto* key : order | std::views::values)
+			{
+				chosen.insert(*key);
+			}
+
 			std::vector<faded_part> parts;
-			std::map<std::tuple<std::string, unsigned char, std::array<fade_plane, shader_join::probe_fade_rows>>, std::string> materials;
+			std::map<fade_key, std::string> materials;
 			std::set<std::string> refused;
 			std::size_t left = 0;
 			for (auto i = 0u; i < candidates.size(); i++)
@@ -1000,7 +1071,7 @@ namespace zonetool::t7::converter::h1::world_light
 				const auto& surface = build.surfaces[i];
 				for (auto& value : candidates[i])
 				{
-					if (refused.contains(surface.material))
+					if (refused.contains(surface.material) || !chosen.contains({surface.material, value.second, value.planes}))
 					{
 						left++;
 						continue;
@@ -1040,7 +1111,7 @@ namespace zonetool::t7::converter::h1::world_light
 				}
 			}
 
-			ZONETOOL_INFO("reflection probes: %zu surface parts fade in the shader with %zu materials, %zu parts of %zu materials do not", parts.size(), materials.size(), left, refused.size());
+			ZONETOOL_INFO("reflection probes: %zu surface parts fade in the shader with %zu of %zu materials, %zu parts do not", parts.size(), materials.size(), wanted, left);
 			return parts;
 		}
 
@@ -1319,9 +1390,9 @@ namespace zonetool::t7::converter::h1::world_light
 				}
 
 				result = get_blend_planes(blend);
-				std::erase_if(*result, [&](const fade_plane& plane)
+				std::erase_if(*result, [&, is_whole = result->size() <= shader_join::probe_fade_rows / 2](const fade_plane& plane)
 				{
-					return std::ranges::all_of(positions, [&](const vector3& position) { return dot({plane[0], plane[1], plane[2]}, position) + plane[3] >= 0.9999f; });
+					return !is_whole && std::ranges::all_of(positions, [&](const vector3& position) { return dot({plane[0], plane[1], plane[2]}, position) + plane[3] >= 0.9999f; });
 				});
 			}
 		}
