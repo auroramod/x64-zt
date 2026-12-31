@@ -387,6 +387,31 @@ namespace zonetool::t7::converter::h1::shader_join
 		};
 	}
 
+	void read_written_components(instruction_t& instruction) // of a scalar function, a driver takes the first component of the source for a mask of one
+	{
+		const auto type = instruction.opcode.type;
+		if (type != D3D10_SB_OPCODE_LOG && type != D3D10_SB_OPCODE_EXP && type != D3D10_SB_OPCODE_RSQ && type != D3D10_SB_OPCODE_SQRT)
+		{
+			return;
+		}
+
+		const auto mask = instruction.operands[0].components.mask;
+		auto& source = instruction.operands[1].components;
+		if (!mask || source.selection_mode != D3D10_SB_OPERAND_4_COMPONENT_SWIZZLE_MODE)
+		{
+			return;
+		}
+
+		const auto first = source.names[std::countr_zero(static_cast<std::uint32_t>(mask))];
+		for (auto i = 0u; i < 4; i++)
+		{
+			if (!(mask & (1u << i)))
+			{
+				source.names[i] = first;
+			}
+		}
+	}
+
 	void for_each_operand(operand_t& operand, const std::function<void(operand_t&)>& callback)
 	{
 		callback(operand);

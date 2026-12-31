@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 #include "effect_shader.hpp"
+#include "shader_join/dead_code.hpp"
 
 #include <shader-tool/shader.hpp>
 
@@ -84,6 +85,7 @@ namespace zonetool::t7::converter::h1::effect_shader
 			auto instruction = detail::create_instruction(opcode);
 			instruction.opcode.controls |= saturate ? 1u << (13 - 11) : 0u;
 			instruction.operands = std::move(operands);
+			shader_join::read_written_components(instruction);
 			return instruction;
 		}
 

@@ -116,6 +116,7 @@ namespace zonetool::t7::converter::h1::shader_join
 			}
 
 			instruction.operands = std::move(operands);
+			read_written_components(instruction);
 			return instruction;
 		}
 
