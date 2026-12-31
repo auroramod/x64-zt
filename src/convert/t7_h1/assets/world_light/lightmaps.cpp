@@ -258,34 +258,6 @@ namespace zonetool::t7::converter::h1::world_light::lightmaps
 			return gfximage::dump_chain(std::format("*lightmap{}_secondary", page), *image, DXGI_FORMAT_R16G16B16A16_FLOAT, target::TS_FUNCTION, target::IMG_CATEGORY_LIGHTMAP);
 		}
 
-		struct sun_ray
-		{
-			vector3 start;
-			vector3 normal;
-		};
-
-		std::optional<sun_ray> find_round_ray(const lightmap_triangle& triangle, const chart_sample& sample, const vector3& position, const vector3& sun) // of a flat face that turns away from the sun
-		{
-			constexpr auto max_lift = 4.0f;
-			vector3 normal{};
-			vector3 lift{};
-			for (auto corner = 0u; corner < 3; corner++)
-			{
-				const auto& vertex_normal = triangle.shading_normals[corner];
-				normal = normal + vertex_normal * sample.weights[corner];
-				lift = lift - vertex_normal * (std::min(dot(position - triangle.corners[corner], vertex_normal), 0.0f) * sample.weights[corner]);
-			}
-
-			normal = normalize(normal);
-			if (dot(normal, triangle.normal) <= 0.5f || dot(normal, sun) <= 0.0f)
-			{
-				return {};
-			}
-
-			const auto height = length(lift);
-			return sun_ray{position + lift * (height > max_lift ? max_lift / height : 1.0f), normal};
-		}
-
 		std::optional<std::string> dump_primary(const lightmap_atlas& atlas, const std::vector<gfxworld::world_surface>& surfaces, const light_scene& scene,
 			const target::ComWorld* world, const unsigned int page)
 		{
@@ -325,7 +297,7 @@ namespace zonetool::t7::converter::h1::world_light::lightmaps
 					}
 
 					const auto faces_sun = dot(triangle.normal, scene.sun_direction()) > 0.0f;
-					const auto round_ray = faces_sun ? std::nullopt : find_round_ray(triangle, sample, position, scene.sun_direction());
+					const auto round_ray = faces_sun ? std::nullopt : surface_lights::find_round_ray(triangle.corners, triangle.shading_normals, triangle.normal, sample.weights, scene.sun_direction());
 					const auto is_lit = scene.has_sun() && ((faces_sun && scene.sees_sun(position, triangle.normal))
 						|| (round_ray && scene.sees_sun(round_ray->start, round_ray->normal))
 						|| (!faces_sun && surface.transmits_light && scene.sees_sun(position, triangle.normal * -1.0f)));

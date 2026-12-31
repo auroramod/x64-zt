@@ -103,17 +103,16 @@ namespace zonetool::t7::converter::h1::world_light::surface_lights
 
 		bool rounds_to_sun(const light_scene& scene, const corners& triangle, const corners& normals, const vector3& normal) // the shading of a round shape gets sun where its flat faces do not
 		{
-			const auto center = (triangle[0] + triangle[1] + triangle[2]) * (1.0f / 3.0f);
-			for (auto corner = 0u; corner < 3; corner++)
+			constexpr std::array<std::array<float, 3>, 7> places
+			{{
+				{0.9f, 0.05f, 0.05f}, {0.05f, 0.9f, 0.05f}, {0.05f, 0.05f, 0.9f}, {0.45f, 0.45f, 0.1f}, {0.1f, 0.45f, 0.45f}, {0.45f, 0.1f, 0.45f},
+				{1.0f / 3.0f, 1.0f / 3.0f, 1.0f / 3.0f}
+			}};
+			return std::ranges::any_of(places, [&](const auto& weights)
 			{
-				if (dot(normals[corner], normal) > 0.5f && dot(normals[corner], scene.sun_direction()) > 0.0f
-					&& scene.sees_sun(triangle[corner] * 0.9f + center * 0.1f, normals[corner]))
-				{
-					return true;
-				}
-			}
-
-			return false;
+				const auto ray = find_round_ray(triangle, normals, normal, weights, scene.sun_direction());
+				return ray && scene.sees_sun(ray->start, ray->normal);
+			});
 		}
 
 		light_amount measure(const target::ComWorld* world, const std::uint16_t index, const light_scene& scene, const corners& triangle,
@@ -497,6 +496,29 @@ namespace zonetool::t7::converter::h1::world_light::surface_lights
 			bake_misfits(model, amounts, unblocked, sun_amount, sun_visibility);
 			model.light_visibility = get_visibility(model.lights, amounts, unblocked);
 		}
+	}
+
+	std::optional<sun_ray> find_round_ray(const std::array<vector3, 3>& triangle, const std::array<vector3, 3>& normals, const vector3& normal,
+		const std::span<const float, 3> weights, const vector3& sun)
+	{
+		constexpr auto max_lift = 16.0f;
+		const auto position = triangle[0] * weights[0] + triangle[1] * weights[1] + triangle[2] * weights[2];
+		vector3 round_normal{};
+		vector3 lift{};
+		for (auto corner = 0u; corner < 3; corner++)
+		{
+			round_normal = round_normal + normals[corner] * weights[corner];
+			lift = lift - normals[corner] * (std::min(dot(position - triangle[corner], normals[corner]), 0.0f) * weights[corner]);
+		}
+
+		round_normal = normalize(round_normal);
+		if (dot(round_normal, normal) <= 0.5f || dot(round_normal, sun) <= 0.0f)
+		{
+			return {};
+		}
+
+		const auto height = length(lift);
+		return sun_ray{position + lift * (height > max_lift ? max_lift / height : 1.0f), round_normal};
 	}
 
 	float get_level(const target::ComPrimaryLight& light, const vector3& position, const vector3& normal)
