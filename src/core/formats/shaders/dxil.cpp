@@ -1054,7 +1054,7 @@ namespace dxil
 	void bitcode_reader::add_instruction(const record& entry) // one function without arguments, the entry point
 	{
 		const auto id = this->module.global_value_count + this->module.constants.size() + this->instruction_count;
-		instruction added{entry.code, {}, {}};
+		bitcode_instruction added{entry.code, {}, {}};
 		auto has_value = true;
 		switch (entry.code)
 		{
@@ -1393,7 +1393,7 @@ namespace dxil
 			const auto info = read_struct<signature_header>(signature, part.size, 0);
 			for (auto element = 0u; element < info.element_count; element++)
 			{
-				const auto entry = read_struct<signature_element>(signature, part.size, info.element_offset + element * sizeof(signature_element));
+				const auto entry = read_struct<signature_entry>(signature, part.size, info.element_offset + element * sizeof(signature_entry));
 				const auto name_size = entry.name_offset < part.size ? part.size - entry.name_offset : 0;
 				const auto* name = reinterpret_cast<const char*>(signature + entry.name_offset);
 				if (entry.semantic_index == semantic_index && std::string_view(name, strnlen(name, name_size)) == semantic)
@@ -1423,7 +1423,7 @@ namespace dxil
 			const auto index = id - module.global_value_count;
 			return id >= module.global_value_count && index < module.constants.size() && module.constants[index].is_integer ? std::optional(module.constants[index].value) : std::nullopt;
 		};
-		const auto find_instruction = [&](const std::uint64_t id) -> const instruction*
+		const auto find_instruction = [&](const std::uint64_t id) -> const bitcode_instruction*
 		{
 			const auto found = module.instructions.find(id);
 			return found != module.instructions.end() ? &found->second : nullptr;

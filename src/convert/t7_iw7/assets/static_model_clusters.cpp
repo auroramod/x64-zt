@@ -277,6 +277,12 @@ namespace zonetool::t7
 			}
 		}
 
+		bool keep_separate()
+		{
+			static const auto separate = utils::flags::has_flag("separate_static_models");
+			return separate;
+		}
+
 		void make_plan(const GfxWorld* asset, const std::string& map_name)
 		{
 			clear();
@@ -492,6 +498,11 @@ namespace zonetool::t7
 		void plan_world_proxies(const zonetool::iw7::GfxWorld* world, const zonetool::iw7::GfxWorldTransientZone* zone,
 			const std::vector<std::uint8_t>& casters, const std::string& map_name)
 		{
+			if (keep_separate())
+			{
+				return;
+			}
+
 			auto& p = current_plan;
 			std::map<std::array<int, 4>, std::vector<unsigned int>> cells;
 			std::size_t surface_count = 0, triangle_count = 0;
