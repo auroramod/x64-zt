@@ -713,24 +713,55 @@ namespace zonetool::t7::converter::h1::world_light
 			std::vector<std::array<vector3, directions.size()>> colors_;
 		};
 
+		float get_fade_slope(const probe_lookup& lookup, const probe_mix& mix, const vector3& position, const std::array<vector3, 2>& axes) // share per unit on the surface
+		{
+			auto sum = 0.0f;
+			for (const auto& axis : axes)
+			{
+				const std::array<vector3, 2> points{position + axis * -0.5f, position + axis * 0.5f};
+				std::array<float, 2> shares{mix.share, mix.share};
+				auto distance = 0.0f;
+				for (auto i = 0u; i < 2; i++)
+				{
+					const auto other = lookup.find_mix(points[i]);
+					if (other && other->first == mix.first && other->second == mix.second)
+					{
+						shares[i] = other->share;
+						distance += 0.5f;
+					}
+				}
+
+				const auto slope = distance > 0.0f ? (shares[1] - shares[0]) / distance : 0.0f;
+				sum += slope * slope;
+			}
+
+			return std::sqrt(sum);
+		}
+
 		std::vector<probe_mix> add_mixes(const gfxworld::world_build& build, const light_scene& scene, const probe_lookup& lookup, probe_groups& groups) // the clearest fades where players go get the free probes
 		{
-			constexpr auto cell_size = 256.0f;
+			constexpr auto cell_size = 512.0f;
 			struct member
 			{
 				unsigned int surface;
 				unsigned int triangle;
+				int step;
+				float area;
+				vector3 center;
 			};
 
 			struct fade
 			{
-				probe_mix mix{};
+				unsigned char first{};
+				unsigned char second{};
 				float area{};
-				float rank{};
+				float edge{}; // length without a cube
+				vector3 center{};
+				unsigned int cubes{};
 				std::vector<member> members;
 			};
 
-			std::vector<std::vector<std::tuple<unsigned int, vector3, float, probe_mix>>> found(groups.size());
+			std::vector<std::vector<std::tuple<unsigned int, vector3, float, float, probe_mix>>> found(groups.size());
 			iw7::parallel_for(static_cast<std::uint32_t>(groups.size()), [&](const std::uint32_t i, std::uint32_t)
 			{
 				const auto& surface = build.surfaces[i];
@@ -745,15 +776,22 @@ namespace zonetool::t7::converter::h1::world_light
 					const auto center = (corners[0] + corners[1] + corners[2]) * (1.0f / 3.0f);
 					if (const auto mix = lookup.find_mix(center))
 					{
-						found[i].emplace_back(triangle, center, length(cross(corners[1] - corners[0], corners[2] - corners[0])), *mix);
+						const auto normal = cross(corners[1] - corners[0], corners[2] - corners[0]);
+						const auto area = length(normal);
+						if (area > 0.0f)
+						{
+							const auto along = normalize(corners[1] - corners[0]);
+							const std::array<vector3, 2> axes{along, normalize(cross(normal, along))};
+							found[i].emplace_back(triangle, center, area, area * get_fade_slope(lookup, *mix, center, axes), *mix);
+						}
 					}
 				}
 			});
 
-			std::map<std::array<int, 6>, fade> fades;
+			std::map<std::array<int, 5>, fade> fades;
 			for (auto i = 0u; i < found.size(); i++)
 			{
-				for (const auto& [triangle, center, area, mix] : found[i])
+				for (const auto& [triangle, center, area, edge, mix] : found[i])
 				{
 					const auto step = static_cast<int>(std::lround(mix.share * mix_steps));
 					if (step <= 0 || step >= static_cast<int>(mix_steps))
@@ -761,45 +799,63 @@ namespace zonetool::t7::converter::h1::world_light
 						continue;
 					}
 
-					auto& entry = fades[{mix.first, mix.second, step, static_cast<int>(std::floor(center.x / cell_size)), static_cast<int>(std::floor(center.y / cell_size)),
+					auto& entry = fades[{mix.first, mix.second, static_cast<int>(std::floor(center.x / cell_size)), static_cast<int>(std::floor(center.y / cell_size)),
 						static_cast<int>(std::floor(center.z / cell_size))}];
-					entry.mix.first = mix.first;
-					entry.mix.second = mix.second;
-					entry.mix.share = static_cast<float>(step) / mix_steps;
-					entry.mix.position = entry.mix.position + center * area;
+					entry.first = mix.first;
+					entry.second = mix.second;
+					entry.center = entry.center + center * area;
 					entry.area += area;
-					entry.members.push_back({i, triangle});
+					entry.edge += edge;
+					entry.members.push_back({i, triangle, step, area, center});
 				}
 			}
 
 			const contrast_meter contrasts(build.source.gfx_world, lookup);
 			const auto boxes = scene.get_detailed_boxes();
+			std::vector<std::pair<float, fade*>> order; // by the squared steps that a cube takes away: 1, 2 / 4, 3 / 9
 			for (auto& value : fades | std::views::values)
 			{
-				const auto center = value.mix.position * (1.0f / std::max(value.area, 1e-6f));
+				const auto center = value.center * (1.0f / value.area);
 				const auto is_near = boxes.empty() || std::ranges::any_of(boxes, [&](const auto& bounds)
 				{
 					return center.x >= bounds.mins.x && center.y >= bounds.mins.y && center.z >= bounds.mins.z
 						&& center.x <= bounds.maxs.x && center.y <= bounds.maxs.y && center.z <= bounds.maxs.z;
 				});
-				value.rank = value.area * contrasts.measure(value.mix.first, value.mix.second) * (is_near ? 1.0f : 0.01f);
+				const auto contrast = contrasts.measure(value.first, value.second);
+				const auto rank = value.edge * contrast * contrast * (is_near ? 1.0f : 0.01f);
+				order.emplace_back(rank / 2.0f, &value);
+				order.emplace_back(rank / 6.0f, &value);
 			}
 
-			std::vector<const fade*> order;
-			std::ranges::transform(fades | std::views::values, std::back_inserter(order), [](const fade& value) { return &value; });
-			std::ranges::stable_sort(order, std::greater{}, &fade::rank);
-			std::erase_if(order, [](const fade* value) { return value->area <= 0.0f; });
-			const auto total = order.size();
-			order.resize(std::min(total, 255 - lookup.probes().size()));
+			std::ranges::stable_sort(order, std::greater{}, &std::pair<float, fade*>::first);
+			order.resize(std::min(order.size(), 255 - lookup.probes().size()));
+			for (auto* value : order | std::views::values)
+			{
+				value->cubes++;
+			}
+
 			std::vector<probe_mix> mixes;
 			std::map<std::pair<unsigned int, unsigned int>, unsigned char> new_probes;
-			for (const auto* value : order)
+			for (const auto& value : fades | std::views::values)
 			{
-				auto& mix = mixes.emplace_back(value->mix);
-				mix.position = mix.position * (1.0f / value->area);
-				for (const auto& [surface, triangle] : value->members)
+				for (auto cube = 0u; cube < value.cubes; cube++)
 				{
-					new_probes[{surface, triangle}] = static_cast<unsigned char>(lookup.probes().size() + mixes.size() - 1);
+					auto area = 0.0f;
+					vector3 center{};
+					for (const auto& member : value.members)
+					{
+						if (value.cubes == 1 || member.step == static_cast<int>(cube) + 1)
+						{
+							new_probes[{member.surface, member.triangle}] = static_cast<unsigned char>(lookup.probes().size() + mixes.size());
+							center = center + member.center * member.area;
+							area += member.area;
+						}
+					}
+
+					if (area > 0.0f)
+					{
+						mixes.push_back({value.first, value.second, static_cast<float>(cube + 1) / static_cast<float>(value.cubes + 1), center * (1.0f / area)});
+					}
 				}
 			}
 
@@ -818,7 +874,7 @@ namespace zonetool::t7::converter::h1::world_light
 				groups[i] = std::move(result);
 			}
 
-			ZONETOOL_INFO("reflection probes: %zu of %zu fades between probes have their own cube", mixes.size(), total);
+			ZONETOOL_INFO("reflection probes: %zu cubes for %zu of %zu fades between probes", mixes.size(), std::ranges::count_if(fades | std::views::values, [](const fade& value) { return value.cubes > 0; }), fades.size());
 			return mixes;
 		}
 
