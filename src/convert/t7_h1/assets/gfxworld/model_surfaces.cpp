@@ -209,13 +209,18 @@ namespace zonetool::t7::converter::h1::gfxworld
 	float play_area::distance(const float (&origin)[3]) const
 	{
 		constexpr auto reach = 512.0f; // around a walkable point
+		return std::max(this->nearest(origin) - reach, 0.0f);
+	}
+
+	float play_area::nearest(const float (&origin)[3]) const
+	{
 		auto nearest = this->points_.empty() ? 0.0f : std::numeric_limits<float>::max();
 		for (const auto& point : this->points_)
 		{
 			nearest = std::min(nearest, std::hypot(point[0] - origin[0], point[1] - origin[1], point[2] - origin[2]));
 		}
 
-		return std::max(nearest - reach, 0.0f);
+		return nearest;
 	}
 
 	std::unordered_set<const XModel*> find_repeated_foliage(const GfxWorld* world, const play_area& area)

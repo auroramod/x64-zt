@@ -10,6 +10,7 @@ namespace zonetool::t7::converter::h1::gfxworld
 		explicit play_area(const NavMeshData* navmesh);
 
 		float distance(const float (&origin)[3]) const; // 0 without a navmesh
+		float nearest(const float (&origin)[3]) const; // walkable point
 
 	private:
 		std::vector<std::array<float, 3>> points_;
