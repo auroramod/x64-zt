@@ -121,6 +121,11 @@ namespace zonetool::t7::converter::h1::siege_props
 						}
 
 						pose.position = {{pivots[bone][0] + move[0], pivots[bone][1] + move[1], pivots[bone][2] + move[2]}};
+
+						const auto& first = poses[poses.size() - i - 1];
+						const auto cosine = std::abs(std::inner_product(first.rotation.v, first.rotation.v + 4, pose.rotation.v, 0.0f));
+						this->motion_ = std::max(this->motion_, std::hypot(pose.position.v[0] - first.position.v[0], pose.position.v[1] - first.position.v[1],
+							pose.position.v[2] - first.position.v[2]) + radii[bone] * 2.0f * std::sqrt(1.0f - std::min(cosine * cosine, 1.0f)));
 					}
 				}
 
@@ -165,6 +170,11 @@ namespace zonetool::t7::converter::h1::siege_props
 				}
 			}
 
+			float get_motion() const // in units
+			{
+				return this->motion_;
+			}
+
 			skeleton::bone_map reduce(const float max_error) const
 			{
 				std::vector<int> leaders(this->bone_count_, -1);
@@ -204,6 +214,7 @@ namespace zonetool::t7::converter::h1::siege_props
 
 		private:
 			std::uint32_t bone_count_;
+			float motion_ = 0.0f;
 			std::vector<std::vector<std::pair<unsigned int, float>>> followers_; // with their error in units
 		};
 
@@ -221,7 +232,7 @@ namespace zonetool::t7::converter::h1::siege_props
 				return;
 			}
 
-			const auto& reducer = reducers.try_emplace(anim, model, frames).first->second;
+			const auto& reducer = reducers.at(anim);
 			auto max_error = std::max(allowed_error, 0.125f);
 			for (bones = reducer.reduce(max_error); bones.to_bo3.size() > max_rig_bones; bones = reducer.reduce(max_error))
 			{
@@ -526,11 +537,20 @@ namespace zonetool::t7::converter::h1::siege_props
 				const auto* model = inst == instances.end() ? nullptr : find_model(*inst->second);
 				if (anim && model)
 				{
-					moved.emplace(anim, model);
+					if (moved.emplace(anim, model).second)
+					{
+						reducers.try_emplace(anim, model, *anim->uncompressed);
+					}
 				}
 			}
 
-			std::map<std::string, int> still;
+			const auto get_motion = [&](const auto& entry, const GfxStaticModelDrawInst& inst)
+			{
+				const auto reducer = reducers.find(find_anim(entry));
+				return reducer == reducers.end() ? 0.0f : reducer->second.get_motion() * inst.placement.scale;
+			};
+
+			std::map<std::string, std::pair<int, float>> still;
 			for (const auto allowed_error : {0.0f, 0.25f, 0.5f, 1.0f, 1.5f, 2.0f})
 			{
 				for (const auto& [anim, model] : moved)
@@ -542,7 +562,8 @@ namespace zonetool::t7::converter::h1::siege_props
 				std::ranges::stable_sort(entries, {}, [&](const auto& entry)
 				{
 					const auto inst = instances.find(entry.smid);
-					return inst == instances.end() ? FLT_MAX : (spawn_distance(spawns, inst->second->placement.origin) + 200.0f) * static_cast<float>(count_bones(entry));
+					return inst == instances.end() ? FLT_MAX : (spawn_distance(spawns, inst->second->placement.origin) + 200.0f)
+						* static_cast<float>(count_bones(entry)) / std::max(get_motion(entry, *inst->second), 0.01f);
 				});
 
 				auto load = objects;
@@ -563,22 +584,25 @@ namespace zonetool::t7::converter::h1::siege_props
 						return false;
 					}
 
-					still[placed_inst.model->name]++;
+					auto& [count, motion] = still[placed_inst.model->name];
+					count++;
+					motion = std::max(motion, get_motion(entry, placed_inst));
 					return true;
 				});
 
 				ZONETOOL_INFO("siege props: a view shows up to %zu bones of scenes, %zu with %zu moving props whose mesh may be %.2f units off, H1 has room for %zu",
 					objects.get_most_bones(), load.get_most_bones(), kept, allowed_error, max_bones);
-				if (still.empty())
+				if (still.empty() || kept == max_props)
 				{
 					break;
 				}
 			}
 
 			reducers.clear();
-			for (const auto& [name, count] : still)
+			for (const auto& [name, prop] : still)
 			{
-				ZONETOOL_WARNING("siege props: %d of \"%s\" stand still, their view has no room for more bones", count, name.data());
+				ZONETOOL_WARNING("siege props: %d of \"%s\" stand still, H1 has no room for more bones or entities, BO3 moves them by up to %.1f units",
+					prop.first, name.data(), prop.second);
 			}
 
 			std::set<const SAnim*> waiting;

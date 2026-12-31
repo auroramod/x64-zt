@@ -58,6 +58,7 @@ namespace zonetool::t7::converter::h1::mapents
 			"nav_volume",
 			"nav_volume_passable",
 			"pbg_box",
+			"pbg_spot",
 			"reflection_probe",
 			"rope",
 			"umbra_volume",
