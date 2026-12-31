@@ -140,7 +140,7 @@ namespace zonetool::jup
 		walk.array(asset.unknownF0, asset.unknownF0Count, 3);
 		walk_surface(walk, asset.unknown138);
 		walk.array(asset.unknown2C8, asset.unknown2C8Count, 1);
-		walk.asset(ASSET_TYPE_IMAGE, asset.unknown2D8);
+		walk.asset(ASSET_TYPE_IMAGE, asset.distortMap);
 	}
 
 	template class walked_asset<st_terrain, StTerrain, ASSET_TYPE_ST_TERRAIN>;

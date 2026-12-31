@@ -7,6 +7,8 @@ namespace zonetool::jup::converter::t10::tacticalgraph
 	{
 		namespace target = zonetool::t10;
 
+		constexpr unsigned short no_zone_node = 0xFFFF;
+
 		target::tacpoint_t* convert_points(const tacpoint_t* points, const unsigned int count, utils::memory::allocator& allocator)
 		{
 			if (!points || !count)
@@ -25,6 +27,7 @@ namespace zonetool::jup::converter::t10::tacticalgraph
 				result[i].m_Type = points[i].m_Type;
 				result[i].m_ZoneIdx = points[i].m_ZoneIdx;
 				result[i].m_Flags = 1;
+				result[i].m_ZoneNodeIdx = no_zone_node;
 				result[i].m_SearchNext = points[i].m_SearchNext;
 				result[i].m_SearchPrev = points[i].m_SearchPrev;
 			}

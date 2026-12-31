@@ -2,6 +2,8 @@
 
 #include "../include.hpp"
 #include "havok.hpp"
+#include "material.hpp"
+#include "physics.hpp"
 
 #include <formats/havok_tagfile.hpp>
 #include <io/game_files.hpp>
@@ -278,6 +280,40 @@ namespace zonetool::jup::converter::t10::havok
 				std::memcpy(target.data() + start + member.offset, source.data() + from->offset, size);
 			}
 		}
+
+		void convert_contents(std::string& data)
+		{
+			const tag::file file(data, &compendiums().target());
+			const auto start = static_cast<std::size_t>(file.data().data() - data.data());
+			for (const auto& item : file.items())
+			{
+				const auto& name = file.type(item.type).name;
+				const auto is_body = name == "hknpPhysicsSystemData::ExtendedBodyCinfo" || name == "HavokPhysicsXModelLOD::XModelCollisionTagData";
+				if (!is_body && name != "HavokPhysicsShapeList::ShapeTagData")
+				{
+					continue;
+				}
+
+				const auto* filter = file.find_member(item.type, "collisionFilterInfo");
+				for (auto i = 0u; i < item.count; i++)
+				{
+					const auto offset = start + item.offset + i * file.type_size(item.type) + filter->offset;
+					const auto contents = read_value<std::uint32_t>(data, offset);
+					write_value(data, offset, is_body ? physics::convert_body_contents(contents) : material::convert_contents(contents));
+				}
+			}
+
+			const auto root = file.root();
+			if (root.type_name() == "HavokPhysicsShapeList")
+			{
+				const auto shape_contents = root["shapeContents"];
+				for (auto i = 0u; i < shape_contents.size(); i++)
+				{
+					const auto offset = start + shape_contents[i].offset();
+					write_value(data, offset, material::convert_contents(read_value<std::uint32_t>(data, offset)));
+				}
+			}
+		}
 	}
 
 	const ::havok::tagfile::file& source_compendium()
@@ -297,7 +333,9 @@ namespace zonetool::jup::converter::t10::havok
 		auto* reference = find_chunk(contents, "TCRF");
 		if (!reference)
 		{
-			return std::string(data);
+			std::string result(data);
+			convert_contents(result);
+			return result;
 		}
 
 		auto* data_chunk = find_chunk(contents, "DATA");
@@ -451,6 +489,7 @@ namespace zonetool::jup::converter::t10::havok
 
 		std::string result;
 		write_chunk(result, root[0]);
+		convert_contents(result);
 		return result;
 	}
 
@@ -726,6 +765,7 @@ namespace zonetool::jup::converter::t10::havok
 
 		std::string result;
 		write_chunk(result, root[0]);
+		convert_contents(result);
 		return result;
 	}
 }

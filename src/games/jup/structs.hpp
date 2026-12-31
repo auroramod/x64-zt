@@ -6640,14 +6640,15 @@ namespace zonetool::jup
 		StTerrainUnknownB0* unknownF0;
 		char unknownF8[0x40];
 		StTerrainSurface unknown138;
-		vec2_t unknown2B0;
+		float distortScale;
+		float distortAmplitude;
 		float minHeight;
 		float maxHeight;
 		unsigned int unknown2C8Count;
 		unsigned int unknown2C4;
 		unsigned int* unknown2C8;
 		char unknown2D0[8];
-		GfxImage* unknown2D8;
+		GfxImage* distortMap;
 	}; assert_sizeof(StTerrain, 0x2E0);
 	assert_offsetof(StTerrain, flattenedImages, 0xB8);
 	assert_offsetof(StTerrain, lightmaps, 0xE0);

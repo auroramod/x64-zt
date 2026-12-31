@@ -2648,12 +2648,15 @@ namespace zonetool::t10
 		unsigned char m_Type;
 		unsigned char m_ZoneIdx;
 		unsigned char m_Flags;
-		char unknown13[0x9];
+		char unknown13[0x5];
+		unsigned short m_ZoneNodeIdx;
+		char unknown1A[0x2];
 		bfx::AreaHandle m_hArea;
 		int m_SearchNext;
 		int m_SearchPrev;
 	}; assert_sizeof(tacpoint_t, 0x34);
 #pragma pack(pop)
+	assert_offsetof(tacpoint_t, m_ZoneNodeIdx, 0x18);
 	assert_offsetof(tacpoint_t, m_hArea, 0x1C);
 	assert_offsetof(tacpoint_t, m_SearchNext, 0x2C);
 
@@ -8488,6 +8491,11 @@ namespace zonetool::t10
 		char* goboData;
 	}; assert_sizeof(ParticleModuleInitLightSpot, 0x80);
 
+	enum ParticleMaterialFlags : std::uint32_t
+	{
+		PARTICLE_MATERIAL_FLAG_CAMERA_OFFSET = 0x8,
+	};
+
 	struct ParticleModuleInitMaterial
 	{
 		char unknown0[0x10];
@@ -11941,6 +11949,16 @@ namespace zonetool::t10
 		SURFACE_MATERIAL_FLAG_UNKNOWN_100 = 0x100,
 	};
 
+	enum GfxWorldSurfaceMask : std::uint16_t
+	{
+		GFX_SURFACE_MASK_OPAQUE = 0x1EF,
+	};
+
+	enum GfxWorldSurfaceFlags : std::uint16_t
+	{
+		GFX_WORLD_SURFACE_UNKNOWN_1 = 0x1,
+	};
+
 	struct GfxWorldSurface
 	{
 		unsigned int xyzOffset;
@@ -12619,6 +12637,29 @@ namespace zonetool::t10
 		unsigned short unknown1ECount;
 		char unknown20[0x20];
 	}; assert_sizeof(GfxWorldShaderLoadDef, 0x40);
+
+	struct GfxStreamTreeAssetInfo
+	{
+		float himipInvSqRadius;
+		unsigned short assetIndex;
+		unsigned short volumeCount : 15;
+		unsigned short unknown6 : 1;
+	}; assert_sizeof(GfxStreamTreeAssetInfo, 0x8);
+
+	struct GfxStreamTreeVolume
+	{
+		vec3_t center;
+		float himipInvSqRadius;
+		unsigned short halfSize[3];
+		unsigned short unknown16;
+	}; assert_sizeof(GfxStreamTreeVolume, 0x18);
+
+	struct GfxStreamTreeVolumes
+	{
+		char unknown0[0x10];
+		unsigned int volumeCount;
+		unsigned int unknown14;
+	}; assert_sizeof(GfxStreamTreeVolumes, 0x18);
 
 	struct GfxWorldShaders
 	{
@@ -20488,9 +20529,9 @@ namespace zonetool::t10
 	{
 		char unknown0[0x8];
 		XAnimTree* tree;
-		char unknown10[0x8];
+		XHash treeName;
 		XAnimParts* anim;
-		char unknown20[0x8];
+		XHash animName;
 		XAnimNode* node;
 		char unknown30[0x8];
 	}; assert_sizeof(XAnimTreeEntry, 0x38);

@@ -3,6 +3,7 @@
 #include "../include.hpp"
 #include "st_terrain.hpp"
 #include "terrain_data.hpp"
+#include "terrain_surfaces.hpp"
 
 #include <jup/xpak.hpp>
 
@@ -209,8 +210,9 @@ namespace zonetool::jup::converter::t10::st_terrain
 			{
 				header.size[axis] = surface.halfWidth * 2.0f;
 				header.negativeCenter[axis] = -surface.center[axis];
-				header.unknown50[axis] = asset->unknown2B0[axis];
 			}
+			header.unknown50[0] = asset->distortScale;
+			header.unknown50[1] = asset->distortAmplitude;
 			return header;
 		}
 
@@ -272,8 +274,12 @@ namespace zonetool::jup::converter::t10::st_terrain
 	{
 		if (!is_supported(asset))
 		{
-			ZONETOOL_WARNING("stterrain \"%016llX\": %u surfaces and %u decal materials are not converted", asset->name.value, asset->surfaceCount,
-				asset->materials.materialCount);
+			if (const auto terrain = terrain_surfaces::build())
+			{
+				terrain_surfaces::dump_materials(*terrain);
+			}
+
+			ZONETOOL_WARNING("stterrain \"%016llX\": %u decal materials and the clutter are not converted", asset->name.value, asset->materials.materialCount);
 			return;
 		}
 

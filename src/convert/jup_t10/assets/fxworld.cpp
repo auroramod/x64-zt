@@ -4,6 +4,7 @@
 #include "fxworld.hpp"
 #include "mapents.hpp"
 #include "material.hpp"
+#include "techset_pairs.hpp"
 #include "xmodel.hpp"
 
 namespace zonetool::jup::converter::t10::fxworld
@@ -491,21 +492,6 @@ namespace zonetool::jup::converter::t10::fxworld
 			return source ? name_reference<target::Material>(material::reference_effect_material(source, is_gpu, is_common_effect), allocator) : nullptr;
 		}
 
-		std::uint64_t sound_alias_hash(const char* alias)
-		{
-			if (!alias || !*alias)
-			{
-				return 0;
-			}
-
-			auto hash = 0xCBF29CE484222325ull;
-			for (; *alias; alias++)
-			{
-				hash = (hash ^ static_cast<std::uint8_t>(std::tolower(static_cast<unsigned char>(*alias)))) * 0x100000001B3ull;
-			}
-			return hash;
-		}
-
 		void convert_linked_assets(const std::uint16_t jup_type, const ParticleLinkedAssetListDef& src,
 			target::ParticleLinkedAssetListDef& dst, utils::memory::allocator& allocator)
 		{
@@ -646,6 +632,16 @@ namespace zonetool::jup::converter::t10::fxworld
 			{
 				converted_assets.assetList[i].material = convert_material(assets.assetList[i].material, true, allocator);
 			}
+		}
+
+		bool has_distortion(const ParticleLinkedAssetListDef& assets)
+		{
+			return std::ranges::any_of(std::span(assets.assetList, assets.assetList ? assets.numAssets : 0), [](const ParticleLinkedAssetDef& asset)
+			{
+				const auto* material = asset.material;
+				return material && (techset_pairs::is_distortion_material(bare_hash(material->name.value))
+					|| (material->techniqueSet && techset_pairs::is_distortion_techset(bare_hash(material->techniqueSet->name.value))));
+			});
 		}
 
 		bool map_jup_module_type(const std::uint16_t jup_type, std::uint16_t& t10_type)
@@ -831,6 +827,10 @@ namespace zonetool::jup::converter::t10::fxworld
 				*reinterpret_cast<float*>(dst + 0xE4) = 1.0f;
 				convert_linked_assets(jup_type, *reinterpret_cast<const ParticleLinkedAssetListDef*>(src + 0x10),
 					*reinterpret_cast<target::ParticleLinkedAssetListDef*>(dst + 0x10), allocator);
+				if (has_distortion(*reinterpret_cast<const ParticleLinkedAssetListDef*>(src + 0x10)))
+				{
+					reinterpret_cast<target::ParticleModuleInitMaterial*>(dst)->unknownDC &= ~target::PARTICLE_MATERIAL_FLAG_CAMERA_OFFSET; // jup distortion.hlsl ignores it
+				}
 				return dst;
 			}
 			case 0x0F: // InitMayhem: 0x40 -> 0x30, curves@0x08 (2) + scales@0x10, linked JUP+0x30 -> T10+0x20

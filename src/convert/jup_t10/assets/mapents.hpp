@@ -11,6 +11,7 @@ namespace zonetool::jup::converter::t10::mapents
 	void dump(SndBank* asset);
 	void dump(SndBankTransient* asset);
 	void request_sound_alias(std::uint64_t alias);
+	void request_sound_bank(std::string_view name);
 	void dump_sound_banks();
 	zonetool::t10::SpatialPartition_Tree* convert_spatial_tree(const SpatialPartition_Tree* tree, utils::memory::allocator& allocator);
 }

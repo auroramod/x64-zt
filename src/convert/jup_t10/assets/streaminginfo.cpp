@@ -56,39 +56,40 @@ namespace zonetool::jup::converter::t10::streaminginfo
 		}
 
 		void convert_flag_set(const AlwaysloadedFlagSet& set, target::AlwaysloadedFlagSet& converted,
-			std::map<std::uint64_t, std::uint8_t> shared_flags, const std::string& name, utils::memory::allocator& allocator)
+			std::map<std::uint64_t, std::uint8_t> always_loaded, std::set<std::uint64_t> streamed, const std::string& name,
+			utils::memory::allocator& allocator)
 		{
 			const auto source_flags = reinterpret_cast<const std::uint8_t*>(set.imageFlags);
-			std::vector<target::GfxImage*> images;
-			std::vector<std::uint16_t> flags;
 			for (auto i = 0u; set.images && i < set.imageCount; i++)
 			{
-				auto image_flags = source_flags ? source_flags[i] : std::uint8_t{};
 				if (set.images[i])
 				{
-					if (const auto shared = shared_flags.find(bare_hash(set.images[i]->name.value)); shared != shared_flags.end())
-					{
-						image_flags |= shared->second;
-						shared_flags.erase(shared);
-					}
+					always_loaded[bare_hash(set.images[i]->name.value)] |= source_flags ? source_flags[i] : std::uint8_t{};
 				}
-
-				images.emplace_back(set.images[i] ? name_reference<target::GfxImage>(set.images[i]->name.value, allocator) : nullptr);
-				flags.emplace_back(convert_image_flags(image_flags));
 			}
 
-			for (const auto& [image, image_flags] : shared_flags)
+			for (auto i = set.imageCount; set.images && i < set.imageCount + set.unknown2C; i++)
+			{
+				if (set.images[i])
+				{
+					streamed.emplace(bare_hash(set.images[i]->name.value));
+				}
+			}
+
+			std::vector<target::GfxImage*> images;
+			std::vector<std::uint16_t> flags;
+			for (const auto& [image, image_flags] : always_loaded)
 			{
 				images.emplace_back(name_reference<target::GfxImage>(image, allocator));
 				flags.emplace_back(convert_image_flags(image_flags));
 			}
 
 			converted.imageCount = static_cast<unsigned int>(images.size());
-			for (auto i = set.imageCount; set.images && i < set.imageCount + set.unknown2C; i++)
+			for (const auto image : streamed)
 			{
-				if (set.images[i] && !shared_flags.contains(bare_hash(set.images[i]->name.value)))
+				if (!always_loaded.contains(image))
 				{
-					images.emplace_back(name_reference<target::GfxImage>(set.images[i]->name.value, allocator));
+					images.emplace_back(name_reference<target::GfxImage>(image, allocator));
 				}
 			}
 
@@ -280,13 +281,19 @@ namespace zonetool::jup::converter::t10::streaminginfo
 			}
 		});
 
+		auto streamed = gfximage::get_streamed_images();
+		std::erase_if(streamed, [](const std::uint64_t image)
+		{
+			return is_loading_asset(target::type_to_string(target::ASSET_TYPE_IMAGE), xhash_name({image}));
+		});
+
 		utils::memory::allocator allocator;
 		const auto name = xhash_name(asset->name);
 		const auto result = allocator.allocate<target::StreamingInfo>();
 		result->name.value = asset->name.value;
 		for (auto i = 0u; i < std::size(result->alwaysloadedFlagSets); i++)
 		{
-			convert_flag_set(asset->alwaysloadedFlagSets[i], result->alwaysloadedFlagSets[i], shared_flags[i], name, allocator);
+			convert_flag_set(asset->alwaysloadedFlagSets[i], result->alwaysloadedFlagSets[i], shared_flags[i], streamed, name, allocator);
 		}
 
 		result->transientInfo = convert_transient_info(asset->transientInfo, name, allocator);

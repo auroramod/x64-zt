@@ -139,7 +139,8 @@ namespace zonetool::jup::converter::t10
 		return csv_row_set.contains(std::format("{},{}", type, name));
 	}
 
-	void visit_common_assets(const XAssetType type, const std::function<bool()>& is_done, const std::function<void(void*)>& visit)
+	void visit_common_assets(const XAssetType type, const std::function<bool()>& is_done, const std::function<void(void*)>& visit,
+		const std::string_view zone_prefix)
 	{
 		for (const auto& zone_name : jup_common_zones)
 		{
@@ -148,7 +149,7 @@ namespace zonetool::jup::converter::t10
 				return;
 			}
 
-			const auto path = game_files::find_zone(zone_name);
+			const auto path = game_files::find_zone(std::string(zone_prefix) + zone_name);
 			if (!path)
 			{
 				continue;
@@ -202,6 +203,7 @@ namespace zonetool::jup::converter::t10
 		{
 			if (const auto row = std::format("{},{}\n", zonetool::t10::type_to_string(zonetool::t10::ASSET_TYPE_TTLOS), name); !text.contains(row))
 			{
+				text += std::format("rename,{},maps/mp/{}.visDistData\n", name, zone_name);
 				text += row;
 			}
 		}
@@ -224,6 +226,11 @@ namespace zonetool::jup::converter::t10
 	void add_loading_asset(const std::string_view type, const std::string_view name)
 	{
 		loading_rows.emplace_back(std::format("{},{}", type, name));
+	}
+
+	bool is_loading_asset(const std::string_view type, const std::string_view name)
+	{
+		return std::ranges::contains(loading_rows, std::format("{},{}", type, name));
 	}
 
 	void write_loading_csv(const std::string& zone_name)
@@ -308,6 +315,7 @@ namespace zonetool::convert::jup_t10
 #undef CONVERT_SAME_LAYOUT
 			case source::ASSET_TYPE_NET_CONST_STRINGS:
 				target::netconststrings::dump(header_as<source::NetConstStrings>(header));
+				target::xanimtree::dump_level_trees(header_as<source::NetConstStrings>(header));
 				break;
 			case source::ASSET_TYPE_MATERIAL:
 				target::material::dump(header_as<source::Material>(header));
@@ -463,7 +471,7 @@ namespace zonetool::convert::jup_t10
 			}
 
 			skipped_types.clear();
-			zonetool::jup::converter::t10::netconststrings::dump_t10_level_tables();
+			zonetool::jup::converter::t10::netconststrings::dump_level_tables();
 			zonetool::jup::converter::t10::fxworld::dump_missing_jup_effects();
 			zonetool::jup::converter::t10::mapents::dump_sound_banks();
 			zonetool::jup::converter::t10::material::dump_region_materials();

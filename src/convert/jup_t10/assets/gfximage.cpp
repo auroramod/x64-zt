@@ -72,6 +72,7 @@ namespace zonetool::jup::converter::t10::gfximage
 	{
 		std::mutex dumped_images_mutex;
 		std::unordered_set<std::uint64_t> dumped_images;
+		std::set<std::uint64_t> streamed_images;
 		std::mutex written_xpak_mutex;
 		std::unordered_set<std::uint64_t> written_xpak_keys;
 
@@ -175,40 +176,6 @@ namespace zonetool::jup::converter::t10::gfximage
 			return linear;
 		}
 
-		std::optional<DirectX::ScratchImage> decode_mask(const GfxImage* asset, const std::size_t max_size)
-		{
-			const auto format = get_mask_format(asset->format);
-			if (format == DXGI_FORMAT_UNKNOWN)
-			{
-				return {};
-			}
-
-			if (!(asset->flags & IMG_FLAG_STREAMED))
-			{
-				auto data = asset->pixels.residentData ? std::string(asset->pixels.residentData, asset->totalSize) : std::string{};
-				return decode_mask_level(data, asset->width, asset->height, format);
-			}
-
-			for (auto i = asset->streams ? asset->streamedPartCount & 0xF : 0; i > 0; i--)
-			{
-				const auto& stream = asset->streams[i - 1];
-				if (stream.width > max_size || stream.height > max_size)
-				{
-					continue;
-				}
-
-				if (auto data = zonetool::jup::xpak::read(stream.key))
-				{
-					if (auto level = decode_mask_level(*data, stream.width, stream.height, format))
-					{
-						return level;
-					}
-				}
-			}
-
-			return {};
-		}
-
 		void dump_resident_mask(target::GfxImage& image, const DirectX::ScratchImage& levels)
 		{
 			std::string pixels;
@@ -237,6 +204,40 @@ namespace zonetool::jup::converter::t10::gfximage
 			}
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_IMAGE), target::get_asset_name(target::ASSET_TYPE_IMAGE, &image));
 		}
+	}
+
+	std::optional<DirectX::ScratchImage> decode_mask(const GfxImage* asset, const std::size_t max_size)
+	{
+		const auto format = get_mask_format(asset->format);
+		if (format == DXGI_FORMAT_UNKNOWN)
+		{
+			return {};
+		}
+
+		if (!(asset->flags & IMG_FLAG_STREAMED))
+		{
+			auto data = asset->pixels.residentData ? std::string(asset->pixels.residentData, asset->totalSize) : std::string{};
+			return decode_mask_level(data, asset->width, asset->height, format);
+		}
+
+		for (auto i = asset->streams ? asset->streamedPartCount & 0xF : 0; i > 0; i--)
+		{
+			const auto& stream = asset->streams[i - 1];
+			if (stream.width > max_size || stream.height > max_size)
+			{
+				continue;
+			}
+
+			if (auto data = zonetool::jup::xpak::read(stream.key))
+			{
+				if (auto level = decode_mask_level(*data, stream.width, stream.height, format))
+				{
+					return level;
+				}
+			}
+		}
+
+		return {};
 	}
 
 	std::uint64_t get_channel_name(const std::uint64_t image, const unsigned int channel)
@@ -361,6 +362,7 @@ namespace zonetool::jup::converter::t10::gfximage
 			std::lock_guard lock(dumped_images_mutex);
 			dumped_images.emplace(asset->name.value & 0x7FFFFFFFFFFFFFFFull);
 		}
+		add_streamed_image(converted);
 		add_csv_row(target::type_to_string(target::ASSET_TYPE_IMAGE), target::get_asset_name(target::ASSET_TYPE_IMAGE, &converted));
 	}
 
@@ -370,11 +372,27 @@ namespace zonetool::jup::converter::t10::gfximage
 		return dumped_images.contains(name & 0x7FFFFFFFFFFFFFFFull);
 	}
 
+	void add_streamed_image(const target::GfxImage& image)
+	{
+		if (image.streamedPartCount & 0xF)
+		{
+			std::lock_guard lock(dumped_images_mutex);
+			streamed_images.emplace(bare_hash(image.name.value));
+		}
+	}
+
+	std::set<std::uint64_t> get_streamed_images()
+	{
+		std::lock_guard lock(dumped_images_mutex);
+		return streamed_images;
+	}
+
 	void reset()
 	{
 		{
 			std::lock_guard lock(dumped_images_mutex);
 			dumped_images.clear();
+			streamed_images.clear();
 		}
 		{
 			std::lock_guard lock(written_xpak_mutex);

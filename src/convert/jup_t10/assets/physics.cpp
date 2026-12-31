@@ -133,7 +133,7 @@ namespace zonetool::jup::converter::t10::physics
 			if (asset->bodyContents && asset->numRigidBodies)
 			{
 				converted.bodyContents = allocator.allocate_array<unsigned int>(asset->numRigidBodies);
-				std::memcpy(converted.bodyContents, asset->bodyContents, sizeof(unsigned int) * asset->numRigidBodies);
+				std::transform(asset->bodyContents, asset->bodyContents + asset->numRigidBodies, converted.bodyContents, convert_body_contents);
 			}
 			if (asset->simulationCategories && asset->numRigidBodies)
 			{
@@ -178,6 +178,11 @@ namespace zonetool::jup::converter::t10::physics
 			converted.unknown81 = asset->unknown7C;
 			return converted;
 		}
+	}
+
+	unsigned int convert_body_contents(const unsigned int contents)
+	{
+		return (contents & (0x2851B6C0 | target::PHYSICS_CONTENTS_ITEM)) == 0x2851B6C0 ? contents | target::PHYSICS_CONTENTS_PLAYER : contents;
 	}
 
 	target::PhysicsAsset* reference(const PhysicsAsset* asset, utils::memory::allocator& allocator)

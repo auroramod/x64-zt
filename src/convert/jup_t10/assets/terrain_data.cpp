@@ -3,6 +3,8 @@
 #include "../include.hpp"
 #include "terrain_data.hpp"
 
+#include "gfximage.hpp"
+
 #include <formats/archives/xpak.hpp>
 #include <jup/xpak.hpp>
 #include <utils/io.hpp>
@@ -115,20 +117,6 @@ namespace zonetool::jup::converter::t10::terrain_data
 			unsigned int indices;
 		};
 
-		std::optional<grid<unsigned char>> read_layer_map(const StTerrain* asset, const unsigned short index)
-		{
-			const auto* image = index < asset->flattenedImagesCount ? asset->flattenedImages[index] : nullptr;
-			const auto data = image ? read_image(image) : std::nullopt;
-			if (!data || image->format != GFX_PF_R8_UINT || data->size() < static_cast<std::size_t>(image->width) * image->height)
-			{
-				return {};
-			}
-
-			grid<unsigned char> result{.width = image->width};
-			result.values.assign(data->begin(), data->begin() + static_cast<std::size_t>(image->width) * image->height);
-			return result;
-		}
-
 		std::optional<grid<color_block>> read_color_map(const StTerrain* asset, const unsigned short index)
 		{
 			const auto* image = index < asset->flattenedImagesCount ? asset->flattenedImages[index] : nullptr;
@@ -181,16 +169,11 @@ namespace zonetool::jup::converter::t10::terrain_data
 			result.cutoutTileIndices = allocator.allocate_array<unsigned short>(result.cutoutTileIndexCount);
 			std::fill_n(result.cutoutTileIndices, result.cutoutTileIndexCount, solid_tile);
 
-			const auto* image = index < asset->flattenedImagesCount ? asset->flattenedImages[index] : nullptr;
-			const auto data = image ? read_image(image) : std::nullopt;
-			if (!data || image->format != GFX_PF_R32_UINT || data->size() < static_cast<std::size_t>(image->width) * image->height * sizeof(unsigned int))
+			const auto source = read_cutout_map(asset, index);
+			if (!source)
 			{
 				return;
 			}
-
-			grid<unsigned int> source{.width = image->width};
-			source.values.resize(static_cast<std::size_t>(image->width) * image->height);
-			std::memcpy(source.values.data(), data->data(), source.values.size() * sizeof(unsigned int));
 
 			std::vector<unsigned int> bits;
 			for (auto tile = 0u; tile < result.cutoutTileIndexCount; tile++)
@@ -204,8 +187,7 @@ namespace zonetool::jup::converter::t10::terrain_data
 					{
 						const auto column = (tile_x * tile_resolution + x) >> finest;
 						const auto row = (tile_y * tile_resolution + y) >> finest;
-						const auto is_solid = source.at(column / 8, row / 4) >> (row % 4 * 8 + column % 8) & 1;
-						words[y / 4 * (tile_resolution / 8) + x / 8] |= is_solid << (y % 4 * 8 + x % 8);
+						words[y / 4 * (tile_resolution / 8) + x / 8] |= static_cast<unsigned int>(is_solid(*source, column, row)) << (y % 4 * 8 + x % 8);
 					}
 				}
 
@@ -296,6 +278,118 @@ namespace zonetool::jup::converter::t10::terrain_data
 			set_streamed_data(*blob, data);
 		}
 		return blob;
+	}
+
+	std::optional<grid<unsigned char>> read_layer_map(const StTerrain* asset, const unsigned short index)
+	{
+		const auto* image = index < asset->flattenedImagesCount ? asset->flattenedImages[index] : nullptr;
+		const auto data = image ? read_image(image) : std::nullopt;
+		if (!data || image->format != GFX_PF_R8_UINT || data->size() < static_cast<std::size_t>(image->width) * image->height)
+		{
+			return {};
+		}
+
+		grid<unsigned char> result{.width = image->width};
+		result.values.assign(data->begin(), data->begin() + static_cast<std::size_t>(image->width) * image->height);
+		return result;
+	}
+
+	std::optional<grid<unsigned int>> read_cutout_map(const StTerrain* asset, const unsigned short index)
+	{
+		const auto* image = index < asset->flattenedImagesCount ? asset->flattenedImages[index] : nullptr;
+		const auto data = image ? read_image(image) : std::nullopt;
+		if (!data || image->format != GFX_PF_R32_UINT || data->size() < static_cast<std::size_t>(image->width) * image->height * sizeof(unsigned int))
+		{
+			return {};
+		}
+
+		grid<unsigned int> result{.width = image->width};
+		result.values.resize(static_cast<std::size_t>(image->width) * image->height);
+		std::memcpy(result.values.data(), data->data(), result.values.size() * sizeof(unsigned int));
+		return result;
+	}
+
+	std::array<float, 2> distortion::sample(const float x, const float y) const
+	{
+		const auto width = static_cast<std::ptrdiff_t>(this->offsets.width);
+		const auto height = static_cast<std::ptrdiff_t>(this->offsets.height());
+		const auto column = x * this->scale * width - 0.5f;
+		const auto row = y * this->scale * height - 0.5f;
+		const auto left = static_cast<std::ptrdiff_t>(std::floor(column));
+		const auto top = static_cast<std::ptrdiff_t>(std::floor(row));
+		const auto read = [&](const std::ptrdiff_t texel_x, const std::ptrdiff_t texel_y, const unsigned int axis)
+		{
+			return this->offsets.at((texel_x % width + width) % width, (texel_y % height + height) % height)[axis];
+		};
+
+		std::array<float, 2> result{};
+		for (auto axis = 0u; axis < result.size(); axis++)
+		{
+			result[axis] = std::lerp(std::lerp(read(left, top, axis), read(left + 1, top, axis), column - left),
+				std::lerp(read(left, top + 1, axis), read(left + 1, top + 1, axis), column - left), row - top);
+		}
+		return result;
+	}
+
+	distortion read_distortion(const StTerrain* asset)
+	{
+		distortion result{.scale = asset->distortScale, .amplitude = asset->distortAmplitude};
+		if (result.amplitude <= 0.0f)
+		{
+			return {};
+		}
+
+		const auto read_offsets = [&](const GfxImage* image)
+		{
+			const auto decoded = gfximage::decode_mask(image, std::numeric_limits<std::size_t>::max());
+			if (!decoded)
+			{
+				return;
+			}
+
+			const auto& pixels = *decoded->GetImages();
+			result.offsets.width = pixels.width;
+			for (std::size_t y = 0; y < pixels.height; y++)
+			{
+				for (std::size_t x = 0; x < pixels.width; x++)
+				{
+					const auto* color = pixels.pixels + y * pixels.rowPitch + x * 4;
+					result.offsets.values.push_back({color[0] / 127.5f - 1.0f, color[1] / 127.5f - 1.0f});
+				}
+			}
+		};
+
+		if (asset->distortMap)
+		{
+			read_offsets(asset->distortMap);
+		}
+		else if (const auto path = game_files::find_zone("code_post_gfx"))
+		{
+			auto db = db_create();
+			db_scope scope(*db);
+			const auto zone = zonetool::jup::load_zone(*path);
+			const auto image = std::ranges::find_if(zone->assets, [](const auto& loaded)
+			{
+				return !loaded.referenced && loaded.type == ASSET_TYPE_IMAGE
+					&& bare_hash(static_cast<const GfxImage*>(loaded.header)->name.value) == 0x135AF263328D3199; // default distort map (0x7FF747E1706E)
+			});
+			if (image != zone->assets.end())
+			{
+				read_offsets(static_cast<const GfxImage*>(image->header));
+			}
+		}
+
+		if (result.offsets.values.empty())
+		{
+			ZONETOOL_WARNING("stterrain \"%016llX\": the distort map is not on disk, the layer edges are straight", asset->name.value);
+			return {};
+		}
+		return result;
+	}
+
+	bool is_solid(const grid<unsigned int>& cutout, const std::ptrdiff_t x, const std::ptrdiff_t y)
+	{
+		return cutout.at(x / 8, y / 4) >> (y % 4 * 8 + x % 8) & 1;
 	}
 
 	grid<unsigned short> read_height_map(const StTerrain* asset, const StTerrainSurface& surface)

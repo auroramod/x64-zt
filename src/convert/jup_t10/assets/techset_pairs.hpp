@@ -17,6 +17,8 @@ namespace zonetool::jup::converter::t10::techset_pairs
 	};
 
 	bool is_missing_in_t10(std::uint64_t jup_material);
+	bool is_distortion_material(std::uint64_t jup_material);
+	bool is_distortion_techset(std::uint64_t jup_techset);
 	const effect_pair* find_effect(std::uint64_t jup_techset);
 	std::optional<std::uint64_t> find_surface(std::uint64_t jup_techset);
 }

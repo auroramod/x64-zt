@@ -4,6 +4,7 @@
 #include "havok.hpp"
 #include "fxworld.hpp"
 #include "mapents.hpp"
+#include "netconststrings.hpp"
 #include "physics.hpp"
 #include "xanim.hpp"
 #include "xmodel.hpp"
@@ -747,17 +748,35 @@ namespace zonetool::jup::converter::t10::mapents
 			dst.unknownF8 = reinterpret_cast<target::MapEntsScriptableLimits*>(copy_bytes(src.unknown168, 0xC * src.unknown170, allocator));
 		}
 
-		void request_infil_models(const std::vector<entity>& entities)
+		void request_infil_assets(const std::vector<entity>& entities)
 		{
-			const auto has_helicopter = std::ranges::any_of(entities | std::views::join, [](const entity_item& item)
+			const auto has_infil = [&](const std::string_view name)
 			{
-				return item.key == scr_hash("script_noteworthy") && item.string == "infil_blima";
-			});
+				return std::ranges::any_of(entities | std::views::join, [&](const entity_item& item)
+				{
+					return item.key == scr_hash("script_noteworthy") && item.string == name;
+				});
+			};
 
-			if (has_helicopter)
+			if (has_infil("infil_elevator"))
 			{
-				xmodel::request_source_model("veh9_mil_air_heli_blima_mp");
-				xmodel::request_source_model("equipment_fast_rope_wm_01_infil_heli_l");
+				request_sound_bank("elevator_infil.all");
+				request_sound_alias(sound_alias_hash("jup_infil_elevator_preinfil_lp"));
+			}
+
+			if (has_infil("infil_blima"))
+			{
+				request_sound_bank("blima_infil.all");
+				for (const auto* name : {"jup_infil_blima_preinfil_lp", "dx_mpo_ukop_radio_chatter", "jup_infil_shared_movement_pre", "jup_infil_shared_movement_post"})
+				{
+					request_sound_alias(sound_alias_hash(name));
+				}
+
+				for (const auto* name : {"veh9_mil_air_heli_blima_mp", "equipment_fast_rope_wm_01_infil_heli_l"})
+				{
+					xmodel::request_source_model(name);
+					netconststrings::add_level_name(target::NETCONSTSTRINGTYPE_XMODEL, name);
+				}
 			}
 		}
 
@@ -869,7 +888,7 @@ namespace zonetool::jup::converter::t10::mapents
 				ZONETOOL_WARNING("mapents \"%s\": %u entity keys have no T10 name and are dropped", map_name.data(), dropped);
 			}
 
-			request_infil_models(entities);
+			request_infil_assets(entities);
 
 			const auto result = allocator.allocate<target::MapGameObjects>();
 			result->name.value = asset->name.value;
@@ -2400,10 +2419,11 @@ namespace zonetool::jup::converter::t10::mapents
 
 		std::vector<std::pair<const SndBank*, bool>> sound_banks;
 		std::unordered_set<std::uint64_t> requested_aliases;
+		std::unordered_set<std::uint64_t> requested_banks;
 		std::unordered_set<std::uint64_t> used_snd_assets;
 		std::unordered_map<std::uint64_t, SndAsset> common_snd_assets;
 
-		void load_common_snd_assets()
+		void load_common_snd_assets(const std::string_view zone_prefix)
 		{
 			visit_common_assets(ASSET_TYPE_SNDASSET, [] { return false; }, [](void* header)
 			{
@@ -2412,7 +2432,7 @@ namespace zonetool::jup::converter::t10::mapents
 				{
 					common_snd_assets.try_emplace(bare_hash(asset->name.value), *asset).first->second.unknown28 = nullptr;
 				}
-			});
+			}, zone_prefix);
 		}
 
 		const SndAsset* find_snd_asset(const SndAsset* asset)
@@ -2517,13 +2537,21 @@ namespace zonetool::jup::converter::t10::mapents
 				}
 			}
 
-			if (has_requested_aliases)
+			const auto add_requested_aliases = [&](const std::string_view zone_prefix)
 			{
 				for (const auto type : {ASSET_TYPE_SOUND_BANK, ASSET_TYPE_SOUND_BANK_TRANSIENT})
 				{
-					visit_common_assets(type, [] { return requested_aliases.empty(); }, [&](void* header)
+					visit_common_assets(type, [] { return requested_aliases.empty() && requested_banks.empty(); }, [&](void* header)
 					{
 						const auto bank = static_cast<const SndBank*>(header);
+						if (requested_banks.erase(bare_hash(bank->name.value)))
+						{
+							for (auto i = 0u; bank->alias && i < bank->aliasCount; i++)
+							{
+								request_sound_alias(bank->alias[i].aliasHash);
+							}
+						}
+
 						for (auto i = 0u; bank->alias && i < bank->aliasCount; i++)
 						{
 							if (!requested_aliases.contains(bare_hash(bank->alias[i].aliasHash)))
@@ -2537,7 +2565,17 @@ namespace zonetool::jup::converter::t10::mapents
 								out_lists.push_back(*list);
 							}
 						}
-					});
+					}, zone_prefix);
+				}
+			};
+
+			if (has_requested_aliases)
+			{
+				add_requested_aliases({});
+				if (!requested_aliases.empty())
+				{
+					load_common_snd_assets("eng_");
+					add_requested_aliases("eng_");
 				}
 			}
 
@@ -2643,6 +2681,11 @@ namespace zonetool::jup::converter::t10::mapents
 		}
 	}
 
+	void request_sound_bank(const std::string_view name)
+	{
+		requested_banks.insert(bare_hash(target::xhash(name).value));
+	}
+
 	void dump(SndBank* asset)
 	{
 		sound_banks.emplace_back(asset, false);
@@ -2658,10 +2701,11 @@ namespace zonetool::jup::converter::t10::mapents
 		if (sound_banks.empty())
 		{
 			requested_aliases.clear();
+			requested_banks.clear();
 			return;
 		}
 
-		load_common_snd_assets();
+		load_common_snd_assets({});
 		for (const auto& bank : sound_banks | std::views::keys)
 		{
 			for (auto i = 0u; bank->alias && i < bank->aliasCount; i++)
@@ -2715,6 +2759,7 @@ namespace zonetool::jup::converter::t10::mapents
 
 		sound_banks.clear();
 		requested_aliases.clear();
+		requested_banks.clear();
 		used_snd_assets.clear();
 		common_snd_assets.clear();
 	}

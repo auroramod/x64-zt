@@ -168,6 +168,8 @@ namespace zonetool::jup::converter::t10::material
 			"mp_t10_sm_blitz",
 		};
 
+		const std::string pair_donor_zone = "mp_t10_sm_reserve";
+
 		const std::array<std::string, 12> techset_only_zones = {
 			"global_stream_cfwd_mp",
 			"mp_t10_canals",
@@ -192,20 +194,7 @@ namespace zonetool::jup::converter::t10::material
 				std::unordered_map<std::uint64_t, const target::Material*> t10_materials;
 				for (const auto& zone_name : donor_zones)
 				{
-					const auto techsets = load_t10_zone("techsets_" + zone_name);
-					for (const auto& asset : techsets.zone->assets)
-					{
-						if (!asset.referenced && asset.type == target::ASSET_TYPE_TECHNIQUE_SET)
-						{
-							const auto* ts = static_cast<const target::MaterialTechniqueSet*>(asset.header);
-							this->techset_flags_.try_emplace(bare_hash(ts->name.value), ts->unknown8);
-							if (is_two_sided(ts))
-							{
-								this->two_sided_techsets_.emplace(bare_hash(ts->name.value));
-							}
-						}
-					}
-
+					this->add_techsets(zone_name);
 					const auto& zone = this->zones_.emplace_back(load_t10_zone(zone_name));
 					for (const auto& asset : zone.zone->assets)
 					{
@@ -265,6 +254,7 @@ namespace zonetool::jup::converter::t10::material
 
 				std::ranges::sort(this->candidates_, {}, [](const donor_candidate& entry) { return entry.material->name.value; });
 				this->materials_ = std::move(t10_materials);
+				this->add_pair_donors();
 			}
 
 			const target::Material* find_same_name(const std::uint64_t name) const
@@ -285,6 +275,12 @@ namespace zonetool::jup::converter::t10::material
 				}
 
 				return nullptr;
+			}
+
+			const target::Material* find_pair_donor(const std::uint64_t techset) const
+			{
+				const auto entry = this->pair_donors_.find(techset);
+				return entry != this->pair_donors_.end() ? entry->second : nullptr;
 			}
 
 			const std::vector<donor_candidate>& candidates() const
@@ -336,7 +332,49 @@ namespace zonetool::jup::converter::t10::material
 			}
 
 		private:
+			void add_techsets(const std::string& zone_name)
+			{
+				const auto techsets = load_t10_zone("techsets_" + zone_name);
+				for (const auto& asset : techsets.zone->assets)
+				{
+					if (!asset.referenced && asset.type == target::ASSET_TYPE_TECHNIQUE_SET)
+					{
+						const auto* ts = static_cast<const target::MaterialTechniqueSet*>(asset.header);
+						this->techset_flags_.try_emplace(bare_hash(ts->name.value), ts->unknown8);
+						if (is_two_sided(ts))
+						{
+							this->two_sided_techsets_.emplace(bare_hash(ts->name.value));
+						}
+					}
+				}
+			}
+
+			void add_pair_donors()
+			{
+				if (!has_t10_zone(pair_donor_zone) || !has_t10_zone("techsets_" + pair_donor_zone))
+				{
+					return;
+				}
+
+				this->add_techsets(pair_donor_zone);
+				const auto& zone = this->zones_.emplace_back(load_t10_zone(pair_donor_zone));
+				for (const auto& asset : zone.zone->assets)
+				{
+					if (asset.referenced || asset.type != target::ASSET_TYPE_MATERIAL)
+					{
+						continue;
+					}
+
+					const auto* material = static_cast<const target::Material*>(asset.header);
+					if (material->unknown10 != target::MATERIAL_UNKNOWN10_DECAL_VOLUME && material->techniqueSet)
+					{
+						this->pair_donors_.try_emplace(bare_hash(material->techniqueSet->name.value), material);
+					}
+				}
+			}
+
 			std::vector<t10_zone> zones_;
+			std::unordered_map<std::uint64_t, const target::Material*> pair_donors_;
 			std::unordered_map<std::uint64_t, database*> image_owners_;
 			std::unordered_map<std::uint64_t, int> techset_counts_;
 			std::unordered_map<std::uint64_t, std::uint64_t> techset_flags_;
@@ -561,6 +599,8 @@ namespace zonetool::jup::converter::t10::material
 				| convert_bit(source[1], 0x20, 0x8) | convert_bit(source[1], 0x40, 0x10) | convert_bit(source[1], 0x80, 0x20)
 				| convert_bit(source[1], 0x20000, 0x800) | convert_bit(source[1], 0x80000, 0x4000);
 
+			result[0] |= convert_bit(source[1], 0x1, 0x10000000) & donor[0];
+			result[1] |= (convert_bit(source[1], 0x1, 0x40000) | convert_bit(source[1], 0x1000000, 0x80000)) & donor[1];
 			if (transmissive || jup_bit_d1_800000.contains(jup_techset))
 			{
 				result[1] |= 0x800000;
@@ -878,6 +918,11 @@ namespace zonetool::jup::converter::t10::material
 				if (const auto* best = find_best_with_techset(src, *techset))
 				{
 					return best;
+				}
+
+				if (const auto* pair_donor = table.find_pair_donor(*techset))
+				{
+					return pair_donor;
 				}
 			}
 
@@ -1840,6 +1885,7 @@ namespace zonetool::jup::converter::t10::material
 			}
 
 			target::gfx_image::dump(&converted);
+			gfximage::add_streamed_image(converted);
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_IMAGE), image_name);
 		}
 

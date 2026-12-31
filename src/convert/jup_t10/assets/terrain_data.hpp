@@ -23,6 +23,15 @@ namespace zonetool::jup::converter::t10::terrain_data
 		}
 	};
 
+	struct distortion
+	{
+		float scale;
+		float amplitude;
+		grid<std::array<float, 2>> offsets;
+
+		std::array<float, 2> sample(float x, float y) const;
+	};
+
 	constexpr unsigned int level_offset(const unsigned int level)
 	{
 		return ((1u << (level * 2)) - 1) / 3;
@@ -35,6 +44,10 @@ namespace zonetool::jup::converter::t10::terrain_data
 	zonetool::t10::DataBlob* make_texture_blob(const std::string& data, unsigned int resolution, zonetool::t10::GfxPixelFormat format, bool resident,
 		utils::memory::allocator& allocator);
 
+	std::optional<grid<unsigned char>> read_layer_map(const StTerrain* asset, unsigned short index);
+	std::optional<grid<unsigned int>> read_cutout_map(const StTerrain* asset, unsigned short index);
+	distortion read_distortion(const StTerrain* asset);
+	bool is_solid(const grid<unsigned int>& cutout, std::ptrdiff_t x, std::ptrdiff_t y);
 	grid<unsigned short> read_height_map(const StTerrain* asset, const StTerrainSurface& surface);
 	grid<unsigned short> resize_height_map(const grid<unsigned short>& source, unsigned int cell_count);
 	void dump_height_tiles(const StTerrain* asset, const StTerrainSurface& surface, const grid<unsigned short>& heights, unsigned int level_count);

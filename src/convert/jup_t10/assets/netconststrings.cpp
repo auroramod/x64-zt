@@ -9,7 +9,8 @@ namespace zonetool::jup::converter::t10::netconststrings
 	{
 		namespace target = zonetool::t10;
 
-		std::set<std::uint64_t> dumped_tables;
+		std::map<target::NetConstStringType, const NetConstStrings*> level_tables;
+		std::map<target::NetConstStringType, std::set<std::string>> level_names;
 
 		std::optional<target::NetConstStringType> convert_type(const NetConstStringType type)
 		{
@@ -90,7 +91,7 @@ namespace zonetool::jup::converter::t10::netconststrings
 
 		target::XHash level_table_name(const target::NetConstStringType type)
 		{
-			static const char* level_tables[target::NETCONSTSTRINGTYPE_COUNT]
+			static const char* table_names[target::NETCONSTSTRINGTYPE_COUNT]
 			{
 				"ncs_mdl_level", "ncs_mat_level", "ncs_img_level", "ncs_rmb_level", "ncs_rmg_level", "ncs_veh_level",
 				"hash_7beaa32b51aa7015", "ncs_loc_level", "ncs_shk_level", "ncs_tag_level", "ncs_sic_level", "ncs_hic_level",
@@ -110,15 +111,45 @@ namespace zonetool::jup::converter::t10::netconststrings
 				"hash_0e180ab191c28488",
 			};
 
-			return target::xhash_from_name(level_tables[type]);
+			return target::xhash_from_name(table_names[type]);
 		}
 
 		void dump_converted(target::NetConstStrings* asset)
 		{
-			dumped_tables.insert(asset->name.value);
 			target::net_const_strings::dump(asset);
 			add_csv_row(target::type_to_string(target::ASSET_TYPE_NET_CONST_STRINGS),
 				target::get_asset_name(target::ASSET_TYPE_NET_CONST_STRINGS, asset));
+		}
+
+		void dump_table(const NetConstStrings* asset, const target::NetConstStringType type, const target::XHash name)
+		{
+			utils::memory::allocator allocator;
+			target::NetConstStrings converted{};
+			converted.name = name;
+			converted.stringType = type;
+			converted.sourceType = static_cast<target::NetConstStringSource>(asset->sourceType);
+			converted.flags = asset->flags;
+			converted.entryCount = asset->entryCount;
+			converted.unknown18 = asset->unknown18;
+
+			if (uses_hash_list(type))
+			{
+				converted.listType = 1;
+				if (asset->entryCount)
+				{
+					converted.hashList = allocator.allocate_array<std::uint64_t>(asset->entryCount);
+					for (auto i = 0u; i < asset->entryCount; i++)
+					{
+						converted.hashList[i] = target::xhash_from_name(asset->stringList[i]).value;
+					}
+				}
+			}
+			else
+			{
+				converted.stringList = asset->stringList;
+			}
+
+			dump_converted(&converted);
 		}
 	}
 
@@ -136,53 +167,52 @@ namespace zonetool::jup::converter::t10::netconststrings
 			return;
 		}
 
-		utils::memory::allocator allocator;
-		target::NetConstStrings converted{};
-		converted.name = asset->sourceType == NETCONSTSTRINGSOURCE_MAP ? level_table_name(*type) : target::XHash{asset->name.value};
-		converted.stringType = *type;
-		converted.sourceType = static_cast<target::NetConstStringSource>(asset->sourceType);
-		converted.flags = asset->flags;
-		converted.entryCount = asset->entryCount;
-		converted.unknown18 = asset->unknown18;
-
-		if (uses_hash_list(*type))
+		if (asset->sourceType == NETCONSTSTRINGSOURCE_MAP)
 		{
-			converted.listType = 1;
-			if (asset->entryCount)
-			{
-				converted.hashList = allocator.allocate_array<std::uint64_t>(asset->entryCount);
-				for (auto i = 0u; i < asset->entryCount; i++)
-				{
-					converted.hashList[i] = target::xhash_from_name(asset->stringList[i]).value;
-				}
-			}
-		}
-		else
-		{
-			converted.stringList = asset->stringList;
+			level_tables[*type] = asset;
+			return;
 		}
 
-		dump_converted(&converted);
+		dump_table(asset, *type, target::XHash{asset->name.value});
 	}
 
-	void dump_t10_level_tables()
+	void add_level_name(const zonetool::t10::NetConstStringType type, const std::string& name)
 	{
-		for (auto type = 0; type < target::NETCONSTSTRINGTYPE_COUNT; type++)
+		level_names[type].insert(name);
+	}
+
+	void dump_level_tables()
+	{
+		for (auto i = 0; i < target::NETCONSTSTRINGTYPE_COUNT; i++)
 		{
-			const auto name = level_table_name(static_cast<target::NetConstStringType>(type));
-			if (dumped_tables.contains(name.value))
+			const auto type = static_cast<target::NetConstStringType>(i);
+			const auto source = level_tables.find(type);
+			NetConstStrings table{};
+			if (source != level_tables.end())
 			{
-				continue;
+				table = *source->second;
 			}
 
-			target::NetConstStrings asset{};
-			asset.name = name;
-			asset.stringType = static_cast<target::NetConstStringType>(type);
-			asset.sourceType = target::NETCONSTSTRINGSOURCE_MAP;
-			asset.listType = uses_hash_list(asset.stringType) ? 1 : 0;
-			dump_converted(&asset);
+			table.sourceType = NETCONSTSTRINGSOURCE_MAP;
+
+			auto names = level_names[type];
+			std::vector<const char*> strings;
+			if (!names.empty())
+			{
+				names.insert(table.stringList, table.stringList + table.entryCount);
+				for (const auto& name : names)
+				{
+					strings.push_back(name.data());
+				}
+
+				table.stringList = strings.data();
+				table.entryCount = static_cast<unsigned int>(strings.size());
+			}
+
+			dump_table(&table, type, level_table_name(type));
 		}
 
-		dumped_tables.clear();
+		level_tables.clear();
+		level_names.clear();
 	}
 }
