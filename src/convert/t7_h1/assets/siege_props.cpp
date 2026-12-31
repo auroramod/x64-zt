@@ -34,6 +34,7 @@ namespace zonetool::t7::converter::h1::siege_props
 		constexpr std::size_t match_size = 128000; // 18 players on Evac beside its scene models
 		constexpr std::size_t bone_size = 32;
 		constexpr std::size_t max_rig_bones = 126;
+		constexpr auto good_share = 0.95f; // of the motion, in the vertex shader
 
 		std::vector<std::unique_ptr<sway>> props;
 		std::vector<placed_sway> placed;
@@ -749,6 +750,7 @@ namespace zonetool::t7::converter::h1::siege_props
 			view_load objects(spawns);
 			add_objects(source, objects);
 			std::map<const SAnim*, const XModel*> moved;
+			std::map<const SAnim*, wave_fit> fits;
 			for (const auto& entry : entries)
 			{
 				const auto inst = instances.find(entry.smid);
@@ -759,6 +761,7 @@ namespace zonetool::t7::converter::h1::siege_props
 					if (moved.emplace(anim, model).second)
 					{
 						reducers.try_emplace(anim, model, *anim->uncompressed);
+						fits.try_emplace(anim, model, *anim->uncompressed);
 					}
 				}
 			}
@@ -767,6 +770,12 @@ namespace zonetool::t7::converter::h1::siege_props
 			{
 				const auto reducer = reducers.find(find_anim(entry));
 				return reducer == reducers.end() ? 0.0f : reducer->second.get_motion() * inst.placement.scale;
+			};
+
+			const auto get_lost_motion = [&](const auto& entry, const GfxStaticModelDrawInst& inst) // without bones
+			{
+				const auto fit = fits.find(find_anim(entry));
+				return fit == fits.end() ? 0.0f : get_motion(entry, inst) * std::sqrt(std::max(1.0f - fit->second.get_share(), 0.0f));
 			};
 
 			std::map<std::string, std::pair<int, float>> still;
@@ -782,11 +791,12 @@ namespace zonetool::t7::converter::h1::siege_props
 				{
 					const auto inst = instances.find(entry.smid);
 					return inst == instances.end() ? FLT_MAX : (spawn_distance(spawns, inst->second->placement.origin) + 200.0f)
-						* static_cast<float>(count_bones(entry)) / std::max(get_motion(entry, *inst->second), 0.01f);
+						* static_cast<float>(count_bones(entry)) / std::max(get_lost_motion(entry, *inst->second), 0.01f);
 				});
 
 				auto load = objects;
 				std::size_t kept = 0;
+				auto is_full = false;
 				still.clear();
 				std::erase_if(entries, [&](const auto& entry)
 				{
@@ -797,12 +807,14 @@ namespace zonetool::t7::converter::h1::siege_props
 					}
 
 					const auto& placed_inst = *inst->second;
-					if (kept < max_props && load.add(placed_inst.placement.origin, placed_inst.model->radius * placed_inst.placement.scale, count_bones(entry), max_bones))
+					const auto needs_bones = fits.at(find_anim(entry)).get_share() < good_share;
+					if (needs_bones && kept < max_props && load.add(placed_inst.placement.origin, placed_inst.model->radius * placed_inst.placement.scale, count_bones(entry), max_bones))
 					{
 						kept++;
 						return false;
 					}
 
+					is_full |= needs_bones && kept < max_props;
 					auto& [count, motion] = still[placed_inst.model->name];
 					count++;
 					motion = std::max(motion, get_motion(entry, placed_inst));
@@ -811,7 +823,7 @@ namespace zonetool::t7::converter::h1::siege_props
 
 				ZONETOOL_INFO("siege props: a view shows up to %zu bones of scenes, %zu with %zu moving props whose mesh may be %.2f units off, H1 has room for %zu",
 					objects.get_most_bones(), load.get_most_bones(), kept, allowed_error, max_bones);
-				if (still.empty() || kept == max_props)
+				if (!is_full)
 				{
 					break;
 				}
@@ -885,7 +897,7 @@ namespace zonetool::t7::converter::h1::siege_props
 				instances.erase(found);
 			}
 
-			for (const auto& entry : all_entries) // the engine has no room for the bones of these
+			for (const auto& entry : all_entries) // they need no bones or H1 has no room for them
 			{
 				const auto found = instances.find(entry.smid);
 				const auto* anim = find_anim(entry);
@@ -895,7 +907,7 @@ namespace zonetool::t7::converter::h1::siege_props
 					continue;
 				}
 
-				const wave_fit fit(model, *anim->uncompressed);
+				const auto& fit = fits.at(anim);
 				swaying.emplace(get_name(model), fit.get());
 				const auto& prop = still[found->second->model->name];
 				ZONETOOL_INFO("siege props: %d of \"%s\" sway in the vertex shader with %.0f%% of the motion that BO3 has, up to %.1f units",
