@@ -819,6 +819,30 @@ namespace zonetool::t7
 				return top_level && !after_loop ? last : std::nullopt;
 			}
 
+			bool writes_full_alpha(const std::vector<detail::instruction_t>& instructions)
+			{
+				auto count = 0u;
+				for (const auto& ins : instructions)
+				{
+					if (is_declaration(ins.opcode.type) || ins.operands.empty() || ins.operands[0].type != D3D10_SB_OPERAND_TYPE_OUTPUT
+						|| ins.operands[0].indices[0].value.uint32 != 0 || !(ins.operands[0].components.mask & 8))
+					{
+						continue;
+					}
+
+					const auto& value = ins.operands.back();
+					const auto single = value.components.type == D3D10_SB_OPERAND_1_COMPONENT;
+					if (ins.opcode.type != D3D10_SB_OPCODE_MOV || value.type != D3D10_SB_OPERAND_TYPE_IMMEDIATE32 || value.immediate_values[single ? 0 : 3].float32 != 1.0f)
+					{
+						return false;
+					}
+
+					count++;
+				}
+
+				return count > 0;
+			}
+
 			bool writes_only_final_alpha(const detail::instruction_t& ins)
 			{
 				return !is_declaration(ins.opcode.type) && !ins.operands.empty() && ins.operands[0].type == D3D10_SB_OPERAND_TYPE_OUTPUT
@@ -1291,6 +1315,7 @@ namespace zonetool::t7
 					set_literal(static_cast<std::uint32_t>(role::normal), 0.0f, 0.0f, 1.0f, 0.0f);
 					set_literal(occlusion, 1.0f, 1.0f, 1.0f, 1.0f);
 					result.only_emission = true;
+					result.full_alpha = writes_full_alpha(instructions);
 				}
 				if (const auto at = emission ? find_final_alpha(instructions) : std::nullopt)
 				{
