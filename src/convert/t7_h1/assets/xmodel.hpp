@@ -30,7 +30,7 @@ namespace zonetool::t7::converter::h1::xmodel
 		skeleton::bone_map mesh_bones;
 	};
 
-	void merge_scene_bones(const MapEnts* map_ents); // H1 has 262128 bytes for the skeletons of a frame (1.15 0x343200)
+	void merge_scene_bones(const map_source& source); // H1 has 262128 bytes for the skeletons of a frame (1.15 0x343200)
 	std::size_t count_scene_bones(const XModel* asset);
 	std::string use(const XModel* asset, float mesh_scale = 1.0f, int digit = 0); // dumps it once, returns the H1 name
 	std::string use_with_root(const XModel* asset, float mesh_scale, const skeleton::bone_map& mesh_bones); // bone 0 is a new root, the mesh counts from bone 1

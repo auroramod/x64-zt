@@ -769,8 +769,9 @@ namespace zonetool::t7::converter::h1::xmodel
 		}
 	}
 
-	void merge_scene_bones(const MapEnts* map_ents)
+	void merge_scene_bones(const map_source& source)
 	{
+		const auto* map_ents = source.map_ents;
 		constexpr auto max_scene_bones = 1300u;
 		std::unordered_map<const XModel*, std::vector<XAnimParts*>> anims;
 		std::unordered_map<const XModel*, std::set<std::pair<int, std::string>>> copies;
@@ -794,17 +795,16 @@ namespace zonetool::t7::converter::h1::xmodel
 			}
 		}
 
-		for (auto max_error = 0.1f; max_error < 1.0f; max_error *= 1.5f)
+		for (auto max_error = 0.1f; max_error < 2.0f; max_error *= 1.5f)
 		{
-			std::size_t total = 0;
 			for (const auto& [model, used] : anims)
 			{
-				const auto& bones = scene_bones.insert_or_assign(model->name, skeleton::merge_bones(model, used, max_error)).first->second;
-				total += copies[model].size() * (bones.empty() ? model->numBones + model->numCosmeticBones : bones.to_bo3.size());
+				scene_bones.insert_or_assign(model->name, skeleton::merge_bones(model, used, max_error));
 			}
 
-			ZONETOOL_INFO("scenes: %zu bones when their mesh may be %.2f units off", total, max_error);
-			if (total <= max_scene_bones)
+			const auto bones = siege_props::count_viewed_object_bones(source);
+			ZONETOOL_INFO("scenes: a view shows up to %zu bones when their mesh may be %.2f units off", bones, max_error);
+			if (bones <= max_scene_bones)
 			{
 				break;
 			}

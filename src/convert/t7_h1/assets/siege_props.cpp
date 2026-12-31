@@ -474,7 +474,7 @@ namespace zonetool::t7::converter::h1::siege_props
 				const auto is_placed = place && !is_unplaced && std::sscanf(place->data(), "%f %f %f", &origin[0], &origin[1], &origin[2]) == 3;
 				const auto add = [&](const XModel* model, const std::size_t bones)
 				{
-					load.add(origin.data(), is_placed ? model->radius : FLT_MAX, bones, unlimited);
+					load.add(origin.data(), is_placed ? std::min(model->radius, 200.0f) : FLT_MAX, bones, unlimited); // the radius of a bird holds its whole flight
 				};
 				for (const auto* model : objects | std::views::values)
 				{
@@ -621,6 +621,13 @@ namespace zonetool::t7::converter::h1::siege_props
 				ZONETOOL_INFO("siege props: %zu static models move with %zu animations", placed.size(), anim_count);
 			}
 		}
+	}
+
+	std::size_t count_viewed_object_bones(const map_source& source)
+	{
+		view_load load(mapents::find_spawns(source));
+		add_objects(source, load);
+		return load.get_most_bones();
 	}
 
 	const std::vector<placed_sway>& find(const map_source& source)
