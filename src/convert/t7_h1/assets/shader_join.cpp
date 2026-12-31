@@ -23,6 +23,7 @@ namespace zonetool::t7::converter::h1::shader_join
 		constexpr auto typical_albedo = 0.2f;
 		constexpr auto typical_gloss = 0.7f; // of the normal target, 0.4
 		constexpr auto least_light = 1.0f / 8192.0f;
+		constexpr auto white_level = 24.0f; // of the exposed scene, the end of BO3's tone curve
 
 		constexpr std::uint32_t saturate_control = 1u << (13 - 11); // of the opcode controls
 
@@ -1106,6 +1107,8 @@ namespace zonetool::t7::converter::h1::shader_join
 				{
 					c.mul(emission, 7, reg(emission, "xyzx"), this->options_.over_gun ? reg(this->cover_, "zzzz") : reg(color, "wwww"));
 				}
+				c.mul(brightness, 8, least, literal(white_level));
+				c.op(D3D10_SB_OPCODE_MIN, {dest(emission, 7), reg(emission, "xyzx"), reg(brightness, "wwww")}); // the veil of H1 would show the rest
 				if (this->options_.adds_glow && !this->options_.over_gun)
 				{
 					this->remove_fog_light(c, color, brightness);
