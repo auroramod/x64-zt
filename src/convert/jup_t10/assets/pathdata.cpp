@@ -123,6 +123,19 @@ namespace zonetool::jup::converter::t10::pathdata
 	{
 		utils::memory::allocator allocator;
 		const auto converted = convert(asset, allocator);
+		if (converted->unknown88)
+		{
+			if (const auto ttlos = static_cast<TTLOS*>(db_find_asset(ASSET_TYPE_TTLOS, xhash_name({bare_hash(asset->ttlos.value)}))))
+			{
+				dump(ttlos);
+			}
+			else
+			{
+				ZONETOOL_WARNING("PathData \"%s\" has no TTLOS \"%s\"", xhash_name(asset->name).data(), xhash_name(asset->ttlos).data());
+				converted->unknown88 = 0;
+			}
+		}
+
 		target::path_data::dump(converted);
 		add_server_asset(target::type_to_string(target::ASSET_TYPE_PATHDATA), target::get_asset_name(target::ASSET_TYPE_PATHDATA, converted));
 	}

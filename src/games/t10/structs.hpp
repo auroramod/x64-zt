@@ -8858,6 +8858,7 @@ namespace zonetool::t10
 		SCRIPTABLE_EVENT_APPLY_FORCE = 0x23,
 		SCRIPTABLE_EVENT_APPLY_ANGULAR_FORCE = 0x24,
 		SCRIPTABLE_EVENT_UNKNOWN_28 = 0x28,
+		SCRIPTABLE_EVENT_UNKNOWN_2E = 0x2E,
 		SCRIPTABLE_EVENT_MATERIAL_SWAP = 0x38,
 	};
 
@@ -9312,6 +9313,20 @@ namespace zonetool::t10
 	assert_offsetof(ScriptableStateUsableDef, hintString, 0x68);
 	assert_offsetof(ScriptableStateUsableDef, unknownB8, 0xB8);
 
+	struct ScriptableEventData2E
+	{
+		float unknown0;
+		float unknown4;
+		unsigned short eventStreamBufferOffset;
+		char unknownA[0x2];
+	}; assert_sizeof(ScriptableEventData2E, 0xC);
+
+	struct ScriptableStateData4
+	{
+		float unknown0;
+		unsigned int unknown4;
+	}; assert_sizeof(ScriptableStateData4, 0x8);
+
 	struct ScriptableStateDef
 	{
 		std::uint64_t unknown0;
@@ -9328,7 +9343,7 @@ namespace zonetool::t10
 			ScriptableStateHealthDef* health;
 			ScriptableStateScriptedDef* scripted;
 			ScriptableStateUsableDef* usable;
-			std::uint64_t* unknown4;
+			ScriptableStateData4* unknown4;
 		};
 	}; assert_sizeof(ScriptableStateDef, 0x30);
 
@@ -14095,6 +14110,7 @@ namespace zonetool::t10
 		char* unknown10;
 		unsigned short* unknown18;
 		unsigned int unknown20;
+		unsigned int unknown24;
 	}; assert_sizeof(MapEntsUnknown3C0Record28, 0x28);
 
 	struct MapEntsScriptableRelation
@@ -14154,6 +14170,7 @@ namespace zonetool::t10
 		MapEntsUnknown3C0Record28* records;
 		SpatialPartition_Tree* tree;
 		unsigned int count;
+		unsigned int unknown14;
 	}; assert_sizeof(MapEntsScriptablePartition, 0x18);
 
 	struct MapEntsScriptableLimits

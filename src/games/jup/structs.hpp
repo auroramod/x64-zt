@@ -8516,6 +8516,7 @@ namespace zonetool::jup
 		SCRIPTABLE_EVENT_APPLY_ANGULAR_FORCE = 0x22,
 		SCRIPTABLE_EVENT_UNKNOWN_26 = 0x26,
 		SCRIPTABLE_EVENT_MOVE = 0x29,
+		SCRIPTABLE_EVENT_UNKNOWN_2D = 0x2D,
 		SCRIPTABLE_EVENT_MATERIAL_SWAP = 0x38,
 	};
 
@@ -8525,6 +8526,7 @@ namespace zonetool::jup
 		SCRIPTABLE_STATE_HEALTH = 0x1,
 		SCRIPTABLE_STATE_SCRIPTED = 0x2,
 		SCRIPTABLE_STATE_USABLE = 0x3,
+		SCRIPTABLE_STATE_UNKNOWN_4 = 0x4,
 	};
 
 	enum ScriptableFlags : std::int32_t
@@ -9039,6 +9041,15 @@ namespace zonetool::jup
 		char unknown30[0x8];
 	}; assert_sizeof(ScriptableEventData2C, 0x38);
 
+	struct ScriptableEventData2D
+	{
+		ScriptableEventBaseDef* base;
+		float unknown8;
+		float unknownC;
+		unsigned short eventStreamBufferOffset;
+		char unknown12[0x6];
+	}; assert_sizeof(ScriptableEventData2D, 0x18);
+
 	struct ScriptableEventData2E
 	{
 		ScriptableEventBaseDef* base;
@@ -9191,6 +9202,7 @@ namespace zonetool::jup
 		ScriptableEventData28 type28;
 		ScriptableEventData2A type2A;
 		ScriptableEventData2C type2C;
+		ScriptableEventData2D type2D;
 		ScriptableEventData2E type2E;
 		ScriptableEventData32 type32;
 		ScriptableEventData36 type36;
@@ -9290,12 +9302,20 @@ namespace zonetool::jup
 	assert_offsetof(ScriptableStateUsableDef, unknownA0, 0xA0);
 	assert_sizeof(ScriptableStateUsableDef, 0xA8);
 
+	struct ScriptableStateData4
+	{
+		ScriptableStateBaseDef* base;
+		float unknown8;
+		unsigned int unknownC;
+	}; assert_sizeof(ScriptableStateData4, 0x10);
+
 	union ScriptableStateDefUnion
 	{
 		ScriptableStateBaseDef* base;
 		ScriptableStateHealthDef health;
 		ScriptableStateScriptedDef scripted;
 		ScriptableStateUsableDef usable;
+		ScriptableStateData4 type4;
 		char data[0xA8];
 	};
 
@@ -14140,6 +14160,7 @@ namespace zonetool::jup
 		char* unknown10;
 		unsigned short* unknown18;
 		unsigned int unknown20;
+		unsigned int unknown24;
 	}; assert_sizeof(MapEntsUnknown3C0Record28, 0x28);
 
 	struct MapEntsUnknown3C0
@@ -14171,6 +14192,7 @@ namespace zonetool::jup
 		MapEntsUnknown3C0Record28* unknown150;
 		SpatialPartition_Tree* unknown158;
 		unsigned int unknown160;
+		unsigned int unknown164;
 		char* unknown168;
 		unsigned char unknown170;
 		char unknown171[0x17];

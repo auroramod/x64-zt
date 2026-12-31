@@ -200,13 +200,10 @@ namespace zonetool::jup::converter::t10
 
 		for (const auto& name : server_ttlos_assets)
 		{
-			const auto target_name = std::format("maps/mp/{}.vis_dist_data", zone_name);
-			if (const auto rename = std::format("rename,{},{}\n", name, target_name); !text.contains(rename))
+			if (const auto row = std::format("{},{}\n", zonetool::t10::type_to_string(zonetool::t10::ASSET_TYPE_TTLOS), name); !text.contains(row))
 			{
-				text += rename;
+				text += row;
 			}
-
-			text += std::format("{},{}\n", zonetool::t10::type_to_string(zonetool::t10::ASSET_TYPE_TTLOS), name);
 		}
 
 		write_text("srv_" + zone_name + ".csv", text);
@@ -498,7 +495,7 @@ namespace zonetool::convert::jup_t10
 				return {};
 			}
 
-			std::vector<std::string> zones{"techsets_" + zone_name, "jp_" + zone_name, "ww_" + zone_name, "eng_" + zone_name};
+			std::vector<std::string> zones{"techsets_" + zone_name, "jp_" + zone_name, "ww_" + zone_name, "eng_" + zone_name, "srv_" + zone_name};
 			if (game_files::find_zone("load_" + zone_name))
 			{
 				zones.emplace_back("load_" + zone_name);

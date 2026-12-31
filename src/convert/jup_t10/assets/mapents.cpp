@@ -677,6 +677,30 @@ namespace zonetool::jup::converter::t10::mapents
 			}
 		}
 
+		void convert_scriptable_partition(const MapEntsUnknown3C0& src, target::MapEntsScriptablePartition& dst, utils::memory::allocator& allocator)
+		{
+			if (!src.unknown150 || !src.unknown160)
+			{
+				return;
+			}
+
+			dst.count = src.unknown160;
+			dst.unknown14 = src.unknown164;
+			dst.records = allocator.allocate_array<target::MapEntsUnknown3C0Record28>(src.unknown160);
+			for (auto i = 0u; i < src.unknown160; i++)
+			{
+				const auto& source = src.unknown150[i];
+				auto& record = dst.records[i];
+				std::memcpy(record.unknown0, source.unknown0, sizeof(record.unknown0));
+				record.unknown10 = copy_bytes(source.unknown10, 8 * source.unknown20, allocator);
+				record.unknown18 = copy_array(source.unknown18, source.unknown20, allocator);
+				record.unknown20 = source.unknown20;
+				record.unknown24 = source.unknown24;
+			}
+
+			dst.tree = convert_spatial_tree(src.unknown158, allocator);
+		}
+
 		void convert_scriptables(const MapEntsUnknown3C0& src, target::MapEntsScriptables& dst, utils::memory::allocator& allocator)
 		{
 			dst.instanceCount = src.instanceCount;
@@ -718,6 +742,7 @@ namespace zonetool::jup::converter::t10::mapents
 				convert_scriptable_relations(src, dst, allocator);
 			}
 
+			convert_scriptable_partition(src, dst.partition, allocator);
 			dst.unknown100 = src.unknown170;
 			dst.unknownF8 = reinterpret_cast<target::MapEntsScriptableLimits*>(copy_bytes(src.unknown168, 0xC * src.unknown170, allocator));
 		}
@@ -1896,6 +1921,17 @@ namespace zonetool::jup::converter::t10::mapents
 				dst.data = reinterpret_cast<std::uint8_t*>(bone);
 				return true;
 			}
+			case SCRIPTABLE_EVENT_UNKNOWN_2D:
+			{
+				const auto& source = src.data.type2D;
+				auto* data = allocator.allocate<target::ScriptableEventData2E>();
+				data->unknown0 = source.unknown8;
+				data->unknown4 = source.unknownC;
+				data->eventStreamBufferOffset = source.eventStreamBufferOffset;
+				dst.type = target::SCRIPTABLE_EVENT_UNKNOWN_2E;
+				dst.data = reinterpret_cast<std::uint8_t*>(data);
+				return true;
+			}
 			case 0x33: // -> 0x34 (0x10)
 			{
 				dst.type = 0x34;
@@ -2217,6 +2253,12 @@ namespace zonetool::jup::converter::t10::mapents
 						else if (ss.type == SCRIPTABLE_STATE_USABLE)
 						{
 							ds.usable = convert_usable(xhash_name(asset->name), ss.data.usable, allocator);
+						}
+						else if (ss.type == SCRIPTABLE_STATE_UNKNOWN_4)
+						{
+							ds.unknown4 = allocator.allocate<target::ScriptableStateData4>();
+							ds.unknown4->unknown0 = ss.data.type4.unknown8;
+							ds.unknown4->unknown4 = ss.data.type4.unknownC;
 						}
 						else if (ss.type != SCRIPTABLE_STATE_SIMPLE)
 						{
