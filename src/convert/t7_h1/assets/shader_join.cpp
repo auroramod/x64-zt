@@ -305,6 +305,7 @@ namespace zonetool::t7::converter::h1::shader_join
 			std::set<std::uint32_t> used_samplers_;
 			std::set<std::uint32_t> light_samplers_;
 			std::map<std::pair<std::string, std::uint32_t>, std::uint32_t> light_inputs_;
+			std::optional<std::pair<std::uint32_t, std::uint32_t>> depth_fog_; // TECHNIQUE_LIT_DFOG lerps from a fog color with the w of another input
 			std::map<std::uint32_t, std::uint32_t> input_masks_;
 
 			std::set<std::uint32_t> flat_inputs_;
@@ -408,6 +409,17 @@ namespace zonetool::t7::converter::h1::shader_join
 				for (const auto& element : this->light_.get_signature(input_signature))
 				{
 					this->light_inputs_[{element.name, element.semantic_index}] = element.register_;
+				}
+
+				const auto color = this->light_inputs_.find({"TEXCOORD", 25u});
+				const auto amount = this->light_inputs_.find({"TEXCOORD", 1u});
+				if (color != this->light_inputs_.end() && amount != this->light_inputs_.end() && !this->light_inputs_.contains({"TEXCOORD", 26u})
+					&& std::ranges::any_of(this->light_.get_signature(input_signature), [&](const auto& element)
+					{
+						return element.register_ == amount->second && element.semantic_index == 1 && (element.mask & 8);
+					}))
+				{
+					this->depth_fog_ = {color->second, amount->second};
 				}
 			}
 
@@ -1025,8 +1037,33 @@ namespace zonetool::t7::converter::h1::shader_join
 						c.mov(color, 8, reg(amount, "xxxx"));
 					}
 				}
+				if (this->depth_fog_)
+				{
+					c.op(D3D10_SB_OPCODE_MOV, {dest(amount, 4), source(input, this->depth_fog_->second, "wwww")}, true);
+					c.add(amount, 4, negated(amount, "zzzz"), literal(1.0f));
+					c.add(amount, 2, reg(amount, "xxxx"), this->options_.targets & 2 ? negated(color, "wwww") : literal(0.0f));
+					c.mul(amount, 2, reg(amount, "yyyy"), reg(amount, "zzzz"));
+					c.mad(color, 7, source(input, this->depth_fog_->first, "xyzx"), reg(amount, "yyyy"), reg(color, "xyzx"));
+					c.op(D3D10_SB_OPCODE_MAX, {dest(color, 7), reg(color, "xyzx"), literal(0.0f)});
+					c.mov(color, 8, reg(amount, "xxxx"));
+				}
 				c.op(D3D10_SB_OPCODE_MOV, {detail::create_operand(D3D10_SB_OPERAND_TYPE_OUTPUT, 15u, {0u}), reg(color, "xyzw")});
 				out.insert(out.end(), c.list.begin(), c.list.end());
+			}
+
+			void remove_fog_light(code& c, const std::uint32_t color, const std::uint32_t work) const // the surface below has it
+			{
+				if (this->depth_fog_)
+				{
+					c.op(D3D10_SB_OPCODE_MOV, {dest(work, 8), source(input, this->depth_fog_->second, "wwww")}, true);
+					c.add(work, 8, negated(work, "wwww"), literal(1.0f));
+					c.mul(work, 8, reg(work, "wwww"), reg(color, "wwww"));
+					c.mad(color, 7, source(input, this->depth_fog_->first, "xyzx", D3D10_SB_OPERAND_MODIFIER_NEG), reg(work, "wwww"), reg(color, "xyzx"));
+				}
+				else if (const auto fog = this->light_inputs_.find({"TEXCOORD", 26u}); fog != this->light_inputs_.end())
+				{
+					c.mad(color, 7, source(input, fog->second, "xyzx", D3D10_SB_OPERAND_MODIFIER_NEG), reg(color, "wwww"), reg(color, "xyzx"));
+				}
 			}
 
 			void add_emission(std::vector<instruction_t>& out, const std::uint32_t color) const
@@ -1063,11 +1100,17 @@ namespace zonetool::t7::converter::h1::shader_join
 				}
 				if (this->options_.adds_glow && !this->options_.over_gun)
 				{
+					this->remove_fog_light(c, color, brightness);
 					c.mov(color, 8, literal(0.0f));
+				}
+				if (this->depth_fog_)
+				{
+					c.op(D3D10_SB_OPCODE_MOV, {dest(brightness, 1), source(input, this->depth_fog_->second, "wwww")}, true);
+					c.mul(emission, 7, reg(emission, "xyzx"), reg(brightness, "xxxx"));
 				}
 				for (const auto semantic : {16u, 25u})
 				{
-					if (const auto fog = this->light_inputs_.find({"TEXCOORD", semantic}); fog != this->light_inputs_.end())
+					if (const auto fog = this->light_inputs_.find({"TEXCOORD", semantic}); fog != this->light_inputs_.end() && !this->depth_fog_)
 					{
 						c.mul(emission, 7, reg(emission, "xyzx"), source(input, fog->second, "xyzx"));
 					}
@@ -2022,7 +2065,7 @@ namespace zonetool::t7::converter::h1::shader_join
 					return;
 				}
 
-				for (const auto semantic : {17u, 26u})
+				for (const auto semantic : {17u, this->depth_fog_ ? 25u : 26u})
 				{
 					const auto fog = this->light_inputs_.find({"TEXCOORD", semantic});
 					for (auto i = 1u; fog != this->light_inputs_.end() && i < instruction.operands.size(); i++)
