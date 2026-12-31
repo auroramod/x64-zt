@@ -17,6 +17,6 @@ namespace zonetool::t7::converter::h1::gfxworld
 
 	std::string get_world_material_name(const Material* material);
 	std::unordered_set<const XModel*> find_repeated_foliage(const GfxWorld* world, const play_area& area); // too many triangles for copies in the world
-	bool draws_as_surfaces(const GfxStaticModelDrawInst& inst);
-	bool add_model_surfaces(world_build& build, const GfxStaticModelDrawInst& inst, const play_area& area); // a large model needs a lightmap, not one light grid sample
+	std::unordered_set<unsigned int> find_unevenly_lit(const world_build& build, const play_area& area, const std::unordered_set<const XModel*>& foliage);
+	bool add_model_surfaces(world_build& build, const GfxStaticModelDrawInst& inst, const play_area& area, bool is_unevenly_lit); // a large model needs a lightmap, not one light grid sample
 }

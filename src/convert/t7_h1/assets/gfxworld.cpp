@@ -84,6 +84,7 @@ namespace zonetool::t7::converter::h1::gfxworld
 			const auto& dpvs = build.source.gfx_world->dpvs;
 			const play_area area(build.source.navmesh);
 			const auto foliage = find_repeated_foliage(build.source.gfx_world, area);
+			const auto unevenly_lit = find_unevenly_lit(build, area, foliage);
 			auto hidden = 0u, posed = 0u, joined = 0u, failed = 0u;
 			for (auto i = 0u; i < dpvs.smodelCount; i++)
 			{
@@ -99,7 +100,7 @@ namespace zonetool::t7::converter::h1::gfxworld
 					continue;
 				}
 
-				if ((inst.numPosedBones || !foliage.contains(inst.model)) && add_model_surfaces(build, inst, area))
+				if ((inst.numPosedBones || !foliage.contains(inst.model)) && add_model_surfaces(build, inst, area, unevenly_lit.contains(i)))
 				{
 					joined++;
 					continue;
@@ -126,7 +127,7 @@ namespace zonetool::t7::converter::h1::gfxworld
 			}
 
 			order_static_models(build.models);
-			ZONETOOL_INFO("GfxWorld static models: %u large ones are world surfaces", joined);
+			ZONETOOL_INFO("GfxWorld static models: %u are world surfaces", joined);
 			if (hidden || posed)
 			{
 				ZONETOOL_WARNING("GfxWorld static models: %u hidden ones left out, %u posed ones drawn in their bind pose", hidden, posed);

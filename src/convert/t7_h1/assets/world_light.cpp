@@ -3,6 +3,7 @@
 
 #include "world_light/light_grid.hpp"
 #include "world_light/lightmaps.hpp"
+#include "world_light/model_light.hpp"
 #include "world_light/outdoor_image.hpp"
 #include "world_light/reflection_probes.hpp"
 #include "world_light/surface_lights.hpp"
@@ -37,6 +38,11 @@ namespace zonetool::t7::converter::h1::world_light
 
 			return *current_probes;
 		}
+	}
+
+	std::vector<float> measure_model_errors(const gfxworld::world_build& build, const std::span<const unsigned int> instances)
+	{
+		return model_light::measure_errors(build, get_scene(build), instances);
 	}
 
 	void bake_lightmaps(gfxworld::world_build& build)
