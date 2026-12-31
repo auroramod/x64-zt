@@ -1612,7 +1612,7 @@ namespace zonetool::t7::converter::h1::shader_join
 				}
 
 				const light_registers registers{this->resolved_ + 1, this->resolved_ + 2, this->resolved_ + 3, this->resolved_ + 4,
-					this->resolved_ + 5, this->resolved_ + 6, this->resolved_ + 7, this->resolved_ + 8, *this->light_input("TEXCOORD", 5, 7), this->light_input("TEXCOORD", 1, 7),
+					this->resolved_ + 5, this->resolved_ + 6, this->resolved_ + 7, this->resolved_ + 8, *this->light_input("TEXCOORD", 5, 7),
 					detail::create_operand(D3D10_SB_OPERAND_TYPE_CONSTANT_BUFFER, "xyzx", {code_buffer, this->options_.eye_row}),
 					this->options_.map_probes, !this->options_.transmission};
 				if (auto light = use_bo3_light(this->light_.get_instructions(), registers))
