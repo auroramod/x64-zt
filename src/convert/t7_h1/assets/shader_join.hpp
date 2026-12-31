@@ -34,6 +34,7 @@ namespace zonetool::t7::converter::h1::shader_join
 		bool single_light = false; // the pass adds one light
 		bool writes_occlusion = true;
 		bool map_probes = false; // the cubes of this map
+		bool cloud_shadows = false; // the primary lightmap of this map has them
 		std::uint32_t eye_row = 0; // of the code constant buffer, only for map_probes
 		std::optional<light_rows> lights; // H1 leaves out the fade when a pass has several
 		bool forward = false; // albedo and alpha, normal and gloss, specular and occlusion

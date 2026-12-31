@@ -90,6 +90,7 @@ namespace zonetool::t7::converter::h1::material
 		auto scene_glow = false;
 		std::map<std::string, std::uint32_t> other_shaders;
 		auto has_map_probes = false;
+		auto has_cloud_shadows = false;
 		std::optional<scene_weather> weather;
 		std::uint32_t converted_materials;
 		std::uint32_t darkening_decals;
@@ -858,6 +859,7 @@ namespace zonetool::t7::converter::h1::material
 			result.writes_occlusion = writes(state, 2, D3D11_COLOR_WRITE_ENABLE_BLUE);
 			result.bends_normal = draw.bends_normal;
 			result.map_probes = has_map_probes;
+			result.cloud_shadows = has_cloud_shadows;
 			result.blend = draw.blend;
 			result.forward = draw.forward;
 			result.emission = shader.emission;
@@ -944,6 +946,7 @@ namespace zonetool::t7::converter::h1::material
 			key += result.writes_gloss ? "" : "g";
 			key += result.writes_specular ? "" : "r";
 			key += result.map_probes ? "p" : "";
+			key += result.cloud_shadows ? "C" : "";
 			key += result.bends_normal ? "N" : "";
 			key += draw.digit ? std::format("n{}", draw.digit) : "";
 			key += result.specular_boost ? "p" : "";
@@ -1435,12 +1438,18 @@ namespace zonetool::t7::converter::h1::material
 		darkening_decals = 0;
 		bending_decals = 0;
 		has_map_probes = false;
+		has_cloud_shadows = false;
 		weather.reset();
 	}
 
 	void use_map_probes()
 	{
 		has_map_probes = true;
+	}
+
+	void use_cloud_shadows()
+	{
+		has_cloud_shadows = true;
 	}
 
 	void use_weather(const map_source& source)

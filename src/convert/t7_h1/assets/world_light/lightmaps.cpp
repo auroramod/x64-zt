@@ -182,11 +182,18 @@ namespace zonetool::t7::converter::h1::world_light::lightmaps
 			const target::ComWorld* world, const unsigned int page)
 		{
 			const auto width = atlas.width * sun_resolution;
-			auto image = make_image(DXGI_FORMAT_R8_UNORM, width, atlas.get_height() * sun_resolution);
+			auto image = make_image(DXGI_FORMAT_R8G8_UNORM, width, atlas.get_height() * sun_resolution);
 			if (!image)
 			{
 				return {};
 			}
+
+			const auto write = [&](const auto& sample, const float sun, const float cloud)
+			{
+				auto* pixel = image->GetPixels() + (static_cast<std::size_t>(sample.y) * width + sample.x) * 2;
+				pixel[0] = static_cast<std::uint8_t>(sun * 255.0f + 0.5f);
+				pixel[1] = static_cast<std::uint8_t>(cloud * 255.0f + 0.5f);
+			};
 
 			iw7::parallel_for(static_cast<std::uint32_t>(atlas.get_charts().size()), [&](const std::uint32_t index, std::uint32_t)
 			{
@@ -205,19 +212,19 @@ namespace zonetool::t7::converter::h1::world_light::lightmaps
 					if (!surface.sees_sun)
 					{
 						const auto visible = surface_lights::get_visibility(surface.lights, scene, world, position, triangle.normal, surface.transmits_light);
-						image->GetPixels()[static_cast<std::size_t>(sample.y) * width + sample.x] = static_cast<std::uint8_t>(visible * 255.0f + 0.5f);
+						write(sample, visible, 1.0f);
 						continue;
 					}
 
 					const auto faces_sun = dot(triangle.normal, scene.sun_direction()) > 0.0f;
 					const auto is_lit = scene.has_sun() && (faces_sun || surface.transmits_light)
 						&& scene.sees_sun(position, faces_sun ? triangle.normal : triangle.normal * -1.0f);
-					image->GetPixels()[static_cast<std::size_t>(sample.y) * width + sample.x] = is_lit
-						? static_cast<std::uint8_t>(std::min(scene.get_cloud_level(position), 1.0f) * 255.0f + 0.5f) : 0;
+					const auto cloud = std::min(scene.get_cloud_level(position), 1.0f);
+					write(sample, is_lit ? cloud : 0.0f, cloud);
 				}
 			});
 
-			return gfximage::dump_chain(std::format("*lightmap{}_primary", page), *image, DXGI_FORMAT_BC4_UNORM, target::TS_FUNCTION, target::IMG_CATEGORY_LIGHTMAP);
+			return gfximage::dump_chain(std::format("*lightmap{}_primary", page), *image, scene.has_clouds() ? DXGI_FORMAT_BC5_UNORM : DXGI_FORMAT_BC4_UNORM, target::TS_FUNCTION, target::IMG_CATEGORY_LIGHTMAP);
 		}
 	}
 

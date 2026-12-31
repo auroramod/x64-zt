@@ -24,6 +24,7 @@ namespace zonetool::t7
 		public:
 			explicit sun_clouds(const GfxWorld* world);
 
+			bool has_image() const;
 			float level_at(const float position[3]) const; // sub_141C4FF40
 
 		private:

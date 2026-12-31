@@ -86,6 +86,11 @@ namespace zonetool::t7::converter::h1::world_light
 		return this->clouds_.level_at(&position.x);
 	}
 
+	bool light_scene::has_clouds() const
+	{
+		return this->clouds_.has_image();
+	}
+
 	bool light_scene::is_blocked(const vector3& from, const vector3& to) const
 	{
 		const double start[3]{from.x, from.y, from.z};

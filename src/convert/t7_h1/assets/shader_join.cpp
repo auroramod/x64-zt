@@ -1,5 +1,6 @@
 #include <std_include.hpp>
 #include "shader_join.hpp"
+#include "shader_join/cloud_shadow.hpp"
 #include "shader_join/dead_code.hpp"
 #include "shader_join/light_cone.hpp"
 #include "shader_join/surface_light.hpp"
@@ -273,6 +274,11 @@ namespace zonetool::t7::converter::h1::shader_join
 				this->remove_unused();
 				this->split_pixel_parity();
 				this->write_inputs();
+				if (this->options_.cloud_shadows)
+				{
+					shade_live_sun(this->light_.get_instructions(), this->cloud_);
+				}
+
 				this->use_surface_light();
 				if (this->options_.map_probes)
 				{
@@ -329,6 +335,7 @@ namespace zonetool::t7::converter::h1::shader_join
 			std::uint32_t resolved_ = 0;
 			std::uint32_t cone_ = 0; // of a light image
 			std::uint32_t fade_ = 0; // of a light
+			std::uint32_t cloud_ = 0;
 			std::uint32_t cover_ = 0; // alpha of the surface, what is left of the gun, what is hidden, discarded
 			std::uint32_t gun_ = 0;
 			std::uint32_t other_temps_ = 0;
@@ -477,7 +484,8 @@ namespace zonetool::t7::converter::h1::shader_join
 				this->resolved_ = this->occlusion_ + 1;
 				this->cone_ = this->resolved_ + 9;
 				this->fade_ = this->cone_ + 1;
-				this->cover_ = this->fade_ + 1;
+				this->cloud_ = this->fade_ + 1;
+				this->cover_ = this->cloud_ + 1;
 				this->gun_ = this->cover_ + 1;
 				this->end_ = this->options_.over_gun ? this->gun_ + 2 : this->cover_;
 

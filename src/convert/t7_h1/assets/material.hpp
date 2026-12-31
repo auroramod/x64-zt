@@ -45,6 +45,7 @@ namespace zonetool::t7::converter::h1::material
 	bool is_decal(const Material* asset); // that H1 draws
 	bool dump(const Material* asset, const std::string& name, bool model, int digit = 0);
 	void use_map_probes(); // the shaders know that the cubes are made by this converter
+	void use_cloud_shadows();
 	void use_weather(const map_source& source); // the snow or sand that BO3 puts on its materials
 
 	using weapon_values = std::array<float, shader_join::weapon_value_rows * 4>;

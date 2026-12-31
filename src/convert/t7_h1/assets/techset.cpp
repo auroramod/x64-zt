@@ -279,6 +279,7 @@ namespace zonetool::t7::converter::h1::techset
 				this->options_.bends_normal = this->source_.bends_normal;
 				this->options_.writes_occlusion = this->source_.writes_occlusion;
 				this->options_.map_probes = this->source_.map_probes;
+				this->options_.cloud_shadows = this->source_.cloud_shadows;
 				this->options_.forward = this->source_.forward;
 				this->options_.emission = this->source_.emission;
 				this->options_.only_emission = this->source_.only_emission;

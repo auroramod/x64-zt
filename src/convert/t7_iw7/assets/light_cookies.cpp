@@ -367,6 +367,11 @@ namespace zonetool::t7
 			}
 		}
 
+		bool sun_clouds::has_image() const
+		{
+			return this->cookie_.has_value();
+		}
+
 		float sun_clouds::level_at(const float position[3]) const
 		{
 			if (!this->cookie_)

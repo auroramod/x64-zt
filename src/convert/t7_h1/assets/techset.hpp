@@ -46,6 +46,7 @@ namespace zonetool::t7::converter::h1::techset
 		bool bends_normal;
 		bool writes_occlusion = true;
 		bool map_probes = false;
+		bool cloud_shadows = false;
 		bool blend;
 		bool forward;
 		bool emission;

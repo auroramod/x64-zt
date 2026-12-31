@@ -29,6 +29,7 @@
 #include <t7_iw7/map_common.hpp>
 #include <t7_iw7/assets/exposure_zones.hpp>
 #include <t7_iw7/assets/glass.hpp>
+#include <t7_iw7/assets/light_cookies.hpp>
 #include <t7_iw7/assets/material.hpp>
 #include <t7_iw7/assets/material_texture.hpp>
 #include <t7_iw7/assets/sound.hpp>
@@ -353,6 +354,11 @@ namespace zonetool::convert::t7_h1
 				stage::volume_decals::load_mesh_techsets(map.gfx_world);
 				target::scripts::script_entities::apply(map);
 				target::material::use_map_probes();
+				if (stage::light_cookies::sun_clouds(map.gfx_world).has_image())
+				{
+					target::material::use_cloud_shadows();
+				}
+
 				target::material::use_weather(map);
 				target::xmodel::merge_scene_bones(map);
 				target::xmodel::use_static_props(map.clip_map);
