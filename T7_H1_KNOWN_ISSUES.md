@@ -22,7 +22,9 @@ Remove a row when its fix is seen in the game. "Reported" rows come from the 25 
 | What is different | Where | Reason |
 |---|---|---|
 | The map does not convert | City | 88540 world surfaces, MWR allows 65535. Its robots are driven, MWR has no such vehicle |
-| Some moving props stand still | Shrine 90 of 105, Banzai 34 of 183, Miniature 38 of 38 | All skeletons of one picture share 262128 bytes (1.15 0x343200). The small props near the spawn points move |
+| Hanging props sway in a simpler way | Ruins moss, flags, vines | All skeletons of one picture share 262128 bytes (1.15 0x343200). Props without room for bones sway in the vertex shader with waves fitted to the BO3 animation. The log gives the share of the motion for each prop |
+| A prop of blocks shows small steps of light between its blocks | Rome pillars | MWR gives each prop one set of ambient colors. BO3 lights each pixel |
+| Lamps that share a prop with a blocked lamp give it no highlight | Ruins walls | A prop has one visibility for all its lamps. A lamp that does not fit is baked |
 | Hanging meat and chair tops do not swing when they are hit | Kung Fu, Conduit | BO3 hangs them on a physics joint. The MWR hinge only takes a prop whose pose is a turn around its axis |
 | No ripples in the water below a waterfall | Banzai | MWR has no ripple simulation. The waves of BO3 are less than one unit high |
 | Areas that do not count for Hardpoint count | Shrine, Banzai | The mode script of MWR has no such areas |
