@@ -52,6 +52,7 @@ namespace zonetool::t7::converter::h1::material
 			bool alpha_test;
 			bool emission;
 			bool only_emission;
+			bool full_alpha;
 			bool alpha_holds_glow;
 			bool specular_boost;
 			bool unlit; // no light and no debug overrides
@@ -290,6 +291,7 @@ namespace zonetool::t7::converter::h1::material
 				entry->second.bytecode.assign(cut.bytecode.begin(), cut.bytecode.end());
 				entry->second.emission = cut.emission;
 				entry->second.only_emission = cut.only_emission;
+				entry->second.full_alpha = cut.full_alpha;
 				entry->second.alpha_holds_glow = cut.final_alpha;
 				entry->second.specular_boost = cut.specular_boost;
 				entry->second.alpha_test = shader_join::discards(entry->second.bytecode);
@@ -836,7 +838,7 @@ namespace zonetool::t7::converter::h1::material
 
 			const auto& blend = technique->stateMap->blend[0];
 			result.glow_scale = get_glow_scale(shader);
-			result.alpha_scales_glow = blend.rgbSrc == D3D11_BLEND_SRC_ALPHA;
+			result.alpha_scales_glow = blend.rgbSrc == D3D11_BLEND_SRC_ALPHA && !shader.full_alpha;
 			result.alpha_holds_glow = shader.alpha_holds_glow;
 			result.adds_glow = blend.rgbDst == D3D11_BLEND_ONE;
 		}
