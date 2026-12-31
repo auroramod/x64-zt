@@ -1,6 +1,8 @@
 #include <std_include.hpp>
 #include "surface_light.hpp"
 
+#include <t7_iw7/assets/probe_lighting.hpp>
+
 #include <bit>
 #include <numbers>
 #include <set>
@@ -21,6 +23,7 @@ namespace zonetool::t7::converter::h1::shader_join
 		constexpr auto probe_light_level = 7.0f;
 		constexpr auto probe_box_level = 2.0f;
 		constexpr auto probe_box_steps = 3u;
+		constexpr auto probe_plane_level = 6.0f;
 
 		bool is_temp(const operand_t& operand)
 		{
@@ -381,11 +384,48 @@ namespace zonetool::t7::converter::h1::shader_join
 					this->op(D3D10_SB_OPCODE_MAX, {dest(ray, 8), source(ray, "wwww"), literal(1.0f)});
 				}
 
+				this->write_box_reach(sample, from_probe);
+				this->op(D3D10_SB_OPCODE_LT, {dest(work, 1), literal(1.0f), source(work, "xxxx")});
+				this->op(D3D10_SB_OPCODE_IF, {source(work, "xxxx")});
+				this->out_.back().opcode.controls |= 1u << (18 - 11); // not zero
+				this->write_plane_distance(sample);
+				this->op(D3D10_SB_OPCODE_ENDIF, {});
 				this->op(D3D10_SB_OPCODE_MAD, {dest(ray, 7), source(ray, "wwww"), reflected, from_probe});
 				this->op(D3D10_SB_OPCODE_DP3, {dest(work, 1), source(ray, "xyzx"), source(ray, "xyzx")});
 				this->op(D3D10_SB_OPCODE_RSQ, {dest(work, 1), source(work, "xxxx")});
 				this->op(D3D10_SB_OPCODE_MUL, {dest(ray, 15), source(ray, "xyzw"), source(work, "xxxx")});
 				this->write_box_level(sample.operands[4]);
+			}
+
+			void write_plane_distance(const instruction_t& sample) // for a pixel outside the box, 546f6b1eda: min |height| / max(-N.R, 1e-7)
+			{
+				const auto sums = this->registers_.probe, ray = this->registers_.ray, offset = this->registers_.offset, work = this->registers_.work;
+				const auto& reflected = sample.operands[1];
+				this->op(D3D10_SB_OPCODE_MOV, {dest(ray, 8), literal(1e6f)});
+				for (auto plane = 0u; plane < 6; plane++)
+				{
+					this->op(D3D10_SB_OPCODE_MOV, {dest(sums, 3), literal(0.0f)});
+					for (auto i = 0u; i < 4; i++)
+					{
+						float direction[3];
+						iw7::probe_lighting::face_direction(plane, i % 2 ? 0.5f : -0.5f, i / 2 ? 0.5f : -0.5f, direction);
+						this->op(D3D10_SB_OPCODE_MOV, {dest(ray, 7), detail::create_literal_operand(direction[0], direction[1], direction[2], 0.0f)});
+						this->read_cube(sample, work, ray, probe_plane_level);
+						if (i == 3)
+						{
+							this->op(D3D10_SB_OPCODE_ADD, {dest(sums, 1), source(sums, "xxxx"), source(work, "wwww")});
+							continue;
+						}
+
+						this->op(D3D10_SB_OPCODE_MAD, {dest(sums, 1), source(work, "wwww"), source(offset, std::string(4, "xyz"[i])), source(sums, "xxxx")});
+						this->op(D3D10_SB_OPCODE_MAD, {dest(sums, 2), negated(source(work, "wwww")), source(slot_of(reflected), std::string(4, "xyzw"[reflected.components.names[i]])), source(sums, "yyyy")});
+					}
+
+					this->op(D3D10_SB_OPCODE_MAX, {dest(sums, 1), source(sums, "xxxx"), negated(source(sums, "xxxx"))});
+					this->op(D3D10_SB_OPCODE_MAX, {dest(sums, 2), source(sums, "yyyy"), literal(1e-9f)});
+					this->op(D3D10_SB_OPCODE_DIV, {dest(sums, 1), source(sums, "xxxx"), source(sums, "yyyy")});
+					this->op(D3D10_SB_OPCODE_MIN, {dest(ray, 8), source(ray, "wwww"), source(sums, "xxxx")});
+				}
 			}
 
 			void write_box_level(const operand_t& level) // a near wall is sharper, the cubes are made for a pixel at the probe
