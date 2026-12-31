@@ -15,6 +15,8 @@ Remove a row when its fix is seen in the game. "Reported" rows come from the 25 
 | Crash "TOO MANY ANIMATED BONES" | Evac, older build | Needs two clean 600 s matches |
 | No usable frame rate numbers | All maps | Open |
 | The game sometimes stays in the main menu after a start | Client | Cause unknown |
+| The thin water trickle of the fountain is missing | Empire (`mp_rome`) | Open |
+| Maps built before 31 December need a rebuild for the reflection fades and the water | All maps but `mp_rome`, `mp_skyjacked`, `mp_ruins` | Open |
 | Maps built before round 5 need a rebuild | apartments, ethiopia, metro, nuketown_x, redwood_ice, sector, waterpark, mountain | Open |
 
 ## Limits of MWR
@@ -34,6 +36,7 @@ Remove a row when its fix is seen in the game. "Reported" rows come from the 25 
 
 ## Not a converter fault
 
+- A scope lens can look white in the crypt of `mp_ruins`. The BO3 cubes there hold the bright sky above the open roof, and the MWR gun shader mirrors it without the limit of BO3.
 - Shoot House places `fx_fol_leaves_vine_dead_fall_lng_line_100`. The BO3 map zone holds only `fx_fol_leaves_vine_dead_fall_lng_line`, so the converter has nothing to convert for that one place.
 
 ## Parts that stay from MWR

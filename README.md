@@ -24,7 +24,7 @@ What each route converts. The dot shows how far the route is, as in the graph.
 
 ![x64-zt compatibility by route and asset](.github/assets/compatibility.svg)
 
-T7 → H1 converts directly, without a step through IW7. It stays partial until three new maps in a row convert without hand work and match BO3 in the game. New fixes land on [`t7-h1-green`](https://github.com/sero7k/ZoneTool/tree/t7-h1-green) first. T9 → T7 is in work on [`t9-t7`](https://github.com/sero7k/ZoneTool/tree/t9-t7). T8 → T7 and IW8 → H1 are at the start.
+T7 → H1 converts directly, without a step through IW7. Empire, Skyjacked and Citadel converted on one build without hand work and match BO3 in the game: every prop, bots, the objectives and eight compared views each. Effects and weapons are still in work, `T7_H1_KNOWN_ISSUES.md` lists the open points. New fixes land on [`t7-h1-green`](https://github.com/sero7k/ZoneTool/tree/t7-h1-green) first. T9 → T7 is in work on [`t9-t7`](https://github.com/sero7k/ZoneTool/tree/t9-t7). T8 → T7 and IW8 → H1 are at the start.
 
 The [x64-zt documentation](https://docs.auroramod.dev/x64-zt#game-conversion-support) has more information about asset conversion.
 

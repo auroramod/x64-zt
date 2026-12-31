@@ -23,7 +23,7 @@
 	<text x="1378" y="50" class="code">Weapons</text>
 	<text x="60" y="88" class="group">To MW Remastered</text>
 	<path d="M60 98H1420" stroke="#30363d"/>
-	<circle cx="68" cy="119" r="5" fill="#d29922"/><text x="88" y="124" class="route">T7 → H1</text><text x="200" y="124" class="label">Black Ops III → MW Remastered</text>
+	<circle cx="68" cy="119" r="5" fill="#3fb950"/><text x="88" y="124" class="route">T7 → H1</text><text x="200" y="124" class="label">Black Ops III → MW Remastered</text>
 	<path d="M531 119l5 5l9 -10" class="yes"/>
 	<path d="M615 119l5 5l9 -10" class="yes"/>
 	<path d="M699 119l5 5l9 -10" class="yes"/>
