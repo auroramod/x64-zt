@@ -11,6 +11,8 @@ namespace zonetool::t7::converter::h1::techset
 {
 	constexpr std::uint32_t stock_constant_rows = 8;
 
+	constexpr std::uint32_t fade_map = 0x46444250; // name hash of the second reflection cube
+
 	struct surface_texture
 	{
 		std::uint32_t slot;
@@ -49,6 +51,7 @@ namespace zonetool::t7::converter::h1::techset
 		bool bends_normal;
 		bool writes_occlusion = true;
 		bool map_probes = false;
+		bool probe_fade = false;
 		bool cloud_shadows = false;
 		bool blend;
 		bool forward;
@@ -83,6 +86,7 @@ namespace zonetool::t7::converter::h1::techset
 		std::map<std::uint32_t, std::uint32_t> sampler_textures;
 		std::uint32_t constant_rows;
 		bool extra_row;
+		bool takes_fade;
 	};
 
 	zonetool::iw7::converter::h1::techset::stock_zones& get_zones();

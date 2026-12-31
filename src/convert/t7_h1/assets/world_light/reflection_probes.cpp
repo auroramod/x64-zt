@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 #include "reflection_probes.hpp"
 #include "../gfxworld/model_surfaces.hpp"
+#include "../material.hpp"
 #include "probe_volumes.hpp"
 #include "../gfxworld/surfaces.hpp"
 
@@ -51,6 +52,29 @@ namespace zonetool::t7::converter::h1::world_light
 			}
 
 			return weight;
+		}
+
+		std::vector<fade_plane> get_blend_planes(const GfxConfig_ProbeBlend& blend) // of get_blend_weight
+		{
+			std::vector<fade_plane> result;
+			const auto add = [&](const vector3& local, const float offset, const float size)
+			{
+				const auto normal = (to_vector(blend.rotation[0]) * local.x + to_vector(blend.rotation[1]) * local.y + to_vector(blend.rotation[2]) * local.z) * (1.0f / size);
+				result.push_back({normal.x, normal.y, normal.z, offset / size - dot(normal, to_vector(blend.origin))});
+			};
+			for (auto i = 0u; i < std::min<unsigned int>(blend.faceCount, std::size(blend.faces)); i++)
+			{
+				add(to_vector(blend.faces[i]), blend.blends[i] - blend.faces[i][3], std::max(blend.blends[i], 0.1f));
+			}
+
+			for (auto axis = 0u; axis < 3 && !blend.faceCount; axis++)
+			{
+				const vector3 direction{axis == 0 ? 1.0f : 0.0f, axis == 1 ? 1.0f : 0.0f, axis == 2 ? 1.0f : 0.0f};
+				add(direction * -1.0f, blend.size_max[axis] + blend.blend_maxs[axis], std::max(blend.blend_maxs[axis], 0.01f));
+				add(direction, blend.size_min[axis] + blend.blend_mins[axis], std::max(blend.blend_mins[axis], 0.01f));
+			}
+
+			return result;
 		}
 
 		float get_probe_weight(const GfxReflectionProbeArray& array, const GfxReflectionProbe& probe, const vector3& position)
@@ -887,6 +911,139 @@ namespace zonetool::t7::converter::h1::world_light
 			return mixes;
 		}
 
+		struct faded_part
+		{
+			unsigned int surface;
+			unsigned char probe;
+			std::string material;
+			std::vector<unsigned int> triangles;
+		};
+
+		std::optional<std::pair<unsigned char, unsigned char>> find_pair(const gfxworld::world_surface& surface, const unsigned int triangle, const probe_lookup& lookup)
+		{
+			std::array<vector3, 4> points{};
+			for (auto corner = 0u; corner < 3; corner++)
+			{
+				points[corner + 1] = to_vector(surface.vertices[surface.indices[triangle * 3 + corner]].xyz);
+				points[0] = points[0] + points[corner + 1] * (1.0f / 3.0f);
+			}
+
+			for (const auto& point : points)
+			{
+				if (const auto mix = lookup.find_mix(point); mix && mix->share > 0.0f && mix->share < 1.0f)
+				{
+					return std::pair(mix->first, mix->second);
+				}
+			}
+
+			return {};
+		}
+
+		std::vector<faded_part> take_faded_parts(gfxworld::world_build& build, const probe_lookup& lookup, probe_groups& groups) // their shader reads both cubes
+		{
+			struct candidate
+			{
+				unsigned char first;
+				unsigned char second;
+				std::array<fade_plane, shader_join::probe_fade_rows> planes;
+				std::vector<unsigned int> triangles;
+			};
+
+			std::vector<std::vector<candidate>> candidates(groups.size());
+			iw7::parallel_for(static_cast<std::uint32_t>(groups.size()), [&](const std::uint32_t i, std::uint32_t)
+			{
+				const auto& surface = build.surfaces[i];
+				if (!surface.source_material || surface.is_sky)
+				{
+					return;
+				}
+
+				std::map<std::pair<unsigned char, unsigned char>, std::vector<unsigned int>> pairs;
+				for (const auto triangle : groups[i] | std::views::values | std::views::join)
+				{
+					if (const auto pair = find_pair(surface, triangle, lookup))
+					{
+						pairs[*pair].push_back(triangle);
+					}
+				}
+
+				for (auto& [pair, triangles] : pairs)
+				{
+					std::vector<vector3> positions;
+					for (const auto triangle : triangles)
+					{
+						for (auto corner = 0u; corner < 3; corner++)
+						{
+							positions.push_back(to_vector(surface.vertices[surface.indices[triangle * 3 + corner]].xyz));
+						}
+					}
+
+					constexpr auto half = shader_join::probe_fade_rows / 2;
+					const auto first = lookup.find_planes(pair.first, positions), second = lookup.find_planes(pair.second, positions);
+					if (first && second && first->size() <= half && second->size() <= half)
+					{
+						auto& entry = candidates[i].emplace_back(pair.first, pair.second);
+						entry.planes.fill({0.0f, 0.0f, 0.0f, 1.0f});
+						std::ranges::copy(*first, entry.planes.begin());
+						std::ranges::copy(*second, entry.planes.begin() + half);
+						entry.triangles = std::move(triangles);
+					}
+				}
+			});
+
+			std::vector<faded_part> parts;
+			std::map<std::tuple<std::string, unsigned char, std::array<fade_plane, shader_join::probe_fade_rows>>, std::string> materials;
+			std::set<std::string> refused;
+			std::size_t left = 0;
+			for (auto i = 0u; i < candidates.size(); i++)
+			{
+				const auto& surface = build.surfaces[i];
+				for (auto& value : candidates[i])
+				{
+					if (refused.contains(surface.material))
+					{
+						left++;
+						continue;
+					}
+
+					auto [entry, is_new] = materials.try_emplace({surface.material, value.second, value.planes});
+					if (is_new)
+					{
+						entry->second = std::format("{}_fade{}", surface.material, materials.size());
+						auto is_used = false;
+						try
+						{
+							is_used = material::use_faded(surface.source_material, surface.material, entry->second, {std::format("*reflection_probe{}", value.second), value.planes});
+						}
+						catch (const std::exception& e)
+						{
+							ZONETOOL_WARNING("Material \"%s\" has no fade between reflection cubes: %s", surface.material.data(), e.what());
+						}
+
+						if (!is_used)
+						{
+							materials.erase(entry);
+							refused.insert(surface.material);
+							left++;
+							continue;
+						}
+					}
+
+					const std::set<unsigned int> taken(value.triangles.begin(), value.triangles.end());
+					for (auto& triangles : groups[i] | std::views::values)
+					{
+						std::erase_if(triangles, [&](const unsigned int triangle) { return taken.contains(triangle); });
+					}
+
+					std::erase_if(groups[i], [](const auto& group) { return group.second.empty(); });
+					parts.push_back({i, value.first, entry->second, std::move(value.triangles)});
+				}
+			}
+
+			ZONETOOL_INFO("reflection probes: %zu surface parts fade in the shader with %zu materials, %zu parts of %zu materials do not", parts.size(), materials.size(), left, refused.size());
+			return parts;
+		}
+
 		std::vector<probe_mix> select_surface_probes(gfxworld::world_build& build, const probe_lookup& lookup) // BO3 picks a probe per pixel, H1 per surface
 		{
 			const auto surface_count = build.surfaces.size();
@@ -899,20 +1056,34 @@ namespace zonetool::t7::converter::h1::world_light
 				}
 			});
 
+			const auto faded = take_faded_parts(build, lookup, groups);
+			auto next_faded = faded.begin();
 			auto mixes = add_mixes(build, lookup, groups);
 			for (auto i = 0u; i < surface_count; i++)
 			{
-				if (groups[i].empty())
+				std::vector<faded_part> parts;
+				for (const auto& [probe, triangles] : groups[i])
+				{
+					parts.emplace_back(i, probe, build.surfaces[i].material, triangles);
+				}
+
+				for (; next_faded != faded.end() && next_faded->surface == i; ++next_faded)
+				{
+					parts.push_back(*next_faded);
+				}
+
+				if (parts.empty())
 				{
 					continue;
 				}
 
 				const auto source = build.surfaces[i];
 				auto is_first = true;
-				for (const auto& [probe, triangles] : groups[i])
+				for (const auto& [surface, probe, material, triangles] : parts)
 				{
-					auto part = groups[i].size() == 1 ? source : gfxworld::copy_triangles(source, triangles);
+					auto part = parts.size() == 1 ? source : gfxworld::copy_triangles(source, triangles);
 					part.reflection_probe = probe;
+					part.material = material;
 					if (is_first)
 					{
 						build.surfaces[i] = std::move(part);
@@ -1119,6 +1290,43 @@ namespace zonetool::t7::converter::h1::world_light
 
 		const auto rest = (1.0f - first->second) * second->second;
 		return probe_mix{first->first, second->first, rest / (first->second + rest), position};
+	}
+
+	std::optional<std::vector<fade_plane>> probe_lookup::find_planes(const unsigned char probe, const std::span<const vector3> positions) const
+	{
+		std::optional<std::vector<fade_plane>> result;
+		const auto volume = this->probes_[probe].volume;
+		const auto& array = get_probe_array(this->world_, volume);
+		for (const auto& [source, index] : this->index_of_)
+		{
+			if (index != probe || source.first != volume || !source.second)
+			{
+				continue;
+			}
+
+			const auto& config = array.configs[source.second];
+			for (auto i = 0u; i < config.numBlends; i++)
+			{
+				const auto& blend = array.blends[config.firstBlend + i];
+				if (std::ranges::none_of(positions, [&](const vector3& position) { return get_blend_weight(blend, position) > 0.0f; }))
+				{
+					continue;
+				}
+
+				if (result || blend.negative || config.exploderFade[0] != 1.0f)
+				{
+					return {};
+				}
+
+				result = get_blend_planes(blend);
+				std::erase_if(*result, [&](const fade_plane& plane)
+				{
+					return std::ranges::all_of(positions, [&](const vector3& position) { return dot({plane[0], plane[1], plane[2]}, position) + plane[3] >= 0.9999f; });
+				});
+			}
+		}
+
+		return result;
 	}
 
 	void reflection_probes::split_fades(gfxworld::world_build& build, const probe_lookup& lookup) // a triangle has one probe

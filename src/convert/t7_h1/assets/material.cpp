@@ -102,6 +102,8 @@ namespace zonetool::t7::converter::h1::material
 		std::optional<weapon_values> shader_values;
 		auto takes_camo_pattern = false;
 		auto over_gun = false;
+		const probe_fade* fade = nullptr;
+		std::string fade_source; // the material without the fade
 
 		enum texture_hash : std::uint32_t
 		{
@@ -891,6 +893,7 @@ namespace zonetool::t7::converter::h1::material
 			result.bends_normal = draw.bends_normal;
 			result.map_probes = has_map_probes;
 			result.cloud_shadows = has_cloud_shadows;
+			result.probe_fade = fade != nullptr;
 			result.blend = draw.blend;
 			result.forward = draw.forward;
 			result.emission = shader.emission;
@@ -986,6 +989,7 @@ namespace zonetool::t7::converter::h1::material
 			key += result.writes_specular ? "" : "r";
 			key += result.map_probes ? "p" : "";
 			key += result.cloud_shadows ? "C" : "";
+			key += result.probe_fade ? "F" : "";
 			key += result.bends_normal ? "N" : "";
 			key += draw.digit ? std::format("n{}", draw.digit) : "";
 			key += result.specular_boost ? "p" : "";
@@ -1117,6 +1121,19 @@ namespace zonetool::t7::converter::h1::material
 				textures.emplace(texture.nameHash, texture);
 			}
 
+			if (fade)
+			{
+				target::MaterialTextureDef texture{};
+				texture.nameHash = techset::fade_map;
+				texture.nameStart = 'f';
+				texture.nameEnd = 'p';
+				texture.semantic = target::TS_FUNCTION;
+				texture.samplerState = get_sampler_state(0);
+				texture.u.image = allocator.allocate<target::GfxImage>();
+				texture.u.image->name = allocator.duplicate_string(fade->image);
+				textures.emplace(texture.nameHash, texture);
+			}
+
 			add_unjoined_textures(techset, textures, allocator);
 			material->textureCount = static_cast<unsigned char>(textures.size());
 			material->textureTable = allocator.allocate_array<target::MaterialTextureDef>(textures.size());
@@ -1143,7 +1160,7 @@ namespace zonetool::t7::converter::h1::material
 			for (const auto index : joined_buffers)
 			{
 				auto& buffer = buffers[index];
-				const auto size = (techset::stock_constant_rows + techset.constant_rows) * sizeof(vec4_t);
+				const auto size = (techset::stock_constant_rows + techset.constant_rows + (fade ? shader_join::probe_fade_rows : 0)) * sizeof(vec4_t);
 				auto* data = allocator.allocate_array<unsigned char>(size);
 				if (buffer.psData)
 				{
@@ -1151,6 +1168,11 @@ namespace zonetool::t7::converter::h1::material
 				}
 
 				std::ranges::copy(constants.substr(0, techset.constant_rows * sizeof(vec4_t)), data + techset::stock_constant_rows * sizeof(vec4_t));
+				if (fade)
+				{
+					std::memcpy(data + (techset::stock_constant_rows + techset.constant_rows) * sizeof(vec4_t), fade->planes.data(), sizeof(fade->planes));
+				}
+
 				buffer.psData = data;
 				buffer.psDataSize = static_cast<unsigned int>(size);
 			}
@@ -1219,13 +1241,18 @@ namespace zonetool::t7::converter::h1::material
 			stage::material::dump_statebits_map(techset.name, name, states);
 		}
 
-		void convert(const Material* asset, const std::string& name, const source_shader& shader, std::string constants, const draw& draw, const bool model)
+		bool convert(const Material* asset, const std::string& name, const source_shader& shader, std::string constants, const draw& draw, const bool model)
 		{
 			const auto textures = get_textures(asset, shader, draw.forward);
 			const auto* techset = techset::get(make_surface(asset, shader, textures, draw, model));
 			if (!techset)
 			{
 				throw std::runtime_error("no H1 light shader takes the surface");
+			}
+
+			if (fade && !techset->takes_fade)
+			{
+				return false;
 			}
 
 			if (constants.empty() && shader.program->find_cbuffer("$Globals"))
@@ -1259,7 +1286,7 @@ namespace zonetool::t7::converter::h1::material
 			material->techniqueSet = techset->techset;
 			if (!over_gun && (draw.decal || draw.layered))
 			{
-				material->info.sortKey = decal_order::get_sort_key(asset, name);
+				material->info.sortKey = decal_order::get_sort_key(asset, fade ? fade_source : name);
 			}
 			write_textures(asset, shader, textures, *techset, material, allocator);
 			write_constants(constants, *techset, material, allocator);
@@ -1275,6 +1302,7 @@ namespace zonetool::t7::converter::h1::material
 			converted_materials++;
 			darkening_decals += draw.multiplies ? 1 : 0;
 			bending_decals += draw.bends_normal ? 1 : 0;
+			return true;
 		}
 
 		std::optional<surface_shader::surface> find_surface(const Material* asset)
@@ -1364,8 +1392,7 @@ namespace zonetool::t7::converter::h1::material
 				auto shader = get_shader(surface->shader);
 				auto constants = get_constants(asset, *surface);
 				add_uv_motion(asset, surface->technique, asset->techniqueSet->techniques[surface->technique]->drawMethods[0].vertexShader, shader, constants);
-				convert(asset, name, shader, std::move(constants), {surface->technique, surface->targets, surface->decal, false, false, surface->decal, surface->multiplies, (surface->targets & 3) == 2, digit, sway}, model);
-				return true;
+				return convert(asset, name, shader, std::move(constants), {surface->technique, surface->targets, surface->decal, false, false, surface->decal, surface->multiplies, (surface->targets & 3) == 2, digit, sway}, model);
 			}
 
 			if (const auto lit = surface_shader::find_forward(asset))
@@ -1380,8 +1407,7 @@ namespace zonetool::t7::converter::h1::material
 				const auto* vertex = asset->techniqueSet->techniques[lit->technique]->drawMethods[1].vertexShader;
 				add_uv_motion(asset, lit->technique, vertex, shader, constants);
 				add_water_constants(asset, lit->technique, vertex, shader, constants);
-				convert(asset, name, shader, std::move(constants), {lit->technique, 7, false, lit->blend || shader.reads_depth, true, lit->decal, false, false, digit, sway}, model);
-				return true;
+				return convert(asset, name, shader, std::move(constants), {lit->technique, 7, false, lit->blend || shader.reads_depth, true, lit->decal, false, false, digit, sway}, model);
 			}
 
 			return false;
@@ -1663,6 +1689,24 @@ namespace zonetool::t7::converter::h1::material
 	{
 		dump(asset, name, model, digit, sway);
 		return name;
+	}
+
+	bool use_faded(const Material* asset, const std::string& from, const std::string& name, const probe_fade& between)
+	{
+		if (!asset || asset->cameraRegion == CAMERA_REGION_NOT_DRAWN || shows_live_picture(asset) || surface_shader::writes_only_stencil(asset))
+		{
+			return false;
+		}
+
+		if (const auto entry = dumped_materials.find(from); entry == dumped_materials.end() || !entry->second)
+		{
+			return false;
+		}
+
+		fade = &between;
+		fade_source = from;
+		const auto _ = gsl::finally([] { fade = nullptr; });
+		return convert(asset, name, false, 0, nullptr);
 	}
 
 	void set_dumped(const std::string& name)
