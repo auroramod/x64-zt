@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1510" height="550" viewBox="0 0 1510 550" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1510" height="620" viewBox="0 0 1510 620" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
 	<defs>
 		<marker id="end-green" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#3fb950"/></marker>
 		<marker id="end-yellow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#d29922"/></marker>
@@ -15,7 +15,7 @@
 		</style>
 	</defs>
 
-	<rect width="1510" height="550" rx="12" fill="#0d1117"/>
+	<rect width="1510" height="620" rx="12" fill="#0d1117"/>
 
 	<!-- x86 games and their shared ports to IW6, H1 and IW7 -->
 	<rect x="125" y="24" width="520" height="104" rx="10" fill="none" stroke="#30363d" stroke-dasharray="4 4"/>
@@ -52,6 +52,9 @@
 	<path class="edge red" d="M635 410V306" marker-end="url(#end-red)"/>
 	<path class="edge yellow" d="M780 438H710" marker-end="url(#end-yellow)"/>
 	<path class="edge red" d="M895 410V306" marker-end="url(#end-red)"/>
+	<g class="node"><rect x="560" y="520" width="150" height="56" rx="6"/><text x="635" y="544" class="code">T8</text><text x="635" y="564" class="name">Black Ops 4</text></g>
+	<path class="edge red" d="M635 520V466" marker-end="url(#end-red)"/>
+	<path class="edge red" d="M860 250V216H440V250" marker-end="url(#end-red)"/>
 	<path class="edge yellow" d="M835 112V250" marker-end="url(#end-yellow)"/>
 	<path class="edge green" d="M955 250V112" marker-end="url(#end-green)"/>
 	<text x="964" y="185" class="label">backport</text>
@@ -67,7 +70,7 @@
 	<path class="edge red" d="M1375 410V306" marker-end="url(#end-red)"/>
 
 	<!-- legend -->
-	<path class="edge green" d="M60 516H100"/><text x="110" y="520" class="label">supported</text>
-	<path class="edge yellow" d="M200 516H240"/><text x="250" y="520" class="label">partial</text>
-	<path class="edge red" d="M325 516H365"/><text x="375" y="520" class="label">experimental</text>
+	<path class="edge green" d="M60 586H100"/><text x="110" y="590" class="label">supported</text>
+	<path class="edge yellow" d="M200 586H240"/><text x="250" y="590" class="label">partial</text>
+	<path class="edge red" d="M325 586H365"/><text x="375" y="590" class="label">experimental</text>
 </svg>
