@@ -47,15 +47,20 @@ namespace zonetool::t7::converter::h1::decal_order
 			return entry->second;
 		}
 
+		int get_pass(const Material* material) // BO3 lights the surface and its projected decals before the transparent regions
+		{
+			return material->cameraRegion >= CAMERA_REGION_LIT_TRANS && material->cameraRegion < CAMERA_REGION_COUNT ? 0x200 : 0;
+		}
+
 		decal_layer get_model_layer(const Material* material)
 		{
-			return {material, material->info.layerSortDecal};
+			return {material, material->info.layerSortDecal - get_pass(material)};
 		}
 
 		int get_layer(const gfxworld::world_surface& surface)
 		{
 			constexpr auto projected_pass = 0x100; // after all other decals (0x141C68845)
-			return surface.is_projected ? surface.decal_layer - projected_pass : surface.decal_layer;
+			return surface.decal_layer - (surface.is_projected ? projected_pass : get_pass(surface.source_material));
 		}
 
 		vector3 subtract(const vector3& a, const vector3& b)
@@ -520,7 +525,7 @@ namespace zonetool::t7::converter::h1::decal_order
 		}
 
 		const auto index = indices.find(get_model_layer(asset));
-		return keys[index == indices.end() ? get_first_key(asset->info.layerSortDecal) : layer_keys[index->second]];
+		return keys[index == indices.end() ? get_first_key(get_model_layer(asset).second) : layer_keys[index->second]];
 	}
 
 	void clear()
