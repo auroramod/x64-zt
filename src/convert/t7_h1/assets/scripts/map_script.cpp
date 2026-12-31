@@ -129,7 +129,7 @@ play_effect_for_time( effect, tag, time, seconds, period )
     }
 }
 
-hide_bones( tags, is_root, has_parts, time, period )
+hide_bones( tags, is_root, has_parts, time, seconds, period )
 {
     self endon( "scene_state" );
     self endon( "death" );
@@ -139,7 +139,7 @@ hide_bones( tags, is_root, has_parts, time, period )
     {
         wait( max( 0.05, ( next - gettime() ) / 1000 ) );
         self show_bones( tags, is_root, has_parts, 0 );
-        wait( max( 0.05, ( next - gettime() ) / 1000 + period - time ) );
+        wait( max( 0.05, ( next - gettime() ) / 1000 + seconds ) );
         self show_bones( tags, is_root, has_parts, 1 );
     }
 }
