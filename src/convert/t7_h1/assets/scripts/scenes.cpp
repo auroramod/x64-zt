@@ -243,6 +243,20 @@ namespace zonetool::t7::converter::h1::scripts::scenes
 			return lines;
 		}
 
+		float get_hidden_time(const scene_spawn& spawn, const std::string& bone, const float hidden) // in parts of the animation, to the next note that shows the bone again
+		{
+			auto result = 1.0f - hidden;
+			for (const auto& note : std::span(spawn.anim->notify, spawn.anim->notifyCount))
+			{
+				if (to_string(note.type) == "show bone" && to_string(note.param1) == bone && note.time > hidden)
+				{
+					result = std::min(result, note.time - hidden);
+				}
+			}
+
+			return result;
+		}
+
 		std::string hide_bones(const scene_spawn& spawn)
 		{
 			std::string lines;
@@ -265,8 +279,10 @@ namespace zonetool::t7::converter::h1::scripts::scenes
 					tags += hidden[i] ? " " + to_string(model->boneNames[i]) : "";
 				}
 
-				lines += std::format("            self thread hide_bones( \"{}\", {}, {}, {:.3f}, {:.3f} );\n", tags, first == 0 ? 1 : 0, first && !model->numSubmodels ? 1 : 0,
-					note.time * length_of(spawn.anim), period_of(spawn));
+				const auto until_shown = get_hidden_time(spawn, to_string(note.param1), note.time);
+				const auto hidden_time = until_shown < 1.0f - note.time ? until_shown * length_of(spawn.anim) : period_of(spawn) - note.time * length_of(spawn.anim);
+				lines += std::format("            self thread hide_bones( \"{}\", {}, {}, {:.3f}, {:.3f}, {:.3f} );\n", tags, first == 0 ? 1 : 0, first && !model->numSubmodels ? 1 : 0,
+					note.time * length_of(spawn.anim), hidden_time, period_of(spawn));
 			}
 
 			return lines;
@@ -274,7 +290,7 @@ namespace zonetool::t7::converter::h1::scripts::scenes
 
 		void report_unused_notes(const XAnimParts* anim)
 		{
-			static const std::unordered_set<std::string> used{"end", "hide bone", "level notify", "play exploder", "play fx", "play unmanaged fx", "self notify", "sound",
+			static const std::unordered_set<std::string> used{"end", "hide bone", "level notify", "play exploder", "play fx", "play unmanaged fx", "self notify", "show bone", "sound",
 				"start looping sound", "stop exploder", "stop fx", "stop looping sound"};
 			std::map<std::string, unsigned int> unused;
 			for (const auto& note : std::span(anim->notify, anim->notifyCount))

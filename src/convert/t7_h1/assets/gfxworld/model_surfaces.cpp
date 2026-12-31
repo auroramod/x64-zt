@@ -148,7 +148,7 @@ namespace zonetool::t7::converter::h1::gfxworld
 			const auto& [mesh, materials] = lod;
 			for (auto i = 0u; i < materials.size(); i++)
 			{
-				count += materials[i] && (!cutout_only || stage::world_material::get_model(materials[i]).alpha_test) ? mesh->surfs[i].triCount : 0u;
+				count += materials[i] && (!cutout_only || material::has_cutouts(materials[i])) ? mesh->surfs[i].triCount : 0u;
 			}
 
 			return count;

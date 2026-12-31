@@ -1369,6 +1369,13 @@ namespace zonetool::t7::converter::h1::material
 		return (surface && surface->decal) || (forward && forward->decal);
 	}
 
+	bool has_cutouts(const Material* asset)
+	{
+		const auto surface = find_surface(asset);
+		const auto forward = surface ? std::nullopt : surface_shader::find_forward(asset);
+		return (surface && get_shader(surface->shader).alpha_test) || (forward && get_shader(forward->shader).alpha_test);
+	}
+
 	bool dump(const Material* asset, const std::string& name, const bool model, const int digit, const shader_join::vertex_wind* sway)
 	{
 		const auto [entry, is_new] = dumped_materials.emplace(name, false);

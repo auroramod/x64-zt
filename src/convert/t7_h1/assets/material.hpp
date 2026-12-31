@@ -44,6 +44,7 @@ namespace zonetool::t7::converter::h1::material
 	std::uint32_t count_digits(const Material* asset); // of the number that a BO3 script shows with it
 	std::string use(const Material* asset, const std::string& name, bool model, int digit = 0, const shader_join::vertex_wind* sway = nullptr);
 	bool is_decal(const Material* asset); // that H1 draws
+	bool has_cutouts(const Material* asset);
 	bool dump(const Material* asset, const std::string& name, bool model, int digit = 0, const shader_join::vertex_wind* sway = nullptr);
 	void use_map_probes(); // the shaders know that the cubes are made by this converter
 	void use_cloud_shadows();
