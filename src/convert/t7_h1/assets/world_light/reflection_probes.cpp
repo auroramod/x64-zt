@@ -202,6 +202,23 @@ namespace zonetool::t7::converter::h1::world_light
 			}
 		}
 
+		void write_planes(const DirectX::ScratchImage& image, const std::vector<probe_plane>& box, const vector3& position) // the joined shaders read them in the alpha of level 6
+		{
+			for (std::size_t face = 0; face < 6; face++)
+			{
+				auto* pixels = reinterpret_cast<float*>(image.GetImage(cube_levels - 2, face, 0)->pixels);
+				const auto plane = face < box.size() ? box[face] : probe_plane{};
+				const auto height = dot(plane.normal, position) - plane.distance;
+				const auto scale = 1.0f / std::max(std::abs(height), 1.0f);
+				for (auto axis = 0u; axis < 3; axis++)
+				{
+					pixels[axis * 4 + 3] = get_axis(plane.normal, axis) * scale;
+				}
+
+				pixels[3 * 4 + 3] = std::copysign(1.0f, height);
+			}
+		}
+
 		std::optional<DirectX::ScratchImage> convert_probe(const probe_source& source, const std::vector<std::uint8_t>& data, const GfxImage* cubes,
 			const light_scene& scene)
 		{
@@ -249,6 +266,10 @@ namespace zonetool::t7::converter::h1::world_light
 			}
 
 			write_light_level(image, axis_light, position);
+			if (is_local)
+			{
+				write_planes(image, box, position);
+			}
 
 			return image;
 		}
@@ -308,6 +329,7 @@ namespace zonetool::t7::converter::h1::world_light
 			}
 
 			write_light_level(image, axis_light, position);
+			write_planes(image, std::ranges::max_element(probes, {}, &mixed_probe::share)->box, position);
 			return image;
 		}
 
