@@ -65,7 +65,7 @@ namespace zonetool::t10::converter::sat::clipmap
 			converted.havokWorldShapeDataSize = static_cast<unsigned int>(shapes.size);
 		}
 
-		converted.unknown20 = asset->unknown20;
+		converted.unknown20 = reinterpret_cast<char*>(asset->tileGrids);
 		converted.unknown30 = asset->unknown30;
 		converted.mapName = asset->mapName;
 		converted.weatherMap = reference<target::WeatherMapDef>(asset->weatherMap);
@@ -82,7 +82,7 @@ namespace zonetool::t10::converter::sat::clipmap
 		converted.unknown21DC = asset->unknown219C;
 		converted.unknown21E0 = asset->unknown21A0;
 		std::ranges::copy(std::to_array({12.0f, 10000.0f, 30.0f, 30.0f, 60.0f, -60.0f}), converted.unknown21E4);
-		converted.unknown21FC = static_cast<unsigned char>(asset->unknown2198);
+		converted.unknown21FC = static_cast<unsigned char>(asset->tileGridCount);
 		converted.unknown21FD = asset->unknown21A4;
 		converted.unknown21FE = asset->unknown21A5;
 		converted.lightStateCount = asset->lightStateCount;

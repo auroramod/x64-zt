@@ -32,7 +32,7 @@ namespace zonetool::t10
 			}
 
 			walk.array(asset.havokWorldShapeData, asset.havokWorldShapeDataSize, 15);
-			walk_bytes(walk, asset.unknown20, 0x10 * asset.unknown2198, 7);
+			walk_bytes(walk, asset.tileGrids, sizeof(CollisionTileGridInfo) * asset.tileGridCount, 7);
 			auto& bytes = reinterpret_cast<std::uint8_t*&>(asset.unknown28);
 			walk.keyed(bytes, 0x2018, 3);
 

@@ -8770,19 +8770,36 @@ namespace zonetool::t10
 
 	struct XCompositeSubmodel
 	{
-		char unknown0[0x38];
+		std::uint64_t modelHash;
+		vec3_t offset;
+		vec4_t rotation;
+		char unknown24[0x4];
+		std::uint64_t parentTag;
+		int parentIndex;
+		unsigned int unknown34;
 		XModel* model;
 	}; assert_sizeof(XCompositeSubmodel, 0x40);
 
 	struct XCompositeModelPart
 	{
 		XModel* model;
-		char unknown8[0x30];
+		std::uint64_t parentTag;
+		int parentIndex;
+		vec3_t offset;
+		vec4_t rotation;
+		bool isRoot;
+		char unknown31[0x7];
 	}; assert_sizeof(XCompositeModelPart, 0x38);
 
 	struct XCompositeSubCompositeModel
 	{
-		char unknown0[0x38];
+		std::uint64_t modelHash;
+		vec3_t offset;
+		vec4_t rotation;
+		char unknown24[0x4];
+		std::uint64_t parentTag;
+		int parentIndex;
+		unsigned int unknown34;
 		XCompositeModelDef* compositeModel;
 	}; assert_sizeof(XCompositeSubCompositeModel, 0x40);
 
@@ -13278,7 +13295,7 @@ namespace zonetool::t10
 	struct DynEntityList
 	{
 		XHash name;
-		char unknown8[0x4];
+		unsigned char index[2];
 		unsigned int dynEntCount;
 		DynEntityDef* dynEntDefList;
 		SpatialPartition_TransientPopulation* dynEntSpatialPopulation[2];
@@ -14242,7 +14259,9 @@ namespace zonetool::t10
 		MapEntsScriptablePartition partition;
 		MapEntsScriptableLimits* unknownF8;
 		unsigned char unknown100;
-		char unknown101[0xF];
+		char unknown101[0x3];
+		unsigned int lootInstanceCount;
+		char unknown108[0x8];
 		MapEntsWordList* unknown110;
 		char unknown118[0x8];
 	}; assert_sizeof(MapEntsScriptables, 0x120);
@@ -14737,7 +14756,12 @@ namespace zonetool::t10
 	{
 		char* unknown0;
 		char* unknown8;
-		char unknown10[0x28];
+		char unknown10[0xC];
+		vec2_t mins;
+		vec2_t maxs;
+		float cellSize;
+		unsigned int width;
+		unsigned int height;
 		unsigned int unknown38;
 		unsigned int unknown3C;
 	}; assert_sizeof(MapEntsUnknown840Record, 0x40);
@@ -15226,13 +15250,28 @@ namespace zonetool::t10
 		unsigned int* unknown18;
 	}; assert_sizeof(ClipMapUnknown40, 0x20);
 
+	enum CollisionTileGridType : unsigned char
+	{
+		COLLISION_TILE_GRID_SETUP_ON_LOAD = 0,
+		COLLISION_TILE_GRID_STREAMED = 1,
+		COLLISION_TILE_GRID_AREA_SWAP = 3,
+	};
+
+	struct CollisionTileGridInfo
+	{
+		XHash name;
+		char unknown8;
+		CollisionTileGridType type;
+		char unknownA[0x6];
+	}; assert_sizeof(CollisionTileGridInfo, 0x10);
+
 	struct clipMap_t
 	{
 		XHash name;
 		MapEnts* mapEnts;
 		ClipMapUnknown18* unknown10;
 		char* havokWorldShapeData;
-		char* unknown20;
+		CollisionTileGridInfo* tileGrids;
 		char* unknown28;
 		const char* unknown30;
 		const char* mapName;
@@ -15247,7 +15286,7 @@ namespace zonetool::t10
 		char unknown74[0x20];
 		unsigned int havokWorldShapeDataSize;
 		char unknown98[0x2100];
-		unsigned int unknown2198;
+		unsigned int tileGridCount;
 		unsigned int unknown219C;
 		unsigned int unknown21A0;
 		unsigned char unknown21A4;
@@ -15259,7 +15298,7 @@ namespace zonetool::t10
 		SndAcoustics* acoustics;
 	}; assert_sizeof(clipMap_t, 0x21C0);
 	assert_offsetof(clipMap_t, havokWorldShapeDataSize, 0x94);
-	assert_offsetof(clipMap_t, unknown2198, 0x2198);
+	assert_offsetof(clipMap_t, tileGridCount, 0x2198);
 	assert_offsetof(clipMap_t, weatherMap, 0x21A8);
 
 	struct LocalizeEntry

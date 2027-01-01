@@ -4,6 +4,7 @@
 #include "terrain_data.hpp"
 
 #include "gfximage.hpp"
+#include "terrain_heights.hpp"
 
 #include <formats/archives/xpak.hpp>
 #include <jup/xpak.hpp>
@@ -395,6 +396,11 @@ namespace zonetool::jup::converter::t10::terrain_data
 	grid<unsigned short> read_height_map(const StTerrain* asset, const StTerrainSurface& surface)
 	{
 		const auto* image = surface.heightImageIndex < asset->flattenedImagesCount ? asset->flattenedImages[surface.heightImageIndex] : nullptr;
+		if (image && image->width == 1 && image->height == 1)
+		{
+			return terrain_heights::read(asset, surface);
+		}
+
 		const auto data = image ? read_image(image) : std::nullopt;
 		const auto cell_count = static_cast<unsigned int>(std::lround(surface.halfWidth * 2.0f / surface.texelSize));
 		if (!data || image->format != GFX_PF_R16 || image->width <= cell_count || image->height <= cell_count

@@ -146,6 +146,20 @@ namespace zonetool::jup::converter::t10::clipmap
 			return result;
 		}
 
+		target::CollisionTileGridInfo* convert_tile_grids(const clipMap_t* asset, utils::memory::allocator& allocator)
+		{
+			const auto grids = copy_bytes<target::CollisionTileGridInfo>(asset->unknown21D8, sizeof(target::CollisionTileGridInfo) * asset->unknown21D0, allocator);
+			for (auto i = 0u; grids && i < asset->unknown21D0; i++)
+			{
+				if (grids[i].type == target::COLLISION_TILE_GRID_STREAMED)
+				{
+					grids[i].type = target::COLLISION_TILE_GRID_SETUP_ON_LOAD;
+				}
+			}
+
+			return grids;
+		}
+
 		target::clipMap_t* convert(const clipMap_t* asset, target::LightState* light_state, utils::memory::allocator& allocator)
 		{
 			const auto name = xhash_name(asset->name);
@@ -167,8 +181,8 @@ namespace zonetool::jup::converter::t10::clipmap
 				result->havokWorldShapeData = copy_bytes<char>(converted.data(), converted.size(), allocator);
 			}
 
-			result->unknown2198 = asset->unknown21D0;
-			result->unknown20 = copy_bytes<char>(asset->unknown21D8, 0x10 * asset->unknown21D0, allocator);
+			result->tileGridCount = asset->unknown21D0;
+			result->tileGrids = convert_tile_grids(asset, allocator);
 			result->unknown28 = copy_bytes<char>(asset->unknown21E8, 0x2018, allocator);
 
 			if (asset->unknown21F0)

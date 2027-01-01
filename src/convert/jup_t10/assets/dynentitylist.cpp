@@ -103,6 +103,7 @@ namespace zonetool::jup::converter::t10::dynentitylist
 
 			const auto result = allocator.allocate<target::DynEntityList>();
 			result->name.value = asset->name.value;
+			std::memcpy(result->index, asset->index, sizeof(result->index));
 			result->dynEntCount = asset->dynEntCount[0];
 			if (asset->dynEntDefList[0] && result->dynEntCount)
 			{

@@ -298,6 +298,24 @@ namespace zonetool::jup::converter::t10::xmodel
 		}
 	}
 
+	namespace
+	{
+		std::uint64_t convert_tag(const scr_string_t tag, unsigned int& unresolved, utils::memory::allocator& allocator)
+		{
+			const auto hash = static_cast<unsigned int>(tag);
+			return hash ? *convert_bone_names(&hash, 1, unresolved, allocator) : 0;
+		}
+
+		template <typename T, typename S>
+		void convert_attachment(const S& source, T& result, unsigned int& unresolved, utils::memory::allocator& allocator)
+		{
+			std::memcpy(result.offset, source.offset, sizeof(result.offset));
+			std::memcpy(result.rotation, source.rotation, sizeof(result.rotation));
+			result.parentTag = convert_tag(source.parentTag, unresolved, allocator);
+			result.parentIndex = source.parentIndex;
+		}
+	}
+
 	std::uint32_t bone_hash_32(const std::string_view name)
 	{
 		auto hash = 0x811C9DC5u;
@@ -394,6 +412,68 @@ namespace zonetool::jup::converter::t10::xmodel
 
 		warn_dropped_fields(name, asset);
 		return result;
+	}
+
+	void dump(const XCompositeModelDef* asset)
+	{
+		utils::memory::allocator allocator;
+		unsigned int unresolved{};
+		target::XCompositeModelDef result{};
+		result.name.value = asset->name.value;
+		result.unknown8 = asset->unknown8;
+
+		if (asset->submodels)
+		{
+			const std::span submodels(asset->submodels, 16);
+			const auto last = std::ranges::find_if(submodels.rbegin(), submodels.rend(), [](const auto& submodel) { return submodel.model != nullptr; });
+			result.numSubmodels = static_cast<unsigned short>(std::distance(last, submodels.rend()));
+			result.submodels = allocator.allocate_array<target::XCompositeSubmodel>(result.numSubmodels);
+			for (auto i = 0u; i < result.numSubmodels; i++)
+			{
+				convert_attachment(submodels[i], result.submodels[i], unresolved, allocator);
+				result.submodels[i].modelHash = submodels[i].modelHash;
+				result.submodels[i].unknown34 = submodels[i].unknown2C;
+				result.submodels[i].model = submodels[i].model ? reference(submodels[i].model, allocator) : nullptr;
+			}
+		}
+
+		if (asset->parts)
+		{
+			result.numParts = static_cast<unsigned short>(asset->numParts);
+			result.parts = allocator.allocate_array<target::XCompositeModelPart>(result.numParts);
+			for (auto i = 0u; i < result.numParts; i++)
+			{
+				convert_attachment(asset->parts[i], result.parts[i], unresolved, allocator);
+				result.parts[i].model = asset->parts[i].model ? reference(asset->parts[i].model, allocator) : nullptr;
+				result.parts[i].isRoot = asset->parts[i].isRoot;
+				std::memcpy(result.parts[i].unknown31, asset->parts[i].unknown2D, sizeof(asset->parts[i].unknown2D));
+			}
+		}
+
+		if (asset->subCompositeModels)
+		{
+			constexpr auto count = 10u;
+			result.subCompositeModels = allocator.allocate_array<target::XCompositeSubCompositeModel>(count);
+			for (auto i = 0u; i < count; i++)
+			{
+				const auto& source = asset->subCompositeModels[i];
+				auto& composite = result.subCompositeModels[i];
+				convert_attachment(source, composite, unresolved, allocator);
+				composite.modelHash = source.modelHash;
+				composite.unknown34 = source.unknown2C;
+				composite.compositeModel = source.compositeModel
+					? name_reference<target::XCompositeModelDef>(source.compositeModel->name.value, allocator) : nullptr;
+			}
+		}
+
+		const auto name = target::get_asset_name(target::ASSET_TYPE_XCOMPOSITEMODEL, &result);
+		if (unresolved)
+		{
+			ZONETOOL_WARNING("xcompositemodel \"%s\": %u tag names have no known string", name.data(), unresolved);
+		}
+
+		target::composite_model::dump(&result);
+		add_csv_row(target::type_to_string(target::ASSET_TYPE_XCOMPOSITEMODEL), name);
 	}
 
 	void dump(XModel* asset)

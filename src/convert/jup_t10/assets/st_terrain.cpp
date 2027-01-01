@@ -274,7 +274,7 @@ namespace zonetool::jup::converter::t10::st_terrain
 	{
 		if (!is_supported(asset))
 		{
-			if (const auto terrain = terrain_surfaces::build())
+			if (const auto terrain = terrain_surfaces::find())
 			{
 				terrain_surfaces::dump_materials(*terrain);
 			}

@@ -43,6 +43,8 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 		unsigned int width;
 		unsigned int height;
 		bool grows_in_width;
+		bool has_compressed_light;
+		unsigned int index;
 	};
 
 	struct world_terrain
@@ -57,10 +59,13 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 		std::vector<surface> surfaces;
 	};
 
-	std::optional<world_terrain> build();
+	const world_terrain* find();
 	void append_to_world(const world_terrain& terrain, const zone_offsets& offsets, zonetool::t10::GfxWorldData& data, utils::memory::allocator& allocator);
 	void append_to_stream_tree(const world_terrain& terrain, zonetool::t10::GfxWorldShaders& tree, utils::memory::allocator& allocator);
-	void append_to_zone(const world_terrain& terrain, zonetool::t10::GfxWorldTransientZone& zone, utils::memory::allocator& allocator);
+	void append_to_zone(const world_terrain& terrain, const zonetool::t10::GfxLightGridChunkList& light_grid, zonetool::t10::GfxWorldTransientZone& zone,
+		utils::memory::allocator& allocator);
+	void scale_lightmap_coords(const world_terrain& terrain, unsigned int zone, char* vertex_data, unsigned int size);
+	bool overlaps(const surface& surface, const Bounds& bounds);
 	std::string append_to_tome(const world_terrain& terrain, const std::string& tome);
 	void dump_materials(const world_terrain& terrain);
 }

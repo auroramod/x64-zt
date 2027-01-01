@@ -484,6 +484,132 @@ namespace zonetool::jup::converter::t10::mapents
 			}
 		}
 
+		float horizontal_distance(const vec3_t& first, const vec3_t& second)
+		{
+			return std::hypot(first[0] - second[0], first[1] - second[1]);
+		}
+
+		std::vector<const pathnode_constant_t*> find_open_nodes(const PathData& path, const vec3_t& center)
+		{
+			constexpr auto max_nodes = 32u;
+			std::vector<const pathnode_constant_t*> nodes;
+			for (auto i = 0u; i < path.nodeCount; i++)
+			{
+				const auto& node = path.nodes[i].constant;
+				if (node.totalLinkCount && std::abs(node.vLocalOrigin[2] - center[2]) < 256.0f)
+				{
+					nodes.push_back(&node);
+				}
+			}
+			std::ranges::stable_sort(nodes, {}, [&](const pathnode_constant_t* node) { return horizontal_distance(node->vLocalOrigin, center); });
+
+			std::vector<const pathnode_constant_t*> result;
+			for (const auto* node : nodes)
+			{
+				const auto is_covered = std::ranges::any_of(nodes, [&](const pathnode_constant_t* other)
+				{
+					return other->vLocalOrigin[2] > node->vLocalOrigin[2] + 96.0f && horizontal_distance(other->vLocalOrigin, node->vLocalOrigin) < 256.0f;
+				});
+				const auto is_crowded = std::ranges::any_of(result, [&](const pathnode_constant_t* other)
+				{
+					return horizontal_distance(other->vLocalOrigin, node->vLocalOrigin) < 192.0f;
+				});
+				if (!is_covered && !is_crowded && result.size() < max_nodes)
+				{
+					result.push_back(node);
+				}
+			}
+			return result;
+		}
+
+		std::vector<const pathnode_constant_t*> find_team_nodes(std::vector<const pathnode_constant_t*> nodes, const vec3_t& center)
+		{
+			constexpr auto team_size = 8u;
+			std::ranges::stable_sort(nodes, {}, [&](const pathnode_constant_t* node) { return horizontal_distance(node->vLocalOrigin, center); });
+			nodes.resize(std::min<std::size_t>(nodes.size(), team_size));
+			return nodes;
+		}
+
+		void move_spawn_point(target::MapEntsSpawnRecord& record, const pathnode_constant_t& node, utils::memory::allocator& allocator)
+		{
+			const vec3_t angles = {0.0f, node.angles[1], 0.0f};
+			std::memcpy(record.unknown10, &node.vLocalOrigin, sizeof(vec3_t));
+			std::memcpy(record.unknown10 + sizeof(vec3_t), &angles, sizeof(vec3_t));
+			std::memcpy(record.unknown10 + 2 * sizeof(vec3_t), &node.vLocalOrigin, sizeof(vec3_t));
+
+			auto* entries = allocator.allocate_array<target::MapEntsSpawnRecordEntry>(record.entryCount);
+			std::copy_n(record.entries, record.entryCount, entries);
+			for (auto i = 0u; i < record.entryCount; i++)
+			{
+				for (const auto& [name, value] : {std::pair{"origin", &node.vLocalOrigin}, std::pair{"angles", &angles}})
+				{
+					if (entries[i].key == scr_hash(name))
+					{
+						entries[i].unknown8 = static_cast<scr_string_t>(SL_GetString(std::format("{} {} {}", (*value)[0], (*value)[1], (*value)[2]).data()));
+					}
+				}
+			}
+			record.entries = entries;
+		}
+
+		void replace_placeholder_spawns(target::MapEntsSpawnList& list, const std::string& map_name, utils::memory::allocator& allocator)
+		{
+			const auto get_class = [](const target::MapEntsSpawnRecord& record) -> std::string_view
+			{
+				const auto* name = SL_ConvertToString(record.unknown4);
+				return name ? name : "";
+			};
+
+			const std::span records(list.records, list.records ? list.count : 0);
+			const auto point = std::ranges::find(records, "mp_tdm_spawn", get_class);
+			const auto* path = static_cast<const PathData*>(db_find_asset(ASSET_TYPE_PATHDATA, map_name));
+			if (std::ranges::count(records, "mp_tdm_spawn", get_class) != 1 || !path || !path->nodes)
+			{
+				return;
+			}
+
+			vec3_t center{};
+			std::memcpy(&center, point->unknown10, sizeof(center));
+			const auto nodes = find_open_nodes(*path, center);
+			if (nodes.empty())
+			{
+				return;
+			}
+
+			const auto allies = find_team_nodes(nodes, nodes.back()->vLocalOrigin);
+			const auto* opposite = *std::ranges::max_element(nodes, {}, [&](const pathnode_constant_t* node)
+			{
+				return horizontal_distance(node->vLocalOrigin, nodes.back()->vLocalOrigin);
+			});
+			const auto axis = find_team_nodes(nodes, opposite->vLocalOrigin);
+
+			std::unordered_set<std::string_view> classes;
+			std::vector<target::MapEntsSpawnRecord> result;
+			for (const auto& record : records)
+			{
+				const auto name = get_class(record);
+				if (!classes.insert(name).second)
+				{
+					continue;
+				}
+
+				const auto is_allies = name.contains("allies") || name.contains("attacker");
+				const auto is_axis = name.contains("axis") || name.contains("defender");
+				for (const auto* node : is_allies ? allies : is_axis ? axis : nodes)
+				{
+					auto& converted = result.emplace_back(record);
+					const auto index = static_cast<unsigned int>(result.size() - 1);
+					std::memcpy(converted.unknown0, &index, sizeof(converted.unknown0));
+					move_spawn_point(converted, *node, allocator);
+				}
+			}
+
+			list.count = static_cast<unsigned short>(result.size());
+			list.records = allocator.allocate_array<target::MapEntsSpawnRecord>(result.size());
+			std::ranges::copy(result, list.records);
+			ZONETOOL_WARNING("mapents \"%s\": the map has only placeholder spawns, %zu spawn points use the path nodes", map_name.data(), result.size());
+		}
+
 		void convert_tree_node_headers(unsigned int* words, const std::size_t word_count) // jup sub_7FF7466A0D00, t10 sub_8400600
 		{
 			std::vector<std::size_t> nodes{0};
@@ -706,6 +832,7 @@ namespace zonetool::jup::converter::t10::mapents
 		{
 			dst.instanceCount = src.instanceCount;
 			dst.serverInstanceCount = src.serverInstanceCount;
+			dst.lootInstanceCount = src.lootInstanceCount;
 			dst.serverFixedPartCount = src.serverFixedPartCount;
 			dst.unknown10 = src.unknown20;
 			dst.serverUsablePartCount = src.serverUsablePartCount;
@@ -879,6 +1006,28 @@ namespace zonetool::jup::converter::t10::mapents
 			entities.emplace_back(std::move(volume));
 		}
 
+		void convert_vehicle_entities(std::vector<entity>& entities, const std::string& map_name)
+		{
+			auto converted = 0u;
+			for (auto& entity : entities)
+			{
+				if (!has_string(entity, scr_hash("classname"), "script_vehicle"))
+				{
+					continue;
+				}
+
+				std::erase_if(entity, [](const entity_item& item) { return item.key == scr_hash("vehicletype"); });
+				std::ranges::find(entity, scr_hash("classname"), &entity_item::key)->string = "script_model"; // null VehicleDef read (0x646C332)
+				converted++;
+			}
+
+			if (converted)
+			{
+				ZONETOOL_WARNING("mapents \"%s\": %u script_vehicle entities are static script_model entities, vehicles have no T10 conversion",
+					map_name.data(), converted);
+			}
+		}
+
 		void dump_game_objects(const MapEnts* asset, const std::string& map_name, utils::memory::allocator& allocator)
 		{
 			unsigned int dropped{};
@@ -889,6 +1038,7 @@ namespace zonetool::jup::converter::t10::mapents
 			}
 
 			request_infil_assets(entities);
+			convert_vehicle_entities(entities, map_name);
 
 			const auto result = allocator.allocate<target::MapGameObjects>();
 			result->name.value = asset->name.value;
@@ -1055,6 +1205,33 @@ namespace zonetool::jup::converter::t10::mapents
 			return vis ? static_cast<const WaterVis*>(db_find_asset(ASSET_TYPE_WATERVIS, xhash_name(vis->name))) : nullptr;
 		}
 
+		void convert_flow_tiles(const MapEnts* asset, target::MapEnts& result, utils::memory::allocator& allocator)
+		{
+			if (asset->unknown838)
+			{
+				result.unknown5D0 = asset->unknown830;
+				result.unknown5D8 = allocator.allocate_array<target::MapEntsUnknown840Record>(asset->unknown830);
+				for (auto i = 0u; i < asset->unknown830; i++)
+				{
+					const auto& source = asset->unknown838[i];
+					auto& converted = result.unknown5D8[i];
+					std::memcpy(converted.unknown10, source.unknown0, sizeof(converted.unknown10));
+					std::memcpy(&converted.mins, &source.mins, sizeof(converted.mins));
+					std::memcpy(&converted.maxs, &source.maxs, sizeof(converted.maxs));
+					converted.cellSize = source.cellSize;
+					converted.width = source.width;
+					converted.height = source.height;
+					converted.unknown38 = source.unknown28;
+					converted.unknown3C = source.unknown38;
+					converted.unknown0 = copy_bytes(source.unknown30, 3 * source.unknown28, allocator);
+					converted.unknown8 = copy_bytes(source.unknown40, source.unknown38, allocator);
+				}
+			}
+
+			result.unknown5E0 = asset->unknown840;
+			result.unknown5E8 = copy_bytes(asset->unknown848, 8 * asset->unknown840, allocator);
+		}
+
 		target::GfxWaterDynamics* convert_water_dynamics(const MapEnts* asset, utils::memory::allocator& allocator)
 		{
 			if (!asset->waterDynamics || !asset->unknown890)
@@ -1191,6 +1368,7 @@ namespace zonetool::jup::converter::t10::mapents
 			result->unknown18 = copy_bytes(asset->unknownA8.unknown8, 0x20 * asset->unknownA8.unknown0, allocator);
 
 			convert_spawn_list(asset->spawnList, result->spawnList, allocator);
+			replace_placeholder_spawns(result->spawnList, map_name, allocator);
 			if (asset->splineList.count)
 			{
 				ZONETOOL_WARNING("mapents \"%s\": %u splines are not converted", map_name.data(), asset->splineList.count);
@@ -1347,6 +1525,7 @@ namespace zonetool::jup::converter::t10::mapents
 				result->unknown5B8 = copy_array(asset->unknown818, asset->unknown810, allocator);
 			}
 
+			convert_flow_tiles(asset, *result, allocator);
 			convert_unknown_220(asset->unknown918, result->unknown6B8);
 
 			if (asset->waterVisCount || asset->unknown890 || asset->unknown8B8)

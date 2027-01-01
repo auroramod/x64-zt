@@ -3,6 +3,7 @@
 #include "../include.hpp"
 #include "gfxworld.hpp"
 #include "st_terrain.hpp"
+#include "terrain_data.hpp"
 #include "terrain_surfaces.hpp"
 #include "gfximage.hpp"
 #include "volumetriccloud.hpp"
@@ -1153,12 +1154,12 @@ namespace zonetool::jup::converter::t10::gfxworld
 			return (bit_count + 31) / 32;
 		}
 
-		std::optional<terrain_surfaces::world_terrain> append_terrain(const GfxWorld* world, target::GfxWorldData& result, utils::memory::allocator& allocator)
+		const terrain_surfaces::world_terrain* append_terrain(const GfxWorld* world, target::GfxWorldData& result, utils::memory::allocator& allocator)
 		{
-			auto terrain = terrain_surfaces::build();
+			const auto* terrain = terrain_surfaces::find();
 			if (!terrain)
 			{
-				return {};
+				return nullptr;
 			}
 
 			const auto zone = static_cast<const GfxWorldTransientZone*>(db_find_asset(ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE,
@@ -1166,7 +1167,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 			const auto packed = pack_draw_verts(world, terrain->zone, zone);
 			if (!packed)
 			{
-				return {};
+				return nullptr;
 			}
 
 			terrain_surfaces::append_to_world(*terrain, {
@@ -1486,14 +1487,44 @@ namespace zonetool::jup::converter::t10::gfxworld
 			return result;
 		}
 
-		target::GfxWorldUmbraData* convert_umbra_data(const GfxWorldUnknown2398& source, const unsigned int tome_count, utils::memory::allocator& allocator)
+		std::vector<unsigned int> make_umbra_objects(const std::span<const unsigned int> source, const terrain_surfaces::world_terrain* terrain)
 		{
-			const auto* objects = reinterpret_cast<const unsigned int*>(source.unknown8);
-			const auto* object_bounds = reinterpret_cast<const unsigned short*>(source.unknown10);
-			const auto object_count = source.unknown0;
-			if (!objects || !object_bounds || !object_count || tome_count != std::size(source.unknown28))
+			std::vector result(source.begin(), source.end());
+			if (!terrain)
 			{
-				ZONETOOL_WARNING("gfxworld: umbra tiles with %u tomes and %u objects are not converted", tome_count, object_count);
+				return result;
+			}
+
+			const auto added = static_cast<unsigned int>(terrain->surfaces.size());
+			for (auto& object : result)
+			{
+				object += object >> 28 == target::UMBRA_USER_ID_SURFACE >> 28 && object >= terrain->first_surface ? added : 0;
+			}
+
+			for (auto i = 0u; i < added; i++)
+			{
+				result.push_back(target::UMBRA_USER_ID_SURFACE | (terrain->first_surface + i));
+			}
+			return result;
+		}
+
+		target::GfxWorldUmbraData* convert_umbra_data(const GfxWorldUnknown2398& source, const unsigned int tome_count, const terrain_surfaces::world_terrain* terrain,
+			utils::memory::allocator& allocator)
+		{
+			if (!source.unknown8 || !source.unknown10 || !source.unknown0 || tome_count != std::size(source.unknown28))
+			{
+				ZONETOOL_WARNING("gfxworld: umbra tiles with %u tomes and %u objects are not converted", tome_count, source.unknown0);
+				return nullptr;
+			}
+
+			const auto* source_bounds = reinterpret_cast<const unsigned short*>(source.unknown10);
+			auto objects = make_umbra_objects({reinterpret_cast<const unsigned int*>(source.unknown8), source.unknown0}, terrain);
+			std::vector object_bounds(source_bounds, source_bounds + source.unknown0);
+			object_bounds.resize(objects.size());
+			const auto object_count = static_cast<unsigned short>(objects.size());
+			if (object_count != objects.size())
+			{
+				ZONETOOL_ERROR("gfxworld: %zu umbra objects do not fit the tile lists", objects.size());
 				return nullptr;
 			}
 
@@ -1541,14 +1572,21 @@ namespace zonetool::jup::converter::t10::gfxworld
 			for (auto i = 0u; i < std::size(source.unknown28); i++)
 			{
 				const auto& list = source.unknown28[i];
-				auto& converted = result->tileObjects[i];
-				converted.count = list.unknown0;
-				converted.indices = copy_bytes<unsigned short>(list.unknown8, list.unknown0 * sizeof(unsigned short), allocator);
-				for (auto j = 0u; converted.indices && j < converted.count; j++)
+				const auto* source_indices = reinterpret_cast<const unsigned short*>(list.unknown8);
+				std::vector<unsigned short> indices(source_indices, source_indices + (source_indices ? list.unknown0 : 0));
+				for (auto j = 0u; terrain && j < terrain->surfaces.size(); j++)
 				{
-					converted.indices[j] = remap.at(converted.indices[j]);
+					if (terrain_surfaces::overlaps(terrain->surfaces[j], reinterpret_cast<const Bounds&>(result->tileBounds[i])))
+					{
+						indices.push_back(static_cast<unsigned short>(source.unknown0 + j));
+					}
 				}
-				std::sort(converted.indices, converted.indices + (converted.indices ? converted.count : 0));
+
+				std::ranges::transform(indices, indices.begin(), [&](const unsigned short index) { return remap.at(index); });
+				std::ranges::sort(indices);
+				auto& converted = result->tileObjects[i];
+				converted.count = static_cast<unsigned short>(indices.size());
+				converted.indices = copy_array(indices.data(), indices.size(), allocator);
 			}
 
 			const auto gates = allocator.allocate<target::GfxWorldUmbraGates>();
@@ -1568,7 +1606,8 @@ namespace zonetool::jup::converter::t10::gfxworld
 			return result;
 		}
 
-		void convert_umbra(const GfxWorldUmbra& umbra, target::GfxWorldUmbra& result, utils::memory::allocator& allocator)
+		void convert_umbra(const GfxWorldUmbra& umbra, const terrain_surfaces::world_terrain* terrain, target::GfxWorldUmbra& result,
+			utils::memory::allocator& allocator)
 		{
 			if (umbra.gateCount)
 			{
@@ -1577,7 +1616,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 
 			if (umbra.unknown20)
 			{
-				result.data = convert_umbra_data(*umbra.unknown20, umbra.tomeCount, allocator);
+				result.data = convert_umbra_data(*umbra.unknown20, umbra.tomeCount, terrain, allocator);
 			}
 
 			if (!umbra.tomes || !umbra.tomeCount)
@@ -2450,7 +2489,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 
 			convert_dpvs_planes(asset->dpvsPlanes, data->dpvsPlanes, allocator);
 			convert_surfaces(asset, data->surfaces, allocator);
-			const auto terrain = append_terrain(asset, *data, allocator);
+			const auto* terrain = append_terrain(asset, *data, allocator);
 			convert_static_models(asset, data->smodels, allocator);
 			convert_decal_volumes(asset->unknown15E0, data->decalVolumes, allocator);
 			convert_umbra_type3_entries(asset->unknown4620, *data, allocator);
@@ -2475,7 +2514,7 @@ namespace zonetool::jup::converter::t10::gfxworld
 
 			convert_reflection_probes(asset->reflectionProbes, data->reflectionProbes, allocator);
 			convert_dpvs_counts(asset->dpvs, *data);
-			convert_umbra(asset->umbra, data->umbra, allocator);
+			convert_umbra(asset->umbra, terrain, data->umbra, allocator);
 			convert_static_shadow_casters(asset->unknown13A0, data->unknown6480, allocator);
 			convert_compressed_sun_shadow(asset->unknown4710, data->unknownAD90, allocator);
 
@@ -2954,6 +2993,54 @@ namespace zonetool::jup::converter::t10::gfxworld
 			}
 		}
 
+		void append_terrain(const terrain_surfaces::world_terrain& terrain, std::string& data)
+		{
+			target::GfxUmbraTomeData header{};
+			if (data.size() < sizeof(header))
+			{
+				throw std::runtime_error("an umbra tome is not on disk");
+			}
+
+			std::memcpy(&header, data.data(), sizeof(header));
+			data.replace(sizeof(header), header.tomeSize, terrain_surfaces::append_to_tome(terrain, data.substr(sizeof(header), header.tomeSize)));
+			header.tomeSize = data.size() - sizeof(header);
+			std::memcpy(data.data(), &header, sizeof(header));
+		}
+
+		target::GfxLightGridChunkList merge_light_grids(const GfxWorld* world, const unsigned int first_zone, utils::memory::allocator& allocator)
+		{
+			std::vector<unsigned int> zones = {first_zone};
+			for (auto i = 0u; i < world->transientZoneCount; i++)
+			{
+				if (i != first_zone && world->transientZones[i])
+				{
+					zones.push_back(i);
+				}
+			}
+
+			std::vector<target::GfxLightGridChunk*> chunks;
+			for (const auto index : zones)
+			{
+				const auto zone_name = xhash_name(world->transientZones[index]->name);
+				const auto* zone = static_cast<const GfxWorldTransientZone*>(db_find_asset(ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE, zone_name));
+				target::GfxTransientLightGrid grid{};
+				if (zone && (index == first_zone || zone->lightGrid.chunks))
+				{
+					convert_light_grid(zone->lightGrid, grid, index, zone_name, allocator);
+				}
+
+				if (grid.chunks)
+				{
+					chunks.append_range(std::span(grid.chunks->chunks, grid.chunks->chunkCount));
+				}
+			}
+
+			target::GfxLightGridChunkList result{};
+			result.chunkCount = static_cast<unsigned int>(chunks.size());
+			result.chunks = copy_array(chunks.data(), chunks.size(), allocator);
+			return result;
+		}
+
 		target::GfxWorldTransientZone* convert(const GfxWorldTransientZone* asset, utils::memory::allocator& allocator)
 		{
 			const auto result = allocator.allocate<target::GfxWorldTransientZone>();
@@ -3020,9 +3107,13 @@ namespace zonetool::jup::converter::t10::gfxworld
 				result->reflectionProbes = convert_transient_reflection_probes(world->reflectionProbes, allocator);
 			}
 
-			if (const auto terrain = terrain_surfaces::build(); terrain && terrain->zone == *zone_index)
+			if (const auto* terrain = terrain_surfaces::find())
 			{
-				terrain_surfaces::append_to_zone(*terrain, *result, allocator);
+				terrain_surfaces::scale_lightmap_coords(*terrain, *zone_index, verts.posData, verts.posDataSize);
+				if (terrain->zone == *zone_index)
+				{
+					terrain_surfaces::append_to_zone(*terrain, merge_light_grids(world, *zone_index, allocator), *result, allocator);
+				}
 			}
 
 			return result;
@@ -3061,22 +3152,28 @@ namespace zonetool::jup::converter::t10::gfxworld
 		converted.data.flags = asset->data.flags;
 
 		const auto name = target::get_asset_name(target::ASSET_TYPE_GFXUMBRATOME, &converted);
-		if (const auto key = stream_key(asset->data.size, asset->data.flags); key && !(asset->data.flags & 0x80000000u))
-		{
-			dump_stream(key, std::format("gfxumbratome \"{}\"", name));
-		}
-
+		const auto is_resident = (asset->data.flags & 0x80000000u) != 0;
+		const auto key = is_resident ? 0 : stream_key(asset->data.size, asset->data.flags);
+		const auto* terrain = terrain_surfaces::find();
 		std::string tome;
-		if (const auto terrain = terrain_surfaces::build())
+		if (terrain && is_resident)
 		{
-			constexpr auto header_size = sizeof(target::GfxUmbraTomeData);
 			tome.assign(reinterpret_cast<const char*>(asset->data.data), asset->data.size);
-			auto* header = reinterpret_cast<target::GfxUmbraTomeData*>(tome.data());
-			tome.replace(header_size, header->tomeSize, terrain_surfaces::append_to_tome(*terrain, tome.substr(header_size, header->tomeSize)));
-			header = reinterpret_cast<target::GfxUmbraTomeData*>(tome.data());
-			header->tomeSize = tome.size() - header_size;
+			append_terrain(*terrain, tome);
 			converted.data.data = reinterpret_cast<decltype(converted.data.data)>(tome.data());
 			converted.data.size = static_cast<unsigned int>(tome.size());
+		}
+		else if (terrain && key)
+		{
+			tome = zonetool::jup::xpak::read(key).value_or("");
+			append_terrain(*terrain, tome);
+			const auto new_key = terrain_data::write_stream(tome);
+			converted.data.size = static_cast<unsigned int>(new_key);
+			converted.data.flags = static_cast<decltype(converted.data.flags)>(new_key >> 32);
+		}
+		else if (key)
+		{
+			dump_stream(key, std::format("gfxumbratome \"{}\"", name));
 		}
 
 		target::gfx_umbra_tome::dump(&converted);

@@ -3,6 +3,7 @@
 
 #include <game.hpp>
 #include <io/game_files.hpp>
+#include <jup/zone/loader.hpp>
 
 namespace zonetool::t10
 {
@@ -45,7 +46,7 @@ namespace zonetool::jup::converter::t10
 			{
 				return 3;
 			}
-			if (type == "mayhem")
+			if (type == "mayhem" || type == "xcompositemodel")
 			{
 				return 4;
 			}
@@ -174,6 +175,11 @@ namespace zonetool::jup::converter::t10
 		server_assets.emplace_back(type, name);
 	}
 
+	bool has_server_asset(const std::string_view type, const std::string_view name)
+	{
+		return std::ranges::any_of(server_assets, [&](const auto& asset) { return asset.first == type && asset.second == name; });
+	}
+
 	std::vector<std::string> server_ttlos_assets;
 
 	void add_server_ttlos(const std::string_view name)
@@ -293,6 +299,9 @@ namespace zonetool::convert::jup_t10
 	{
 		std::map<std::int32_t, std::size_t> skipped_types;
 		bool dumped_world = false;
+		bool linked_zones = false;
+		std::string map_name;
+		std::vector<std::string> transient_zones;
 
 		template <typename S>
 		S* header_as(void* header)
@@ -300,10 +309,57 @@ namespace zonetool::convert::jup_t10
 			return static_cast<S*>(header);
 		}
 
+		template <typename World, typename Zone>
+		std::size_t link_zones(const std::int32_t world_type, const std::int32_t zone_type, const zonetool::jup::TransientInfo& info)
+		{
+			auto linked = std::size_t{};
+			db_enum_assets(world_type, [&](void* header)
+			{
+				auto& world = *header_as<World>(header);
+				for (auto i = 0u; i < info.transientFileCount && i < std::size(world.transientZones); i++)
+				{
+					if (world.transientZones[i])
+					{
+						continue;
+					}
+
+					if (auto* zone = db_find_asset(zone_type, zonetool::jup::xhash_name(info.transientFiles[i].nameHash)))
+					{
+						world.transientZones[i] = header_as<Zone>(zone);
+						world.transientZoneCount = std::max(world.transientZoneCount, i + 1);
+						linked++;
+					}
+				}
+			});
+			return linked;
+		}
+
+		void link_transient_zones(const std::string& zone_name)
+		{
+			using namespace zonetool::jup;
+
+			const auto* info = static_cast<const StreamingInfo*>(db_find_asset(ASSET_TYPE_STREAMING_INFO, xhash_name(xhash(zone_name))));
+			if (!info || !info->transientInfo || !info->transientInfo->transientFiles)
+			{
+				ZONETOOL_ERROR("%s has %zu transient zones and no transient file list", zone_name.data(), transient_zones.size());
+				return;
+			}
+
+			const auto gfx = link_zones<GfxWorld, GfxWorldTransientZone>(ASSET_TYPE_GFXWORLD, ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE, *info->transientInfo);
+			const auto fx = link_zones<FxWorld, FxWorldTransientZone>(ASSET_TYPE_FXWORLD, ASSET_TYPE_FXWORLD_TRANSIENT_ZONE, *info->transientInfo);
+			ZONETOOL_INFO("Linked %zu gfx and %zu fx zones of %zu transient zones", gfx, fx, transient_zones.size());
+		}
+
 		void dump_asset(const std::int32_t type, void* header)
 		{
 			namespace source = zonetool::jup;
 			namespace target = zonetool::jup::converter::t10;
+
+			if (!transient_zones.empty() && !linked_zones && type != source::ASSET_TYPE_IMAGE)
+			{
+				linked_zones = true;
+				link_transient_zones(map_name);
+			}
 
 			switch (type)
 			{
@@ -389,6 +445,9 @@ namespace zonetool::convert::jup_t10
 			case source::ASSET_TYPE_VFX:
 				target::fxworld::dump(header_as<source::ParticleSystemDef>(header));
 				break;
+			case source::ASSET_TYPE_XCOMPOSITEMODEL:
+				target::xmodel::dump(header_as<source::XCompositeModelDef>(header));
+				break;
 			case source::ASSET_TYPE_SCRIPTABLE:
 				target::mapents::dump(header_as<source::ScriptableDef>(header));
 				break;
@@ -458,6 +517,103 @@ namespace zonetool::convert::jup_t10
 			}
 		}
 
+		std::vector<std::string> find_transient_zones(const std::string& zone_name)
+		{
+			static const std::regex suffix("_(-?[0-9]+_-?[0-9]+_[0-9]+_[0-9]+|cg_[0-9]+_[0-9]+)_tr");
+			std::set<std::string> zones;
+			for (const auto& path : game_files::list_zones())
+			{
+				const auto name = path.stem().string();
+				if (name.starts_with(zone_name) && std::regex_match(name.substr(zone_name.size()), suffix))
+				{
+					zones.emplace(name);
+				}
+			}
+			return {zones.begin(), zones.end()};
+		}
+
+		void dump_remaining_assets(const zonetool::jup::XAssetType type, const zonetool::t10::XAssetType target_type)
+		{
+			std::vector<std::pair<std::string, void*>> assets;
+			db_enum_assets(type, [&](void* header)
+			{
+				const auto name = zonetool::jup::get_asset_name(type, header);
+				const auto is_reference = (static_cast<const zonetool::jup::XHash*>(header)->value >> 63) != 0;
+				const auto* target_name = zonetool::t10::type_to_string(target_type);
+				if (!is_reference && !zonetool::jup::converter::t10::has_csv_row(target_name, name)
+					&& !zonetool::jup::converter::t10::has_server_asset(target_name, name))
+				{
+					assets.emplace_back(name, header);
+				}
+			});
+
+			for (const auto& [name, header] : assets)
+			{
+				try
+				{
+					dump_asset(type, header);
+				}
+				catch (const std::exception& e)
+				{
+					ZONETOOL_ERROR("Failed to dump %s \"%s\": %s", zonetool::jup::type_to_string(type), name.data(), e.what());
+				}
+			}
+
+			if (!assets.empty())
+			{
+				ZONETOOL_INFO("Merged %zu %s assets of the required zones", assets.size(), zonetool::jup::type_to_string(type));
+			}
+		}
+
+		void dump_server_assets()
+		{
+			dump_remaining_assets(zonetool::jup::ASSET_TYPE_PATHDATA, zonetool::t10::ASSET_TYPE_PATHDATA);
+			dump_remaining_assets(zonetool::jup::ASSET_TYPE_NAVMESH, zonetool::t10::ASSET_TYPE_NAVMESH);
+			dump_remaining_assets(zonetool::jup::ASSET_TYPE_TACGRAPH, zonetool::t10::ASSET_TYPE_TACGRAPH);
+		}
+
+		void dump_transient_images()
+		{
+			namespace target = zonetool::jup::converter::t10;
+
+			std::vector<zonetool::jup::GfxImage*> images;
+			db_enum_assets(zonetool::jup::ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE, [&](void* header)
+			{
+				const auto* zone = header_as<zonetool::jup::GfxWorldTransientZone>(header);
+				for (auto* image : {zone->image, zone->unknownF0})
+				{
+					if (image && !(image->name.value >> 63))
+					{
+						images.emplace_back(image);
+					}
+				}
+			});
+
+			for (auto* image : images)
+			{
+				if (!target::gfximage::is_dumped(image->name.value))
+				{
+					target::gfximage::dump(image);
+				}
+			}
+		}
+
+		void dump_transient_zones()
+		{
+			if (!dumped_world || transient_zones.empty())
+			{
+				return;
+			}
+
+			dump_transient_images();
+			dump_remaining_assets(zonetool::jup::ASSET_TYPE_XMODEL_SURFS, zonetool::t10::ASSET_TYPE_XMODEL_SURFS);
+			dump_remaining_assets(zonetool::jup::ASSET_TYPE_EDGE_LIST, zonetool::t10::ASSET_TYPE_EDGE_LIST);
+			dump_remaining_assets(zonetool::jup::ASSET_TYPE_VTM_SURFACEMAPSDATA, zonetool::t10::ASSET_TYPE_COLLISION_TILE);
+			dump_remaining_assets(zonetool::jup::ASSET_TYPE_DYN_ENTITY_LIST, zonetool::t10::ASSET_TYPE_DYN_ENTITY_LIST);
+			dump_remaining_assets(zonetool::jup::ASSET_TYPE_FXWORLD_TRANSIENT_ZONE, zonetool::t10::ASSET_TYPE_FXWORLD_TRANSIENT_ZONE);
+			dump_remaining_assets(zonetool::jup::ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE, zonetool::t10::ASSET_TYPE_GFXWORLD_TRANSIENT_ZONE);
+		}
+
 		void setup(const std::filesystem::path& target_game_path)
 		{
 			zonetool::jup::converter::t10::set_t10_folder(target_game_path);
@@ -471,6 +627,12 @@ namespace zonetool::convert::jup_t10
 			}
 
 			skipped_types.clear();
+			if (dumped_world)
+			{
+				dump_server_assets();
+			}
+
+			dump_transient_zones();
 			zonetool::jup::converter::t10::netconststrings::dump_level_tables();
 			zonetool::jup::converter::t10::fxworld::dump_missing_jup_effects();
 			zonetool::jup::converter::t10::mapents::dump_sound_banks();
@@ -508,6 +670,11 @@ namespace zonetool::convert::jup_t10
 			{
 				zones.emplace_back("load_" + zone_name);
 			}
+
+			map_name = zone_name;
+			linked_zones = false;
+			transient_zones = find_transient_zones(zone_name);
+			zones.insert(zones.end(), transient_zones.begin(), transient_zones.end());
 
 			return zones;
 		}

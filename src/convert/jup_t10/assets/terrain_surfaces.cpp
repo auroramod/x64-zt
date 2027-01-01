@@ -11,6 +11,7 @@
 
 #include <DirectXPackedVector.h>
 
+#include <formats/images/image_compress.hpp>
 #include <formats/maps/umbra_tome.hpp>
 
 namespace zonetool::jup::converter::t10::terrain_surfaces
@@ -51,6 +52,7 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			unsigned int cell_count;
 			unsigned int layer_texels;
 			terrain_data::distortion distortion;
+			unsigned int layer_limit;
 
 			float left() const
 			{
@@ -110,6 +112,12 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 				}
 				std::ranges::sort(result);
 				return result;
+			}
+
+			bool has_half_cells() const
+			{
+				constexpr auto max_split_cells = 512u;
+				return this->cell_count <= max_split_cells;
 			}
 
 			bool is_solid(const std::ptrdiff_t x, const std::ptrdiff_t y) const
@@ -219,10 +227,10 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			const auto left = x * 2, top = y * 2;
 			auto result = source.find_layers({{left, top}, {left + 1, top}, {left + 2, top}, {left, top + 1}, {left + 1, top + 1}, {left + 2, top + 1},
 				{left, top + 2}, {left + 1, top + 2}, {left + 2, top + 2}});
-			if (result.size() > max_ground_layers)
+			if (result.size() > source.layer_limit)
 			{
 				std::ranges::sort(result, std::greater{}, [&](const unsigned char layer) { return usage[layer]; });
-				result.resize(max_ground_layers);
+				result.resize(source.layer_limit);
 				std::ranges::sort(result);
 			}
 			return result;
@@ -355,7 +363,7 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 					const auto& next = corners[(i + 1) % corners.size()];
 					const half_cell middle = {(corners[i].x + next.x) / 2, (corners[i].y + next.y) / 2};
 					outline.push_back(corners[i]);
-					if (this->source_.find_layers({corners[i], middle, next}).size() > 1)
+					if (this->source_.has_half_cells() && this->source_.find_layers({corners[i], middle, next}).size() > 1)
 					{
 						outline.push_back(middle);
 					}
@@ -366,7 +374,7 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 					this->finish_cluster();
 				}
 
-				if (outline.size() == corners.size() && this->source_.find_layers({corners[0], center}).size() == 1)
+				if (!this->source_.has_half_cells() || (outline.size() == corners.size() && this->source_.find_layers({corners[0], center}).size() == 1))
 				{
 					this->add_triangle({corners[0], corners[1], corners[2]});
 					this->add_triangle({corners[0], corners[2], corners[3]});
@@ -376,6 +384,31 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 				for (auto i = 0u; i < outline.size(); i++)
 				{
 					this->add_triangle({center, outline[i], outline[(i + 1) % outline.size()]});
+				}
+			}
+
+			void add_block(const unsigned int x, const unsigned int y, const unsigned int size, const std::array<bool, 4>& has_fine_edges)
+			{
+				const std::array<half_cell, 4> corners = {{{x * 2, y * 2}, {x * 2, (y + size) * 2}, {(x + size) * 2, (y + size) * 2}, {(x + size) * 2, y * 2}}};
+				std::vector<half_cell> outline;
+				for (auto i = 0u; i < corners.size(); i++)
+				{
+					const auto& next = corners[(i + 1) % corners.size()];
+					const auto count = has_fine_edges[i] ? size : 1;
+					for (auto step = 0u; step < count; step++)
+					{
+						outline.push_back({(corners[i].x * (count - step) + next.x * step) / count, (corners[i].y * (count - step) + next.y * step) / count});
+					}
+				}
+
+				if (this->triangles_.size() + outline.size() > max_cluster_size || this->cluster_vertices_.size() + outline.size() + 1 > max_cluster_size)
+				{
+					this->finish_cluster();
+				}
+
+				for (auto i = 0u; i < outline.size(); i++)
+				{
+					this->add_triangle({half_cell{x * 2 + size, y * 2 + size}, outline[i], outline[(i + 1) % outline.size()]});
 				}
 			}
 
@@ -518,6 +551,75 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			}
 		};
 
+		bool is_flat(const ground& source, const unsigned int left, const unsigned int top, const unsigned int size)
+		{
+			const auto tolerance = source.surface->texelSize / 32.0f;
+			for (auto y = 0u; y <= size; y++)
+			{
+				for (auto x = 0u; x <= size; x++)
+				{
+					const auto column = static_cast<float>(x) / size, row = static_cast<float>(y) / size;
+					const auto height = std::lerp(std::lerp(source.height(left, top), source.height(left + size, top), column),
+						std::lerp(source.height(left, top + size), source.height(left + size, top + size), column), row);
+					if (std::abs(height - source.height(left + x, top + y)) > tolerance)
+					{
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+
+		std::vector<unsigned char> find_flat_blocks(const ground& source, const std::vector<unsigned int>& cell_sets, const std::vector<bool>& is_blended)
+		{
+			std::vector<unsigned char> result(cell_sets.size(), 1);
+			for (const auto size : {8u, 4u, 2u})
+			{
+				for (auto block = 0u; block < cell_sets.size() / (size * size); block++)
+				{
+					const auto left = block % (source.cell_count / size) * size;
+					const auto top = block / (source.cell_count / size) * size;
+					const auto first = top * source.cell_count + left;
+					auto is_uniform = result[first] == 1 && source.is_solid(left, top);
+					for (auto i = 0u; is_uniform && i < size * size; i++)
+					{
+						const auto cell = first + i / size * source.cell_count + i % size;
+						is_uniform = cell_sets[cell] == cell_sets[first] && !is_blended[cell];
+					}
+
+					if (is_uniform && is_flat(source, left, top, size))
+					{
+						for (auto row = 0u; row < size; row++)
+						{
+							std::fill_n(result.begin() + first + row * source.cell_count, size, static_cast<unsigned char>(size));
+						}
+					}
+				}
+			}
+			return result;
+		}
+
+		std::array<bool, 4> find_fine_edges(const ground& source, const std::vector<unsigned char>& blocks, const unsigned int x, const unsigned int y)
+		{
+			const auto size = static_cast<std::ptrdiff_t>(blocks[y * source.cell_count + x]);
+			const auto count = static_cast<std::ptrdiff_t>(source.cell_count);
+			const auto has_other_size = [&](const std::ptrdiff_t first_column, const std::ptrdiff_t first_row, const std::ptrdiff_t step_x, const std::ptrdiff_t step_y)
+			{
+				for (std::ptrdiff_t i = 0; i < size; i++)
+				{
+					const auto column = first_column + i * step_x, row = first_row + i * step_y;
+					if (column >= 0 && row >= 0 && column < count && row < count && blocks[row * count + column] != size)
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+
+			const auto left = static_cast<std::ptrdiff_t>(x), top = static_cast<std::ptrdiff_t>(y);
+			return {has_other_size(left - 1, top, 0, 1), has_other_size(left, top + size, 1, 0), has_other_size(left + size, top, 0, 1), has_other_size(left, top - 1, 1, 0)};
+		}
+
 		void build_surfaces(const ground& source, const unsigned int tile, world_terrain& result)
 		{
 			const auto usage = count_layers(source);
@@ -535,6 +637,7 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			}
 
 			std::vector<unsigned int> cell_sets(source.cell_count * source.cell_count, static_cast<unsigned int>(sets.size()));
+			std::vector<bool> is_blended(cell_sets.size());
 			for (auto y = 0u; y < source.cell_count; y++)
 			{
 				for (auto x = 0u; x < source.cell_count; x++)
@@ -544,10 +647,12 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 						const auto layers = get_cell_layers(source, usage, x, y);
 						const auto set = std::ranges::find_if(sets, [&](const layer_set& entry) { return std::ranges::includes(entry, layers); });
 						cell_sets[y * source.cell_count + x] = static_cast<unsigned int>(set - sets.begin());
+						is_blended[y * source.cell_count + x] = layers.size() > 1;
 					}
 				}
 			}
 
+			const auto blocks = find_flat_blocks(source, cell_sets, is_blended);
 			for (auto set = 0u; set < sets.size(); set++)
 			{
 				for (auto chunk = 0u; chunk < source.cell_count * source.cell_count / (chunk_cells * chunk_cells); chunk++)
@@ -563,9 +668,19 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 						{
 							const auto x = block_x + cell % cluster_columns;
 							const auto y = block_y + cell / cluster_columns;
-							if (cell_sets[y * source.cell_count + x] == set)
+							if (cell_sets[y * source.cell_count + x] != set)
+							{
+								continue;
+							}
+
+							const unsigned int size = blocks[y * source.cell_count + x];
+							if (size == 1)
 							{
 								builder.add_cell(x, y);
+							}
+							else if (x % size == 0 && y % size == 0)
+							{
+								builder.add_block(x, y, size, find_fine_edges(source, blocks, x, y));
 							}
 						}
 						builder.finish_cluster();
@@ -595,7 +710,8 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			}
 
 			const auto& textures = lightmaps->lightmaps[0].textures;
-			const std::array<unsigned int, 3> formats = {GFX_PF_BC4, GFX_PF_R11G11B10F, GFX_PF_BC5};
+			const auto has_compressed_light = textures[1].desc.format == GFX_PF_BC6H;
+			const std::array<unsigned int, 3> formats = {GFX_PF_BC4, has_compressed_light ? GFX_PF_BC6H : GFX_PF_R11G11B10F, GFX_PF_BC5};
 			for (auto i = 0u; i < formats.size(); i++)
 			{
 				if (static_cast<unsigned int>(textures[i].desc.format) != formats[i] || !textures[i].pixels)
@@ -604,7 +720,8 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 				}
 			}
 
-			const lightmap_layout result = {textures[0].desc.width, textures[0].desc.height, textures[0].desc.width <= textures[0].desc.height};
+			const lightmap_layout result = {textures[0].desc.width, textures[0].desc.height, textures[0].desc.width <= textures[0].desc.height,
+				has_compressed_light, lightmaps->firstLightmapIndex};
 			return (result.width / lightmap_tile_size) * (result.height / lightmap_tile_size) >= tile_count ? std::optional(result) : std::nullopt;
 		}
 
@@ -674,18 +791,18 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			return result;
 		}
 
-		std::vector<unsigned int> make_lightmap_colors(const ground& source, const target::GfxLightGridChunkList* grid)
+		std::vector<unsigned int> make_lightmap_colors(const ground& source, const target::GfxLightGridChunkList& grid)
 		{
 			constexpr auto sample_height = 24.0f;
 			std::vector<std::optional<vec3>> lights(lightmap_tile_size * lightmap_tile_size);
-			for (auto i = 0u; grid && i < lights.size(); i++)
+			for (auto i = 0u; i < lights.size(); i++)
 			{
 				const auto column = static_cast<float>(i % lightmap_tile_size) / (lightmap_tile_size - 1) * source.cell_count;
 				const auto row = static_cast<float>(i / lightmap_tile_size) / (lightmap_tile_size - 1) * source.cell_count;
 				const auto x = source.left() + column * source.surface->texelSize;
 				const auto y = source.top() + row * source.surface->texelSize;
 				const auto normal = get_normal(source, std::lround(column), std::lround(row));
-				lights[i] = terrain_light::sample_irradiance(*grid, {x, y, source.sample_height(x, y).value_or(0.0f) + sample_height}, normal);
+				lights[i] = terrain_light::sample_irradiance(grid, {x, y, source.sample_height(x, y).value_or(0.0f) + sample_height}, normal);
 			}
 
 			vec3 open_light = {1.0f, 1.0f, 1.0f};
@@ -716,6 +833,28 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 				result.push_back(packed.v);
 			}
 			return result;
+		}
+
+		DirectX::ScratchImage make_light_image(const std::vector<unsigned int>& colors, const bool is_compressed)
+		{
+			DirectX::ScratchImage result;
+			if (FAILED(result.Initialize2D(DXGI_FORMAT_R11G11B10_FLOAT, lightmap_tile_size, lightmap_tile_size, 1, 1))
+				|| result.GetPixelsSize() != colors.size() * sizeof(colors[0]))
+			{
+				throw std::runtime_error("cannot make the terrain lightmap");
+			}
+			std::memcpy(result.GetPixels(), colors.data(), result.GetPixelsSize());
+			if (!is_compressed)
+			{
+				return result;
+			}
+
+			auto compressed = image_compress::compress(result, DXGI_FORMAT_BC6H_UF16, DirectX::TEX_COMPRESS_DEFAULT);
+			if (!compressed)
+			{
+				throw std::runtime_error("cannot compress the terrain lightmap");
+			}
+			return std::move(*compressed);
 		}
 
 		struct texel_block
@@ -752,46 +891,29 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			(layout.grows_in_width ? texture.desc.width : texture.desc.height) *= 2;
 		}
 
-		void grow_lightmaps(const world_terrain& terrain, target::GfxWorldTransientZone& zone, utils::memory::allocator& allocator)
+		void grow_lightmaps(const world_terrain& terrain, const target::GfxLightGridChunkList& light_grid, target::GfxWorldTransientZone& zone,
+			utils::memory::allocator& allocator)
 		{
 			auto& textures = zone.tempLightmapData->lightmaps[0].textures;
 			const std::string half_ambient = {'\x87', '\x87', 0, 0, 0, 0, 0, 0};
 			const std::string center = {'\x80', '\x80', 0, 0, 0, 0, 0, 0};
 			grow_texture(textures[0], terrain.lightmap, {4, half_ambient}, allocator);
-			grow_texture(textures[1], terrain.lightmap, {1, std::string(4, '\0')}, allocator);
+			grow_texture(textures[1], terrain.lightmap, terrain.lightmap.has_compressed_light ? texel_block{4, std::string(16, '\0')} : texel_block{1, std::string(4, '\0')}, allocator);
 			grow_texture(textures[2], terrain.lightmap, {4, center + center}, allocator);
 
-			auto* colors = reinterpret_cast<unsigned int*>(textures[1].pixels);
 			const auto grounds = read_grounds(terrain.asset);
 			for (auto tile = 0u; tile < grounds.size(); tile++)
 			{
-				const auto values = make_lightmap_colors(grounds[tile], zone.lightGrid.chunks);
+				const auto values = make_lightmap_colors(grounds[tile], light_grid);
+				const auto image = make_light_image(values, terrain.lightmap.has_compressed_light);
+				const auto& source = *image.GetImage(0, 0, 0);
+				const auto side = terrain.lightmap.has_compressed_light ? 4u : 1u;
+				const auto texel_size = source.rowPitch * side / lightmap_tile_size;
 				const auto [left, top] = get_lightmap_origin(terrain.lightmap, tile);
-				for (auto y = 0u; y < lightmap_tile_size; y++)
+				for (auto row = 0u; row < lightmap_tile_size / side; row++)
 				{
-					std::memcpy(colors + (static_cast<std::size_t>(top) + y) * textures[1].desc.width + static_cast<std::size_t>(left),
-						values.data() + y * lightmap_tile_size, lightmap_tile_size * sizeof(unsigned int));
-				}
-			}
-		}
-
-		void scale_lightmap_coords(const world_terrain& terrain, char* vertex_data, const unsigned int size)
-		{
-			const auto* records = reinterpret_cast<const GfxWorldUgbSurfData*>(terrain.world->surfaces.ugbSurfData);
-			std::set<unsigned int> scaled;
-			for (auto i = 0u; i < terrain.world->surfaces.ugbSurfDataCount; i++)
-			{
-				const auto& record = records[i];
-				if (record.transientZone != terrain.zone || !record.lmapCoordOffset || record.unknown18 >= 0xFF || !scaled.emplace(record.lmapCoordOffset).second
-					|| record.lmapCoordOffset + record.vertexCount * sizeof(vec2_t) > size)
-				{
-					continue;
-				}
-
-				auto* coords = reinterpret_cast<vec2_t*>(vertex_data + record.lmapCoordOffset);
-				for (auto vertex = 0u; vertex < record.vertexCount; vertex++)
-				{
-					coords[vertex][terrain.lightmap.grows_in_width ? 0 : 1] *= 0.5f;
+					const auto offset = (static_cast<std::size_t>(top) / side + row) * (textures[1].desc.width / side) + static_cast<std::size_t>(left) / side;
+					std::memcpy(textures[1].pixels + offset * texel_size, source.pixels + row * source.rowPitch, source.rowPitch);
 				}
 			}
 		}
@@ -934,26 +1056,46 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			result.constantCount = result.unknown38Count;
 		}
 
-		void check_materials(const world_terrain& terrain)
+		unsigned int find_layer_limit(const world_terrain& terrain)
 		{
-			for (const auto& blend : terrain.blends)
+			auto result = 0u;
+			for (auto layer_count = 2u; layer_count <= max_ground_layers + 1; layer_count++)
 			{
-				const auto layer_count = static_cast<unsigned int>(blend.layers.size()) + 1;
 				if (!find_layered_material(terrain.world, layer_count, terrain.first_material))
 				{
-					throw std::runtime_error(std::format("the world has no material with {} layers", layer_count));
+					break;
 				}
+				result = layer_count - 1;
 			}
+
+			if (!result)
+			{
+				throw std::runtime_error("the world has no layered material");
+			}
+			return result;
 		}
 
-		bool has_resident_tomes()
+		Bounds find_tome_bounds(const world_terrain& terrain, const std::string& tome, const umbra_tome::UmbraTomeHeader& header)
 		{
-			auto result = true;
-			db_enum_assets(ASSET_TYPE_GFXUMBRATOME, [&](void* header)
+			std::array<float, 6> box{};
+			std::memcpy(box.data(), header.boundsMin, sizeof(box));
+			if (terrain.world->umbra.tomeCount > 1)
 			{
-				const auto& data = static_cast<const GfxUmbraTome*>(header)->data;
-				result &= data.data && (data.flags & 0x80000000u);
-			});
+				std::vector<std::array<float, 6>> objects(header.objectCount);
+				std::memcpy(objects.data(), tome.data() + header.objectBounds, objects.size() * sizeof(objects[0]));
+				const auto tile = std::ranges::max_element(objects, {}, [](const std::array<float, 6>& object)
+				{
+					return (object[3] - object[0]) * (object[4] - object[1]) * (object[5] - object[2]);
+				});
+				box = tile != objects.end() ? *tile : box;
+			}
+
+			Bounds result{};
+			for (auto axis = 0u; axis < 3; axis++)
+			{
+				result.midPoint[axis] = (box[axis] + box[3 + axis]) * 0.5f;
+				result.halfSize[axis] = (box[3 + axis] - box[axis]) * 0.5f;
+			}
 			return result;
 		}
 
@@ -972,10 +1114,73 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			gfximage::dump(result);
 			return result;
 		}
+
+		std::optional<world_terrain> build(const GfxWorld* world)
+		{
+			const auto* asset = static_cast<const StTerrain*>(db_find_asset(ASSET_TYPE_ST_TERRAIN, xhash_name(world->name)));
+			if (!asset || !asset->surfaceCount || st_terrain::is_supported(asset))
+			{
+				return {};
+			}
+
+			const auto name = xhash_name(world->name);
+			const auto fail = [&](const std::string_view reason) -> std::optional<world_terrain>
+			{
+				ZONETOOL_WARNING("gfxworld \"%s\": the terrain has no world surfaces, %s", name.data(), reason.data());
+				return {};
+			};
+
+			const auto* surfaces = reinterpret_cast<const GfxWorldSurface*>(world->surfaces.surfaces);
+			if (!surfaces || !world->transientZones[0])
+			{
+				return fail("the world has no surfaces");
+			}
+
+			if (world->smodels.lmapTransformsCount)
+			{
+				return fail("the static models use the lightmap");
+			}
+
+			const auto layout = make_lightmap_layout(world, 0, asset->surfaceCount);
+			if (!layout)
+			{
+				return fail("the lightmap has no room or an unknown format");
+			}
+
+			try
+			{
+				world_terrain result{.world = world, .asset = asset, .lightmap = *layout};
+				std::memcpy(&result.first_material, world->surfaces.unknown14 + 4, sizeof(result.first_material));
+				result.first_surface = static_cast<unsigned int>(std::find_if(surfaces, surfaces + world->surfaces.count, [&](const GfxWorldSurface& surface)
+				{
+					return surface.materialIndex >= result.first_material;
+				}) - surfaces);
+
+				const auto distortion = terrain_data::read_distortion(asset);
+				const auto layer_limit = find_layer_limit(result);
+				auto grounds = read_grounds(asset);
+				for (auto tile = 0u; tile < grounds.size(); tile++)
+				{
+					auto& ground = grounds[tile];
+					const auto color_map = ground.surface->colorImageIndex < asset->flattenedImagesCount ? asset->flattenedImages[ground.surface->colorImageIndex] : nullptr;
+					ground.distortion = distortion;
+					ground.layer_limit = layer_limit;
+					ground.layer_texels = color_map ? color_map->width : ground.cell_count;
+					build_surfaces(ground, tile, result);
+				}
+				return result;
+			}
+			catch (const std::exception& error)
+			{
+				return fail(error.what());
+			}
+		}
 	}
 
-	std::optional<world_terrain> build()
+	const world_terrain* find()
 	{
+		static std::unordered_map<const GfxWorld*, std::optional<world_terrain>> terrains;
+
 		const GfxWorld* world{};
 		db_enum_assets(ASSET_TYPE_GFXWORLD, [&](void* header)
 		{
@@ -983,70 +1188,15 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 		});
 		if (!world)
 		{
-			return {};
+			return nullptr;
 		}
 
-		const auto* asset = static_cast<const StTerrain*>(db_find_asset(ASSET_TYPE_ST_TERRAIN, xhash_name(world->name)));
-		if (!asset || !asset->surfaceCount || st_terrain::is_supported(asset))
+		auto entry = terrains.find(world);
+		if (entry == terrains.end())
 		{
-			return {};
+			entry = terrains.emplace(world, build(world)).first;
 		}
-
-		const auto name = xhash_name(world->name);
-		const auto fail = [&](const std::string_view reason) -> std::optional<world_terrain>
-		{
-			ZONETOOL_WARNING("gfxworld \"%s\": the terrain has no world surfaces, %s", name.data(), reason.data());
-			return {};
-		};
-
-		const auto* surfaces = reinterpret_cast<const GfxWorldSurface*>(world->surfaces.surfaces);
-		if (!surfaces || !world->transientZones[0] || (world->umbra.unknown20 && world->umbra.tomeCount > 1))
-		{
-			return fail("the world has more than one umbra tome or no surfaces");
-		}
-
-		if (world->smodels.lmapTransformsCount)
-		{
-			return fail("the static models use the lightmap");
-		}
-
-		if (!has_resident_tomes())
-		{
-			return fail("the umbra tome is streamed");
-		}
-
-		const auto layout = make_lightmap_layout(world, 0, asset->surfaceCount);
-		if (!layout)
-		{
-			return fail("the lightmap has no room or an unknown format");
-		}
-
-		try
-		{
-			world_terrain result{.world = world, .asset = asset, .lightmap = *layout};
-			std::memcpy(&result.first_material, world->surfaces.unknown14 + 4, sizeof(result.first_material));
-			result.first_surface = static_cast<unsigned int>(std::find_if(surfaces, surfaces + world->surfaces.count, [&](const GfxWorldSurface& surface)
-			{
-				return surface.materialIndex >= result.first_material;
-			}) - surfaces);
-
-			const auto distortion = terrain_data::read_distortion(asset);
-			auto grounds = read_grounds(asset);
-			for (auto tile = 0u; tile < grounds.size(); tile++)
-			{
-				auto& ground = grounds[tile];
-				const auto color_map = ground.surface->colorImageIndex < asset->flattenedImagesCount ? asset->flattenedImages[ground.surface->colorImageIndex] : nullptr;
-				ground.distortion = distortion;
-				ground.layer_texels = color_map ? color_map->width : ground.cell_count;
-				build_surfaces(ground, tile, result);
-			}
-			check_materials(result);
-			return result;
-		}
-		catch (const std::exception& error)
-		{
-			return fail(error.what());
-		}
+		return entry->second ? &*entry->second : nullptr;
 	}
 
 	void append_to_world(const world_terrain& terrain, const zone_offsets& offsets, target::GfxWorldData& data, utils::memory::allocator& allocator)
@@ -1095,7 +1245,7 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 		auto* source_records = reinterpret_cast<target::GfxWorldSurface*>(surfaces.surfaces);
 		for (auto i = terrain.first_surface; i < surfaces.count; i++)
 		{
-			source_records[i].materialIndex += added_materials;
+			source_records[i].materialIndex += source_records[i].materialIndex >= terrain.first_material ? added_materials : 0;
 		}
 
 		surfaces.surfaces = reinterpret_cast<unsigned char*>(insert(source_records, surfaces.count, terrain.first_surface, records, allocator));
@@ -1238,7 +1388,41 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 		tree.materialCount += static_cast<unsigned int>(materials.size());
 	}
 
-	void append_to_zone(const world_terrain& terrain, target::GfxWorldTransientZone& zone, utils::memory::allocator& allocator)
+	void scale_lightmap_coords(const world_terrain& terrain, const unsigned int zone, char* vertex_data, const unsigned int size)
+	{
+		const auto* records = reinterpret_cast<const GfxWorldUgbSurfData*>(terrain.world->surfaces.ugbSurfData);
+		std::set<unsigned int> scaled;
+		for (auto i = 0u; i < terrain.world->surfaces.ugbSurfDataCount; i++)
+		{
+			const auto& record = records[i];
+			if (record.transientZone != zone || !record.lmapCoordOffset || record.unknown18 != terrain.lightmap.index || !scaled.emplace(record.lmapCoordOffset).second
+				|| record.lmapCoordOffset + record.vertexCount * sizeof(vec2_t) > size)
+			{
+				continue;
+			}
+
+			auto* coords = reinterpret_cast<vec2_t*>(vertex_data + record.lmapCoordOffset);
+			for (auto vertex = 0u; vertex < record.vertexCount; vertex++)
+			{
+				coords[vertex][terrain.lightmap.grows_in_width ? 0 : 1] *= 0.5f;
+			}
+		}
+	}
+
+	bool overlaps(const surface& surface, const Bounds& bounds)
+	{
+		for (auto axis = 0u; axis < 3; axis++)
+		{
+			if (std::abs(surface.bounds.midPoint[axis] - bounds.midPoint[axis]) >= surface.bounds.halfSize[axis] + bounds.halfSize[axis])
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	void append_to_zone(const world_terrain& terrain, const target::GfxLightGridChunkList& light_grid, target::GfxWorldTransientZone& zone,
+		utils::memory::allocator& allocator)
 	{
 		std::vector<unsigned short> vertex_list;
 		std::vector<target::XSurfaceTriCluster> clusters;
@@ -1253,7 +1437,6 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 		auto& verts = zone.drawVerts;
 		const auto vertex_data = make_vertex_data(terrain);
 		const auto vertex_offset = align_vertex_data(verts.posDataSize);
-		scale_lightmap_coords(terrain, verts.posData, verts.posDataSize);
 		verts.posData = insert(verts.posData, vertex_offset, vertex_offset, std::vector(vertex_data.begin(), vertex_data.end()), allocator);
 		verts.posDataSize = vertex_offset + static_cast<unsigned int>(vertex_data.size());
 
@@ -1268,7 +1451,7 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 		verts.unknown30 = insert(verts.unknown30, verts.unknown30Size, verts.unknown30Size, std::vector(packed_indices.begin(), packed_indices.end()), allocator);
 		verts.unknown30Size += static_cast<unsigned int>(packed_indices.size());
 
-		grow_lightmaps(terrain, zone, allocator);
+		grow_lightmaps(terrain, light_grid, zone, allocator);
 	}
 
 	std::string append_to_tome(const world_terrain& terrain, const std::string& tome)
@@ -1281,13 +1464,17 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 		}
 
 		if (header.size != tome.size() || !header.objectCount || !fits(header.objectBounds, header.objectCount * 24ull)
-			|| !fits(header.userIDStarts, (header.objectCount + 1ull) * 4))
+			|| (header.userIDStarts && !fits(header.userIDStarts, (header.objectCount + 1ull) * 4)))
 		{
 			throw std::runtime_error("the umbra tome header does not match its data");
 		}
 
 		std::vector<unsigned int> starts(header.objectCount + 1);
-		std::memcpy(starts.data(), tome.data() + header.userIDStarts, starts.size() * sizeof(unsigned int));
+		std::iota(starts.begin(), starts.end(), 0u);
+		if (header.userIDStarts)
+		{
+			std::memcpy(starts.data(), tome.data() + header.userIDStarts, starts.size() * sizeof(unsigned int));
+		}
 		if (!fits(header.userIDs, starts.back() * 4ull))
 		{
 			throw std::runtime_error("the umbra tome user ids do not fit the tome");
@@ -1298,7 +1485,10 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 
 		const auto added = static_cast<unsigned int>(terrain.surfaces.size());
 		std::vector<unsigned int> new_starts, new_ids;
-		std::vector<bool> is_hosted(added);
+		std::vector<bool> is_hosted(added), is_visible(added);
+		const auto tome_bounds = find_tome_bounds(terrain, tome, header);
+		std::ranges::transform(terrain.surfaces, is_visible.begin(), [&](const surface& entry) { return overlaps(entry, tome_bounds); });
+
 		for (auto i = 0u; i < header.objectCount; i++)
 		{
 			new_starts.push_back(static_cast<unsigned int>(new_ids.size()));
@@ -1313,10 +1503,11 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			for (auto j = 0u; j < added; j++)
 			{
 				const auto& bounds = terrain.surfaces[j].bounds;
-				auto is_inside = true;
+				auto is_inside = static_cast<bool>(is_visible[j]);
 				for (auto axis = 0u; axis < 3; axis++)
 				{
-					is_inside &= object[axis] <= bounds.midPoint[axis] - bounds.halfSize[axis] && object[3 + axis] >= bounds.midPoint[axis] + bounds.halfSize[axis];
+					is_inside &= object[axis] <= std::max(bounds.midPoint[axis] - bounds.halfSize[axis], tome_bounds.midPoint[axis] - tome_bounds.halfSize[axis])
+						&& object[3 + axis] >= std::min(bounds.midPoint[axis] + bounds.halfSize[axis], tome_bounds.midPoint[axis] + tome_bounds.halfSize[axis]);
 				}
 
 				if (is_inside)
@@ -1328,10 +1519,15 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 		}
 		new_starts.push_back(static_cast<unsigned int>(new_ids.size()));
 
-		if (const auto missing = std::ranges::count(is_hosted, false))
+		if (new_ids == ids)
 		{
-			ZONETOOL_WARNING("gfxworld \"%s\": no umbra object holds %u of %u terrain surfaces", xhash_name(terrain.world->name).data(),
-				static_cast<unsigned int>(missing), added);
+			return tome;
+		}
+
+		if (const auto missing = std::ranges::count(is_visible, true) - std::ranges::count(is_hosted, true))
+		{
+			ZONETOOL_WARNING("gfxworld \"%s\": no object of the umbra tome holds %u of %u terrain surfaces", xhash_name(terrain.world->name).data(),
+				static_cast<unsigned int>(missing), static_cast<unsigned int>(std::ranges::count(is_visible, true)));
 		}
 
 		auto result = tome;

@@ -4952,15 +4952,17 @@ namespace zonetool::jup
 
 	struct VHMTile
 	{
-		unsigned int unknown0;
+		unsigned int tilesPerStream;
 		unsigned int size;
-		char unknown8[8];
+		unsigned int firstStream;
+		unsigned int unknownC;
 		SndAssetData* data;
 	}; assert_sizeof(VHMTile, 0x18);
 
 	struct VHMLayer
 	{
-		char unknown0[0x14];
+		float heightScale;
+		char unknown4[0x10];
 		unsigned int unknown28Count;
 		char unknown18[4];
 		unsigned int tileCount;
@@ -4972,7 +4974,13 @@ namespace zonetool::jup
 	struct VHMData
 	{
 		XHash name;
-		char unknown8[0x28];
+		vec3_t center;
+		vec2_t halfSize;
+		unsigned int unknown1C;
+		unsigned int width;
+		unsigned int height;
+		unsigned int tileResolution;
+		float minHeight;
 		VHMLayer layer;
 	}; assert_sizeof(VHMData, 0x68);
 
@@ -8433,19 +8441,34 @@ namespace zonetool::jup
 
 	struct XCompositeSubmodel
 	{
-		char unknown0[0x30];
+		std::uint64_t modelHash;
+		vec3_t offset;
+		vec4_t rotation;
+		scr_string_t parentTag;
+		int parentIndex;
+		unsigned int unknown2C;
 		XModel* model;
 	}; assert_sizeof(XCompositeSubmodel, 0x38);
 
 	struct XCompositeModelPart
 	{
 		XModel* model;
-		char unknown8[0x28];
+		scr_string_t parentTag;
+		int parentIndex;
+		vec3_t offset;
+		vec4_t rotation;
+		bool isRoot;
+		char unknown2D[0x3];
 	}; assert_sizeof(XCompositeModelPart, 0x30);
 
 	struct XCompositeSubCompositeModel
 	{
-		char unknown0[0x30];
+		std::uint64_t modelHash;
+		vec3_t offset;
+		vec4_t rotation;
+		scr_string_t parentTag;
+		int parentIndex;
+		unsigned int unknown2C;
 		XCompositeModelDef* compositeModel;
 	}; assert_sizeof(XCompositeSubCompositeModel, 0x38);
 
@@ -14196,7 +14219,9 @@ namespace zonetool::jup
 		unsigned int unknown164;
 		char* unknown168;
 		unsigned char unknown170;
-		char unknown171[0x17];
+		char unknown171[0x3];
+		unsigned int lootInstanceCount;
+		char unknown178[0x10];
 	}; assert_sizeof(MapEntsUnknown3C0, 0x188);
 
 	struct MapEntsScriptableRecord18
@@ -14658,7 +14683,12 @@ namespace zonetool::jup
 
 	struct MapEntsUnknown840Record
 	{
-		char unknown0[0x28];
+		char unknown0[0xC];
+		vec2_t mins;
+		vec2_t maxs;
+		float cellSize;
+		unsigned int width;
+		unsigned int height;
 		unsigned int unknown28;
 		char* unknown30;
 		unsigned int unknown38;
