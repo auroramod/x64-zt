@@ -1,0 +1,2721 @@
+#include <std_include.hpp>
+
+#include "../include.hpp"
+#include "havok.hpp"
+#include "fxworld.hpp"
+#include "mapents.hpp"
+#include "physics.hpp"
+#include "xanim.hpp"
+#include "xmodel.hpp"
+
+#include <formats/archives/xpak.hpp>
+#include <io/filesystem.hpp>
+#include <jup/xpak.hpp>
+#include <utils/io.hpp>
+#include <zone/script_strings.hpp>
+#include <xsk/gsc/engine/iw9.hpp>
+
+namespace zonetool::jup::converter::t10::mapents
+{
+	namespace
+	{
+		namespace target = zonetool::t10;
+
+		enum entity_item_type : std::uint32_t
+		{
+			ENTITY_ITEM_STRING = 0,
+			ENTITY_ITEM_GUID = 1,
+			ENTITY_ITEM_VECTOR = 2,
+		};
+
+		constexpr std::uint64_t jup_guid_key = 0x1444C67E4377FD04;
+		constexpr std::uint64_t t10_guid_key = 0x599A16313F87A971;
+
+		const xsk::gsc::iw9::context& iw9_context()
+		{
+			static const auto context = []
+			{
+				auto result = std::make_unique<xsk::gsc::iw9::context>(xsk::gsc::instance::server);
+				result->init(xsk::gsc::build::prod, {});
+				return result;
+			}();
+			return *context;
+		}
+
+		std::uint64_t scr_hash(const std::string_view name) // XHashScr (0x5AF0460)
+		{
+			constexpr std::uint8_t salt[]{0x7A, 0x74, 0x40, 0x66, 0x33, 0x79, 0x70, 0x28, 0x64, 0x5B, 0x6B, 0x6B, 0x64, 0x3D, 0x5F, 0x40};
+			const auto lower = [](const char c)
+			{
+				return static_cast<std::uint8_t>(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c);
+			};
+
+			if (name.empty())
+			{
+				return 0;
+			}
+
+			auto hash = (lower(name[0]) ^ 0x1C2F2E3C8A257D07ull) * 0x10000000233ull;
+			for (const auto c : salt)
+			{
+				hash = (hash ^ c) * 0x10000000233ull;
+			}
+
+			for (const auto c : name.substr(1))
+			{
+				hash = (hash ^ lower(c)) * 0x10000000233ull;
+			}
+
+			return hash;
+		}
+
+		std::optional<std::uint64_t> convert_key(const std::uint64_t key)
+		{
+			if (key == jup_guid_key)
+			{
+				return t10_guid_key;
+			}
+
+			for (const auto* name : {"northyaw", "script_float", "script_int", "script_spawndelay"}) // no gsc-tool names
+			{
+				if (iw9_context().hash_id(name) == key)
+				{
+					return scr_hash(name);
+				}
+			}
+
+			const auto name = iw9_context().hash_name(key);
+			if (name.starts_with("_id_"))
+			{
+				return {};
+			}
+
+			return scr_hash(name);
+		}
+
+		std::string convert_value(const std::uint64_t key, const std::string_view value)
+		{
+			if (key == scr_hash("model") && value.starts_with('?'))
+			{
+				return std::format("?0:{}", value.substr(1));
+			}
+
+			return std::string(value);
+		}
+
+		struct entity_item
+		{
+			std::uint64_t key;
+			entity_item_type type;
+			std::string string;
+			std::uint32_t index;
+		};
+
+		using entity = std::vector<entity_item>;
+
+		std::vector<entity> read_entities(const MapEntsEntityTable& table, unsigned int& dropped)
+		{
+			std::vector<entity> entities;
+			for (auto i = 0u; i < table.itemCount; i++)
+			{
+				const auto item = table.items[i];
+				if ((item & 0x80000000) || entities.empty())
+				{
+					entities.emplace_back();
+				}
+
+				const auto type = static_cast<entity_item_type>((item >> 28) & 7);
+				const auto key_index = (item >> 20) & 0xFF;
+				const auto data = item & 0xFFFFF;
+				if (key_index >= table.keyCount)
+				{
+					dropped++;
+					continue;
+				}
+
+				const auto key = convert_key(table.keys[key_index]);
+				if (!key)
+				{
+					dropped++;
+					continue;
+				}
+
+				entity_item converted{*key, type, {}, data};
+				if (type == ENTITY_ITEM_STRING && data < table.stringPoolSize)
+				{
+					converted.string = convert_value(*key, &table.stringPool[data]);
+				}
+
+				entities.back().emplace_back(std::move(converted));
+			}
+
+			return entities;
+		}
+
+		void write_entities(const std::vector<entity>& entities, const MapEntsEntityTable& source, target::MapEntsEntityTable& table,
+			utils::memory::allocator& allocator)
+		{
+			std::vector<std::uint32_t> items;
+			std::vector<std::uint64_t> keys;
+			std::vector<char> pool;
+			std::unordered_map<std::uint64_t, std::uint32_t> key_indices;
+			std::unordered_map<std::string, std::uint32_t> string_offsets;
+			std::vector<std::uint32_t> guids;
+			std::vector<std::uint32_t> vectors;
+			std::unordered_map<std::uint32_t, std::uint32_t> guid_indices;
+			std::unordered_map<std::uint32_t, std::uint32_t> vector_indices;
+
+			const auto used_index = [](const std::uint32_t index, std::vector<std::uint32_t>& used, std::unordered_map<std::uint32_t, std::uint32_t>& indices)
+			{
+				const auto [entry, added] = indices.try_emplace(index, static_cast<std::uint32_t>(used.size()));
+				if (added)
+				{
+					used.emplace_back(index);
+				}
+
+				return entry->second;
+			};
+
+			for (const auto& entity : entities)
+			{
+				auto first = true;
+				for (const auto& item : entity)
+				{
+					auto key_index = key_indices.find(item.key);
+					if (key_index == key_indices.end())
+					{
+						key_index = key_indices.emplace(item.key, static_cast<std::uint32_t>(keys.size())).first;
+						keys.emplace_back(item.key);
+					}
+
+					auto data = item.index;
+					if (item.type == ENTITY_ITEM_STRING)
+					{
+						auto offset = string_offsets.find(item.string);
+						if (offset == string_offsets.end())
+						{
+							offset = string_offsets.emplace(item.string, static_cast<std::uint32_t>(pool.size())).first;
+							pool.insert(pool.end(), item.string.begin(), item.string.end());
+							pool.emplace_back(0);
+						}
+
+						data = offset->second;
+					}
+					else if (item.type == ENTITY_ITEM_GUID)
+					{
+						data = used_index(item.index, guids, guid_indices);
+					}
+					else if (item.type == ENTITY_ITEM_VECTOR)
+					{
+						data = used_index(item.index, vectors, vector_indices);
+					}
+
+					items.emplace_back((first ? 0x80000000u : 0u) | (item.type << 28) | (key_index->second << 20) | data);
+					first = false;
+				}
+			}
+
+			table.itemCount = static_cast<unsigned int>(items.size());
+			table.keyCount = static_cast<unsigned int>(keys.size());
+			table.stringPoolSize = static_cast<unsigned int>(pool.size());
+			table.items = allocator.allocate_array<unsigned int>(items.size());
+			std::memcpy(table.items, items.data(), items.size() * sizeof(std::uint32_t));
+			table.keys = allocator.allocate_array<std::uint64_t>(keys.size());
+			std::memcpy(table.keys, keys.data(), keys.size() * sizeof(std::uint64_t));
+			table.stringPool = allocator.allocate_array<char>(pool.size());
+			std::memcpy(table.stringPool, pool.data(), pool.size());
+
+			table.guidCount = static_cast<unsigned int>(guids.size());
+			table.guids = allocator.allocate_array<target::MapEntsGuid>(guids.size());
+			for (auto i = 0u; i < guids.size(); i++)
+			{
+				std::memcpy(&table.guids[i], &source.guids[guids[i]], sizeof(target::MapEntsGuid));
+			}
+
+			table.vectorCount = static_cast<unsigned int>(vectors.size());
+			table.vectors = allocator.allocate_array<vec3_t>(vectors.size());
+			for (auto i = 0u; i < vectors.size(); i++)
+			{
+				std::memcpy(&table.vectors[i], &source.vectors[vectors[i]], sizeof(vec3_t));
+			}
+		}
+
+		template <typename T>
+		T* copy_array(const T* source, const std::size_t count, utils::memory::allocator& allocator)
+		{
+			if (!source || !count)
+			{
+				return nullptr;
+			}
+
+			const auto result = allocator.allocate_array<T>(count);
+			std::memcpy(result, source, sizeof(T) * count);
+			return result;
+		}
+
+		char* copy_bytes(const void* source, const std::size_t size, utils::memory::allocator& allocator)
+		{
+			return copy_array(static_cast<const char*>(source), size, allocator);
+		}
+
+		target::MapEntsUnknown18* convert_cell_tree(const MapEntsUnknown18* tree, utils::memory::allocator& allocator) // sub_8403F30
+		{
+			if (!tree)
+			{
+				return nullptr;
+			}
+
+			const auto result = allocator.allocate<target::MapEntsUnknown18>();
+			result->unknown0 = copy_bytes(tree->unknown0, 8 * tree->unknown10, allocator);
+			result->unknown8 = copy_bytes(tree->unknown8, 0x18 * tree->unknown10, allocator);
+			result->unknown10 = tree->unknown10;
+			return result;
+		}
+
+		target::MapEntsUnknown38* convert_dyn_ent_tree(const MapEntsUnknown38* tree, utils::memory::allocator& allocator) // sub_2ACCB2A
+		{
+			if (!tree)
+			{
+				return nullptr;
+			}
+
+			const auto result = allocator.allocate<target::MapEntsUnknown38>();
+			result->unknown0 = convert_cell_tree(tree->unknown0, allocator);
+			result->unknown8 = reinterpret_cast<unsigned int*>(copy_bytes(tree->unknown8, sizeof(unsigned int) * tree->unknown28, allocator));
+			std::memcpy(result->unknown10, tree->unknown10, sizeof(result->unknown10));
+			result->unknown28 = tree->unknown28;
+			std::memcpy(result->unknown2C, tree->unknown2C, sizeof(result->unknown2C));
+			return result;
+		}
+
+		void convert_dyn_ents(const MapEnts* asset, target::MapEntsDynEnts& result, const std::string& map_name, utils::memory::allocator& allocator)
+		{
+			result.dynEntCount = asset->dynEntCount[0];
+			result.dynEntityListsCount = asset->dynEntityListsCount;
+			result.dynEntListIds = reinterpret_cast<target::DynEntityListId*>(copy_bytes(asset->dynEntListIds, sizeof(DynEntityListId) * asset->dynEntityListsCount, allocator));
+			result.dynEntNoSpatialCount = asset->dynEntNoSpatialCount[0];
+			result.dynEntMaxClientHistoryCount = asset->dynEntMaxClientHistoryCount;
+			std::memcpy(result.dynEntPosePartCounts, asset->dynEntPosePartCounts, sizeof(result.dynEntPosePartCounts));
+
+			for (auto i = 0; i < 2; i++)
+			{
+				result.unknown220[i] = convert_dyn_ent_tree(asset->unknown368[i], allocator);
+			}
+
+			std::memcpy(result.unknown240, asset->unknown388, sizeof(result.unknown240));
+
+			if (asset->dynEntCount[1] || asset->unknown378[0] || asset->unknown378[1] || asset->unknown390.count || asset->unknown3A0.count)
+			{
+				ZONETOOL_WARNING("mapents \"%s\": dynent data without a proven T10 slot is not converted", map_name.data());
+			}
+		}
+
+		target::PhysicsAsset* physics_reference(const PhysicsAsset* asset, utils::memory::allocator& allocator)
+		{
+			return asset ? name_reference<target::PhysicsAsset>(asset->name.value, allocator) : nullptr;
+		}
+
+		std::optional<std::uint32_t> sub_model_index(const entity& entity)
+		{
+			const auto model_key = scr_hash("model");
+			for (const auto& item : entity)
+			{
+				if (item.key == model_key && item.string.starts_with('*'))
+				{
+					return static_cast<std::uint32_t>(std::stoul(item.string.substr(1)));
+				}
+			}
+
+			return {};
+		}
+
+		std::map<std::uint32_t, entity> extract_brush_entities(std::vector<entity>& entities, const unsigned int sub_model_count)
+		{
+			std::map<std::uint32_t, entity> brush_entities;
+			std::erase_if(entities, [&](const entity& entity)
+			{
+				const auto index = sub_model_index(entity);
+				return index && *index < sub_model_count && brush_entities.try_emplace(*index, entity).second;
+			});
+
+			return brush_entities;
+		}
+
+		target::PhysicsAsset* convert_shape(PhysicsAsset* asset, const unsigned short shape_index, const havok::shape_list* shapes,
+			const std::string& name, utils::memory::allocator& allocator)
+		{
+			if (!asset || !asset->havokData || !shapes || shape_index == 0xFFFF)
+			{
+				return physics_reference(asset, allocator);
+			}
+
+			const auto hash = target::xhash(name).value;
+			physics::dump(asset, hash, *shapes, shape_index);
+			return name_reference<target::PhysicsAsset>(hash, allocator);
+		}
+
+		target::ScriptBrushModelDef** convert_brush_models(const MapEnts* asset, const std::string& map_name, const std::map<std::uint32_t, entity>& brush_entities,
+			const havok::shape_list* shapes, unsigned int& count, utils::memory::allocator& allocator)
+		{
+			if (brush_entities.empty())
+			{
+				return nullptr;
+			}
+
+			const auto result = allocator.allocate_array<target::ScriptBrushModelDef*>(brush_entities.size());
+			const auto model_key = scr_hash("model");
+
+			for (const auto& [sub_model, source_entity] : brush_entities)
+			{
+				const auto name = std::format("{}_brushmodel_{}", map_name, count);
+				const auto& cmodel = asset->cmodels[sub_model];
+				const auto def = allocator.allocate<target::ScriptBrushModelDef>();
+				def->name = target::xhash(name);
+				def->physicsAsset = convert_shape(cmodel.physicsAsset, cmodel.physicsShapeOverrideIdx, shapes, name, allocator);
+				std::memcpy(def->midPoint, cmodel.bounds.midPoint, sizeof(def->midPoint));
+				std::memcpy(def->halfSize, cmodel.bounds.halfSize, sizeof(def->halfSize));
+				def->navObstacleIdx = cmodel.navObstacleIdx;
+				def->subModelIndex = sub_model;
+
+				auto brush_entity = source_entity;
+				for (auto& item : brush_entity)
+				{
+					if (item.key == model_key)
+					{
+						item.string = std::format("*{}", count);
+					}
+
+					if (item.key == t10_guid_key && item.type == ENTITY_ITEM_GUID && item.index < asset->entityTable.guidCount)
+					{
+						std::memcpy(&def->guid, &asset->entityTable.guids[item.index], sizeof(def->guid));
+					}
+				}
+
+				write_entities({brush_entity}, asset->entityTable, def->entityTable, allocator);
+				target::script_brush_model::dump(def);
+				add_csv_row(target::type_to_string(target::ASSET_TYPE_SCRIPTBRUSHMODEL), target::get_asset_name(target::ASSET_TYPE_SCRIPTBRUSHMODEL, def));
+				result[count++] = def;
+			}
+
+			return result;
+		}
+
+		int convert_trigger_contents(const int contents)
+		{
+			return contents ? static_cast<int>(contents | target::PHYSICS_CONTENTS_PLAYER) : 0;
+		}
+
+		void convert_triggers(const MapEntsTriggers& source, const std::string& map_name, const havok::shape_list* shapes,
+			target::MapGameTriggers& triggers, utils::memory::allocator& allocator)
+		{
+			triggers.count = source.count;
+			triggers.models = allocator.allocate_array<target::MapGameTriggerModel>(source.count);
+			for (auto i = 0u; i < source.count; i++)
+			{
+				const auto& model = source.models[i];
+				auto& converted = triggers.models[i];
+				converted.contents = convert_trigger_contents(model.contents);
+				converted.hullCount = model.hullCount;
+				converted.firstHull = model.firstHull;
+				converted.windingCount = model.windingCount;
+				converted.firstWinding = model.firstWinding;
+				converted.flags = model.flags;
+				converted.physicsAsset = convert_shape(model.physicsAsset, model.physicsShapeOverrideIdx, shapes,
+					std::format("{}_trigger_{}", map_name, i), allocator);
+			}
+
+			triggers.hullCount = source.hullCount;
+			triggers.hulls = reinterpret_cast<target::TriggerHull*>(copy_bytes(source.hulls, sizeof(TriggerHull) * source.hullCount, allocator));
+			for (auto i = 0u; i < source.hullCount; i++)
+			{
+				triggers.hulls[i].contents = convert_trigger_contents(triggers.hulls[i].contents);
+			}
+
+			triggers.slabCount = source.slabCount;
+			triggers.slabs = reinterpret_cast<target::TriggerSlab*>(copy_bytes(source.slabs, sizeof(TriggerSlab) * source.slabCount, allocator));
+			triggers.windingCount = source.windingCount;
+			triggers.windings = reinterpret_cast<target::TriggerWinding*>(copy_bytes(source.windings, sizeof(TriggerWinding) * source.windingCount, allocator));
+			triggers.windingPointCount = source.windingPointCount;
+			triggers.windingPoints = reinterpret_cast<target::TriggerWindingPoint*>(copy_bytes(source.windingPoints, sizeof(TriggerWindingPoint) * source.windingPointCount, allocator));
+			triggers.unknown28 = reinterpret_cast<unsigned short*>(copy_bytes(source.unknown50, sizeof(unsigned short) * source.count, allocator));
+		}
+
+		void convert_spawn_list(const MapEntsSpawnList& source, target::MapEntsSpawnList& list, utils::memory::allocator& allocator)
+		{
+			list.count = source.count;
+			if (!source.records || !source.count)
+			{
+				return;
+			}
+
+			list.records = allocator.allocate_array<target::MapEntsSpawnRecord>(source.count);
+			for (auto i = 0u; i < source.count; i++)
+			{
+				const auto& record = source.records[i];
+				auto& converted = list.records[i];
+				std::memcpy(converted.unknown0, record.unknown0, sizeof(converted.unknown0));
+				converted.unknown4 = record.unknown4;
+				converted.unknown8 = record.unknown8;
+				converted.unknownC = record.unknownC;
+				std::memcpy(converted.unknown10, record.unknown10, sizeof(record.unknown10));
+				std::memcpy(converted.unknown10 + sizeof(record.unknown10), record.unknown10, sizeof(vec3_t)); // TODO: ground point, origin for now
+
+				if (!record.unknown30 || !record.unknown28)
+				{
+					continue;
+				}
+
+				converted.entries = allocator.allocate_array<target::MapEntsSpawnRecordEntry>(record.unknown28);
+				for (auto j = 0u; j < record.unknown28; j++)
+				{
+					std::uint64_t key{};
+					std::memcpy(&key, record.unknown30[j].unknown0, sizeof(key));
+					const auto converted_key = convert_key(key);
+					if (!converted_key)
+					{
+						continue;
+					}
+
+					auto& entry = converted.entries[converted.entryCount++];
+					entry.key = *converted_key;
+					entry.unknown8 = record.unknown30[j].unknown8;
+				}
+			}
+		}
+
+		void convert_tree_node_headers(unsigned int* words, const std::size_t word_count) // jup sub_7FF7466A0D00, t10 sub_8400600
+		{
+			std::vector<std::size_t> nodes{0};
+			while (!nodes.empty())
+			{
+				const auto node = nodes.back();
+				nodes.pop_back();
+				if (node >= word_count)
+				{
+					ZONETOOL_FATAL("spatial tree node %zu is outside the tree", node);
+				}
+
+				const auto header = words[node];
+				const auto count = (header >> 27) & 0xF;
+				const auto is_leaf = (header & 0x80000000) != 0;
+				words[node] = (is_leaf ? 0x80000000 : 0) | count;
+
+				if (!is_leaf)
+				{
+					for (auto i = 0u; i < count; i++)
+					{
+						nodes.push_back(node + words[node + 1 + i]);
+					}
+				}
+			}
+		}
+	}
+
+	target::SpatialPartition_Tree* convert_spatial_tree(const SpatialPartition_Tree* tree, utils::memory::allocator& allocator)
+	{
+		if (!tree)
+		{
+			return nullptr;
+		}
+
+		const auto result = allocator.allocate<target::SpatialPartition_Tree>();
+		result->treeSize = tree->treeSize;
+		result->tree = copy_bytes(tree->tree, tree->treeSize, allocator);
+		if (tree->treeSize)
+		{
+			convert_tree_node_headers(reinterpret_cast<unsigned int*>(result->tree), tree->treeSize / 4);
+		}
+		result->alwaysListLength = static_cast<unsigned short>(tree->alwaysListLength);
+		result->alwaysList = copy_array(tree->alwaysList, tree->alwaysListLength, allocator);
+		return result;
+	}
+
+	namespace
+	{
+		void convert_decal_lists(const MapEnts* asset, target::MapEnts* result, utils::memory::allocator& allocator)
+		{
+			if (!asset->decalLists || !asset->decalListCount)
+			{
+				return;
+			}
+
+			result->decalListCount = asset->decalListCount;
+			result->decalLists = allocator.allocate_array<target::MapEntsDecalList>(asset->decalListCount);
+			for (auto i = 0u; i < asset->decalListCount; i++)
+			{
+				const auto& list = asset->decalLists[i];
+				auto& converted = result->decalLists[i];
+				converted.count = list.count;
+				if (!list.records || !list.count)
+				{
+					continue;
+				}
+
+				converted.records = allocator.allocate_array<target::MapEntsDecalRecord>(list.count);
+				for (auto j = 0u; j < list.count; j++)
+				{
+					const auto& record = list.records[j];
+					auto& decal = converted.records[j];
+					std::memcpy(decal.unknown0, record.unknown0, sizeof(decal.unknown0));
+					std::memcpy(decal.unknown50, record.unknown50, sizeof(decal.unknown50));
+					decal.material = record.material ? name_reference<target::Material>(record.material->name.value, allocator) : nullptr;
+					decal.mask = record.mask ? name_reference<target::GfxDecalVolumeMask>(record.mask->name.value, allocator) : nullptr;
+				}
+			}
+		}
+
+		void dump_edge_list(const MapEdgeList* asset)
+		{
+			utils::memory::allocator allocator;
+			const auto result = allocator.allocate<target::MapEdgeList>();
+			result->name.value = asset->name.value;
+			std::memcpy(result->mins, asset->mins, sizeof(result->mins));
+			std::memcpy(result->maxs, asset->maxs, sizeof(result->maxs));
+			result->transientIndex = asset->transientIndex;
+			result->dynamicQueryTypes = asset->dynamicQueryTypes;
+			result->staticQueryTypes = asset->staticQueryTypes;
+			result->numDynamicEdges = asset->numDynamicEdges;
+			result->numStaticEdges = asset->numStaticEdges;
+			result->valid = asset->valid;
+
+			result->numEdges = asset->numEdges;
+			result->edges = reinterpret_cast<decltype(result->edges)>(copy_bytes(asset->edges, sizeof(*asset->edges) * asset->numEdges, allocator));
+			if (asset->edgeMetadata && asset->numEdges)
+			{
+				result->edgeMetadata = allocator.allocate_array<target::FlaggedEdgeMetadata>(asset->numEdges);
+				for (auto i = 0u; i < asset->numEdges; i++)
+				{
+					const auto& metadata = asset->edgeMetadata[i];
+					result->edgeMetadata[i].packedAdjacentNormal = metadata.packedAdjacentNormal;
+					result->edgeMetadata[i].packedOpenAngle = metadata.packedOpenAngle;
+					result->edgeMetadata[i].flags = metadata.flags | (metadata.unknown7 << 8);
+				}
+			}
+
+			result->numEdgeOctrees = asset->numEdgeOctrees;
+			result->edgeOctrees = reinterpret_cast<target::PMROctreeMetadata*>(copy_array(asset->edgeOctrees, asset->numEdgeOctrees, allocator));
+			result->numEdgeOctreeNodeSet = asset->numEdgeOctreeNodeSet;
+			result->edgeOctreeNodeSets = reinterpret_cast<target::PMROctreeNodeSet*>(copy_array(asset->edgeOctreeNodeSets, asset->numEdgeOctreeNodeSet, allocator));
+			result->numEdgeIndices = asset->numEdgeIndices;
+			result->edgeIndices = copy_array(asset->edgeIndices, asset->numEdgeIndices, allocator);
+			result->numEdgeAdjacencyMetadata = asset->numEdgeAdjacencyMetadata;
+			result->edgeAdjacencyMetadata = reinterpret_cast<target::EdgeAdjacencyMetadata*>(copy_array(asset->edgeAdjacencyMetadata, asset->numEdgeAdjacencyMetadata, allocator));
+			result->numEdgeAdjacency = asset->numEdgeAdjacency;
+			result->edgeAdjacency = reinterpret_cast<target::EdgeAdjacency*>(copy_array(asset->edgeAdjacency, asset->numEdgeAdjacency, allocator));
+
+			target::map_edge_list::dump(result);
+			add_csv_row(target::type_to_string(target::ASSET_TYPE_EDGE_LIST), target::get_asset_name(target::ASSET_TYPE_EDGE_LIST, result));
+		}
+
+		target::MapEdgeList** convert_edge_lists(const MapEnts* asset, utils::memory::allocator& allocator)
+		{
+			if (!asset->edgeLists || !asset->numEdgeLists)
+			{
+				return nullptr;
+			}
+
+			const auto result = allocator.allocate_array<target::MapEdgeList*>(asset->numEdgeLists);
+			for (auto i = 0u; i < asset->numEdgeLists; i++)
+			{
+				if (const auto list = asset->edgeLists[i])
+				{
+					result[i] = name_reference<target::MapEdgeList>(list->name.value, allocator);
+				}
+			}
+
+			return result;
+		}
+
+		void convert_scriptable_relations(const MapEntsUnknown3C0& src, target::MapEntsScriptables& dst, utils::memory::allocator& allocator)
+		{
+			auto& result = dst.relations;
+			result.linkCount = src.linkCount;
+			result.links = reinterpret_cast<target::MapEntsScriptableLink*>(copy_array(src.links, src.linkCount, allocator));
+
+			result.nodeCount = src.nodeCount;
+			result.nodes = src.nodeCount ? allocator.allocate_array<target::MapEntsScriptableNode>(src.nodeCount) : nullptr;
+			for (auto i = 0u; i < src.nodeCount; i++)
+			{
+				result.nodes[i].nodeIndex = src.nodes[i].nodeIndex;
+				result.nodes[i].nodeBit = src.nodes[i].nodeBit;
+			}
+
+			result.lightSetCount = static_cast<short>(src.lightSetCount);
+			result.lightSets = src.lightSetCount ? allocator.allocate_array<target::MapEntsScriptableLightSet>(src.lightSetCount) : nullptr;
+			for (auto i = 0u; i < src.lightSetCount; i++)
+			{
+				result.lightSets[i].unknown4 = src.lightSets[i].unknown0;
+				std::memcpy(result.lightSets[i].primaryLightIndices, src.lightSets[i].primaryLightIndices, sizeof(result.lightSets[i].primaryLightIndices));
+			}
+
+			const auto relation_count = src.relationCount + src.lightSetCount;
+			result.relations = relation_count ? allocator.allocate_array<target::MapEntsScriptableRelation>(relation_count) : nullptr;
+			for (auto i = 0u; i < src.instanceCount; i++)
+			{
+				const auto& instance = src.instances[i];
+				const auto has_relation = instance.relationIndex < src.relationCount;
+				const auto has_lights = instance.lightSetIndex >= 0 && static_cast<unsigned int>(instance.lightSetIndex) < src.lightSetCount;
+
+				auto relation_index = std::numeric_limits<unsigned short>::max();
+				if (has_relation || has_lights)
+				{
+					relation_index = static_cast<unsigned short>(result.relationCount++);
+					auto& relation = result.relations[relation_index];
+					relation.lightSetIndex = has_lights ? instance.lightSetIndex : static_cast<short>(-1);
+					if (has_relation)
+					{
+						const auto& source = src.relations[instance.relationIndex];
+						relation.linksPerGroup = source.linksPerGroup;
+						relation.firstLink = source.firstLink;
+						relation.linkGroupCount = source.linkGroupCount;
+						relation.firstNode = source.firstNode;
+						relation.nodeCount = source.nodeCount;
+					}
+				}
+
+				dst.instances[i].relationIndex = relation_index;
+			}
+		}
+
+		void convert_scriptable_partition(const MapEntsUnknown3C0& src, target::MapEntsScriptablePartition& dst, utils::memory::allocator& allocator)
+		{
+			if (!src.unknown150 || !src.unknown160)
+			{
+				return;
+			}
+
+			dst.count = src.unknown160;
+			dst.unknown14 = src.unknown164;
+			dst.records = allocator.allocate_array<target::MapEntsUnknown3C0Record28>(src.unknown160);
+			for (auto i = 0u; i < src.unknown160; i++)
+			{
+				const auto& source = src.unknown150[i];
+				auto& record = dst.records[i];
+				std::memcpy(record.unknown0, source.unknown0, sizeof(record.unknown0));
+				record.unknown10 = copy_bytes(source.unknown10, 8 * source.unknown20, allocator);
+				record.unknown18 = copy_array(source.unknown18, source.unknown20, allocator);
+				record.unknown20 = source.unknown20;
+				record.unknown24 = source.unknown24;
+			}
+
+			dst.tree = convert_spatial_tree(src.unknown158, allocator);
+		}
+
+		void convert_scriptables(const MapEntsUnknown3C0& src, target::MapEntsScriptables& dst, utils::memory::allocator& allocator)
+		{
+			dst.instanceCount = src.instanceCount;
+			dst.serverInstanceCount = src.serverInstanceCount;
+			dst.serverFixedPartCount = src.serverFixedPartCount;
+			dst.unknown10 = src.unknown20;
+			dst.serverUsablePartCount = src.serverUsablePartCount;
+			std::memcpy(dst.physicsLimits, src.physicsLimits, sizeof(dst.physicsLimits));
+
+			if (src.instances && src.instanceCount)
+			{
+				dst.instances = allocator.allocate_array<target::MapEntsScriptableInstance>(src.instanceCount);
+				for (auto i = 0u; i < src.instanceCount; i++)
+				{
+					const auto& si = src.instances[i];
+					auto& di = dst.instances[i];
+					di.def = si.def ? name_reference<target::ScriptableDef>(si.def->name.value, allocator) : nullptr;
+					std::memcpy(di.unknown8, si.initialOrigin, 24); // initialOrigin + initialAngles
+					// Deterministic non-zero 16-byte instance GUID at +0x20..+0x2F
+					const auto guid_lo = 0x5343524950544142ull ^ (static_cast<std::uint64_t>(i + 1) * 0x9E3779B97F4A7C15ull);
+					const auto guid_hi = 0x543130494E535400ull ^ (si.def ? si.def->name.value : 0ull) ^ static_cast<std::uint64_t>(i);
+					std::memcpy(di.unknown8 + 0x18, &guid_lo, 8);
+					std::memcpy(di.unknown8 + 0x20, &guid_hi, 8);
+					di.classname = si.classname;
+					di.target = si.target;
+					di.targetname = si.targetname;
+					di.script_linkname = si.script_linkname;
+					di.script_linkto = si.script_linkto;
+					di.script_noteworthy = si.script_noteworthy;
+					di.unknown48 = si.unknown38;
+					di.unknown4C = static_cast<unsigned short>(si.unknown3C);
+					di.unknown4E = static_cast<unsigned short>(si.unknown3C >> 16);
+					di.decalListIndex = static_cast<unsigned short>(si.unknown44);
+					const auto u56 = static_cast<std::uint16_t>((si.unknown44 >> 16) | (di.unknown4E ? 0u : 0x0800u));
+					di.unknown54 = static_cast<unsigned int>(u56) << 16;
+					di.unknown58 = nullptr;
+				}
+
+				convert_scriptable_relations(src, dst, allocator);
+			}
+
+			convert_scriptable_partition(src, dst.partition, allocator);
+			dst.unknown100 = src.unknown170;
+			dst.unknownF8 = reinterpret_cast<target::MapEntsScriptableLimits*>(copy_bytes(src.unknown168, 0xC * src.unknown170, allocator));
+		}
+
+		void request_infil_models(const std::vector<entity>& entities)
+		{
+			const auto has_helicopter = std::ranges::any_of(entities | std::views::join, [](const entity_item& item)
+			{
+				return item.key == scr_hash("script_noteworthy") && item.string == "infil_blima";
+			});
+
+			if (has_helicopter)
+			{
+				xmodel::request_source_model("veh9_mil_air_heli_blima_mp");
+				xmodel::request_source_model("equipment_fast_rope_wm_01_infil_heli_l");
+			}
+		}
+
+		const entity_item* find_item(const entity& entity, const std::uint64_t key)
+		{
+			const auto item = std::ranges::find(entity, key, &entity_item::key);
+			return item == entity.end() ? nullptr : &*item;
+		}
+
+		bool has_string(const entity& entity, const std::uint64_t key, const std::string_view value)
+		{
+			const auto* item = find_item(entity, key);
+			return item && item->type == ENTITY_ITEM_STRING && item->string == value;
+		}
+
+		void convert_minimap_corners(std::vector<entity>& entities, std::vector<MapEntsGuid>& guids, std::vector<std::array<float, 3>>& vectors, const std::string& map_name)
+		{
+			const auto world = std::ranges::find_if(entities, [](const entity& entity)
+			{
+				return has_string(entity, scr_hash("classname"), "worldspawn");
+			});
+
+			const auto* north_item = world == entities.end() ? nullptr : find_item(*world, scr_hash("northyaw"));
+			auto north_yaw = north_item ? std::strtof(north_item->string.data(), nullptr) : 0.0f;
+			if (!north_item)
+			{
+				db_enum_assets(ASSET_TYPE_CLIPMAP, [&](void* header)
+				{
+					if (const auto* clip_map = static_cast<const clipMap_t*>(header); clip_map && clip_map->northYaw != 0.0f)
+					{
+						north_yaw = clip_map->northYaw;
+					}
+				});
+			}
+
+			std::vector<entity> corners;
+			for (const auto& entity : entities)
+			{
+				const auto* origin = find_item(entity, scr_hash("origin"));
+				if (has_string(entity, scr_hash("targetname"), "minimap_corner") && origin && origin->type == ENTITY_ITEM_VECTOR && origin->index < vectors.size())
+				{
+					corners.emplace_back(entity);
+				}
+			}
+
+			if (corners.empty())
+			{
+				return;
+			}
+
+			if (corners.size() != 2)
+			{
+				ZONETOOL_WARNING("the minimap has %zu corners, its north yaw %g is not converted", corners.size(), north_yaw);
+				return;
+			}
+
+			entity_item guid_item{t10_guid_key, ENTITY_ITEM_GUID, {}, 0};
+			if (const auto* guid = find_item(corners[0], t10_guid_key))
+			{
+				guid_item = *guid;
+			}
+			else
+			{
+				MapEntsGuid synthesized{};
+				const auto h0 = xhash_named(map_name + "_noent_volume_minimap").value;
+				const auto h1 = xhash_named("noent_volume_minimap_" + map_name).value;
+				std::memcpy(synthesized.bytes, &h0, sizeof(h0));
+				std::memcpy(synthesized.bytes + sizeof(h0), &h1, sizeof(h1));
+				guid_item.index = static_cast<std::uint32_t>(guids.size());
+				guids.push_back(synthesized);
+			}
+
+			const auto first = vectors[find_item(corners[0], scr_hash("origin"))->index];
+			const auto second = vectors[find_item(corners[1], scr_hash("origin"))->index];
+			const auto yaw = north_yaw * std::numbers::pi_v<float> / 180.0f;
+			const auto x = second[0] - first[0];
+			const auto y = second[1] - first[1];
+			const auto half_north = std::abs(x * std::cos(yaw) + y * std::sin(yaw)) * 0.5f;
+			const auto half_west = std::abs(y * std::cos(yaw) - x * std::sin(yaw)) * 0.5f;
+			const auto half_size = std::format("{:g} {:g} {:g}", half_north, half_west, std::abs(second[2] - first[2]) * 0.5f + 160.0f);
+
+			const auto vector_index = static_cast<std::uint32_t>(vectors.size());
+			vectors.push_back({(first[0] + second[0]) * 0.5f, (first[1] + second[1]) * 0.5f, (first[2] + second[2]) * 0.5f});
+			vectors.push_back({0.0f, north_yaw, 0.0f});
+
+			entity volume
+			{
+				guid_item,
+				{target::MAPENTS_ENTITY_KEY_CLASSNAME, ENTITY_ITEM_STRING, "noent_volume_minimap", 0},
+				{scr_hash("origin"), ENTITY_ITEM_VECTOR, {}, vector_index},
+				{scr_hash("angles"), ENTITY_ITEM_VECTOR, {}, vector_index + 1},
+				{target::MAPENTS_ENTITY_KEY_VOLUME_MINS, ENTITY_ITEM_STRING, half_size, 0},
+				{target::MAPENTS_ENTITY_KEY_VOLUME_MAXS, ENTITY_ITEM_STRING, half_size, 0},
+			};
+
+			std::erase_if(entities, [](const entity& entity)
+			{
+				return has_string(entity, scr_hash("targetname"), "minimap_corner");
+			});
+			entities.emplace_back(std::move(volume));
+		}
+
+		void dump_game_objects(const MapEnts* asset, const std::string& map_name, utils::memory::allocator& allocator)
+		{
+			unsigned int dropped{};
+			auto entities = read_entities(asset->entityTable, dropped);
+			if (dropped)
+			{
+				ZONETOOL_WARNING("mapents \"%s\": %u entity keys have no T10 name and are dropped", map_name.data(), dropped);
+			}
+
+			request_infil_models(entities);
+
+			const auto result = allocator.allocate<target::MapGameObjects>();
+			result->name.value = asset->name.value;
+			result->entities = allocator.allocate<target::MapGameEntities>();
+
+			std::optional<havok::shape_list> shapes;
+			if (asset->havokEntsShapeData && asset->havokEntsShapeDataSize)
+			{
+				shapes.emplace(std::string_view(asset->havokEntsShapeData, asset->havokEntsShapeDataSize), map_name);
+			}
+
+			const auto* shape_list = shapes ? &*shapes : nullptr;
+			const auto brush_entities = extract_brush_entities(entities, asset->numSubModels);
+
+			auto entity_table = asset->entityTable;
+			std::vector<MapEntsGuid> guids(entity_table.guidCount);
+			if (entity_table.guids && !guids.empty())
+			{
+				std::memcpy(guids.data(), entity_table.guids, guids.size() * sizeof(MapEntsGuid));
+			}
+
+			std::vector<std::array<float, 3>> vectors(entity_table.vectorCount);
+			if (entity_table.vectors && !vectors.empty())
+			{
+				std::memcpy(vectors.data(), entity_table.vectors, vectors.size() * sizeof(vec3_t));
+			}
+
+			convert_minimap_corners(entities, guids, vectors, map_name);
+			entity_table.guidCount = static_cast<unsigned int>(guids.size());
+			entity_table.guids = guids.empty() ? nullptr : guids.data();
+			entity_table.vectorCount = static_cast<unsigned int>(vectors.size());
+			entity_table.vectors = vectors.empty() ? nullptr : reinterpret_cast<vec3_t*>(vectors.data());
+			write_entities(entities, entity_table, result->entities->entityTable, allocator);
+			result->entities->scriptBrushModels = convert_brush_models(asset, map_name, brush_entities, shape_list, result->entities->scriptBrushModelCount, allocator);
+			convert_triggers(asset->triggers, map_name, shape_list, result->triggers, allocator);
+
+			target::map_game_objects::dump(result);
+			add_csv_row(target::type_to_string(target::ASSET_TYPE_MAP_GAME_OBJECTS), target::get_asset_name(target::ASSET_TYPE_MAP_GAME_OBJECTS, result));
+		}
+
+		void dump_fx_objects(const MapEnts* asset, const std::string& map_name, utils::memory::allocator& allocator)
+		{
+			const auto result = allocator.allocate<target::MapFxObjects>();
+			result->name.value = asset->name.value;
+
+			const auto& src = asset->effects;
+			auto& dst = result->effects;
+
+			dst.oneshotEffectCount = src.oneshotEffectCount;
+			if (src.oneshotEffects && src.oneshotEffectCount)
+			{
+				dst.oneshotEffects = allocator.allocate_array<target::MapEntsOneshotEffect>(src.oneshotEffectCount);
+				for (auto i = 0u; i < src.oneshotEffectCount; i++)
+				{
+					const auto& in = src.oneshotEffects[i];
+					auto& out = dst.oneshotEffects[i];
+					std::memcpy(out.origin, in.origin, sizeof(out.origin));
+					std::memcpy(out.angles, in.angles, sizeof(out.angles));
+					std::memcpy(out.unknown18, in.unknown18, sizeof(out.unknown18));
+					out.radius = in.radius;
+					out.delayMsec = in.delayMsec;
+					out.vfx = in.vfx ? fxworld::reference(in.vfx, allocator) : nullptr;
+					out.priority = in.priority;
+					out.unknown3B = in.unknown39;
+					std::memcpy(out.areaSwap, in.areaSwap, sizeof(out.areaSwap));
+					out.unknown3E = in.unknown3C;
+				}
+			}
+
+			dst.oneshotEffectsTree = convert_spatial_tree(src.oneshotEffectsTree, allocator);
+			dst.unknown18 = src.unknown18;
+			dst.unknown20 = copy_array(src.unknown20, src.unknown18, allocator);
+
+			dst.unknown28 = src.unknown28;
+			if (src.unknown30 && src.unknown28)
+			{
+				dst.unknown30 = allocator.allocate_array<target::MapEntsEffectRecord40>(src.unknown28);
+				for (auto i = 0u; i < src.unknown28; i++)
+				{
+					std::memcpy(&dst.unknown30[i], &src.unknown30[i], sizeof(target::MapEntsEffectRecord40));
+					dst.unknown30[i].sounds = nullptr;
+					dst.unknown30[i].vfx = src.unknown30[i].vfx ? fxworld::reference(src.unknown30[i].vfx, allocator) : nullptr;
+				}
+			}
+
+			const auto convert_sound_users = [&](auto*& out, const auto* in, const unsigned int count)
+			{
+				if (!in || !count)
+				{
+					return;
+				}
+
+				out = allocator.allocate_array<std::remove_reference_t<decltype(*out)>>(count);
+				for (auto i = 0u; i < count; i++)
+				{
+					std::memcpy(&out[i], &in[i], sizeof(in[i]));
+					out[i].sounds = nullptr;
+					out[i].unknown2A = 0;
+					std::memcpy(out[i].areaSwap, in[i].areaSwap, sizeof(out[i].areaSwap));
+					request_sound_alias(in[i].soundAlias);
+				}
+			};
+
+			dst.unknown38 = src.unknown38;
+			convert_sound_users(dst.unknown40, src.unknown40, src.unknown38);
+			dst.unknown48 = src.unknown48;
+			convert_sound_users(dst.unknown50, src.unknown50, src.unknown48);
+			dst.unknown58 = src.unknown58;
+			convert_sound_users(dst.unknown60, src.unknown60, src.unknown58);
+			dst.unknown68 = src.unknown68;
+			convert_sound_users(dst.unknown70, src.unknown70, src.unknown68);
+
+			dst.unknown78 = convert_spatial_tree(src.unknown78, allocator);
+
+			dst.unknown80 = src.unknown80;
+			if (src.unknown88 && src.unknown80)
+			{
+				dst.unknown88 = allocator.allocate_array<target::MapEntsVfxSoundRecord>(src.unknown80);
+				for (auto i = 0u; i < src.unknown80; i++)
+				{
+					const auto& in = src.unknown88[i];
+					auto& out = dst.unknown88[i];
+					std::memcpy(out.unknown0, in.unknown0, sizeof(out.unknown0));
+					out.vfx = in.vfx ? fxworld::reference(in.vfx, allocator) : nullptr;
+					out.radius = in.radius;
+					out.priority = in.priority;
+					out.unknown37 = in.unknown35;
+					std::memcpy(out.areaSwap, in.areaSwap, sizeof(out.areaSwap));
+				}
+			}
+			dst.unknown90 = convert_spatial_tree(src.unknown90, allocator);
+
+			dst.unknown98 = src.unknown98;
+			if (src.unknownA0 && src.unknown98)
+			{
+				dst.unknownA0 = allocator.allocate_array<target::MapEntsScriptStringPair>(src.unknown98);
+				std::memcpy(dst.unknownA0, src.unknownA0, src.unknown98 * sizeof(target::MapEntsScriptStringPair));
+			}
+
+			result->unknown100 = asset->unknown760;
+			result->unknown108 = copy_array(asset->unknown768, asset->unknown760, allocator);
+			result->effectCount = asset->effectCount;
+
+			result->unknownF0.count = asset->unknown750.count;
+			result->unknownF0.records = copy_array(reinterpret_cast<const target::MapEntsScriptStringPair0C*>(asset->unknown750.records),
+				asset->unknown750.count, allocator);
+
+			result->unknown110.count = asset->unknown770.count;
+			result->unknown110.records = copy_array(reinterpret_cast<const target::MapEntsUnknown778Record*>(asset->unknown770.records),
+				asset->unknown770.count, allocator);
+
+			target::map_fx_objects::dump(result);
+			add_csv_row(target::type_to_string(target::ASSET_TYPE_MAP_FX_OBJECTS), target::get_asset_name(target::ASSET_TYPE_MAP_FX_OBJECTS, result));
+		}
+
+		const WaterVis* find_water_vis(const MapEnts* asset, const unsigned int body)
+		{
+			if (!asset->waterVis || !asset->unknown8A0 || asset->unknown8A0[body] >= asset->waterVisCount)
+			{
+				return nullptr;
+			}
+
+			const auto* vis = asset->waterVis[asset->unknown8A0[body]];
+			return vis ? static_cast<const WaterVis*>(db_find_asset(ASSET_TYPE_WATERVIS, xhash_name(vis->name))) : nullptr;
+		}
+
+		target::GfxWaterDynamics* convert_water_dynamics(const MapEnts* asset, utils::memory::allocator& allocator)
+		{
+			if (!asset->waterDynamics || !asset->unknown890)
+			{
+				return nullptr;
+			}
+
+			const auto result = allocator.allocate_array<target::GfxWaterDynamics>(asset->unknown890);
+			for (auto i = 0u; i < asset->unknown890; i++)
+			{
+				const auto& source = asset->waterDynamics[i];
+				auto& converted = result[i];
+
+				converted.flags = source.flags | target::WATER_DYNAMICS_FLAG_UNKNOWN_800 | target::WATER_DYNAMICS_FLAG_UNKNOWN_1000;
+				if (asset->unknown808 && i < asset->unknown800 && asset->unknown808[i].waterBodyType == WATER_BODY_MESH)
+				{
+					converted.flags |= target::WATER_DYNAMICS_FLAG_BODY_MASK_WEIGHT;
+				}
+
+				const auto* vis = find_water_vis(asset, i);
+				if (vis && vis->unknownBC == 1)
+				{
+					converted.flags |= target::WATER_DYNAMICS_FLAG_UNKNOWN_10;
+				}
+
+				converted.waveCount = source.waveCount;
+				std::memcpy(converted.unknown8, source.unknown8, sizeof(converted.unknown8));
+				converted.unknown14 = source.unknown14;
+				std::memcpy(converted.baseColor, source.baseColor, sizeof(converted.baseColor));
+				std::memcpy(converted.unknown30, source.unknown24, sizeof(converted.unknown30));
+				for (auto j = 0u; j < std::size(converted.particleLayers); j++)
+				{
+					const auto& layer = source.particleLayers[j];
+					auto& converted_layer = converted.particleLayers[j];
+					std::memcpy(converted_layer.unknown0, layer.unknown0, sizeof(converted_layer.unknown0));
+					std::memcpy(converted_layer.unknown10, layer.unknown20, sizeof(converted_layer.unknown10));
+					std::memcpy(converted_layer.unknown18, layer.unknown28, sizeof(converted_layer.unknown18));
+				}
+
+				if (asset->waterMaxDisplacement)
+				{
+					std::memcpy(converted.maxDisplacement, asset->waterMaxDisplacement[i], sizeof(converted.maxDisplacement));
+				}
+
+				std::memcpy(converted.unknown1E0, source.unknown204, sizeof(converted.unknown1E0));
+				std::memcpy(converted.unknown224, source.unknown24C, sizeof(converted.unknown224));
+				converted.unknown238 = 0.2f; // TODO: stock T10 value
+				std::memcpy(converted.unknown23C, source.unknown24C + 0x18, sizeof(converted.unknown23C));
+				std::ranges::fill(converted.unknown240, 1.0f);
+				std::memcpy(converted.unknown24C, source.unknown268, sizeof(converted.unknown24C));
+				std::memcpy(converted.unknown2A8, source.unknown2CC, sizeof(converted.unknown2A8));
+				std::memcpy(converted.unknown2F4, source.unknown320, sizeof(converted.unknown2F4));
+				std::memcpy(converted.unknown320, source.unknown340, sizeof(converted.unknown320));
+				std::memcpy(converted.unknown390, source.unknown3AC, sizeof(converted.unknown390));
+			}
+
+			return result;
+		}
+
+		target::GfxWaterRawMesh* convert_water_raw_meshes(const MapEnts* asset, const std::string& map_name, utils::memory::allocator& allocator)
+		{
+			if (!asset->waterRawMeshes || !asset->waterRawMeshCount)
+			{
+				return nullptr;
+			}
+
+			const auto count = asset->waterRawMeshCount;
+			const auto result = allocator.allocate_array<target::GfxWaterRawMesh>(count);
+			static_assert(sizeof(target::GfxWaterRawMesh) == sizeof(GfxWaterRawMesh));
+			std::memcpy(result, asset->waterRawMeshes, count * sizeof(target::GfxWaterRawMesh));
+
+			for (auto body = 0u; asset->unknown808 && body < asset->unknown800; body++)
+			{
+				if (asset->unknown808[body].waterBodyType != WATER_BODY_MESH)
+				{
+					continue;
+				}
+
+				target::GfxWaterRawMesh* first{};
+				vec3_t mins{};
+				vec3_t maxs{};
+				for (auto i = 0u; i < count; i++)
+				{
+					const auto& mesh = asset->waterRawMeshes[i];
+					if (mesh.bodyIndex != body)
+					{
+						continue;
+					}
+
+					const auto is_first = !first;
+					if (is_first)
+					{
+						first = &result[i];
+						first->tileIndex = 0;
+					}
+					else if (mesh.firstIndex != first->firstIndex + first->indexCount)
+					{
+						ZONETOOL_WARNING("mapents \"%s\": the raw meshes of water body %u are not contiguous", map_name.data(), body);
+						break;
+					}
+					else
+					{
+						first->indexCount += mesh.indexCount;
+					}
+
+					for (auto axis = 0u; axis < 3; axis++)
+					{
+						const auto low = mesh.bounds.midPoint[axis] - mesh.bounds.halfSize[axis];
+						const auto high = mesh.bounds.midPoint[axis] + mesh.bounds.halfSize[axis];
+						mins[axis] = is_first ? low : std::min(mins[axis], low);
+						maxs[axis] = is_first ? high : std::max(maxs[axis], high);
+					}
+				}
+
+				for (auto axis = 0u; first && axis < 3; axis++)
+				{
+					first->bounds.midPoint[axis] = (mins[axis] + maxs[axis]) * 0.5f;
+					first->bounds.halfSize[axis] = (maxs[axis] - mins[axis]) * 0.5f;
+				}
+			}
+
+			return result;
+		}
+
+		target::MapEnts* convert(const MapEnts* asset, const std::string& map_name, utils::memory::allocator& allocator)
+		{
+			const auto result = allocator.allocate<target::MapEnts>();
+			result->name.value = asset->name.value;
+
+			result->unknown8 = asset->unknownA0;
+			result->unknown78 = copy_bytes(asset->unknown108, 8 * asset->unknownA0, allocator);
+			std::memcpy(result->unknown80, asset->unknown110, sizeof(result->unknown80));
+			result->unknown10 = asset->unknownA8.unknown0;
+			result->unknown18 = copy_bytes(asset->unknownA8.unknown8, 0x20 * asset->unknownA8.unknown0, allocator);
+
+			convert_spawn_list(asset->spawnList, result->spawnList, allocator);
+			if (asset->splineList.count)
+			{
+				ZONETOOL_WARNING("mapents \"%s\": %u splines are not converted", map_name.data(), asset->splineList.count);
+			}
+
+			if (asset->havokEntsShapeData && asset->havokEntsShapeDataSize)
+			{
+				const auto converted = havok::convert_tagfile({asset->havokEntsShapeData, asset->havokEntsShapeDataSize}, map_name);
+				result->havokEntsShapeDataSize = static_cast<unsigned int>(converted.size());
+				result->havokEntsShapeData = copy_bytes(converted.data(), converted.size(), allocator);
+			}
+
+			result->transientZoneCount = asset->transientZoneCount;
+			if (asset->transientZones && asset->transientZoneCount)
+			{
+				result->transientZones = allocator.allocate_array<target::MapEntsTrZone*>(asset->transientZoneCount);
+				for (auto i = 0u; i < asset->transientZoneCount; i++)
+				{
+					if (asset->transientZones[i])
+					{
+						result->transientZones[i] = name_reference<target::MapEntsTrZone>(asset->transientZones[i]->name.value, allocator);
+					}
+				}
+			}
+
+			result->numEdgeLists = asset->numEdgeLists;
+			result->edgeLists = convert_edge_lists(asset, allocator);
+			result->edgeListSpatialTree = convert_spatial_tree(asset->edgeListSpatialTree, allocator);
+			result->unknown98 = convert_cell_tree(asset->unknown3C0.unknown100, allocator);
+			convert_dyn_ents(asset, result->dynEnts, map_name, allocator);
+			convert_decal_lists(asset, result, allocator);
+
+			auto convert_unknown_220 = [&](const MapEntsUnknown218& src, target::MapEntsUnknown220& dst)
+			{
+				dst.unknown0 = src.unknown0 ? allocator.duplicate_string(src.unknown0) : nullptr;
+				std::memcpy(dst.unknown8, src.unknown8, sizeof(dst.unknown8));
+				dst.unknown18 = src.unknown18 ? allocator.duplicate_string(src.unknown18) : nullptr;
+				dst.unknown20 = src.unknown20 ? allocator.duplicate_string(src.unknown20) : nullptr;
+				dst.unknown28 = src.unknown28;
+				dst.unknown2C = src.unknown2C;
+				dst.waterBodyType = static_cast<target::WaterBodyType>(src.waterBodyType);
+
+				dst.unknown34 = src.unknown34;
+				dst.unknown38 = copy_array(src.unknown38, src.unknown34, allocator);
+				dst.unknown40 = src.unknown40;
+				dst.unknown48 = copy_array(src.unknown48, src.unknown40, allocator);
+				dst.unknown50 = src.unknown50;
+				dst.unknown58 = copy_array(src.unknown58, src.unknown50, allocator);
+				std::memcpy(dst.unknown60, src.unknown60, sizeof(dst.unknown60));
+
+				if (src.unknown68)
+				{
+					dst.unknown68 = allocator.allocate<target::MapEntsUnknown220Data>();
+					std::memcpy(dst.unknown68->unknown0, src.unknown68->unknown0, sizeof(dst.unknown68->unknown0));
+					dst.unknown68->unknown58 = src.unknown68->unknown58;
+					dst.unknown68->unknown60 = copy_bytes(src.unknown68->unknown60, 0x34 * src.unknown68->unknown58, allocator);
+				}
+
+				dst.unknown70 = src.unknown70;
+				dst.unknown74 = src.unknown74;
+				dst.unknown78 = copy_bytes(src.unknown78, 0x40 * src.unknown70, allocator);
+				dst.unknown80 = src.unknown80;
+				dst.unknown84 = src.unknown84;
+				dst.unknown88 = copy_bytes(src.unknown88, 0xC * src.unknown80, allocator);
+				dst.unknown90 = copy_array(src.unknown90, src.unknown84, allocator);
+				std::memcpy(dst.unknown98, src.unknown98, sizeof(dst.unknown98));
+
+				dst.unknownEC = src.unknownEC;
+				dst.unknownF0 = src.unknownF0;
+				dst.unknownF8 = copy_array(src.unknownF8, src.unknownEC, allocator);
+				dst.unknown100 = src.unknown100;
+				dst.unknown108 = copy_bytes(src.unknown108, src.unknown100, allocator);
+
+				if (src.unknown110 && src.unknownF0)
+				{
+					dst.unknown110 = allocator.allocate_array<target::MapEntsUnknown220Record40>(src.unknownF0);
+					for (auto i = 0u; i < src.unknownF0; i++)
+					{
+						const auto& sr = src.unknown110[i];
+						auto& dr = dst.unknown110[i];
+						dr.unknown0 = copy_bytes(sr.unknown10, sr.unknownC, allocator);
+						dr.unknown8 = copy_bytes(sr.unknown20, sr.unknown18, allocator);
+						dr.unknown10 = copy_array(sr.unknown30, sr.unknown28, allocator);
+						dr.unknown18 = copy_bytes(sr.unknown40, sr.unknown38, allocator);
+						std::memcpy(dr.unknown20, sr.unknown0, sizeof(dr.unknown20));
+						dr.unknown2C = sr.unknownC;
+						dr.unknown30 = sr.unknown18;
+						dr.unknown34 = sr.unknown28;
+						dr.unknown38 = sr.unknown38;
+					}
+				}
+
+				std::memcpy(dst.unknown118, src.unknown118, sizeof(dst.unknown118));
+				dst.unknown174 = src.unknown174;
+				dst.unknown178 = src.unknown178;
+				dst.unknown180 = copy_array(src.unknown180, src.unknown174, allocator);
+				dst.unknown188 = src.unknown188;
+				dst.unknown190 = copy_bytes(src.unknown190, src.unknown188, allocator);
+
+				if (src.unknown198 && src.unknown178)
+				{
+					dst.unknown198 = allocator.allocate_array<target::MapEntsUnknown220Record18>(src.unknown178);
+					for (auto i = 0u; i < src.unknown178; i++)
+					{
+						const auto& sr = src.unknown198[i];
+						auto& dr = dst.unknown198[i];
+						std::memcpy(dr.unknown0, sr.unknown0, sizeof(dr.unknown0));
+						dr.unknown8 = sr.unknown8;
+						dr.unknown10 = copy_array(sr.unknown10, sr.unknown8, allocator);
+					}
+				}
+
+				std::memcpy(dst.unknown1A0, src.unknown1A0, sizeof(dst.unknown1A0));
+				dst.unknown1E4 = src.unknown1E4;
+				dst.unknown1E8 = src.unknown1E8;
+				dst.unknown1F0 = copy_array(src.unknown1F0, src.unknown1E4, allocator);
+				dst.unknown1F8 = src.unknown1F8;
+				dst.unknown200 = copy_bytes(src.unknown200, src.unknown1F8, allocator);
+
+				if (src.unknown208 && src.unknown1E8)
+				{
+					dst.unknown208 = allocator.allocate_array<target::MapEntsUnknown220Record60>(src.unknown1E8);
+					for (auto i = 0u; i < src.unknown1E8; i++)
+					{
+						const auto& sr = src.unknown208[i];
+						auto& dr = dst.unknown208[i];
+						dr.unknown0 = copy_bytes(sr.unknown38, sr.unknown34, allocator);
+						dr.unknown8 = copy_bytes(sr.unknown48, sr.unknown40, allocator);
+						dr.unknown10 = copy_bytes(sr.unknown58, sr.unknown30, allocator);
+						std::memcpy(dr.unknown18, sr.unknown0, sizeof(dr.unknown18));
+						dr.unknown48 = sr.unknown30;
+						dr.unknown4C = sr.unknown34;
+						dr.unknown50 = sr.unknown40;
+						std::memcpy(dr.unknown54, sr.unknown50, 8);
+					}
+				}
+
+				std::memcpy(dst.unknown210, src.unknown210, sizeof(src.unknown210));
+			};
+
+			if (asset->unknown800 && asset->unknown808)
+			{
+				result->unknown5A0 = asset->unknown800;
+				result->unknown5A8 = allocator.allocate_array<target::MapEntsUnknown220>(asset->unknown800);
+				for (auto i = 0u; i < asset->unknown800; i++)
+				{
+					convert_unknown_220(asset->unknown808[i], result->unknown5A8[i]);
+				}
+			}
+
+			if (asset->unknown810 && asset->unknown818)
+			{
+				result->unknown5B0 = asset->unknown810;
+				result->unknown5B8 = copy_array(asset->unknown818, asset->unknown810, allocator);
+			}
+
+			convert_unknown_220(asset->unknown918, result->unknown6B8);
+
+			if (asset->waterVisCount || asset->unknown890 || asset->unknown8B8)
+			{
+				result->unknown5F0 = asset->unknown850;
+				if (asset->unknown858 && asset->unknown850)
+				{
+					result->unknown5F8 = allocator.allocate_array<target::MapEntsUnknown860Record>(asset->unknown850);
+					for (auto i = 0u; i < asset->unknown850; i++)
+					{
+						const auto& sr = asset->unknown858[i];
+						auto& dr = result->unknown5F8[i];
+						dr.name = sr.name ? allocator.duplicate_string(sr.name) : nullptr;
+						std::memcpy(dr.unknown8, sr.unknown8, sizeof(dr.unknown8));
+						dr.unknown20 = sr.unknown20;
+						dr.unknown28 = copy_bytes(sr.unknown28, 0x24 * sr.unknown20, allocator);
+					}
+				}
+
+				std::memcpy(result->unknown600, asset->unknown860, sizeof(result->unknown600));
+				result->unknown618 = convert_spatial_tree(asset->unknown878, allocator);
+
+				result->waterVisCount = asset->waterVisCount;
+				if (asset->waterVis && asset->waterVisCount)
+				{
+					result->waterVis = allocator.allocate_array<target::WaterVis*>(asset->waterVisCount);
+					for (auto i = 0u; i < asset->waterVisCount; i++)
+					{
+						result->waterVis[i] = asset->waterVis[i] ? name_reference<target::WaterVis>(asset->waterVis[i]->name.value, allocator) : nullptr;
+					}
+				}
+
+				result->unknown630 = asset->unknown890;
+				result->unknown640 = copy_array(asset->unknown8A0, asset->unknown890, allocator);
+				result->waterDynamics = convert_water_dynamics(asset, allocator);
+				result->unknown648 = asset->unknown8A8;
+				std::memcpy(result->unknown64C, asset->unknown8AC, sizeof(result->unknown64C));
+				result->unknown658 = asset->unknown8B8;
+				result->unknown65C = asset->unknown8BC;
+				result->unknown660 = asset->unknown8C0;
+				result->unknown664 = asset->unknown8C4;
+				std::memcpy(result->unknown668, asset->unknown8C8, sizeof(result->unknown668));
+				result->waterRawMeshCount = asset->waterRawMeshCount;
+				result->unknown670 = asset->unknown8D0;
+				result->unknown674 = asset->unknown8D4;
+
+				result->unknown680 = copy_bytes(reinterpret_cast<const char*>(asset->waterMaxDisplacement), sizeof(vec2_t) * asset->unknown890, allocator);
+				result->unknown690 = copy_bytes(asset->unknown8F0, 0x10 * asset->unknown8B8, allocator);
+				result->unknown698 = copy_array(asset->unknown8F8, asset->unknown8C0 + asset->unknown8BC, allocator);
+				result->unknown6A0 = copy_array(asset->unknown900, asset->unknown8C4, allocator);
+				result->unknown6A8 = copy_bytes(asset->unknown908, 0x18 * asset->unknown8A8, allocator);
+				result->unknown6B0 = copy_bytes(asset->unknown910, 0x24 * asset->unknown850, allocator);
+				result->waterRawMeshes = convert_water_raw_meshes(asset, map_name, allocator);
+				result->unknown8E0 = copy_bytes(asset->unknownB38, 0x1C * asset->unknown890, allocator);
+				result->unknown8E8 = copy_bytes(asset->unknownB40, 0x10 * asset->unknown8D0, allocator);
+				result->unknown8F0 = copy_array(asset->unknownB48, asset->unknown8D4, allocator);
+			}
+
+			if (asset->unknown3C0.instanceCount)
+			{
+				convert_scriptables(asset->unknown3C0, result->scriptables, allocator);
+			}
+
+			if (asset->numClientModels)
+			{
+				ZONETOOL_WARNING("mapents \"%s\": %u client models are not converted", map_name.data(), asset->numClientModels);
+			}
+
+			return result;
+		}
+
+		template <typename T>
+		T* zero_array(const std::size_t count, utils::memory::allocator& allocator)
+		{
+			return count ? allocator.allocate_array<T>(count) : nullptr;
+		}
+	}
+
+	std::optional<std::array<float, 3>> worldspawn_vector(const MapEnts* asset, const std::string_view key)
+	{
+		unsigned int dropped = 0;
+		const auto& table = asset->entityTable;
+		const auto classname = scr_hash("classname");
+		const auto wanted = scr_hash(key);
+		for (const auto& entity : read_entities(table, dropped))
+		{
+			if (!std::ranges::any_of(entity, [&](const entity_item& item) { return item.key == classname && item.string == "worldspawn"; }))
+			{
+				continue;
+			}
+
+			for (const auto& item : entity)
+			{
+				std::array<float, 3> value{};
+				if (item.key != wanted)
+				{
+					continue;
+				}
+
+				if (item.type == ENTITY_ITEM_VECTOR && item.index < table.vectorCount)
+				{
+					std::memcpy(value.data(), table.vectors[item.index], sizeof(vec3_t));
+					return value;
+				}
+
+				if (item.type == ENTITY_ITEM_STRING && std::sscanf(item.string.data(), "%f %f %f", &value[0], &value[1], &value[2]) == 3)
+				{
+					return value;
+				}
+			}
+		}
+
+		return {};
+	}
+
+	void dump(MapEnts* asset)
+	{
+		utils::memory::allocator allocator;
+		const auto map_name = xhash_name(asset->name);
+		dump_game_objects(asset, map_name, allocator);
+		dump_fx_objects(asset, map_name, allocator);
+
+		const auto converted = convert(asset, map_name, allocator);
+		target::map_ents::dump(converted);
+		add_csv_row(target::type_to_string(target::ASSET_TYPE_MAP_ENTS), target::get_asset_name(target::ASSET_TYPE_MAP_ENTS, converted));
+	}
+
+	void dump(MapEdgeList* asset)
+	{
+		dump_edge_list(asset);
+	}
+
+	void dump(MapEntsTrZone* asset)
+	{
+		utils::memory::allocator allocator;
+		const auto result = allocator.allocate<target::MapEntsTrZone>();
+		result->name.value = asset->name.value;
+
+		const auto& source = asset->clientTrigger;
+		auto& triggers = result->clientTrigger;
+		const auto count = source.trigger.count;
+		triggers.trigger.count = count;
+		triggers.trigger.models = reinterpret_cast<target::ClientTriggerModel*>(copy_array(source.trigger.models, count, allocator));
+		triggers.trigger.hullCount = source.trigger.hullCount;
+		triggers.trigger.hulls = reinterpret_cast<target::ClientTriggerHull*>(copy_array(source.trigger.hulls, source.trigger.hullCount, allocator));
+		triggers.trigger.slabCount = source.trigger.slabCount;
+		triggers.trigger.slabs = reinterpret_cast<target::TriggerSlab*>(copy_array(source.trigger.slabs, source.trigger.slabCount, allocator));
+
+		triggers.triggerStringLength = source.triggerStringLength;
+		triggers.triggerString = copy_array(source.triggerString, source.triggerStringLength, allocator);
+		triggers.visionSetTriggers = copy_array(source.visionSetTriggers, count, allocator);
+		triggers.triggerType = copy_array(source.triggerType, count, allocator);
+		triggers.origins = copy_array(source.origins, count, allocator);
+		triggers.scriptDelay = copy_array(source.scriptDelay, count, allocator);
+		triggers.priority = copy_array(source.priority, count, allocator);
+		triggers.unknown60 = copy_array(source.unknown68, (count + 7) >> 3, allocator);
+		triggers.audioTriggers = copy_array(source.audioTriggers, count, allocator);
+		triggers.unknown70 = copy_array(source.unknown78, count, allocator);
+		triggers.blendLookup = copy_array(source.blendLookup, count, allocator);
+		triggers.npcTriggers = copy_array(source.npcTriggers, count, allocator);
+		triggers.audioRvbPanInfo = reinterpret_cast<target::CTAudRvbPanInfo*>(copy_array(source.audioRvbPanInfo, count, allocator));
+		triggers.unknownA0Count = source.unknownA8Count;
+		triggers.unknownA0 = copy_array(source.unknownA8, source.unknownA8Count, allocator);
+		triggers.unknownB0 = zero_array<unsigned char>(count, allocator);
+		triggers.unknownC8 = copy_array(source.unknownB0, count, allocator);
+		triggers.unknownD8Count = source.unknownE8Count;
+		triggers.unknownD8 = reinterpret_cast<target::TrZoneClientTriggersUnknownD8*>(copy_array(source.unknownE8, source.unknownE8Count, allocator));
+		triggers.parent = copy_array(source.parent, count, allocator);
+		triggers.spatialTree = convert_spatial_tree(source.spatialTree, allocator);
+		triggers.unknownF8 = copy_array(source.unknownF0, count, allocator);
+		triggers.unknown100 = zero_array<unsigned int>(count, allocator);
+
+		if (source.linkTo && count)
+		{
+			triggers.linkTo = allocator.allocate_array<target::ClientEntityLinkToDef*>(count);
+			for (auto i = 0u; i < count; i++)
+			{
+				triggers.linkTo[i] = reinterpret_cast<target::ClientEntityLinkToDef*>(copy_array(source.linkTo[i], 1, allocator));
+			}
+		}
+
+		if (source.detailSoundBank && count)
+		{
+			triggers.detailSoundBank = allocator.allocate_array<target::SndBankTransient*>(count);
+			for (auto i = 0u; i < count; i++)
+			{
+				const auto* bank = source.detailSoundBank[i];
+				triggers.detailSoundBank[i] = bank ? name_reference<target::SndBankTransient>(bank->name.value, allocator) : nullptr;
+			}
+		}
+
+		if (source.unknownC0Count || source.unknownD0Count)
+		{
+			ZONETOOL_WARNING("mapentstrzone \"%s\": two JUP trigger arrays are not converted", xhash_name(asset->name).data());
+		}
+
+		target::map_ents_tr_zone::dump(result);
+		add_csv_row(target::type_to_string(target::ASSET_TYPE_MAP_ENTS_TRZONE), target::get_asset_name(target::ASSET_TYPE_MAP_ENTS_TRZONE, result));
+	}
+
+	namespace
+	{
+		std::uint64_t tag_hash(const char* tag_name)
+		{
+			return tag_name && *tag_name ? xmodel::bone_hash_64(tag_name) : 0;
+		}
+
+		const char* copy_string(const char* string, utils::memory::allocator& allocator)
+		{
+			return string ? allocator.duplicate_string(string) : nullptr;
+		}
+
+		target::Curve* curve_reference(const Curve* curve, utils::memory::allocator& allocator)
+		{
+			return curve ? name_reference<target::Curve>(curve->name.value, allocator) : nullptr;
+		}
+
+		target::ScriptableEventParam* convert_event_params(const ScriptableEventParam* source, const unsigned int count,
+			utils::memory::allocator& allocator)
+		{
+			if (!source || !count)
+			{
+				return nullptr;
+			}
+
+			static_assert(sizeof(target::ScriptableEventParam) == sizeof(ScriptableEventParam));
+			auto* result = allocator.allocate_array<target::ScriptableEventParam>(count);
+			std::memcpy(result, source, count * sizeof(ScriptableEventParam));
+			for (auto i = 0u; i < count; i++)
+			{
+				if (result[i].type == target::SCRIPTABLE_EVENT_PARAM_LIST)
+				{
+					result[i].list.params = convert_event_params(source[i].list.params, source[i].list.numParams, allocator);
+				}
+				else if (result[i].type == target::SCRIPTABLE_EVENT_PARAM_STRING)
+				{
+					result[i].string = copy_string(source[i].string, allocator);
+				}
+			}
+
+			return result;
+		}
+
+		target::ScriptableEventDef* convert_scriptable_events(const std::string& def_name, const ScriptableEventDef* events,
+			unsigned int count, unsigned int& converted_count, utils::memory::allocator& allocator);
+
+		target::ScriptableEventSpawnDynentDef* convert_spawn_dynent(const ScriptableEventSpawnDynentDef& source,
+			utils::memory::allocator& allocator)
+		{
+			auto* result = allocator.allocate<target::ScriptableEventSpawnDynentDef>();
+			result->stateful = source.stateful;
+			result->unknown1 = source.unknown9;
+			result->model = source.model ? xmodel::reference(source.model, allocator) : nullptr;
+			result->unknown10 = source.unknown18;
+			result->tagName = copy_string(source.tagName, allocator);
+			result->tagNameHash = tag_hash(source.tagName);
+			result->unknown28 = copy_string(source.unknown30, allocator);
+			result->unknown30 = tag_hash(source.unknown30);
+			result->allowCauseVelocity = source.allowCauseVelocity;
+			result->allowNearestVehicleVelocity = source.allowNearestVehicleVelocity;
+			result->worldSpaceLinVel = source.worldSpaceLinVel;
+			result->worldSpaceAngVel = source.worldSpaceAngVel;
+			result->randomRangeLinVel = source.randomRangeLinVel;
+			result->randomRangeAngVel = source.randomRangeAngVel;
+			std::memcpy(&result->launchLinVel, &source.launchLinVel, sizeof(vec3_t));
+			std::memcpy(&result->launchAngVel, &source.launchAngVel, sizeof(vec3_t));
+			std::memcpy(&result->launchLinVel2, &source.launchLinVel2, sizeof(vec3_t));
+			std::memcpy(&result->launchAngVel2, &source.launchAngVel2, sizeof(vec3_t));
+			result->eventStreamBufferOffsetClient = source.eventStreamBufferOffsetClient;
+			result->allowMissingTag = source.allowMissingTag;
+			result->useRootOnMissingTag = source.useRootOnMissingTag;
+			result->effectAlias = copy_string(source.effectAlias, allocator);
+			result->effect = source.effectDef.particleSystemDef
+				? fxworld::reference(source.effectDef.particleSystemDef, allocator) : nullptr;
+			return result;
+		}
+
+		target::ScriptableEventLightDef* convert_event_light(const ScriptableEventLightDef& source, utils::memory::allocator& allocator)
+		{
+			auto* result = allocator.allocate<target::ScriptableEventLightDef>();
+			result->intensityScaleMin = source.intensityScaleMin;
+			result->intensityScaleMax = source.intensityScaleMax;
+			result->intensityCurve = curve_reference(source.intensityCurve, allocator);
+			result->intensityCurveStreamOffset = source.intensityCurveStreamOffset;
+			result->radiusMin = source.radiusMin;
+			result->radiusMax = source.radiusMax;
+			result->radiusCurve = curve_reference(source.radiusCurve, allocator);
+			result->radiusCurveStreamOffset = source.radiusCurveStreamOffset;
+			result->useColor = source.useColor;
+			result->numLightValues = 1;
+			std::memcpy(&result->colorLinearSrgb, &source.colorLinearSrgb, sizeof(vec4_t));
+			result->colorCurve = curve_reference(source.colorCurve, allocator);
+			result->colorCurveStreamOffset = source.colorCurveStreamOffset;
+			result->useStateTransitionTime = source.useStateTransitionTime;
+			result->transitionMin = source.transitionMin;
+			result->transitionMax = source.transitionMax;
+			result->transitionCurve = curve_reference(source.transitionCurve, allocator);
+			result->transitionCurveStreamOffset = source.transitionCurveStreamOffset;
+			result->eventStreamBufferOffsetClient = source.eventStreamBufferOffsetClient;
+			return result;
+		}
+
+		target::ScriptableEventScreenshakeDef* convert_screenshake(const ScriptableEventScreenshakeDef& source,
+			utils::memory::allocator& allocator)
+		{
+			auto* result = allocator.allocate<target::ScriptableEventScreenshakeDef>();
+			result->stateful = source.stateful;
+			result->isEarthquake = source.isEarthquake;
+			result->isScreenShake = source.isScreenShake;
+			result->tagName = copy_string(source.tagName, allocator);
+			result->tagNameHash = tag_hash(source.tagName);
+			result->duration = source.duration;
+			result->durationFadeUp = source.durationFadeUp;
+			result->durationFadeDown = source.durationFadeDown;
+			result->radius = source.radius;
+			result->scaleEarthquake = source.scaleEarthquake;
+			result->scalePitch = source.scalePitch;
+			result->scaleYaw = source.scaleYaw;
+			result->scaleRoll = source.scaleRoll;
+			result->frequencyPitch = source.frequencyPitch;
+			result->frequencyYaw = source.frequencyYaw;
+			result->frequencyRoll = source.frequencyRoll;
+			result->allowMissingTag = source.allowMissingTag;
+			result->useRootOnMissingTag = source.useRootOnMissingTag;
+			return result;
+		}
+
+		bool convert_scriptable_event(const std::string& def_name, const ScriptableEventDef& src, target::ScriptableEventDef& dst, utils::memory::allocator& allocator)
+		{
+			dst.unknown0 = src.base.name.value;
+			dst.unknown8 = src.base.flags;
+			std::memcpy(dst.unknownC, src.base.unknownC, sizeof(dst.unknownC));
+			const auto* sb = reinterpret_cast<const std::uint8_t*>(&src.data) + 8; // skip base*
+
+			auto alloc = [&](const std::size_t sz) -> std::uint8_t*
+			{
+				return allocator.allocate_array<std::uint8_t>(sz);
+			};
+
+			switch (src.type)
+			{
+			case 0x00: // StateChange
+			{
+				dst.type = 0x00;
+				auto* d = alloc(0x18);
+				std::memcpy(d, sb, 0x18);
+				dst.data = d;
+				return true;
+			}
+			case 0x01: // Wait
+			{
+				dst.type = 0x01;
+				auto* d = alloc(0x0C);
+				std::memcpy(d, sb, 0x0C);
+				dst.data = d;
+				return true;
+			}
+			case 0x06: // Model -> 0x07 (0x20)
+			{
+				dst.type = 0x07;
+				auto* d = alloc(0x20);
+				std::memcpy(d, sb, 0x20);
+				const auto& sm = src.data.model;
+				*reinterpret_cast<void**>(d + 0x08) = nullptr;
+				if (sm.dataType == SCRIPTABLE_MODEL_DATA_MODEL && sm.model)
+				{
+					*reinterpret_cast<target::XModel**>(d + 0x08) = xmodel::reference(sm.model, allocator);
+				}
+				else if (sm.dataType == SCRIPTABLE_MODEL_DATA_COMPOSITE_MODEL && sm.compositeModel)
+				{
+					*reinterpret_cast<target::XCompositeModelDef**>(d + 0x08) = name_reference<target::XCompositeModelDef>(sm.compositeModel->name.value, allocator);
+				}
+				*reinterpret_cast<target::HudOutlineDef**>(d + 0x10) = sm.hudOutline
+					? name_reference<target::HudOutlineDef>(sm.hudOutline->name.value, allocator) : nullptr;
+				dst.data = d;
+				return true;
+			}
+			case SCRIPTABLE_EVENT_COLLISION: // 0x07 -> 0x08 (0x28)
+			{
+				dst.type = 0x08;
+				auto* d = alloc(0x28);
+				const auto& collision = src.data.collision;
+				std::memcpy(d, sb, 0x8);
+				*reinterpret_cast<target::XModel**>(d + 0x20) = collision.model ? xmodel::reference(collision.model, allocator) : nullptr;
+				dst.data = d;
+				return true;
+			}
+			case 0x09: // -> 0x0A (0x18)
+			{
+				dst.type = 0x0A;
+				auto* d = alloc(0x18);
+				const auto& data = src.data.type09;
+				std::memcpy(d, sb, 0x8);
+				*reinterpret_cast<target::XModel**>(d + 0x10) = data.unknown10 ? xmodel::reference(data.unknown10, allocator) : nullptr;
+				dst.data = d;
+				return true;
+			}
+			case SCRIPTABLE_EVENT_ANIMATION:
+			{
+				const auto& animation = src.data.animation;
+				if (!animation.animation || !xanim::is_supported(animation.animation))
+				{
+					ZONETOOL_WARNING("scriptable \"%s\": an animation event has no xanim that T10 can hold", def_name.data());
+					return false;
+				}
+
+				dst.type = target::SCRIPTABLE_EVENT_ANIMATION;
+				auto* data = allocator.allocate<target::ScriptableEventAnimationDef>();
+				data->animation = name_reference<target::XAnimParts>(animation.animation->name.value, allocator);
+				data->stateful = animation.stateful;
+				data->overrideAnimation = animation.overrideAnimation;
+				data->pauseOnExit = animation.pauseOnExit;
+				data->clientOnlyInMP = animation.clientOnlyInMP;
+				data->startTimeMin = animation.startTimeMin;
+				data->startTimeMax = animation.startTimeMax;
+				data->startTimeNormalized = animation.startTimeNormalized;
+				data->playbackRateMin = animation.playbackRateMin;
+				data->playbackRateMax = animation.playbackRateMax;
+				data->blendTime = animation.blendTime;
+				data->eventsAtEnd = convert_scriptable_events(def_name, animation.eventsAtEnd, animation.eventAtEndCount, data->eventAtEndCount, allocator);
+				data->eventStreamBufferOffsetClient = animation.eventStreamBufferOffsetClient;
+				data->eventStreamBufferOffsetServer = animation.eventStreamBufferOffsetServer;
+				dst.data = reinterpret_cast<unsigned char*>(data);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_MOVE: // 0x29 -> 0x2A (0x2C)
+			{
+				dst.type = 0x2A;
+				auto* d = alloc(0x2C);
+				std::memcpy(d, sb, 0x28);
+				dst.data = d;
+				return true;
+			}
+			case SCRIPTABLE_EVENT_CONDITION:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_CONDITION;
+				const auto& source = src.data.type03;
+				auto* condition = allocator.allocate<target::ScriptableEventConditionDef>();
+				std::memcpy(&condition->unknown0, source.unknown8, sizeof(condition->unknown0));
+				condition->numParams = source.numUnknown10;
+				condition->params = convert_event_params(source.unknown10, source.numUnknown10, allocator);
+				condition->eventsA = convert_scriptable_events(def_name, source.unknown20, source.numUnknown20, condition->eventACount, allocator);
+				condition->eventsB = convert_scriptable_events(def_name, source.unknown30, source.numUnknown30, condition->eventBCount, allocator);
+				std::memcpy(condition->unknown30, source.unknown38, sizeof(condition->unknown30));
+				dst.data = reinterpret_cast<std::uint8_t*>(condition);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_RANDOM:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_RANDOM;
+				const auto& source = src.data.random;
+				auto* random = allocator.allocate<target::ScriptableEventRandomDef>();
+				random->threshold = source.threshold;
+				random->eventsA = convert_scriptable_events(def_name, source.eventsA, source.eventACount, random->eventACount, allocator);
+				random->eventsB = convert_scriptable_events(def_name, source.eventsB, source.eventBCount, random->eventBCount, allocator);
+				random->eventStreamBufferOffsetServer = source.eventStreamBufferOffsetServer;
+				random->eventStreamBufferOffsetClient = source.eventStreamBufferOffsetClient;
+				dst.data = reinterpret_cast<std::uint8_t*>(random);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_CLIENT_VIEW_SELECTOR:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_CLIENT_VIEW_SELECTOR;
+				const auto& source = src.data.type1C;
+				auto* selector = allocator.allocate<target::ScriptableEventClientViewSelectorDef>();
+				selector->events1p = convert_scriptable_events(def_name, source.unknown10, source.numUnknown10, selector->event1pCount, allocator);
+				selector->events3p = convert_scriptable_events(def_name, source.unknown20, source.numUnknown20, selector->event3pCount, allocator);
+				std::memcpy(selector->unknown20, source.unknown28, sizeof(selector->unknown20));
+				dst.data = reinterpret_cast<std::uint8_t*>(selector);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_UNKNOWN_1D:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_UNKNOWN_1F;
+				const auto& source = src.data.type1D;
+				auto* selector = allocator.allocate<target::ScriptableEventData1F>();
+				std::memcpy(selector->unknown0, source.unknown8, sizeof(selector->unknown0));
+				selector->eventsA = convert_scriptable_events(def_name, source.unknown18, source.numUnknown18, selector->eventACount, allocator);
+				selector->eventsB = convert_scriptable_events(def_name, source.unknown28, source.numUnknown28, selector->eventBCount, allocator);
+				std::memcpy(selector->unknown28, source.unknown30, sizeof(selector->unknown28));
+				dst.data = reinterpret_cast<std::uint8_t*>(selector);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_SCRIPT:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_SCRIPT;
+				const auto& source = src.data.script;
+				auto* script = allocator.allocate<target::ScriptableEventScriptDef>();
+				script->notification = copy_string(source.notification, allocator);
+				script->scrNotification = source.scrNotification;
+				script->param = source.param;
+				script->doNotifyCallback = source.doNotifyCallback;
+				dst.data = reinterpret_cast<std::uint8_t*>(script);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_UNKNOWN_D:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_UNKNOWN_E;
+				const auto& source = src.data.type0D;
+				auto* data = allocator.allocate<target::ScriptableEventUnknownEDef>();
+				data->unknown0 = copy_string(source.unknown8, allocator);
+				std::memcpy(data->unknown8, source.unknown10, sizeof(data->unknown8));
+				dst.data = reinterpret_cast<std::uint8_t*>(data);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_SPAWN_DYNENT:
+				dst.type = target::SCRIPTABLE_EVENT_SPAWN_DYNENT;
+				dst.data = reinterpret_cast<std::uint8_t*>(convert_spawn_dynent(src.data.spawnDynent, allocator));
+				return true;
+			case SCRIPTABLE_EVENT_LIGHT:
+				dst.type = target::SCRIPTABLE_EVENT_LIGHT;
+				dst.data = reinterpret_cast<std::uint8_t*>(convert_event_light(src.data.light, allocator));
+				return true;
+			case SCRIPTABLE_EVENT_RUMBLE:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_RUMBLE;
+				const auto& source = src.data.type15;
+				auto* rumble = allocator.allocate<target::ScriptableEventRumbleDef>();
+				std::memcpy(rumble->unknown0, source.unknown8, sizeof(rumble->unknown0));
+				rumble->tagName = copy_string(source.unknown10, allocator);
+				rumble->tagNameHash = tag_hash(source.unknown10);
+				rumble->unknown18 = copy_string(source.unknown20, allocator);
+				rumble->rumble = source.unknown28 ? name_reference<target::RumbleInfo>(source.unknown28->name.value, allocator) : nullptr;
+				std::memcpy(rumble->unknown28, source.unknown30, sizeof(rumble->unknown28));
+				dst.data = reinterpret_cast<std::uint8_t*>(rumble);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_SCREENSHAKE:
+				dst.type = target::SCRIPTABLE_EVENT_SCREENSHAKE;
+				dst.data = reinterpret_cast<std::uint8_t*>(convert_screenshake(src.data.screenshake, allocator));
+				return true;
+			case SCRIPTABLE_EVENT_PART_DAMAGE:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_PART_DAMAGE;
+				const auto& source = src.data.partDamage;
+				auto* damage = allocator.allocate<target::ScriptableEventPartDamageDef>();
+				damage->partReference = source.partReference;
+				damage->amount = source.amount;
+				damage->destroy = source.destroy;
+				damage->amountDoT = source.amountDoT;
+				damage->intervalDoT = source.intervalDoT;
+				damage->eventStreamBufferOffsetServer = source.eventStreamBufferOffsetServer;
+				damage->eventStreamBufferOffsetClient = source.eventStreamBufferOffsetClient;
+				dst.data = reinterpret_cast<std::uint8_t*>(damage);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_UNKNOWN_26:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_UNKNOWN_28;
+				const auto& source = src.data.type26;
+				auto* data = allocator.allocate<target::ScriptableEventUnknown28Def>();
+				data->unknown0 = source.unknown8;
+				data->unknown4 = -1; // stock value
+				data->unknown8 = source.unknownC;
+				std::memcpy(data->unknownC, source.unknown10, sizeof(data->unknownC));
+				data->eventStreamBufferOffset = source.eventStreamBufferOffset;
+				dst.data = reinterpret_cast<std::uint8_t*>(data);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_MATERIAL_SWAP:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_MATERIAL_SWAP;
+				const auto& source = src.data.type38;
+				auto* swap = allocator.allocate<target::ScriptableEventMaterialSwapDef>();
+				swap->numPairs = source.unknown8 ? source.numUnknown8 : 0;
+				swap->pairs = allocator.allocate_array<target::ScriptableMaterialPair>(swap->numPairs);
+				for (auto i = 0u; i < swap->numPairs; i++)
+				{
+					const auto& pair = source.unknown8[i];
+					swap->pairs[i].from = pair.unknown0 ? name_reference<target::Material>(pair.unknown0->name.value, allocator) : nullptr;
+					swap->pairs[i].to = pair.unknown8 ? name_reference<target::Material>(pair.unknown8->name.value, allocator) : nullptr;
+				}
+				swap->unknown10 = tag_hash(source.unknown14 ? SL_ConvertToString(source.unknown14) : nullptr);
+				dst.data = reinterpret_cast<std::uint8_t*>(swap);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_HIDE_SHOW_BONE:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_HIDE_SHOW_BONE;
+				const auto& source = src.data.hideShowBone;
+				auto* bone = allocator.allocate<target::ScriptableEventHideShowBoneDef>();
+				bone->tagName = copy_string(source.tagName, allocator);
+				bone->unknown10 = copy_string(source.unknown18, allocator);
+				bone->tagNameHash.value = tag_hash(source.tagName);
+				bone->unknown18.value = tag_hash(source.unknown18);
+				bone->hide = source.hide;
+				bone->allowMissingTag = source.allowMissingTag;
+				bone->hideShowChildren = source.hideShowChildren;
+				bone->unknown24 = source.unknown28;
+				bone->unknown28 = 2; // stock value
+				dst.data = reinterpret_cast<std::uint8_t*>(bone);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_UNKNOWN_2D:
+			{
+				const auto& source = src.data.type2D;
+				auto* data = allocator.allocate<target::ScriptableEventData2E>();
+				data->unknown0 = source.unknown8;
+				data->unknown4 = source.unknownC;
+				data->eventStreamBufferOffset = source.eventStreamBufferOffset;
+				dst.type = target::SCRIPTABLE_EVENT_UNKNOWN_2E;
+				dst.data = reinterpret_cast<std::uint8_t*>(data);
+				return true;
+			}
+			case 0x33: // -> 0x34 (0x10)
+			{
+				dst.type = 0x34;
+				auto* d = alloc(0x10);
+				std::memcpy(d, sb, 0x10);
+				dst.data = d;
+				return true;
+			}
+			case 0x3B: // -> 0x3C (0x1)
+			{
+				dst.type = 0x3C;
+				auto* d = alloc(0x1);
+				d[0] = sb[0];
+				dst.data = d;
+				return true;
+			}
+			case SCRIPTABLE_EVENT_PFX: // 0x10 -> 0x11 (0xD0)
+			{
+				dst.type = 0x11;
+				auto* d = alloc(0xD0);
+				const auto& sp = src.data.particleFX;
+				std::memcpy(d, sb, 0x38);
+				std::uint16_t flags{};
+				std::memcpy(&flags, sb, sizeof(flags));
+				flags = static_cast<std::uint16_t>((flags & 0x7) | ((flags & ~0x7) << 1) | 0x8);
+				std::memcpy(d, &flags, sizeof(flags));
+				d[0x04] = 0; // keyed_ids count 0 (JUP u30 not converted to u64 keyed ids)
+				d[0x05] = 0; // keyed_ids count 0
+				std::memset(d + 0x18, 0, 0x20); // clear keyed_ids pointers
+				*reinterpret_cast<const char**>(d + 0x38) = copy_string(sp.unknown40, allocator);
+				*reinterpret_cast<std::uint64_t*>(d + 0x40) = tag_hash(sp.unknown40);
+				*reinterpret_cast<const char**>(d + 0x68) = sp.effectAlias ? allocator.duplicate_string(sp.effectAlias) : nullptr;
+				*reinterpret_cast<target::ParticleSystemDef**>(d + 0x70) = sp.effectDef.particleSystemDef
+					? fxworld::reference(sp.effectDef.particleSystemDef, allocator) : nullptr;
+				*reinterpret_cast<float*>(d + 0xAC) = 100.0f;
+				*reinterpret_cast<float*>(d + 0xB8) = -1.0f;
+				*reinterpret_cast<std::uint32_t*>(d + 0xC8) = 0x101u;
+				dst.data = d;
+				return true;
+			}
+			case SCRIPTABLE_EVENT_SOUND: // 0x11 -> 0x12 (0xB0)
+			{
+				dst.type = 0x12;
+				const auto sound = allocator.allocate<target::ScriptableEventSoundDef>();
+				const auto& ss = src.data.sound;
+				sound->unknown2 = ss.unknownA;
+				sound->unknown5 = ss.unknownB;
+				sound->unknown6 = ss.unknownC;
+				sound->unknown7 = ss.unknownD;
+				sound->unknownC = ss.unknown10;
+				sound->unknown18 = ss.unknown14;
+				sound->unknown1C = ss.unknown18;
+				sound->unknown20 = ss.unknown1C;
+				sound->soundAlias = ss.soundAlias;
+				request_sound_alias(ss.soundAlias);
+				sound->materialSfxTable = ss.materialSfxTable
+					? name_reference<target::MaterialSfxTable>(ss.materialSfxTable->name.value, allocator) : nullptr;
+				sound->unknown8C = 100.0f;
+				sound->unknown98 = -1.0f;
+				sound->unknownA8 = 0x101;
+				dst.data = reinterpret_cast<std::uint8_t*>(sound);
+				return true;
+			}
+			case SCRIPTABLE_EVENT_EXPLOSION:
+			{
+				dst.type = target::SCRIPTABLE_EVENT_EXPLOSION;
+				const auto& source = src.data.explosion;
+				auto* explosion = allocator.allocate<target::ScriptableEventExplosionDef>();
+				explosion->tagName = copy_string(source.tagName, allocator);
+				explosion->unknown8 = tag_hash(source.tagName);
+				explosion->weapon = source.weapon ? name_reference<target::WeaponCompleteDef>(source.weapon->name.value, allocator) : nullptr;
+				const float ranges[13] = {source.radius, source.unknown24, source.dmgOuter, source.unknown2C, source.dmgInner, source.unknown34,
+					0.f, 1.f, -1.f, 1.f, -1.f, 1.f, -1.f}; // stock values from index 6
+				std::memcpy(explosion->unknown18, ranges, sizeof(explosion->unknown18));
+				explosion->unknown4C = 1.f;
+				const float scales[5] = {-1.f, 1.f, -1.f, 1.f, -1.f};
+				std::memcpy(explosion->unknown50, scales, sizeof(explosion->unknown50));
+				explosion->unknown64[0] = source.unknown38;
+				explosion->unknown64[1] = source.unknown39;
+				explosion->unknown64[2] = source.unknown3A;
+				explosion->unknown64[3] = source.unknown3B;
+				explosion->unknown68[0] = source.allowMissingTag;
+				explosion->unknown68[1] = source.useRootOnMissingTag;
+				dst.data = reinterpret_cast<std::uint8_t*>(explosion);
+				return true;
+			}
+			case 0x21: // ApplyForce -> 0x23 (0x34)
+			{
+				dst.type = 0x23;
+				auto* d = alloc(0x34);
+				std::memcpy(d, sb, 0x34);
+				dst.data = d;
+				return true;
+			}
+			case 0x22: // ApplyAngularForce -> 0x24 (0x1C)
+			{
+				dst.type = 0x24;
+				auto* d = alloc(0x1C);
+				std::memcpy(d, sb, 0x1C);
+				dst.data = d;
+				return true;
+			}
+			default:
+				ZONETOOL_WARNING("scriptable \"%s\": event type 0x%X is not converted", def_name.data(), src.type);
+				return false;
+			}
+		}
+
+		target::ScriptableEventDef* convert_scriptable_events(const std::string& def_name, const ScriptableEventDef* events,
+			const unsigned int count, unsigned int& converted_count, utils::memory::allocator& allocator)
+		{
+			converted_count = 0;
+			if (!events || !count)
+			{
+				return nullptr;
+			}
+
+			auto* result = allocator.allocate_array<target::ScriptableEventDef>(count);
+			for (auto i = 0u; i < count; i++)
+			{
+				if (convert_scriptable_event(def_name, events[i], result[converted_count], allocator))
+				{
+					converted_count++;
+				}
+			}
+
+			return converted_count ? result : nullptr;
+		}
+
+		void convert_state_events(const std::string& def_name, const ScriptableStateBaseDef& source, target::ScriptableStateDef& result,
+			utils::memory::allocator& allocator)
+		{
+			if (!source.events || !source.numEvents)
+			{
+				return;
+			}
+
+			auto* events = allocator.allocate_array<target::ScriptableEventDef>(source.numEvents);
+			for (auto i = 0u; i < source.numEvents; i++)
+			{
+				if (!convert_scriptable_event(def_name, source.events[i], events[result.numEvents], allocator))
+				{
+					continue;
+				}
+
+				result.numEvents++;
+				if (i < source.numServerEvents)
+				{
+					result.numServerEvents++;
+				}
+				else if (i - source.numServerEvents < source.numClientEvents)
+				{
+					result.numClientEvents++;
+				}
+			}
+
+			result.events = result.numEvents ? events : nullptr;
+		}
+
+		target::ScriptableStateUsableDef* convert_usable(const std::string& def_name, const ScriptableStateUsableDef& source,
+			utils::memory::allocator& allocator)
+		{
+			auto* result = allocator.allocate<target::ScriptableStateUsableDef>();
+			result->scriptId.value = source.scriptId.value;
+			result->scrScriptId = source.scrScriptId;
+			std::memcpy(result->unknownC, source.unknown14, sizeof(result->unknownC));
+			result->faceFOV = source.faceFOV;
+			result->useFOV = source.useFOV;
+			result->useRadius = source.useRadius;
+			result->useRadiusAuto = source.useRadiusAuto;
+			result->unknown20 = source.unknown28;
+			result->unknown24 = source.unknown2C;
+			result->unknown28 = source.unknown30;
+			result->useRadiusDisplay = source.useRadiusDisplay;
+			result->unknown30 = source.unknown38;
+			result->unknown34 = source.unknown3C;
+			result->useRadiusMinimized = source.useRadiusMinimized;
+			result->gotoNextStateOnUse = source.gotoNextStateOnUse;
+			result->allowMissingTag = source.allowMissingTag;
+			result->usableWhenObstructed = source.usableWhenObstructed;
+			std::memcpy(result->useOffset, source.useOffset, sizeof(result->useOffset));
+			std::memcpy(result->angleOffset, source.angleOffset, sizeof(result->angleOffset));
+			result->hintHoldMs = source.hintHoldMs;
+			result->hintString = source.hintString ? allocator.duplicate_string(source.hintString) : nullptr;
+			result->hintStringDisabled = source.hintStringDisabled ? allocator.duplicate_string(source.hintStringDisabled) : nullptr;
+			result->hintIcon = source.hintIcon ? allocator.duplicate_string(source.hintIcon) : nullptr;
+			result->hintIconImage = source.hintIconImage
+				? name_reference<target::GfxImage>(source.hintIconImage->name.value, allocator) : nullptr;
+			std::memcpy(result->unknown88, source.unknown88, sizeof(source.unknown88));
+			result->unknownB8 = source.unknownA0;
+			result->unknownBC = source.unknownA4;
+
+			if (source.hintTag)
+			{
+				ZONETOOL_WARNING("scriptable \"%s\": the hint tag is not converted", def_name.data());
+			}
+			return result;
+		}
+
+		scr_string_t convert_anim_tree(const scr_string_t name)
+		{
+			const auto* tree = name ? SL_ConvertToString(name) : nullptr;
+			return tree && tree == "iw8_scriptables"s ? static_cast<scr_string_t>(SL_GetString("scriptables")) : name;
+		}
+	}
+
+	void dump(ScriptableDef* asset)
+	{
+		utils::memory::allocator allocator;
+		const auto result = allocator.allocate<target::ScriptableDef>();
+		result->name.value = asset->name.value;
+		result->unknown8 = asset->unknown8;
+		result->unknown10Size = asset->numRootParts;
+		if (asset->rootParts && asset->numRootParts)
+		{
+			result->unknown10 = allocator.allocate_array<unsigned char>(asset->numRootParts);
+			std::memcpy(result->unknown10, asset->rootParts, asset->numRootParts);
+		}
+		result->nextScriptableDef = asset->nextScriptableDef
+			? name_reference<target::ScriptableDef>(asset->nextScriptableDef->name.value, allocator) : nullptr;
+		std::memcpy(&result->flags, asset->unknown18, sizeof(result->flags));
+		std::memcpy(result->unknown2C, asset->unknown18 + 4, sizeof(result->unknown2C));
+
+		result->numParts = asset->numParts;
+		result->unknown5D = asset->partCount;
+		result->numServerParts = asset->serverInstancedPartCount;
+		result->unknown5F = asset->serverControlledPartCount;
+		if (asset->serverParts && asset->serverInstancedPartCount && asset->serverInstancedPartCount != asset->numParts)
+		{
+			result->serverParts = allocator.allocate_array<unsigned char>(asset->serverInstancedPartCount);
+			std::memcpy(result->serverParts, asset->serverParts, asset->serverInstancedPartCount);
+		}
+
+		std::memcpy(result->unknown1B, asset->unknown50, sizeof(result->unknown1B));
+		result->maxNumDynEntPartsBase = asset->maxNumDynEntPartsBase;
+		result->unknown6C = asset->unknown58;
+		result->eventStreamSizeRequiredServer = asset->eventStreamSizeRequiredServer;
+		result->eventStreamSizeRequiredClient = asset->eventStreamSizeRequiredClient;
+		result->usablePartCount = asset->usablePartCount;
+		result->ffMemCost = asset->ffMemCost;
+		result->animationTreeName = convert_anim_tree(asset->animationTreeName);
+		std::memcpy(result->unknown8C, asset->unknown6C, 0x18);
+		std::memcpy(result->unknown8C + 0x18, asset->unknown6C + 0x1C, 4); // maxDistance (JUP +0x88 -> T10 +0xA4)
+
+		result->numXModels = asset->numXModels;
+		if (asset->models && asset->numXModels)
+		{
+			result->models = allocator.allocate_array<target::XModel*>(asset->numXModels);
+			for (auto i = 0u; i < asset->numXModels; i++)
+			{
+				result->models[i] = asset->models[i] ? xmodel::reference(asset->models[i], allocator) : nullptr;
+			}
+		}
+
+		result->soundBankTransient = asset->soundBankTransient
+			? name_reference<target::SndBankTransient>(asset->soundBankTransient->name.value, allocator) : nullptr;
+		std::memcpy(result->unknownC0, asset->unknownA8, sizeof(result->unknownC0));
+
+		if (asset->parts && asset->numParts)
+		{
+			result->parts = allocator.allocate_array<target::ScriptablePartDef>(asset->numParts);
+			for (auto i = 0u; i < asset->numParts; i++)
+			{
+				const auto& sp = asset->parts[i];
+				auto& dp = result->parts[i];
+				std::memcpy(&dp, &sp, 0x20);
+				dp.tagName = sp.tagName ? allocator.duplicate_string(sp.tagName) : nullptr;
+				dp.tagNameHash = tag_hash(sp.tagName);
+				dp.numStates = sp.numStates;
+				std::memcpy(dp.unknown40, sp.unknown38, sizeof(dp.unknown40));
+				dp.numChildParts = sp.numChildParts;
+				if (sp.childParts && sp.numChildParts)
+				{
+					dp.childParts = allocator.allocate_array<unsigned char>(sp.numChildParts);
+					std::memcpy(dp.childParts, sp.childParts, sp.numChildParts);
+				}
+				dp.numDamageTagOverrides = sp.numDamageTagOverrides;
+				if (sp.damageTagOverrides && sp.numDamageTagOverrides)
+				{
+					dp.damageTagOverrides = allocator.allocate_array<target::ScriptableDamageTagOverride>(sp.numDamageTagOverrides);
+					for (auto j = 0u; j < sp.numDamageTagOverrides; j++)
+					{
+						std::memcpy(&dp.damageTagOverrides[j], &sp.damageTagOverrides[j], sizeof(target::ScriptableDamageTagOverride));
+						dp.damageTagOverrides[j].tag = sp.damageTagOverrides[j].tag ? allocator.duplicate_string(sp.damageTagOverrides[j].tag) : nullptr;
+					}
+				}
+				std::memcpy(dp.unknown68, &sp.eventStreamBufferOffsetServer, 8);
+
+				if (sp.states && sp.numStates)
+				{
+					dp.states = allocator.allocate_array<target::ScriptableStateDef>(sp.numStates);
+					for (auto s = 0u; s < sp.numStates; s++)
+					{
+						const auto& ss = sp.states[s];
+						auto& ds = dp.states[s];
+						ds.unknown0 = ss.base.name.value;
+						ds.unknown8 = ss.base.flags;
+						std::memcpy(ds.unknownC, ss.base.unknownC, sizeof(ds.unknownC));
+						ds.type = static_cast<target::ScriptableStateType>(ss.type);
+
+						convert_state_events(xhash_name(asset->name), ss.base, ds, allocator);
+
+						if (ss.type == SCRIPTABLE_STATE_HEALTH)
+						{
+							auto* h = allocator.allocate<target::ScriptableStateHealthDef>();
+							const auto* sh = reinterpret_cast<const std::uint8_t*>(&ss.data.health) + 8; // skip base*
+							std::memcpy(h, sh, 0x48);
+							h->unknown8 = ss.data.health.scrScriptId;
+							ds.health = h;
+						}
+						else if (ss.type == SCRIPTABLE_STATE_SCRIPTED)
+						{
+							auto* sc = allocator.allocate<target::ScriptableStateScriptedDef>();
+							const auto* ssc = reinterpret_cast<const std::uint8_t*>(&ss.data.scripted) + 8;
+							std::memcpy(sc, ssc, sizeof(target::ScriptableStateScriptedDef));
+							sc->unknown8 = ss.data.scripted.scrScriptId;
+							ds.scripted = sc;
+						}
+						else if (ss.type == SCRIPTABLE_STATE_USABLE)
+						{
+							ds.usable = convert_usable(xhash_name(asset->name), ss.data.usable, allocator);
+						}
+						else if (ss.type == SCRIPTABLE_STATE_UNKNOWN_4)
+						{
+							ds.unknown4 = allocator.allocate<target::ScriptableStateData4>();
+							ds.unknown4->unknown0 = ss.data.type4.unknown8;
+							ds.unknown4->unknown4 = ss.data.type4.unknownC;
+						}
+						else if (ss.type != SCRIPTABLE_STATE_SIMPLE)
+						{
+							ZONETOOL_WARNING("scriptable \"%s\": state type %d is not converted", xhash_name(asset->name).data(), ss.type);
+						}
+					}
+				}
+			}
+		}
+
+		target::scriptable_def::dump(result);
+		add_csv_row(target::type_to_string(target::ASSET_TYPE_SCRIPTABLE), target::get_asset_name(target::ASSET_TYPE_SCRIPTABLE, result));
+	}
+
+	namespace
+	{
+		constexpr std::uint64_t t10_default_speaker_map = 0x5c949ddf87763ba7ull;
+		constexpr std::uint64_t t10_default_occlusion = 0x158dc881c71a3838ull;
+
+		constexpr unsigned char ent_channel_map[] = {
+			0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+			17, 18, 19, 20, 21, 23, 24, 25, 26, 27, 28, 29, 30, 31, 33, 34,
+			35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50,
+			51, 52, 53, 54, 55, 56, 58, 59, 60, 61, 62, 63, 66, 67, 68, 69,
+			70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
+			86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101,
+			178, 102, 103, 104, 105, 106, 107, 178, 108, 109, 110, 111, 112, 113, 114, 115,
+			178, 116, 117, 118, 119, 120, 121, 178, 122, 123, 124, 125, 126, 127, 128, 129,
+			130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145,
+			146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 178, 156, 157, 158, 159, 160,
+			161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176,
+			177, 178, 179, 180, 181, 182, 183, 184, 185, 178, 187, 188, 189, 190, 191, 192,
+			193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208,
+			209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224,
+			225, 226, 227, 228, 229, 230, 231, 232, 234, 235, 236, 237, 238, 239, 240, 241,
+			242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253,
+		};
+
+		unsigned char map_ent_channel(const unsigned char channel)
+		{
+			return channel < std::size(ent_channel_map) ? ent_channel_map[channel] : 0xB2;
+		}
+
+		bool is_known_t10_speaker_map(const std::uint64_t hash)
+		{
+			return hash == 0x5c949ddf87763ba7ull
+				|| hash == 0x2db3e00d85bac4feull
+				|| hash == 0x305e10657d16f1bdull;
+		}
+
+		bool is_owned_snd_asset(const SndAsset* sa)
+		{
+			return sa && sa->seekTableSize > 0 && sa->opusDataSize > 0;
+		}
+
+		void convert_snd_alias_data(const SndAliasModifiers& src, target::SndAliasData& dst, utils::memory::allocator& allocator)
+		{
+			const auto spkr_hash = (src.reverbPreset && is_known_t10_speaker_map(src.reverbPreset->name.value))
+				? src.reverbPreset->name.value
+				: t10_default_speaker_map;
+			dst.speakerMap = name_reference<target::SoundSpeakerMap>(spkr_hash, allocator);
+			dst.occlusionSetting = name_reference<target::SndOcclusionSetting>(t10_default_occlusion, allocator);
+
+			const auto* sb = reinterpret_cast<const std::uint8_t*>(&src);
+			auto* db = reinterpret_cast<std::uint8_t*>(&dst);
+
+			std::memcpy(db + 0x40, sb + 0x28, 0x28); // distMin/Max, volMin/Max, pitchMin/Max, donutFadeEnd, u44, u48[2]
+			std::memcpy(db + 0x88, sb + 0x64, 0x50); // reverb/lpf/hpf/weights/sends/0xAC=0.2512/0xB0
+
+			dst.priority = src.priority;
+			dst.priorityMin = 10.0f;
+			dst.priorityMax = 300.0f;
+			dst.priorityThresholdMax = 1.0f;
+			std::memcpy(db + 0xF0, sb + 0xC8, 6); // fadeMsec, loopFadeMsec
+			dst.unknownFA = src.unknownD0;
+
+			static constexpr std::uint8_t stock_island_tail[22] =
+			{
+				0xCE, 0x4D, 0x03, 0x8A, 0x8A, 0x8A, 0x40, 0xB2,
+				0x00, 0x41, 0x00, 0x00, 0x00, 0x00, 0x0D, 0x00,
+				0xB5, 0x00, 0x00, 0x07, 0x00, 0x00,
+			};
+			std::memcpy(db + 0xFE, stock_island_tail, sizeof(stock_island_tail));
+			dst.volModIndex = 30;
+			dst.entChannel = map_ent_channel(src.tailBytes[0]);
+		}
+
+		void build_snd_alias_index(const target::SndAliasList* lists, const unsigned int count, unsigned int* out_index)
+		{
+			if (!count || !out_index)
+			{
+				return;
+			}
+
+			auto* entries = reinterpret_cast<target::SndIndexEntry*>(out_index);
+			for (auto i = 0u; i < count; i++)
+			{
+				entries[i].value = 0xFFFF;
+				entries[i].next = 0xFFFF;
+			}
+
+			std::vector<bool> placed(count, false);
+			for (auto i = 0u; i < count; i++)
+			{
+				const auto bucket = static_cast<unsigned int>(lists[i].aliasHash % count);
+				if (entries[bucket].value == 0xFFFF)
+				{
+					entries[bucket].value = static_cast<unsigned short>(i);
+					placed[i] = true;
+				}
+			}
+
+			auto free_slot = 0u;
+			for (auto i = 0u; i < count; i++)
+			{
+				if (placed[i])
+				{
+					continue;
+				}
+				while (free_slot < count && entries[free_slot].value != 0xFFFF)
+				{
+					free_slot++;
+				}
+				if (free_slot >= count)
+				{
+					break;
+				}
+
+				auto cur = static_cast<unsigned int>(lists[i].aliasHash % count);
+				while (entries[cur].next != 0xFFFF)
+				{
+					cur = entries[cur].next;
+				}
+				entries[cur].next = static_cast<unsigned short>(free_slot);
+				entries[free_slot].value = static_cast<unsigned short>(i);
+				free_slot++;
+			}
+		}
+
+		std::vector<std::pair<const SndBank*, bool>> sound_banks;
+		std::unordered_set<std::uint64_t> requested_aliases;
+		std::unordered_set<std::uint64_t> used_snd_assets;
+		std::unordered_map<std::uint64_t, SndAsset> common_snd_assets;
+
+		void load_common_snd_assets()
+		{
+			visit_common_assets(ASSET_TYPE_SNDASSET, [] { return false; }, [](void* header)
+			{
+				const auto asset = static_cast<SndAsset*>(header);
+				if (is_owned_snd_asset(asset))
+				{
+					common_snd_assets.try_emplace(bare_hash(asset->name.value), *asset).first->second.unknown28 = nullptr;
+				}
+			});
+		}
+
+		const SndAsset* find_snd_asset(const SndAsset* asset)
+		{
+			if (!asset || is_owned_snd_asset(asset))
+			{
+				return asset;
+			}
+
+			const auto entry = common_snd_assets.find(bare_hash(asset->name.value));
+			return entry != common_snd_assets.end() ? &entry->second : nullptr;
+		}
+
+		std::optional<target::SndAliasList> convert_alias_list(const SndAliasList& sl, char* shared_u10, std::uint64_t& loaded_bytes,
+			utils::memory::allocator& allocator)
+		{
+			if (!sl.head || !sl.count)
+			{
+				return {};
+			}
+
+			std::vector<const SndAlias*> kept;
+			kept.reserve(sl.count);
+			for (auto j = 0u; j < sl.count; j++)
+			{
+				if (find_snd_asset(sl.head[j].asset))
+				{
+					kept.push_back(&sl.head[j]);
+				}
+			}
+
+			if (kept.empty())
+			{
+				return {};
+			}
+
+			target::SndAliasList dl{};
+			dl.count = static_cast<unsigned short>(kept.size());
+			dl.head = allocator.allocate_array<target::SndAlias>(kept.size());
+			dl.aliasHash = sl.aliasHash;
+			std::memcpy(dl.unknown20, &sl.distMin, 4);
+			std::memcpy(dl.unknown20 + 4, &sl.distMax, 4);
+
+			const auto seq_val = static_cast<std::uint16_t>(0x0008);
+			std::memcpy(dl.unknown2E, &seq_val, 2);
+			dl.unknown2E[0x02] = 0x03; // +0x30
+			dl.unknown2E[0x07] = static_cast<char>(sl.unknown20[0]); // +0x35 pickMode
+			dl.unknown2E[0x08] = static_cast<char>(sl.unknown20[1]); // +0x36 isDonut
+			const auto is_3d = sl.distMax > 0.0f;
+			dl.unknown2E[0x09] = is_3d ? 1 : 0; // +0x37
+			dl.unknown2E[0x0A] = is_3d ? 1 : 0; // +0x38
+			const auto type = sl.unknown1E & 7;
+			dl.playFlags = static_cast<unsigned char>((type ? type : 4) | (sl.looping & 3) << 3);
+			dl.flags = sl.flags & SND_ALIAS_LIST_SERVER ? target::SND_ALIAS_LIST_SERVER : 0;
+
+			for (std::size_t j = 0; j < kept.size(); j++)
+			{
+				const auto& sa = *kept[j];
+				const auto asset = find_snd_asset(sa.asset);
+				used_snd_assets.insert(bare_hash(asset->name.value));
+				auto& da = dl.head[j];
+				if (sa.modifiers)
+				{
+					da.data = allocator.allocate<target::SndAliasData>();
+					convert_snd_alias_data(*sa.modifiers, *da.data, allocator);
+				}
+				da.unknown10 = shared_u10;
+				da.aliasHash = sa.aliasHash;
+				da.asset = name_reference<target::SndAsset>(asset->name.value, allocator);
+				da.unknown30 = sa.unknown38;
+
+				if (asset->loadType != 8)
+				{
+					loaded_bytes += static_cast<std::uint64_t>(asset->seekTableSize) + asset->opusDataSize;
+				}
+			}
+
+			return dl;
+		}
+
+		void convert_sound_bank(const SndBank& src, target::SndBank& dst, const bool is_transient, const bool has_requested_aliases,
+			utils::memory::allocator& allocator)
+		{
+			dst.name.value = src.name.value;
+			std::memcpy(dst.unknown8, &src.unknown8, 0x18); // unknown8, unknown10, unknown18
+
+			auto* shared_u10 = allocator.allocate_array<char>(0x20);
+			shared_u10[0x18] = 0x18;
+
+			std::vector<target::SndAliasList> out_lists;
+			std::uint64_t loaded_bytes = 0;
+
+			if (src.alias && src.aliasCount)
+			{
+				out_lists.reserve(src.aliasCount);
+				for (auto i = 0u; i < src.aliasCount; i++)
+				{
+					if (const auto list = convert_alias_list(src.alias[i], shared_u10, loaded_bytes, allocator))
+					{
+						out_lists.push_back(*list);
+					}
+				}
+			}
+
+			if (has_requested_aliases)
+			{
+				for (const auto type : {ASSET_TYPE_SOUND_BANK, ASSET_TYPE_SOUND_BANK_TRANSIENT})
+				{
+					visit_common_assets(type, [] { return requested_aliases.empty(); }, [&](void* header)
+					{
+						const auto bank = static_cast<const SndBank*>(header);
+						for (auto i = 0u; bank->alias && i < bank->aliasCount; i++)
+						{
+							if (!requested_aliases.contains(bare_hash(bank->alias[i].aliasHash)))
+							{
+								continue;
+							}
+
+							if (const auto list = convert_alias_list(bank->alias[i], shared_u10, loaded_bytes, allocator))
+							{
+								requested_aliases.erase(bare_hash(list->aliasHash));
+								out_lists.push_back(*list);
+							}
+						}
+					});
+				}
+			}
+
+			dst.aliasCount = static_cast<unsigned int>(out_lists.size());
+			if (!out_lists.empty())
+			{
+				dst.alias = allocator.allocate_array<target::SndAliasList>(out_lists.size());
+				std::memcpy(dst.alias, out_lists.data(), out_lists.size() * sizeof(target::SndAliasList));
+				dst.aliasIndex = allocator.allocate_array<unsigned int>(out_lists.size());
+				build_snd_alias_index(dst.alias, dst.aliasCount, dst.aliasIndex);
+			}
+
+			dst.unknown40Count = src.unknown138Count;
+			if (src.unknown138 && src.unknown138Count)
+			{
+				dst.unknown40 = allocator.allocate_array<target::SndBankUnknown148>(src.unknown138Count);
+				for (auto i = 0u; i < src.unknown138Count; i++)
+				{
+					std::memcpy(&dst.unknown40[i], &src.unknown138[i], sizeof(target::SndBankUnknown148));
+					dst.unknown40[i].unknown8 = src.unknown138[i].unknown8 ? allocator.duplicate_string(src.unknown138[i].unknown8) : nullptr;
+					dst.unknown40[i].unknown18 = src.unknown138[i].unknown18 ? allocator.duplicate_string(src.unknown138[i].unknown18) : nullptr;
+				}
+			}
+
+			dst.loadedAssetSize = static_cast<unsigned int>(std::min<std::uint64_t>(loaded_bytes, 0xFFFFFFFFull));
+			const auto bank_flags = is_transient ? 0ull : 0x10000ull;
+			std::memcpy(dst.unknown58, &bank_flags, 8);
+		}
+	}
+
+	void dump(SndAsset* asset)
+	{
+		if (!asset)
+		{
+			return;
+		}
+
+		utils::memory::allocator allocator;
+		const auto result = allocator.allocate<target::SndAsset>();
+		result->name.value = asset->name.value;
+
+		const auto streamed = asset->loadType == 8;
+		std::uint64_t key = 0;
+		if (streamed)
+		{
+			std::memcpy(&key, asset->unknown18, sizeof(key));
+			std::memcpy(result->streamed.unknown0, &key, sizeof(key));
+			result->flags = 0x08;
+		}
+		else
+		{
+			key = asset->data.size | (static_cast<std::uint64_t>(asset->data.flags) << 32);
+			result->data.data = nullptr;
+			result->data.size = asset->data.size;
+			result->data.flags = asset->data.flags & 0x7FFFFFFFu;
+			result->flags = 0x04; // plays after the load (0x8356FF3)
+		}
+
+		if (key)
+		{
+			if (const auto blob = zonetool::jup::xpak::read(key))
+			{
+				const auto path = filesystem::get_dump_path() + zonetool::xpak::get_entry_name(key);
+				if (!utils::io::write_file(path, *blob, false))
+				{
+					ZONETOOL_ERROR("sndasset \"%s\": failed to write xpak entry %016llx", xhash_name(asset->name).data(), key);
+				}
+			}
+			else
+			{
+				ZONETOOL_WARNING("sndasset \"%s\": missing JUP xpak entry %016llx", xhash_name(asset->name).data(), key);
+			}
+		}
+
+		auto* out = reinterpret_cast<std::uint8_t*>(result);
+		std::memcpy(out + 0x20, &asset->seekTableSize, 4);
+		std::memcpy(out + 0x24, &asset->opusDataSize, 4);
+		std::memcpy(out + 0x28, &asset->frameCount, 4);
+		std::memcpy(out + 0x2C, &asset->hybridPcmSize, 4);
+
+		out[0x31] = static_cast<std::uint8_t>((asset->format & 0x0Fu) | (asset->looping ? 0x10u : 0x00u));
+		const auto rate = static_cast<std::uint16_t>(asset->frameRate ? asset->frameRate : 48000u);
+		const std::uint16_t env_t0 = 0;
+		const std::uint16_t env_t1 = asset->preSkip;
+		const std::uint16_t env_t2 = std::max(asset->preSkip, asset->endPad);
+		std::memcpy(out + 0x32, &rate, 2);
+		std::memcpy(out + 0x34, &env_t0, 2);
+		std::memcpy(out + 0x36, &env_t1, 2);
+		std::memcpy(out + 0x38, &env_t2, 2);
+		std::memcpy(out + 0x3A, asset->envelopeLoudness, 4);
+		out[0x3E] = asset->channelCount ? asset->channelCount : 1;
+		out[0x3F] = 0;
+
+		target::snd_asset::dump(result);
+		add_csv_row(target::type_to_string(target::ASSET_TYPE_SNDASSET), target::get_asset_name(target::ASSET_TYPE_SNDASSET, result));
+	}
+
+	void request_sound_alias(const std::uint64_t alias)
+	{
+		if (alias)
+		{
+			requested_aliases.insert(bare_hash(alias));
+		}
+	}
+
+	void dump(SndBank* asset)
+	{
+		sound_banks.emplace_back(asset, false);
+	}
+
+	void dump(SndBankTransient* asset)
+	{
+		sound_banks.emplace_back(asset, true);
+	}
+
+	void dump_sound_banks()
+	{
+		if (sound_banks.empty())
+		{
+			requested_aliases.clear();
+			return;
+		}
+
+		load_common_snd_assets();
+		for (const auto& bank : sound_banks | std::views::keys)
+		{
+			for (auto i = 0u; bank->alias && i < bank->aliasCount; i++)
+			{
+				requested_aliases.erase(bare_hash(bank->alias[i].aliasHash));
+			}
+		}
+
+		const auto main_bank = std::ranges::max_element(sound_banks, {}, [](const auto& entry)
+		{
+			return entry.second ? 0u : entry.first->aliasCount + 1;
+		});
+
+		for (auto entry = sound_banks.begin(); entry != sound_banks.end(); ++entry)
+		{
+			utils::memory::allocator allocator;
+			const auto [bank, is_transient] = *entry;
+			const auto type = is_transient ? target::ASSET_TYPE_SOUND_BANK_TRANSIENT : target::ASSET_TYPE_SOUND_BANK;
+			if (is_transient)
+			{
+				const auto result = allocator.allocate<target::SndBankTransient>();
+				convert_sound_bank(*bank, *result, true, entry == main_bank, allocator);
+				target::sound_bank_transient::dump(result);
+				add_csv_row(target::type_to_string(type), target::get_asset_name(type, result));
+			}
+			else
+			{
+				const auto result = allocator.allocate<target::SndBank>();
+				convert_sound_bank(*bank, *result, false, entry == main_bank, allocator);
+				target::sound_bank::dump(result);
+				add_csv_row(target::type_to_string(type), target::get_asset_name(type, result));
+			}
+		}
+
+		auto count = 0u;
+		for (const auto hash : used_snd_assets)
+		{
+			const auto asset = common_snd_assets.find(hash);
+			if (asset != common_snd_assets.end() && !has_csv_row(target::type_to_string(target::ASSET_TYPE_SNDASSET), xhash_name(asset->second.name)))
+			{
+				dump(&asset->second);
+				count++;
+			}
+		}
+
+		ZONETOOL_INFO("%u sound assets come from the JUP common zones", count);
+		for (const auto alias : requested_aliases)
+		{
+			ZONETOOL_WARNING("sound alias %016llx is in no sound bank of the map or the common zones", alias);
+		}
+
+		sound_banks.clear();
+		requested_aliases.clear();
+		used_snd_assets.clear();
+		common_snd_assets.clear();
+	}
+}

@@ -53,6 +53,7 @@ namespace utils::cryptography
 	namespace rsa
 	{
 		std::string encrypt(const std::string& data, const std::string& hash, const std::string& key);
+		std::string decrypt(const std::string& data, const std::string& hash, const std::string& key);
 	}
 
 	namespace des3
@@ -71,6 +72,7 @@ namespace utils::cryptography
 	{
 		std::string encrypt(const std::string& data, const std::string& iv, const std::string& key);
 		std::string decrypt(const std::string& data, const std::string& iv, const std::string& key);
+		std::string crypt_ctr_little_endian(std::string_view data, std::string_view iv, std::string_view key);
 	}
 
 	namespace hmac_sha1
@@ -86,6 +88,23 @@ namespace utils::cryptography
 
 	namespace sha256
 	{
+		class stream
+		{
+		public:
+			stream();
+			void update(const void* data, size_t length);
+			void finish(uint8_t out[32]);
+			std::string finish(bool hex = false);
+
+		private:
+			uint32_t state_[8]{};
+			uint8_t block_[64]{};
+			size_t block_len_{};
+			uint64_t total_bytes_{};
+			hash_state ltc_state_{};
+			bool use_shani_{};
+		};
+
 		std::string compute(const std::string& data, bool hex = false);
 		std::string compute(const uint8_t* data, size_t length, bool hex = false);
 	}

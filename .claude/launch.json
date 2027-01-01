@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "docs",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set NODE_OPTIONS=--openssl-legacy-provider&& npm --prefix D:/GitHub/docs run start -- --port 3000 --no-open"],
+      "port": 3000
+    }
+  ]
+}

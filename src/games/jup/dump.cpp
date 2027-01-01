@@ -1,0 +1,557 @@
+#include <std_include.hpp>
+#include "jup.hpp"
+#include "zone/loader.hpp"
+#include <zone/reference_zone.hpp>
+
+#include <game.hpp>
+#include <io/output_cache.hpp>
+#include <parallel.hpp>
+#include <progress.hpp>
+
+namespace zonetool::jup
+{
+	namespace
+	{
+		constexpr const char* asset_type_names[]
+		{
+			"physicslibrary",
+			"physicssfxeventasset",
+			"physicsvfxeventasset",
+			"physicsasset",
+			"physicsfxpipeline",
+			"physicsfxshape",
+			"physicsdebugdata",
+			"xanim",
+			"xmodelsurfs",
+			"xmodel",
+			"mayhem",
+			"material",
+			"computeshader",
+			"tileshader",
+			"libshader",
+			"vertexshader",
+			"hullshader",
+			"domainshader",
+			"pixelshader",
+			"serializedshader",
+			"techset",
+			"image",
+			"soundglobalvolmod",
+			"soundglobalentchannel",
+			"soundglobalcontext",
+			"soundglobalwhizby",
+			"soundglobalbulletcrack",
+			"soundglobalperk",
+			"soundglobalocclusion",
+			"soundglobalsurfaceinfo",
+			"soundglobalcurve",
+			"soundglobaldoppler",
+			"soundglobalshapecone",
+			"soundglobalfutz",
+			"soundglobalsendeffect",
+			"soundglobalnametable",
+			"soundglobalfactiontable",
+			"soundbank",
+			"soundbank_merge",
+			"soundbanktransient",
+			"col_map",
+			"com_map",
+			"glass_map",
+			"aipaths",
+			"navmesh",
+			"tacgraph",
+			"airegiongraphs",
+			"map_ents",
+			"map_ents_trzone",
+			"fx_map",
+			"gfx_map",
+			"gfx_map_trzone",
+			"iesprofile",
+			"lightdef",
+			"gradingclut",
+			"fogspline",
+			"animclass",
+			"playeranim",
+			"gesture",
+			"localize",
+			"attachment",
+			"weapon",
+			"vfx",
+			"impactfx",
+			"surfacefx",
+			"aitype",
+			"character",
+			"xmodelalias",
+			"rawfile",
+			"gscobj",
+			"gscgdb",
+			"stringtable",
+			"ddl",
+			"tracer",
+			"vehicle",
+			"netconststrings",
+			"luafile",
+			"scriptable",
+			"vectorfield",
+			"particlesimanimation",
+			"streaminginfo",
+			"laser",
+			"gameprops",
+			"materialstandard",
+			"beam",
+			"ttf",
+			"suit",
+			"suitanimpackage",
+			"camera",
+			"hudoutline",
+			"rumble",
+			"rumblegraph",
+			"animpkg",
+			"sfxpkg",
+			"vfxpkg",
+			"footstepvfx",
+			"behaviortree",
+			"behaviorsequencer",
+			"sightconfig",
+			"sightconfigtemplate",
+			"aianimset",
+			"aiasm",
+			"proceduralbones",
+			"dynamicbones",
+			"proceduralblendweights",
+			"reticle",
+			"xanimcurve",
+			"coverselector",
+			"enemyselector",
+			"clientcharacter",
+			"clothasset",
+			"cinematicmotion",
+			"accessory",
+			"locdmgtable",
+			"bulletpenetration",
+			"scriptbundle",
+			"blendspace2d",
+			"xcam",
+			"camo",
+			"xcompositemodel",
+			"xmodeldetailcollision",
+			"streamtreeoverride",
+			"keyvaluepairs",
+			"stterrain",
+			"vhmdata",
+			"collisiontile",
+			"vtm_surfacemapsdata",
+			"execution",
+			"carryobject",
+			"soundbanklist",
+			"weaponaccuracy",
+			"decalvolumematerial",
+			"decalvolumemask",
+			"dynentitylist",
+			"fx_map_trzone",
+			"volumetricheightmap",
+			"dlogschema",
+			"edgelist",
+			"standaloneumbratome",
+			"xboneset",
+			"ragdollasset",
+			"physicsbonegraph",
+			"curve",
+			"skeletonconstraints",
+			"triggereffect",
+			"weapontrigger",
+			"volumetriccloud",
+			"codcasterdata",
+			"watersystem",
+			"waterbuoyancy",
+			"keybinds",
+			"calloutmarkerping",
+			"lightstate",
+			"radianttelemetry",
+			"aimarkup",
+			"aimarkup_generated",
+			"scenario",
+			"ai_interaction",
+			"mapvoxelizedstateformat",
+			"watervis",
+			"gametype",
+			"gametypetable",
+			"sndmodifier",
+			"weaponblueprint",
+			"attachmentblueprint",
+			"movingplatform",
+			"hwconfig",
+			"timelapsesky",
+			"hwconfiguratorinfo",
+			"objectivedata",
+			"font",
+			"motionmatchingfeatures",
+			"motionmatchingset",
+			"gametypestatdata",
+			"fonticon",
+			"calloutmarkerpingwheel",
+			"hwconfigvar",
+			"zivart",
+			"movie",
+			"mapinfo",
+			"maptable",
+			"achievement",
+			"achievementlist",
+			"materialdebugdata",
+			"scriptablevariant",
+			"leagueplayseasons",
+			"settingcontext",
+			"ai_eventlist",
+			"soundevent",
+			"calloutmarkerpingmetadata",
+			"project",
+			"projecttable",
+			"gamemode",
+			"sndasset",
+			"gfxumbratome",
+			"audiovisualizer",
+			"materialanimationparams",
+			"nameplatesettings",
+			"reactiveaudioparams",
+			"reactivevfxpackage",
+			"materialsfxtable",
+			"footstepsfxtable",
+			"reactivestageset",
+			"foliagesfxtable",
+			"impactsfxtable",
+			"aiimpactvfxtable",
+			"typeinfo",
+			"handplantsfxtable",
+			"sndtable",
+			"equipmentsfx",
+			"soundsubmix",
+			"shock",
+			"storagefile",
+			"trackerfootstepfx",
+			"playerspawnsettings",
+			"playerspawninfluencer",
+			"soundspeakermap",
+			"reverbpreset",
+			"aishootstyleslist",
+			"operatorlist",
+			"operatorskin",
+			"dismemberment",
+			"conversation",
+			"xanimnode",
+			"unknown_224",
+			"unknown_225",
+			"sndmodifierset",
+			"sndcurve",
+			"ttlos",
+			"materialtintanimationparams",
+			"materialuvanimationparams",
+			"materialcamoanimationparams",
+			"materialanimation",
+			"impactfxtable",
+			"impacttypetoimpactfxtable",
+			"reactiveoperator",
+			"weathervolume",
+			"vehicletrick",
+			"reactiveaudiopackage",
+			"ambientsfxpackage",
+			"objectstoreproject",
+			"objectstoregamemode",
+			"proceduralbonelodsettings",
+			"hwconfigvargroup",
+			"hwconfigtieredgroup",
+			"sndmasterpreset",
+			"materialflipbookparams",
+			"materialuvdistortionparams",
+			"genericblueprint",
+			"downloadgroupset",
+		};
+
+		static_assert(std::size(asset_type_names) == ASSET_TYPE_COUNT);
+
+		template <typename Asset, typename S>
+		void dump_if_supported(S* header)
+		{
+			if constexpr (requires { Asset::dump(header); })
+			{
+				Asset::dump(header);
+			}
+		}
+
+		void dump_asset(const loaded_asset& asset)
+		{
+			switch (asset.type)
+			{
+#define DUMP_ASSET(type, asset_class, struct_name) \
+			case type: \
+				dump_if_supported<asset_class>(static_cast<struct_name*>(asset.header)); \
+				break;
+				JUP_ASSETS(DUMP_ASSET)
+				JUP_READ_ONLY_ASSETS(DUMP_ASSET)
+#undef DUMP_ASSET
+			default:
+				break;
+			}
+		}
+
+		std::string asset_csv(const std::vector<loaded_asset>& assets)
+		{
+			std::string text;
+			for (const auto& asset : assets)
+			{
+				text += std::format("{},{}{}\n", type_to_string(asset.type),
+					asset.referenced ? "," : "", get_asset_name(asset.type, asset.header));
+			}
+
+			return text;
+		}
+
+		void write_asset_csv(const loaded_zone& zone, const converter* converter)
+		{
+			const auto text = asset_csv(zone.assets);
+
+			const auto write = [&](const std::string& file_name)
+			{
+				filesystem::file csv(file_name);
+				csv.open("wb");
+				csv.write(text);
+				csv.close();
+			};
+
+			write(zone.name + ".csv");
+			if (converter)
+			{
+				write(std::format("{}.{}.csv", zone.name, converter->source));
+			}
+		}
+
+		void prepare_paths(const std::filesystem::path& zone_folder, const std::filesystem::path& zone_path)
+		{
+			filesystem::set_zone_folder(zone_folder);
+			filesystem::set_fastfile(zone_path.stem().string());
+		}
+
+		std::vector<std::unique_ptr<loaded_zone>> load_required_zones(const converter* converter, const std::filesystem::path& zone_path)
+		{
+			std::vector<std::unique_ptr<loaded_zone>> zones;
+			if (!converter)
+			{
+				return zones;
+			}
+
+			const auto zone_name = zone_path.stem().string();
+			const auto names = converter->required_zones ? converter->required_zones(zone_name) : std::vector<std::string>{};
+			for (const auto& name : names)
+			{
+				if (name == zone_name)
+				{
+					continue;
+				}
+
+				const auto path = game_files::find_zone(name);
+				if (!path)
+				{
+					ZONETOOL_WARNING("Required zone \"%s\" not found", name.data());
+					continue;
+				}
+
+				ZONETOOL_INFO("Loading required zone \"%s\"...", name.data());
+				zones.emplace_back(load_zone(*path));
+			}
+
+			reference_zone::load(zones, zone_name, [](const std::string& name) { return game_files::find_zone(name); },
+				[](const std::filesystem::path& path) { return load_zone(path); });
+
+			return zones;
+		}
+	}
+
+	const char* type_to_string(const XAssetType type)
+	{
+		return asset_type_names[type];
+	}
+
+	std::int32_t type_to_int(const std::string& type)
+	{
+		static const auto lookup = []
+		{
+			std::unordered_map<std::string_view, std::int32_t> map;
+			map.reserve(ASSET_TYPE_COUNT);
+			for (std::int32_t i = 0; i < ASSET_TYPE_COUNT; i++)
+			{
+				map.emplace(asset_type_names[i], i);
+			}
+			return map;
+		}();
+
+		const auto it = lookup.find(type);
+		return it != lookup.end() ? it->second : -1;
+	}
+
+	bool is_valid_asset_type(const std::string& type)
+	{
+		return type_to_int(type) >= 0;
+	}
+
+	void dump_zone(const std::filesystem::path& zone_folder, const std::filesystem::path& zone_path, const converter* converter)
+	{
+		const auto _ = gsl::finally(db_clear);
+
+		prepare_paths(zone_folder, zone_path);
+		const dump_cache_scope cache(filesystem::get_dump_path());
+		const auto required_zones = load_required_zones(converter, zone_path);
+		ZONETOOL_INFO("Loading zone \"%s\"...", zone_path.stem().string().data());
+		const auto zone = load_zone(zone_path);
+
+		const auto parallel_images = !converter || converter->target == "t10";
+		std::vector<const loaded_asset*> image_assets;
+		std::vector<const loaded_asset*> other_assets;
+		for (const auto& asset : zone->assets)
+		{
+			if (asset.referenced)
+			{
+				continue;
+			}
+			if (parallel_images && asset.type == ASSET_TYPE_IMAGE)
+			{
+				image_assets.push_back(&asset);
+			}
+			else
+			{
+				other_assets.push_back(&asset);
+			}
+		}
+
+		const auto dump_total = image_assets.size() + other_assets.size();
+		ZONETOOL_INFO("Dumping %zu assets...", dump_total);
+		progress_bar progress(converter ? std::format("Converting {} ({}->{})", zone->name, converter->source, converter->target) : std::format("Dumping {}", zone->name), dump_total, "assets");
+
+		auto dump_one = [&](const loaded_asset& asset)
+		{
+			try
+			{
+				if (converter)
+				{
+					converter->dump_asset(asset.type, asset.header);
+				}
+				else
+				{
+					dump_asset(asset);
+				}
+			}
+			catch (const std::exception& e)
+			{
+				ZONETOOL_ERROR("Failed to dump %s \"%s\": %s", type_to_string(asset.type),
+					get_asset_name(asset.type, asset.header).data(), e.what());
+			}
+			progress.advance();
+		};
+
+		if (!image_assets.empty())
+		{
+			zonetool::parallel::for_each(image_assets.size(), 1, [&](const std::size_t begin, const std::size_t end)
+			{
+				for (auto i = begin; i < end; i++)
+				{
+					dump_one(*image_assets[i]);
+				}
+			});
+		}
+
+		for (const auto* asset : other_assets)
+		{
+			dump_one(*asset);
+		}
+		progress.finish();
+
+		reference_zone::dump(*zone, required_zones, [&](const loaded_asset& asset)
+		{
+			try
+			{
+				converter->dump_asset(asset.type, asset.header);
+			}
+			catch (const std::exception& e)
+			{
+				ZONETOOL_ERROR("Failed to dump %s \"%s\": %s", type_to_string(asset.type), get_asset_name(asset.type, asset.header).data(), e.what());
+			}
+		});
+
+		write_asset_csv(*zone, converter);
+		if (converter && converter->finish)
+		{
+			converter->finish(zone->name);
+		}
+		ZONETOOL_INFO("Zone \"%s\" dumped to %s", zone->name.data(), filesystem::get_dump_path().data());
+	}
+
+	void dump_asset(const std::filesystem::path& zone_folder, const std::filesystem::path& zone_path, const std::string& type_name,
+		const std::string& name, const converter* converter)
+	{
+		const auto type = type_to_int(type_name);
+		if (type < 0)
+		{
+			throw std::runtime_error(std::format("unknown asset type \"{}\"", type_name));
+		}
+
+		const auto _ = gsl::finally(db_clear);
+
+		prepare_paths(zone_folder, zone_path);
+		const auto required_zones = load_required_zones(converter, zone_path);
+		load_until_last wanted;
+		if (!converter)
+		{
+			wanted = [type](const XAssetType asset_type) { return asset_type == type; };
+		}
+
+		const auto zone = load_zone(zone_path, {}, wanted);
+
+		std::vector<const loaded_asset*> assets;
+		for (const auto& entry : zone->assets)
+		{
+			if (entry.type == type && !entry.referenced && (name == "*" || name == get_asset_name(entry.type, entry.header)))
+			{
+				assets.emplace_back(&entry);
+			}
+		}
+
+		if (assets.empty())
+		{
+			throw std::runtime_error(std::format("{} \"{}\" is not in zone \"{}\"", type_name, name, zone->name));
+		}
+
+		filesystem::set_dump_folder("assets");
+		for (const auto* asset : assets)
+		{
+			if (converter)
+			{
+				converter->dump_asset(asset->type, asset->header);
+			}
+			else
+			{
+				dump_asset(*asset);
+			}
+		}
+
+		if (converter && converter->finish)
+		{
+			converter->finish(zone->name);
+		}
+
+		ZONETOOL_INFO("%s \"%s\" dumped to %s", type_name.data(), name.data(), filesystem::get_dump_path().data());
+	}
+
+	void verify_zone(const std::filesystem::path& zone_folder, const std::filesystem::path& zone_path)
+	{
+		const auto _ = gsl::finally(db_clear);
+
+		prepare_paths(zone_folder, zone_path);
+		load_zone(zone_path);
+	}
+
+	std::string list_zone(const std::filesystem::path& zone_folder, const std::filesystem::path& zone_path)
+	{
+		const auto _ = gsl::finally(db_clear);
+
+		prepare_paths(zone_folder, zone_path);
+		return asset_csv(load_zone(zone_path)->assets);
+	}
+}
