@@ -37,6 +37,7 @@ namespace zonetool::cli
 			option{"-map_script <file>", "adds a GSC file with the events of a zombies map (t7 -> iw7)"},
 			option{"-iw7_map_name <name>", "names the converted map (t7 -> iw7)"},
 			option{"-h1_map_name <name>", "names the converted map (iw7 -> h1)"},
+			option{"-iw8_map_name <name>", "names the map of the converted load zone (iw7 -> iw8)"},
 		};
 
 		const std::array build_options

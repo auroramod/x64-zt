@@ -222,6 +222,7 @@ namespace zonetool::cli
 		take_option(args, "-stream_path");
 		take_option(args, "-iw7_map_name");
 		take_option(args, "-h1_map_name");
+		take_option(args, "-iw8_map_name");
 		result.config = config;
 
 		game_files::set_usermaps_folder(result.game_path / "usermaps");

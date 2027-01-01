@@ -12,6 +12,7 @@
 #include "assets/glassworld.hpp"
 #include "assets/impactfx.hpp"
 #include "assets/lightdef.hpp"
+#include "assets/loadscreen.hpp"
 #include "assets/mapents.hpp"
 #include "assets/map_sound.hpp"
 #include "assets/material.hpp"

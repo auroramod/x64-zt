@@ -7,5 +7,6 @@ namespace zonetool::iw7::converter::iw8
 {
 	void add_csv_row(std::string_view type, std::string_view name);
 	bool mark_dumped(XAssetType type, std::string_view name);
+	void write_csv(const std::string& zone_name);
 	const std::filesystem::path& iw8_folder();
 }

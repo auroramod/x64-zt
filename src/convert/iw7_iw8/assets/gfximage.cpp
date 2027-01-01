@@ -1634,6 +1634,40 @@ namespace zonetool::iw7::converter::iw8::gfximage
 		file.close();
 	}
 
+	bool dump_loadscreen(const GfxImage* asset, const std::string& name)
+	{
+		const auto pixels = read_pixels(asset, DXGI_FORMAT_R8G8B8A8_UNORM);
+		if (!pixels)
+		{
+			return false;
+		}
+
+		auto visible = *pixels->GetImage(0, 0, 0);
+		const auto full_width = visible.width;
+		const auto full_height = visible.height;
+		visible.width = std::clamp<std::size_t>(full_height * 2048 / 1080, 1, full_width); // LoadingParallax background size
+		visible.height = std::clamp<std::size_t>(full_width * 1080 / 2048, 1, full_height);
+		visible.pixels += (full_height - visible.height) / 2 * visible.rowPitch + (full_width - visible.width) / 2 * 4;
+
+		DirectX::ScratchImage resized;
+		if (FAILED(DirectX::Resize(visible, 2048, 1024, DirectX::TEX_FILTER_CUBIC | DirectX::TEX_FILTER_FORCE_NON_WIC, resized)))
+		{
+			ZONETOOL_WARNING("Cannot resize the load screen \"%s\"", asset->name);
+			return false;
+		}
+
+		const auto compressed = image_compress::compress(resized, DXGI_FORMAT_BC1_UNORM, DirectX::TEX_COMPRESS_DEFAULT);
+		if (!compressed)
+		{
+			ZONETOOL_WARNING("Cannot compress the load screen \"%s\"", asset->name);
+			return false;
+		}
+
+		target::gfx_image::dump(make_image(name, *compressed, target::GFX_PF_BC1_SRGB, target::IMG_DISK_FLAG_NOPICMIP | target::IMG_DISK_FLAG_NOMIPMAPS
+			| target::IMG_DISK_FLAG_CLAMP_U | target::IMG_DISK_FLAG_CLAMP_V | target::IMG_DISK_FLAG_GAMMA_SRGB, target::TS_2D));
+		return true;
+	}
+
 	void reset()
 	{
 		std::lock_guard lock(converted_mutex);

@@ -2,6 +2,7 @@
 #include "converter.hpp"
 
 #include <game.hpp>
+#include <io/game_files.hpp>
 #include <progress.hpp>
 
 namespace zonetool::iw7::converter::iw8
@@ -195,7 +196,17 @@ namespace zonetool::convert::iw7_iw8
 
 			zonetool::iw7::converter::iw8::netconststrings::dump_missing_level_strings();
 			zonetool::iw7::converter::iw8::sound::dump_weapon_bank(zone_name);
+			const auto is_map = zonetool::iw7::converter::iw8::loadscreen::is_map(zone_name);
+			const auto is_load_zone = zone_name.ends_with("_load");
+			if (is_map && !is_load_zone)
+			{
+				zonetool::iw7::converter::iw8::loadscreen::dump_image(zone_name);
+			}
 			zonetool::iw7::converter::iw8::write_csv(zone_name);
+			if (is_map)
+			{
+				zonetool::iw7::converter::iw8::loadscreen::dump_zone(is_load_zone ? zone_name.substr(0, zone_name.size() - 5) : zone_name);
+			}
 			zonetool::iw7::converter::iw8::gfximage::reset();
 		}
 
@@ -212,10 +223,16 @@ namespace zonetool::convert::iw7_iw8
 			{
 				zones.emplace_back("mp_weapon_world_" + zone_name.substr(view_prefix.size()));
 			}
-
-			if (zone_name.starts_with("mp_") && !zone_name.ends_with("_load"))
+			else if (zonetool::iw7::converter::iw8::loadscreen::is_map(zone_name) && !zone_name.ends_with("_load"))
 			{
-				zones.emplace_back(zone_name + "_load");
+				if (game_files::find_zone(zone_name + "_load"))
+				{
+					zones.emplace_back(zone_name + "_load");
+				}
+				else
+				{
+					zones.emplace(zones.begin(), "ui");
+				}
 			}
 
 			return zones;
