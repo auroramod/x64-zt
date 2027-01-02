@@ -176,7 +176,6 @@ namespace zonetool::jup::converter::t10::st_terrain
 			utils::memory::allocator& allocator)
 		{
 			const auto level_count = source.cellGrid.cellCount;
-			terrain_data::convert_nodes(source, result, allocator);
 			convert_layers(source, result, allocator);
 			convert_clutter(source, result, allocator);
 			set_layer_sets(source, level_count, result, allocator);
@@ -193,9 +192,6 @@ namespace zonetool::jup::converter::t10::st_terrain
 			std::ranges::fill(info.resolution, static_cast<unsigned int>(heights.width));
 			std::ranges::fill(info.texelSize, source.halfWidth * 2.0f / static_cast<float>(heights.width - 1));
 			info.halfWidth = source.halfWidth;
-
-			result.unknown178BitCount = terrain_data::level_offset(4);
-			result.unknown178 = allocator.allocate_array<unsigned int>((result.unknown178BitCount * 2 + 31) >> 5);
 		}
 
 		target::StTerrainHeader make_header(const StTerrain* asset, const StTerrainSurface& surface, const target::StTerrainSurfaceInfo& info)
@@ -224,6 +220,14 @@ namespace zonetool::jup::converter::t10::st_terrain
 
 			result.name.value = asset->name.value;
 			result.hasSurface = true;
+			if (draws_ground(asset))
+			{
+				terrain_data::convert_nodes(surface, result.surface, allocator);
+			}
+			else
+			{
+				terrain_data::make_empty_nodes(surface, result.surface, allocator);
+			}
 			convert_surface(surface, heights, result.surface, allocator);
 
 			result.imageGroupCount = asset->imageGroupCount;
@@ -267,19 +271,24 @@ namespace zonetool::jup::converter::t10::st_terrain
 
 	bool is_supported(const StTerrain* asset)
 	{
-		return asset->surfaceCount == 1 && asset->surfaces[0].bufferCount && asset->surfaces[0].cellGrid.cellCount && !asset->materials.materialCount;
+		return asset->surfaceCount == 1 && asset->surfaces[0].bufferCount && asset->surfaces[0].cellGrid.cellCount;
+	}
+
+	bool draws_ground(const StTerrain* asset)
+	{
+		return is_supported(asset) && !asset->materials.materialCount;
 	}
 
 	void dump(StTerrain* asset)
 	{
+		if (const auto terrain = terrain_surfaces::find())
+		{
+			terrain_surfaces::dump_materials(*terrain);
+		}
+
 		if (!is_supported(asset))
 		{
-			if (const auto terrain = terrain_surfaces::find())
-			{
-				terrain_surfaces::dump_materials(*terrain);
-			}
-
-			ZONETOOL_WARNING("stterrain \"%016llX\": %u decal materials and the clutter are not converted", asset->name.value, asset->materials.materialCount);
+			ZONETOOL_WARNING("stterrain \"%016llX\": the clutter is not converted", asset->name.value);
 			return;
 		}
 

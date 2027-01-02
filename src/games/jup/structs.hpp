@@ -6574,6 +6574,38 @@ namespace zonetool::jup
 		char unknown10[0x20];
 	}; assert_sizeof(StTerrainMaterialEntry, 0x30);
 
+	struct StTerrainDecalHeader
+	{
+		char unknown0[0xA8];
+		unsigned int quadCount;
+		char unknownAC[8];
+		unsigned int splineCounts[2];
+		char unknownBC[4];
+	}; assert_sizeof(StTerrainDecalHeader, 0xC0);
+
+	struct StTerrainDecal
+	{
+		vec2_t center;
+		union
+		{
+			unsigned short axes[2][2]; // half floats, v then u
+			struct
+			{
+				unsigned short halfSize[2];
+				unsigned short splineIndex;
+				unsigned short unknown6;
+			} spline;
+		};
+		unsigned short material : 14;
+		unsigned short hasOverlayTint : 1;
+		unsigned short hasGroundTint : 1;
+		unsigned short heightScale;
+		unsigned short heightOffset;
+		unsigned short saturation;
+		unsigned char tint[3];
+		unsigned char opacity;
+	}; assert_sizeof(StTerrainDecal, 0x1C);
+
 	struct StTerrainMaterialEntry16
 	{
 		char unknown0[0x16];
@@ -10748,11 +10780,17 @@ namespace zonetool::jup
 		char type;
 	}; assert_sizeof(ForcedStubAssetReference, 0x10);
 
+	enum TransientFileType : std::uint16_t
+	{
+		TRANSIENT_FILE_INFIL = 7,
+	};
+
 	struct TransientFileReference
 	{
 		const char* name;
 		XHash nameHash;
-		char unknown10[0x8];
+		unsigned short sizes[3];
+		TransientFileType type;
 	}; assert_sizeof(TransientFileReference, 0x18);
 
 	struct TransientAssetReference
@@ -12420,6 +12458,30 @@ namespace zonetool::jup
 		float ranges[62];
 	}; assert_sizeof(GfxSplinePalettes, 0x2D00);
 
+	struct GfxSplineDecalPalettes
+	{
+		float widths[0x400];
+		float alongOffsets[0x400];
+		float scales[0x80];
+		float verticalOffsets[0x80];
+		float lateralOffsets[0x100];
+		vec4_t rotations[0x20]; // degrees
+		float halfLengths[0x80];
+		GfxSplinePaletteRange edgeFade;
+		GfxSplinePaletteRange distanceScale;
+		float curveStart;
+		float curveLength;
+		GfxSplinePaletteRange origin[3];
+		GfxSplinePaletteRange linear[3];
+		GfxSplinePaletteRange quadratic[3];
+		GfxSplinePaletteRange cubic[3];
+		GfxSplinePaletteRange forwardQuadratic[3];
+		GfxSplinePaletteRange forwardLinear[3];
+		GfxSplinePaletteRange forwardConstant[3];
+		GfxSplinePaletteRange bank[4];
+		GfxSplinePaletteRange opacity[4];
+	}; assert_sizeof(GfxSplineDecalPalettes, 0x2D00);
+
 	struct GfxSplineCluster
 	{
 		unsigned int unknown0 : 8;
@@ -12436,6 +12498,81 @@ namespace zonetool::jup
 		unsigned int offsetIndex : 10;
 		unsigned int unknown10_20 : 12;
 	}; assert_sizeof(GfxSplineCluster, 0x14);
+
+	struct GfxSplineDecal // a GfxSplineCluster record of a terrain decal
+	{
+		unsigned int lateralOffset : 8;
+		unsigned int distanceScale : 16;
+		unsigned int halfLength : 7;
+		unsigned int unknown0_31 : 1;
+		unsigned int scale : 7;
+		unsigned int verticalOffset : 7;
+		unsigned int quadCount : 8;
+		unsigned int orientation : 3;
+		unsigned int curveCount : 6;
+		unsigned int unknown4_31 : 1;
+		unsigned int firstCurve : 16;
+		unsigned int unknown8_16 : 6;
+		unsigned int edgeFade : 10;
+		unsigned int hasRotation : 1;
+		unsigned int rotation : 5;
+		unsigned int startDistance : 20;
+		unsigned int unknownC_26 : 6;
+		unsigned int width : 10;
+		unsigned int alongOffset : 10;
+		unsigned int palette : 12;
+	}; assert_sizeof(GfxSplineDecal, 0x14);
+
+	struct GfxSplineCurveUp
+	{
+		unsigned int largest : 2;
+		unsigned int a : 10;
+		unsigned int b : 10;
+		unsigned int c : 10;
+	}; assert_sizeof(GfxSplineCurveUp, 0x4);
+
+	struct GfxSplineCurve // the layout of GfxSplineTransform
+	{
+		unsigned int rotationC : 16;
+		unsigned int linearY : 16;
+		unsigned int length : 20;
+		unsigned int unknown4_20 : 12;
+		unsigned int linearX : 19;
+		unsigned int unknown8_19 : 13;
+		unsigned int linearZ : 16;
+		unsigned int quadraticX : 16;
+		unsigned int quadraticY : 16;
+		unsigned int quadraticZ : 16;
+		unsigned int cubicY : 16;
+		unsigned int forwardQuadraticX : 16;
+		unsigned int forwardQuadraticY : 16;
+		unsigned int forwardQuadraticZ : 16;
+		unsigned int forwardLinearX : 16;
+		unsigned int forwardLinearY : 16;
+		unsigned int forwardLinearZ : 16;
+		unsigned int originX : 6;
+		unsigned int originY : 5;
+		unsigned int originZ : 5;
+		unsigned int forwardConstantX : 20;
+		unsigned int bankConstant : 12;
+		unsigned int forwardConstantY : 20;
+		unsigned int bankLinear : 12;
+		unsigned int forwardConstantZ : 18;
+		unsigned int bankQuadratic : 14;
+		vec3_t position;
+		unsigned int start : 20;
+		unsigned int bankCubic : 12;
+		unsigned int opacityConstant : 6;
+		unsigned int opacityLinear : 8;
+		unsigned int opacityQuadratic : 9;
+		unsigned int opacityCubic : 9;
+		GfxSplineCurveUp up[2];
+		unsigned int rotationLargest : 2;
+		unsigned int rotationA : 15;
+		unsigned int rotationB : 15;
+		unsigned int cubicX : 16;
+		unsigned int cubicZ : 16;
+	}; assert_sizeof(GfxSplineCurve, 0x54);
 
 	struct GfxSplineTransform
 	{

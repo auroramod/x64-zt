@@ -80,14 +80,14 @@ namespace zonetool::jup::converter::t10
 
 			return 11;
 		}
+	}
 
-		void write_text(const std::string& name, const std::string& text)
-		{
-			filesystem::file file(name);
-			file.open("wb");
-			file.write(text);
-			file.close();
-		}
+	void write_text(const std::string& name, const std::string& text)
+	{
+		filesystem::file file(name);
+		file.open("wb");
+		file.write(text);
+		file.close();
 	}
 
 	const std::filesystem::path& t10_folder()
@@ -633,6 +633,7 @@ namespace zonetool::convert::jup_t10
 			}
 
 			dump_transient_zones();
+			zonetool::jup::converter::t10::infil::dump(zone_name);
 			zonetool::jup::converter::t10::netconststrings::dump_level_tables();
 			zonetool::jup::converter::t10::fxworld::dump_missing_jup_effects();
 			zonetool::jup::converter::t10::mapents::dump_sound_banks();
@@ -646,6 +647,7 @@ namespace zonetool::convert::jup_t10
 			zonetool::jup::converter::t10::material::dump_minimap_alias(zone_name);
 			zonetool::jup::converter::t10::material::dump_donor_techsets(zone_name);
 			zonetool::jup::converter::t10::streaminginfo::dump_pending();
+			zonetool::jup::converter::t10::infil::reset();
 			zonetool::jup::converter::t10::gfximage::reset();
 			zonetool::jup::converter::t10::write_server_csv(zone_name);
 			zonetool::jup::converter::t10::write_loading_csv(zone_name);

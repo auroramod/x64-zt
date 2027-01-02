@@ -406,6 +406,7 @@ namespace zonetool::jup::converter::t10::material
 		};
 
 		std::set<std::uint64_t> used_techsets;
+		std::set<std::string> requested_techset_zones;
 		std::set<std::uint64_t> decal_techsets;
 		std::map<std::uint64_t, target::GfxImage*> donor_images;
 		std::unordered_set<std::uint64_t> referenced_source_images;
@@ -1844,6 +1845,12 @@ namespace zonetool::jup::converter::t10::material
 		return false;
 	}
 
+	void request_stock_techset(const std::string& zone_name, const std::uint64_t techset)
+	{
+		used_techsets.emplace(techset);
+		requested_techset_zones.emplace(zone_name);
+	}
+
 	void register_donor_image(target::GfxImage* image)
 	{
 		if (image)
@@ -1903,6 +1910,8 @@ namespace zonetool::jup::converter::t10::material
 
 		std::vector<std::string> zones(donor_zones.begin(), donor_zones.end());
 		std::ranges::copy_if(techset_only_zones, std::back_inserter(zones), [](const std::string& zone) { return has_t10_zone("techsets_" + zone); });
+		zones.insert(zones.end(), requested_techset_zones.begin(), requested_techset_zones.end());
+		requested_techset_zones.clear();
 		for (const auto& donor_zone : zones)
 		{
 			if (used_techsets.empty() && decal_techsets.empty())

@@ -53,5 +53,6 @@ namespace zonetool::jup::converter::t10::terrain_data
 	void dump_height_tiles(const StTerrain* asset, const StTerrainSurface& surface, const grid<unsigned short>& heights, unsigned int level_count);
 	void dump_layer_tiles(const StTerrain* asset, const StTerrainSurface& surface, unsigned int level_count);
 	void convert_image_group(const StTerrainImageGroup& source, zonetool::t10::StTerrainImageGroup& result, utils::memory::allocator& allocator);
+	void make_empty_nodes(const StTerrainSurface& source, zonetool::t10::StTerrainSurface& result, utils::memory::allocator& allocator);
 	void convert_nodes(const StTerrainSurface& source, zonetool::t10::StTerrainSurface& result, utils::memory::allocator& allocator);
 }

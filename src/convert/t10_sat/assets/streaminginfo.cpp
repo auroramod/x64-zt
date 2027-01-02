@@ -91,11 +91,9 @@ namespace zonetool::t10::converter::sat::streaminginfo
 			result.transientFiles = convert_array<target::TransientFileReference>(source.transientFiles, source.transientFileCount, allocator,
 				[](const TransientFileReference& from, target::TransientFileReference& to)
 			{
-				TransientFileKey key{};
-				copy_field(key, from.unknown8);
 				to.name = from.name;
 				to.nameHash = from.name ? target::xhash(from.name).value : 0;
-				to.unknown20 = key.unknown10;
+				std::memcpy(&to.unknown20, from.unknown8 + offsetof(TransientFileKey, sizes), sizeof(to.unknown20));
 			});
 		}
 

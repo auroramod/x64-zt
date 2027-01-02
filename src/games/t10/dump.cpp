@@ -476,6 +476,11 @@ namespace zonetool::t10
 		}
 	}
 
+	void dump_loaded_asset(const loaded_asset& asset)
+	{
+		dump_asset(asset);
+	}
+
 	const char* type_to_string(const XAssetType type)
 	{
 		return asset_type_names[type];

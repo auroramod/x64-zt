@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "../include.hpp"
+#include "infil.hpp"
 #include "keyvaluepairs.hpp"
 #include "mapinfo.hpp"
 #include "material.hpp"
@@ -26,9 +27,13 @@ namespace zonetool::jup::converter::t10::mapinfo
 			return hash;
 		}
 
-		constexpr map_info_field spawn_list_fields[] = {
-			{0xcb39583b71b91019ull, 0x801430285d3b4c56ull, 8, 0x0ull},
-			{0xe899d826bbb1532dull, 0xa5c87d50c245dc00ull, 8, 0x0ull},
+		constexpr map_info_field infil_zone_fields[] = {
+			{0xf3a6b238cb7ec0deull, 0x4f38d5592c2dfaabull, 5, 0x0ull},
+		};
+
+		constexpr map_info_field infil_fields[] = {
+			{map_info_infil_intro, 0x801430285d3b4c56ull, 8, 0x0ull, infil_zone_fields},
+			{map_info_infil_ending, 0xa5c87d50c245dc00ull, 8, 0x0ull, infil_zone_fields},
 		};
 
 		constexpr map_info_field influencer_fields[] = {
@@ -76,7 +81,7 @@ namespace zonetool::jup::converter::t10::mapinfo
 			{0x1d153c7068d3e574ull, 0xa82911671f16e9adull, 8, 0x0ull},
 			{0x2b701987084491f0ull, 0xf3baa6ce73ef9411ull, 4, 0x0ull},
 			{0x2db5691327100054ull, 0x0f2bccaf2c6d5c1bull, 15, 0x0ull},
-			{0x31237a6e7d7acb1dull, 0x567765e036417050ull, 6, 0x0ull, spawn_list_fields},
+			{0x31237a6e7d7acb1dull, 0x567765e036417050ull, 6, 0x0ull, infil_fields},
 			{0x33a871aa5490f83cull, 0xc4f2a23f1ef5c3b1ull, 11, 0x0ull},
 			{0x352cf827467668abull, 0x547e0bd79b0b3884ull, 4, 0x0ull},
 			{0x36cc9fbb671e43bbull, 0x48369e164e0b3da2ull, 2, 0x0ull},
@@ -318,7 +323,11 @@ namespace zonetool::jup::converter::t10::mapinfo
 					break;
 				case target::SCRIPT_BUNDLE_VALUE_UNKNOWN8:
 					value.data.unknown8 = this->allocator_.allocate<target::ScriptBundleUnknown8>();
-					if (source && source->data.unknown8 && !field.children.empty())
+					if (const auto& zones = infil::zones(); zones && (field.key == map_info_infil_intro || field.key == map_info_infil_ending))
+					{
+						this->set_infil_zone(field.key == map_info_infil_intro ? zones->intro : zones->ending, *value.data.unknown8);
+					}
+					else if (source && source->data.unknown8 && !field.children.empty())
 					{
 						this->convert_list(*source->data.unknown8, field.children, *value.data.unknown8);
 					}
@@ -347,6 +356,20 @@ namespace zonetool::jup::converter::t10::mapinfo
 					result.values[i].data.object = this->allocator_.allocate<target::ScriptBundleData>();
 					this->convert(entry.type == SCRIPT_BUNDLE_VALUE_OBJECT ? entry.data.object : nullptr, fields, *result.values[i].data.object);
 				}
+			}
+
+			void set_infil_zone(const std::string& zone_name, target::ScriptBundleUnknown8& result)
+			{
+				result.valueCount = 1;
+				result.values = this->allocator_.allocate_array<target::ScriptBundleValue>(result.valueCount);
+				result.values[0].type = target::SCRIPT_BUNDLE_VALUE_OBJECT;
+				result.values[0].data.object = this->allocator_.allocate<target::ScriptBundleData>();
+				this->convert(nullptr, infil_zone_fields, *result.values[0].data.object);
+
+				auto& text = *result.values[0].data.object->values[0].data.string;
+				text.value = this->allocator_.duplicate_string(zone_name);
+				const auto hash = string_hash(zone_name);
+				std::memcpy(text.unknown8, &hash, sizeof(hash));
 			}
 
 			void set_hash(target::ScriptBundleValue& value, const std::uint64_t hash)

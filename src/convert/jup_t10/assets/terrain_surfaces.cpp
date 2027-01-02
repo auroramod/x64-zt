@@ -7,6 +7,8 @@
 #include "material.hpp"
 #include "st_terrain.hpp"
 #include "terrain_data.hpp"
+#include "terrain_decals.hpp"
+#include "terrain_ground.hpp"
 #include "terrain_light.hpp"
 
 #include <DirectXPackedVector.h>
@@ -24,122 +26,6 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 		constexpr auto cluster_columns = 8u;
 		constexpr auto cluster_rows = 4u;
 		constexpr auto max_ground_layers = 3u;
-		constexpr auto max_cluster_size = 64u;
-		constexpr auto lightmap_tile_size = 512u;
-		constexpr auto position_scale = 1.0f / 256.0f;
-
-		using vec3 = std::array<float, 3>;
-		using layer_set = std::vector<unsigned char>;
-
-		struct half_cell
-		{
-			unsigned int x;
-			unsigned int y;
-		};
-
-		struct layer_sample
-		{
-			std::array<unsigned char, 4> layers;
-			std::array<float, 4> weights;
-		};
-
-		struct ground
-		{
-			const StTerrainSurface* surface;
-			terrain_data::grid<unsigned short> heights;
-			std::optional<terrain_data::grid<unsigned char>> layers;
-			std::optional<terrain_data::grid<unsigned int>> cutout;
-			unsigned int cell_count;
-			unsigned int layer_texels;
-			terrain_data::distortion distortion;
-			unsigned int layer_limit;
-
-			float left() const
-			{
-				return this->surface->center[0] - this->surface->halfWidth;
-			}
-
-			float top() const
-			{
-				return this->surface->center[1] - this->surface->halfWidth;
-			}
-
-			float height(const std::ptrdiff_t x, const std::ptrdiff_t y) const
-			{
-				return this->surface->center[2] + this->surface->heightOffset + this->heights.at(x, y) / 65535.0f * this->surface->heightScale;
-			}
-
-			unsigned char layer(const std::ptrdiff_t x, const std::ptrdiff_t y) const
-			{
-				const auto value = this->layers ? this->layers->at(x, y) : static_cast<unsigned char>(0);
-				return value < this->surface->layerMaterialsCount ? value : static_cast<unsigned char>(0);
-			}
-
-			layer_sample sample_layers(const half_cell& point) const
-			{
-				std::array<float, 2> texel = {point.x * 0.5f, point.y * 0.5f};
-				if (this->distortion.amplitude > 0.0f)
-				{
-					const auto size = this->surface->halfWidth * 2.0f;
-					const auto offset = this->distortion.sample(this->left() + texel[0] * this->surface->texelSize, this->top() + texel[1] * this->surface->texelSize);
-					for (auto axis = 0u; axis < texel.size(); axis++)
-					{
-						const auto position = texel[axis] * this->surface->texelSize;
-						const auto amplitude = std::min({this->distortion.amplitude, position, size - position});
-						texel[axis] += offset[axis] * amplitude / this->surface->texelSize;
-					}
-				}
-
-				const auto x = static_cast<std::ptrdiff_t>(std::floor(texel[0])), y = static_cast<std::ptrdiff_t>(std::floor(texel[1]));
-				const auto right = texel[0] - x, bottom = texel[1] - y;
-				return {{this->layer(x, y), this->layer(x + 1, y), this->layer(x, y + 1), this->layer(x + 1, y + 1)},
-					{(1.0f - right) * (1.0f - bottom), right * (1.0f - bottom), (1.0f - right) * bottom, right * bottom}};
-			}
-
-			layer_set find_layers(const std::initializer_list<half_cell> points) const
-			{
-				layer_set result;
-				for (const auto& point : points)
-				{
-					const auto sample = this->sample_layers(point);
-					for (auto i = 0u; i < sample.layers.size(); i++)
-					{
-						if (sample.weights[i] > 0.0f && !std::ranges::contains(result, sample.layers[i]))
-						{
-							result.push_back(sample.layers[i]);
-						}
-					}
-				}
-				std::ranges::sort(result);
-				return result;
-			}
-
-			bool has_half_cells() const
-			{
-				constexpr auto max_split_cells = 512u;
-				return this->cell_count <= max_split_cells;
-			}
-
-			bool is_solid(const std::ptrdiff_t x, const std::ptrdiff_t y) const
-			{
-				return !this->cutout || terrain_data::is_solid(*this->cutout, x, y);
-			}
-
-			std::optional<float> sample_height(const float x, const float y) const
-			{
-				const auto column = (x - this->left()) / this->surface->texelSize;
-				const auto row = (y - this->top()) / this->surface->texelSize;
-				if (column < 0.0f || row < 0.0f || column > static_cast<float>(this->cell_count) || row > static_cast<float>(this->cell_count))
-				{
-					return {};
-				}
-
-				const auto cell_x = static_cast<std::ptrdiff_t>(column);
-				const auto cell_y = static_cast<std::ptrdiff_t>(row);
-				return std::lerp(std::lerp(this->height(cell_x, cell_y), this->height(cell_x + 1, cell_y), column - cell_x),
-					std::lerp(this->height(cell_x, cell_y + 1), this->height(cell_x + 1, cell_y + 1), column - cell_x), row - cell_y);
-			}
-		};
 
 		template <typename T>
 		T* insert(const T* source, const std::size_t count, const std::size_t position, const std::vector<T>& added, utils::memory::allocator& allocator)
@@ -152,12 +38,6 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			}
 			std::memcpy(result + position, added.data(), added.size() * sizeof(T));
 			return result;
-		}
-
-		vec3 normalize(const vec3& value)
-		{
-			const auto length = std::sqrt(value[0] * value[0] + value[1] * value[1] + value[2] * value[2]);
-			return {value[0] / length, value[1] / length, value[2] / length};
 		}
 
 		std::vector<ground> read_grounds(const StTerrain* asset)
@@ -174,7 +54,7 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 					throw std::runtime_error(std::format("terrain surface {} has a {} texel layer map for {} cells", i, layers->width, cell_count));
 				}
 
-				result.push_back({&surface, std::move(heights), std::move(layers), terrain_data::read_cutout_map(asset, surface.cutoutImageIndex), cell_count});
+				result.push_back({&surface, std::move(heights), std::move(layers), terrain_data::read_cutout_map(asset, surface.cutoutImageIndex), i, cell_count});
 			}
 
 			for (auto& fine : result)
@@ -272,69 +152,11 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			return result;
 		}
 
-		vec3 get_normal(const ground& source, const std::ptrdiff_t x, const std::ptrdiff_t y)
-		{
-			const auto count = static_cast<std::ptrdiff_t>(source.cell_count);
-			const auto left = std::max<std::ptrdiff_t>(x - 1, 0), right = std::min(x + 1, count);
-			const auto top = std::max<std::ptrdiff_t>(y - 1, 0), bottom = std::min(y + 1, count);
-			return normalize({(source.height(left, y) - source.height(right, y)) / ((right - left) * source.surface->texelSize),
-				(source.height(x, top) - source.height(x, bottom)) / ((bottom - top) * source.surface->texelSize), 1.0f});
-		}
-
-		unsigned int pack_tangent_frame(const vec3& normal)
-		{
-			const auto tangent = normalize({1.0f - normal[0] * normal[0], -normal[0] * normal[1], -normal[0] * normal[2]});
-			const vec3 bitangent = {normal[1] * tangent[2] - normal[2] * tangent[1], normal[2] * tangent[0] - normal[0] * tangent[2],
-				normal[0] * tangent[1] - normal[1] * tangent[0]};
-			const DirectX::XMMATRIX rotation(tangent[0], tangent[1], tangent[2], 0.0f, bitangent[0], bitangent[1], bitangent[2], 0.0f,
-				normal[0], normal[1], normal[2], 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
-
-			std::array<float, 4> quaternion{};
-			DirectX::XMStoreFloat4(reinterpret_cast<DirectX::XMFLOAT4*>(quaternion.data()), DirectX::XMQuaternionRotationMatrix(rotation));
-			const auto largest = static_cast<unsigned int>(std::ranges::max_element(quaternion, {}, [](const float value) { return std::abs(value); })
-				- quaternion.begin());
-			const auto sign = quaternion[largest] < 0.0f ? -1.0f : 1.0f;
-
-			auto result = largest << 30 | 1u << 29; // the v axis is -y
-			auto shift = 0u;
-			for (auto i = 0u; i < quaternion.size(); i++)
-			{
-				if (i == largest)
-				{
-					continue;
-				}
-
-				const auto limit = shift == 20 ? 511.0f : 1023.0f;
-				const auto value = std::clamp((quaternion[i] * sign / std::numbers::sqrt2_v<float> + 0.5f) * limit, 0.0f, limit);
-				result |= static_cast<unsigned int>(std::lround(value)) << shift;
-				shift += 10;
-			}
-			return result;
-		}
-
-		std::uint64_t pack_position(const vec3& position, const vec3& origin)
-		{
-			std::uint64_t result{};
-			for (auto axis = 0u; axis < 3; axis++)
-			{
-				result |= static_cast<std::uint64_t>(std::llround((position[axis] - origin[axis]) / position_scale)) << (21 * axis);
-			}
-			return result;
-		}
-
-		std::array<float, 2> get_lightmap_origin(const lightmap_layout& layout, const unsigned int tile)
-		{
-			const auto columns = layout.width / lightmap_tile_size;
-			return {static_cast<float>(tile % columns * lightmap_tile_size + (layout.grows_in_width ? layout.width : 0)),
-				static_cast<float>(tile / columns * lightmap_tile_size + (layout.grows_in_width ? 0 : layout.height))};
-		}
-
-		class surface_builder
+		class surface_builder : public mesh_builder
 		{
 		public:
-			surface_builder(const ground& source, const world_terrain& terrain, const unsigned int blend, const unsigned int tile,
-				const unsigned int left, const unsigned int top)
-				: source_(source), blend_(terrain.blends[blend]), layout_(terrain.lightmap), tile_(tile)
+			surface_builder(const ground& source, const world_terrain& terrain, const unsigned int blend, const unsigned int left, const unsigned int top)
+				: source_(source), blend_(terrain.blends[blend]), layout_(terrain.lightmap)
 			{
 				const auto right = std::min(left + chunk_cells, source.cell_count);
 				const auto bottom = std::min(top + chunk_cells, source.cell_count);
@@ -369,10 +191,7 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 					}
 				}
 
-				if (this->triangles_.size() + outline.size() > max_cluster_size || this->cluster_vertices_.size() + outline.size() + 1 > max_cluster_size)
-				{
-					this->finish_cluster();
-				}
+				this->reserve(outline.size(), outline.size() + 1);
 
 				if (!this->source_.has_half_cells() || (outline.size() == corners.size() && this->source_.find_layers({corners[0], center}).size() == 1))
 				{
@@ -387,89 +206,21 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 				}
 			}
 
-			void add_block(const unsigned int x, const unsigned int y, const unsigned int size, const std::array<bool, 4>& has_fine_edges)
+			void add_block(const unsigned int x, const unsigned int y)
 			{
-				const std::array<half_cell, 4> corners = {{{x * 2, y * 2}, {x * 2, (y + size) * 2}, {(x + size) * 2, (y + size) * 2}, {(x + size) * 2, y * 2}}};
-				std::vector<half_cell> outline;
-				for (auto i = 0u; i < corners.size(); i++)
+				const auto triangles = this->source_.find_triangles(x, y);
+				this->reserve(triangles.size(), triangles.size() + 1);
+				for (const auto& triangle : triangles)
 				{
-					const auto& next = corners[(i + 1) % corners.size()];
-					const auto count = has_fine_edges[i] ? size : 1;
-					for (auto step = 0u; step < count; step++)
-					{
-						outline.push_back({(corners[i].x * (count - step) + next.x * step) / count, (corners[i].y * (count - step) + next.y * step) / count});
-					}
+					this->add_triangle(triangle);
 				}
-
-				if (this->triangles_.size() + outline.size() > max_cluster_size || this->cluster_vertices_.size() + outline.size() + 1 > max_cluster_size)
-				{
-					this->finish_cluster();
-				}
-
-				for (auto i = 0u; i < outline.size(); i++)
-				{
-					this->add_triangle({half_cell{x * 2 + size, y * 2 + size}, outline[i], outline[(i + 1) % outline.size()]});
-				}
-			}
-
-			void finish_cluster()
-			{
-				if (this->triangles_.empty())
-				{
-					return;
-				}
-
-				auto& cluster = this->result_.clusters.emplace_back();
-				std::array<std::uint64_t, 3> minimum, maximum{};
-				minimum.fill(0x1FFFFF);
-				for (const auto vertex : this->cluster_vertices_)
-				{
-					for (auto axis = 0u; axis < 3; axis++)
-					{
-						const auto value = this->result_.positions[vertex] >> (21 * axis) & 0x1FFFFF;
-						minimum[axis] = std::min(minimum[axis], value);
-						maximum[axis] = std::max(maximum[axis], value);
-					}
-				}
-
-				cluster.mins = minimum[0] | minimum[1] << 21 | minimum[2] << 42;
-				cluster.maxs = maximum[0] | maximum[1] << 21 | maximum[2] << 42;
-				cluster.triOffset = this->result_.triangle_count;
-				cluster.lastTri = static_cast<unsigned int>(this->triangles_.size()) - 1;
-				cluster.vertListOffset = static_cast<unsigned int>(this->result_.vertex_list.size());
-				cluster.lastVert = static_cast<unsigned int>(this->cluster_vertices_.size()) - 1;
-				cluster.packedIndexOffset = static_cast<unsigned int>(this->result_.packed_indices.size());
-				this->result_.packed_indices += xsurface::pack_cluster(this->triangles_, static_cast<unsigned int>(this->cluster_vertices_.size()), cluster.indexDeltaBits);
-				this->result_.triangle_count += static_cast<unsigned int>(this->triangles_.size());
-				this->result_.vertex_list.append_range(this->cluster_vertices_);
-
-				this->triangles_.clear();
-				this->cluster_vertices_.clear();
-				this->cluster_slots_.clear();
-			}
-
-			surface finish()
-			{
-				for (auto axis = 0u; axis < 3; axis++)
-				{
-					this->result_.bounds.midPoint[axis] = (this->minimum_[axis] + this->maximum_[axis]) * 0.5f;
-					this->result_.bounds.halfSize[axis] = (this->maximum_[axis] - this->minimum_[axis]) * 0.5f;
-				}
-				return std::move(this->result_);
 			}
 
 		private:
 			const ground& source_;
 			const layer_blend& blend_;
 			const lightmap_layout& layout_;
-			unsigned int tile_;
-			surface result_{};
-			vec3 minimum_ = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
-			vec3 maximum_ = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
 			std::unordered_map<unsigned int, unsigned short> vertices_;
-			std::vector<xsurface::triangle> triangles_;
-			std::vector<unsigned short> cluster_vertices_;
-			std::unordered_map<unsigned short, unsigned int> cluster_slots_;
 
 			unsigned int get_layer_weights(const half_cell& point) const
 			{
@@ -495,17 +246,7 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 
 			void add_triangle(const std::array<half_cell, 3>& corners)
 			{
-				auto& indices = this->triangles_.emplace_back();
-				for (auto i = 0u; i < indices.size(); i++)
-				{
-					const auto vertex = this->add_vertex(corners[i]);
-					const auto [entry, is_new] = this->cluster_slots_.try_emplace(vertex, static_cast<unsigned int>(this->cluster_vertices_.size()));
-					if (is_new)
-					{
-						this->cluster_vertices_.push_back(vertex);
-					}
-					indices[i] = entry->second;
-				}
+				this->add_indices({this->add_vertex(corners[0]), this->add_vertex(corners[1]), this->add_vertex(corners[2])});
 			}
 
 			unsigned short add_vertex(const half_cell& point)
@@ -523,22 +264,13 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 				const vec3 position = {this->source_.left() + x * surface.texelSize, this->source_.top() + y * surface.texelSize,
 					(this->source_.height(left, top) + this->source_.height(right, bottom)) * 0.5f};
 				const auto first_normal = get_normal(this->source_, left, top), second_normal = get_normal(this->source_, right, bottom);
-				for (auto axis = 0u; axis < 3; axis++)
-				{
-					this->minimum_[axis] = std::min(this->minimum_[axis], position[axis]);
-					this->maximum_[axis] = std::max(this->maximum_[axis], position[axis]);
-				}
-
-				this->result_.positions.push_back(pack_position(position, this->result_.origin));
-				this->result_.tangent_frames.push_back(pack_tangent_frame(normalize({first_normal[0] + second_normal[0], first_normal[1] + second_normal[1],
-					first_normal[2] + second_normal[2]})));
-				this->result_.colors.push_back(this->get_layer_weights(point));
-
-				const auto fraction_x = x / this->source_.cell_count;
-				const auto fraction_y = y / this->source_.cell_count;
-				const auto [tile_x, tile_y] = get_lightmap_origin(this->layout_, this->tile_);
-				this->result_.lightmap_coords.push_back({(tile_x + 0.5f + fraction_x * (lightmap_tile_size - 1)) / (this->layout_.width * (this->layout_.grows_in_width ? 2 : 1)),
-					(tile_y + 0.5f + fraction_y * (lightmap_tile_size - 1)) / (this->layout_.height * (this->layout_.grows_in_width ? 1 : 2))});
+				this->mesh_builder::add_vertex({
+					.position = position,
+					.tangent_frame = pack_tangent_frame(normalize({first_normal[0] + second_normal[0], first_normal[1] + second_normal[1], first_normal[2] + second_normal[2]}),
+						{1.0f, 0.0f, 0.0f}, {0.0f, -1.0f, 0.0f}),
+					.color = this->get_layer_weights(point),
+					.lightmap_coord = get_lightmap_coord(this->source_, this->layout_, x, y),
+				});
 
 				for (const auto layer : this->blend_.layers)
 				{
@@ -599,28 +331,7 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			return result;
 		}
 
-		std::array<bool, 4> find_fine_edges(const ground& source, const std::vector<unsigned char>& blocks, const unsigned int x, const unsigned int y)
-		{
-			const auto size = static_cast<std::ptrdiff_t>(blocks[y * source.cell_count + x]);
-			const auto count = static_cast<std::ptrdiff_t>(source.cell_count);
-			const auto has_other_size = [&](const std::ptrdiff_t first_column, const std::ptrdiff_t first_row, const std::ptrdiff_t step_x, const std::ptrdiff_t step_y)
-			{
-				for (std::ptrdiff_t i = 0; i < size; i++)
-				{
-					const auto column = first_column + i * step_x, row = first_row + i * step_y;
-					if (column >= 0 && row >= 0 && column < count && row < count && blocks[row * count + column] != size)
-					{
-						return true;
-					}
-				}
-				return false;
-			};
-
-			const auto left = static_cast<std::ptrdiff_t>(x), top = static_cast<std::ptrdiff_t>(y);
-			return {has_other_size(left - 1, top, 0, 1), has_other_size(left, top + size, 1, 0), has_other_size(left + size, top, 0, 1), has_other_size(left, top - 1, 1, 0)};
-		}
-
-		void build_surfaces(const ground& source, const unsigned int tile, world_terrain& result)
+		void build_surfaces(ground& source, const unsigned int tile, world_terrain& result)
 		{
 			const auto usage = count_layers(source);
 			const auto sets = find_layer_sets(source, usage);
@@ -652,14 +363,14 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 				}
 			}
 
-			const auto blocks = find_flat_blocks(source, cell_sets, is_blended);
+			source.blocks = find_flat_blocks(source, cell_sets, is_blended);
 			for (auto set = 0u; set < sets.size(); set++)
 			{
 				for (auto chunk = 0u; chunk < source.cell_count * source.cell_count / (chunk_cells * chunk_cells); chunk++)
 				{
 					const auto left = chunk % (source.cell_count / chunk_cells) * chunk_cells;
 					const auto top = chunk / (source.cell_count / chunk_cells) * chunk_cells;
-					surface_builder builder(source, result, first_blend + set, tile, left, top);
+					surface_builder builder(source, result, first_blend + set, left, top);
 					for (auto block = 0u; block < chunk_cells * chunk_cells / (cluster_columns * cluster_rows); block++)
 					{
 						const auto block_x = left + block % (chunk_cells / cluster_columns) * cluster_columns;
@@ -673,14 +384,14 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 								continue;
 							}
 
-							const unsigned int size = blocks[y * source.cell_count + x];
+							const unsigned int size = source.blocks[y * source.cell_count + x];
 							if (size == 1)
 							{
 								builder.add_cell(x, y);
 							}
 							else if (x % size == 0 && y % size == 0)
 							{
-								builder.add_block(x, y, size, find_fine_edges(source, blocks, x, y));
+								builder.add_block(x, y);
 							}
 						}
 						builder.finish_cluster();
@@ -918,20 +629,6 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			}
 		}
 
-		unsigned int count_material_layers(const Material* material)
-		{
-			for (auto i = 0u; i < material->unknown38Count; i++)
-			{
-				if ((material->unknown38[i] & 0xFF) == 0x24)
-				{
-					unsigned int flags{};
-					std::memcpy(&flags, material->constantTable[material->unknown38[i] >> 8], sizeof(flags));
-					return flags & 0x80 ? 0 : 1 + std::popcount(flags & 0x3800u);
-				}
-			}
-			return 0;
-		}
-
 		const Material* find_layered_material(const GfxWorld* world, const unsigned int layer_count, const unsigned int opaque_count)
 		{
 			std::map<std::uint64_t, std::vector<const Material*>> techsets;
@@ -1115,10 +812,18 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			return result;
 		}
 
+		std::vector<std::uint64_t> get_material_names(const world_terrain& terrain)
+		{
+			std::vector<std::uint64_t> result;
+			std::ranges::transform(terrain.blends, std::back_inserter(result), &layer_blend::material);
+			std::ranges::transform(terrain.decals, std::back_inserter(result), &decal_material::name);
+			return result;
+		}
+
 		std::optional<world_terrain> build(const GfxWorld* world)
 		{
 			const auto* asset = static_cast<const StTerrain*>(db_find_asset(ASSET_TYPE_ST_TERRAIN, xhash_name(world->name)));
-			if (!asset || !asset->surfaceCount || st_terrain::is_supported(asset))
+			if (!asset || !asset->surfaceCount || st_terrain::draws_ground(asset))
 			{
 				return {};
 			}
@@ -1168,6 +873,7 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 					ground.layer_texels = color_map ? color_map->width : ground.cell_count;
 					build_surfaces(ground, tile, result);
 				}
+				terrain_decals::build(grounds, result);
 				return result;
 			}
 			catch (const std::exception& error)
@@ -1203,7 +909,8 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 	{
 		auto& surfaces = data.surfaces;
 		const auto added = static_cast<unsigned int>(terrain.surfaces.size());
-		const auto added_materials = static_cast<unsigned int>(terrain.blends.size());
+		const auto names = get_material_names(terrain);
+		const auto added_materials = static_cast<unsigned int>(names.size());
 
 		std::vector<target::GfxWorldSurface> records;
 		std::vector<target::GfxWorldUgbSurfData> ugb_records;
@@ -1261,9 +968,9 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			surfaces.ugbSurfDataCount, surfaces.ugbSurfDataCount, quantization, allocator));
 
 		std::vector<target::Material*> materials;
-		for (const auto& blend : terrain.blends)
+		for (const auto name : names)
 		{
-			materials.push_back(name_reference<target::Material>(blend.material, allocator));
+			materials.push_back(name_reference<target::Material>(name, allocator));
 		}
 		surfaces.materials = insert(surfaces.materials, surfaces.materialCount, terrain.first_material, materials, allocator);
 		if (surfaces.materialFlags)
@@ -1302,7 +1009,7 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 		{
 			if (i == 1 || i == 2)
 			{
-				ranges[i] += added_materials;
+				ranges[i] += i == 1 ? static_cast<unsigned int>(terrain.blends.size()) : added_materials;
 			}
 			else if (ranges[i] >= terrain.first_surface)
 			{
@@ -1347,11 +1054,18 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 		std::vector<target::Material*> materials;
 		std::vector<target::GfxStreamTreeAssetInfo> infos;
 		std::vector<target::GfxStreamTreeVolume> volumes;
-		for (auto i = 0u; i < terrain.blends.size(); i++)
+		std::vector<float> radiuses;
+		for (const auto& blend : terrain.blends)
 		{
-			const auto& blend = terrain.blends[i];
 			const auto get_radius = [&](const unsigned char layer) { return blend.terrain->layerMaterials[layer].himipInvSqRadius; };
-			const auto radius = get_radius(*std::ranges::min_element(blend.layers, {}, get_radius));
+			radiuses.push_back(get_radius(*std::ranges::min_element(blend.layers, {}, get_radius)));
+		}
+
+		const auto names = get_material_names(terrain);
+		radiuses.resize(names.size(), *std::ranges::min_element(radiuses));
+		for (auto i = 0u; i < names.size(); i++)
+		{
+			const auto radius = radiuses[i];
 
 			auto& info = infos.emplace_back();
 			info.himipInvSqRadius = radius;
@@ -1369,7 +1083,7 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 				volume.himipInvSqRadius = radius;
 				info.volumeCount++;
 			}
-			materials.push_back(name_reference<target::Material>(blend.material, allocator));
+			materials.push_back(name_reference<target::Material>(names[i], allocator));
 		}
 
 		const auto* source_volumes = reinterpret_cast<const target::GfxStreamTreeVolume*>(tree.loadDef.program + sizeof(header));
@@ -1561,5 +1275,6 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 			set_layers(blend, color_map, material, allocator);
 			material::dump(&material);
 		}
+		terrain_decals::dump_materials(terrain);
 	}
 }

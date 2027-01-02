@@ -10409,14 +10409,24 @@ namespace zonetool::t10
 			XHash nameHash;
 		};
 		XAssetType type;
-		unsigned int unknownC;
+		unsigned short fileIndex;
+		bool isStub;
 	}; assert_sizeof(TransientAssetReference, 0x10);
+
+	enum TransientFileType : std::uint16_t
+	{
+		TRANSIENT_FILE_MAP = 0,
+		TRANSIENT_FILE_WORLD_TILE = 3,
+		TRANSIENT_FILE_COLLISION_TILE = 4,
+		TRANSIENT_FILE_INFIL = 7,
+	};
 
 	struct TransientFileKey
 	{
 		std::uint64_t unknown0;
 		std::uint64_t nameHash;
-		std::uint64_t unknown10;
+		std::uint16_t sizes[3];
+		TransientFileType type;
 	}; assert_sizeof(TransientFileKey, 0x18);
 
 	struct TransientFileReference

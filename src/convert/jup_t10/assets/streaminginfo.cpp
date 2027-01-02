@@ -3,6 +3,7 @@
 #include "../include.hpp"
 #include "streaminginfo.hpp"
 #include "gfximage.hpp"
+#include "infil.hpp"
 #include "mapents.hpp"
 #include "xanim.hpp"
 
@@ -238,6 +239,8 @@ namespace zonetool::jup::converter::t10::streaminginfo
 					std::memcpy(result->transientFiles[i].unknown8, &key, sizeof(key));
 				}
 			}
+
+			infil::convert_transient_info(*info, *result, allocator);
 
 			if (info->transientWorldGridTileMaps && info->transientWorldGridTileMapCount)
 			{

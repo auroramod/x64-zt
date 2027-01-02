@@ -8,6 +8,8 @@ namespace zonetool::jup::converter::t10::mapinfo
 		map_info_chyron_date = 0x803DD91414313E4C,
 		map_info_chyron_location = 0x803DDA1414313FFF,
 		map_info_compass = 0xAA6667ECA1A99050,
+		map_info_infil_intro = 0xCB39583B71B91019,
+		map_info_infil_ending = 0xE899D826BBB1532D,
 		map_info_location = 0xB4F0B8988265A820,
 		map_info_date = 0xE0F0A9D3477EC8B3,
 		map_info_image = 0xF2F2C20443A73EAC,

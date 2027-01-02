@@ -128,6 +128,7 @@ namespace zonetool::t10
 		thread_local std::unordered_map<std::uint64_t, const void*>* keyed_pointers;
 		std::unordered_map<std::string, std::set<std::pair<XAssetType, std::string>>> missing_references;
 		std::string current_zone;
+		thread_local std::vector<loaded_reference>* current_references;
 		thread_local std::unordered_map<std::uint64_t, std::uint32_t> script_string_keys;
 		std::unordered_map<std::uint32_t, std::uint32_t> built_script_string_keys;
 
@@ -454,6 +455,9 @@ namespace zonetool::t10
 				this->reader_.align(asset_alignment(static_cast<XAssetType>(type)));
 				this->reader_.push_asset();
 				const auto data = this->reader_.read_bytes(loader.size);
+				std::vector<loaded_reference> references;
+				auto* const parent_references = std::exchange(current_references, &references);
+				const auto _ = gsl::finally([&] { current_references = parent_references; });
 				try
 				{
 					loader.read(this->reader_, data);
@@ -511,6 +515,10 @@ namespace zonetool::t10
 				}
 
 				this->zone_.assets.emplace_back(asset_type, header, referenced);
+				if (!references.empty())
+				{
+					this->zone_.references.insert_or_assign(header, std::move(references));
+				}
 
 				*field = header;
 				if (insert_slot)
@@ -912,6 +920,11 @@ namespace zonetool::t10
 		else
 		{
 			name = xhash_name(XHash{value});
+		}
+
+		if (current_references)
+		{
+			current_references->emplace_back(type, value == 0x3FFFFFFFFFFFFFFFull ? xhash_named(name).value & 0x7FFFFFFFFFFFFFFFull : value);
 		}
 
 		if (const auto existing = db_find_asset(type, name))

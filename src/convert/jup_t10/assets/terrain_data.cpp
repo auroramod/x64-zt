@@ -17,6 +17,7 @@ namespace zonetool::jup::converter::t10::terrain_data
 	namespace
 	{
 		constexpr auto tile_border = 2;
+		constexpr auto root_height_resolution = 1025u;
 		constexpr auto stored_tile_resolution = tile_resolution + tile_border * 2;
 
 		template <typename T, typename Sample>
@@ -36,12 +37,18 @@ namespace zonetool::jup::converter::t10::terrain_data
 
 		std::string make_root_height_tile(const grid<unsigned short>& heights)
 		{
+			const auto step = (heights.width - 1) / (root_height_resolution - 1);
 			std::vector<unsigned short> values;
-			for (auto y = 0u; y < heights.height(); y += 2)
+			for (auto y = 0u; y < heights.height(); y += static_cast<unsigned int>(step))
 			{
-				for (auto x = 0u; x < heights.width; x += 2)
+				for (auto x = 0u; x < heights.width; x += static_cast<unsigned int>(step))
 				{
-					values.push_back(static_cast<unsigned short>((heights.at(x, y) + heights.at(x + 1, y) + heights.at(x, y + 1) + heights.at(x + 1, y + 1)) / 4));
+					auto total = 0u;
+					for (auto i = 0u; i < step * step; i++)
+					{
+						total += heights.at(x + i % step, y + i / step);
+					}
+					values.push_back(static_cast<unsigned short>(total / (step * step)));
 				}
 			}
 			std::string data(reinterpret_cast<const char*>(values.data()), values.size() * sizeof(unsigned short));
@@ -452,7 +459,7 @@ namespace zonetool::jup::converter::t10::terrain_data
 		tile.info = make_tile_info(surface, level_count, 2);
 		tile.blobCount = level_offset(level_count);
 		tile.blobs = allocator.allocate_array<target::DataBlob*>(tile.blobCount);
-		tile.unknown20 = make_texture_blob(make_root_height_tile(heights), static_cast<unsigned int>(heights.width / 2 + 1), target::GFX_PF_R16, true, allocator);
+		tile.unknown20 = make_texture_blob(make_root_height_tile(heights), root_height_resolution, target::GFX_PF_R16, true, allocator);
 
 		const auto finest = level_count - 1;
 		std::fill_n(tile.blobs, level_offset(finest), tile.unknown20);

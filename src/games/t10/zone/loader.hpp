@@ -9,12 +9,19 @@ namespace zonetool::t10
 		bool referenced;
 	};
 
+	struct loaded_reference
+	{
+		XAssetType type;
+		std::uint64_t name;
+	};
+
 	struct loaded_zone
 	{
 		std::string name;
 		xfile::fastfile file;
 		std::unique_ptr<zone_reader> reader;
 		std::vector<loaded_asset> assets;
+		std::unordered_map<const void*, std::vector<loaded_reference>> references;
 	};
 
 	struct asset_loader
@@ -107,6 +114,8 @@ namespace zonetool::t10
 			add_keyed_pointer(key, field);
 		}
 	}
+
+	void dump_loaded_asset(const loaded_asset& asset);
 
 	using load_stop = std::function<bool(const loaded_asset&)>;
 

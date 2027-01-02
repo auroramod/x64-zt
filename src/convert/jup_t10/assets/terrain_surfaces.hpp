@@ -21,6 +21,13 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 		std::uint64_t material;
 	};
 
+	struct decal_material
+	{
+		const Material* source;
+		std::array<unsigned char, 3> tint;
+		std::uint64_t name;
+	};
+
 	struct surface
 	{
 		unsigned int blend;
@@ -56,6 +63,7 @@ namespace zonetool::jup::converter::t10::terrain_surfaces
 		unsigned int first_material;
 		lightmap_layout lightmap;
 		std::vector<layer_blend> blends;
+		std::vector<decal_material> decals;
 		std::vector<surface> surfaces;
 	};
 
